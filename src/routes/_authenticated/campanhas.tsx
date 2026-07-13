@@ -12,7 +12,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { mockCampaigns } from "@/lib/mock-data";
-import { Plus } from "lucide-react";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { Download, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/campanhas")({
   head: () => ({ meta: [{ title: "Campanhas — NeerTracker" }] }),

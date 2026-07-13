@@ -83,7 +83,7 @@ function VendasPage() {
                 key={p}
                 size="sm"
                 variant={period === p ? "default" : "outline"}
-                onClick={() => navigate({ search: (prev) => ({ ...prev, period: p }) })}
+                onClick={() => navigate({ search: { period: p, q, status } })}
               >
                 {p}d
               </Button>
@@ -95,7 +95,7 @@ function VendasPage() {
                 key={s}
                 size="sm"
                 variant={status === s ? "default" : "outline"}
-                onClick={() => navigate({ search: (prev) => ({ ...prev, status: s }) })}
+                onClick={() => navigate({ search: { period, q, status: s } })}
               >
                 {s}
               </Button>

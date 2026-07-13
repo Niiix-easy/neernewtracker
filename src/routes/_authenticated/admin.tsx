@@ -1,5 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -11,8 +10,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAuth } from "@/lib/mock-auth";
-import { toast } from "sonner";
+import { useRequireRole } from "@/lib/require-role";
+import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
@@ -27,18 +26,16 @@ const users = [
 ];
 
 function AdminPage() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
+  // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
+  const { allowed, loading } = useRequireRole("admin");
 
-  // Verificação de papel — no banco real vira `has_role(auth.uid(), 'admin')`.
-  useEffect(() => {
-    if (user && user.role !== "admin") {
-      toast.error("Acesso restrito ao painel administrativo.");
-      navigate({ to: "/resumo", replace: true });
-    }
-  }, [user, navigate]);
-
-  if (!user || user.role !== "admin") return null;
+  if (loading || !allowed) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
     <div>

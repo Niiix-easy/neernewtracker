@@ -14,6 +14,8 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthResetRouteImport } from './routes/auth.reset'
 import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticated/webhooks'
+import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated/vendas'
+import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
@@ -25,6 +27,7 @@ import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authenticated/assistente'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
@@ -48,6 +51,16 @@ const AuthResetRoute = AuthResetRouteImport.update({
 const AuthenticatedWebhooksRoute = AuthenticatedWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedVendasRoute = AuthenticatedVendasRouteImport.update({
+  id: '/vendas',
+  path: '/vendas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedUtmBuilderRoute = AuthenticatedUtmBuilderRouteImport.update({
+  id: '/utm-builder',
+  path: '/utm-builder',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedTaxasRoute = AuthenticatedTaxasRouteImport.update({
@@ -108,6 +121,12 @@ const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiPublicWebhooksProviderRoute =
+  ApiPublicWebhooksProviderRouteImport.update({
+    id: '/api/public/webhooks/$provider',
+    path: '/api/public/webhooks/$provider',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -123,8 +142,11 @@ export interface FileRoutesByFullPath {
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -140,8 +162,11 @@ export interface FileRoutesByTo {
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -159,8 +184,11 @@ export interface FileRoutesById {
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
+  '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/_authenticated/vendas': typeof AuthenticatedVendasRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -178,8 +206,11 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/resumo'
     | '/taxas'
+    | '/utm-builder'
+    | '/vendas'
     | '/webhooks'
     | '/auth/reset'
+    | '/api/public/webhooks/$provider'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -195,8 +226,11 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/resumo'
     | '/taxas'
+    | '/utm-builder'
+    | '/vendas'
     | '/webhooks'
     | '/auth/reset'
+    | '/api/public/webhooks/$provider'
   id:
     | '__root__'
     | '/'
@@ -213,14 +247,18 @@ export interface FileRouteTypes {
     | '/_authenticated/notificacoes'
     | '/_authenticated/resumo'
     | '/_authenticated/taxas'
+    | '/_authenticated/utm-builder'
+    | '/_authenticated/vendas'
     | '/_authenticated/webhooks'
     | '/auth/reset'
+    | '/api/public/webhooks/$provider'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
+  ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -258,6 +296,20 @@ declare module '@tanstack/react-router' {
       path: '/webhooks'
       fullPath: '/webhooks'
       preLoaderRoute: typeof AuthenticatedWebhooksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/vendas': {
+      id: '/_authenticated/vendas'
+      path: '/vendas'
+      fullPath: '/vendas'
+      preLoaderRoute: typeof AuthenticatedVendasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/utm-builder': {
+      id: '/_authenticated/utm-builder'
+      path: '/utm-builder'
+      fullPath: '/utm-builder'
+      preLoaderRoute: typeof AuthenticatedUtmBuilderRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/taxas': {
@@ -337,6 +389,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/webhooks/$provider': {
+      id: '/api/public/webhooks/$provider'
+      path: '/api/public/webhooks/$provider'
+      fullPath: '/api/public/webhooks/$provider'
+      preLoaderRoute: typeof ApiPublicWebhooksProviderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -352,6 +411,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
+  AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
+  AuthenticatedVendasRoute: typeof AuthenticatedVendasRoute
   AuthenticatedWebhooksRoute: typeof AuthenticatedWebhooksRoute
 }
 
@@ -367,6 +428,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
+  AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,
+  AuthenticatedVendasRoute: AuthenticatedVendasRoute,
   AuthenticatedWebhooksRoute: AuthenticatedWebhooksRoute,
 }
 
@@ -387,17 +450,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
+  ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

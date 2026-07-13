@@ -13,6 +13,8 @@ import {
   Settings,
   ShieldCheck,
   LogOut,
+  ShoppingCart,
+  Link2,
 } from "lucide-react";
 import {
   Sidebar,
@@ -31,7 +33,9 @@ import { useAuth } from "@/lib/mock-auth";
 
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
+  { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Campanhas", url: "/campanhas", icon: Target },
+  { title: "Gerador UTM", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
 ];
 

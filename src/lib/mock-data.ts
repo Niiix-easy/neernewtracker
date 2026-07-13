@@ -1,6 +1,7 @@
 /**
  * Dados mock para as telas do painel enquanto o Lovable Cloud não está ativo.
- * Ao trocar para o backend real, cada função vira uma server function.
+ * Ao trocar para o backend real, cada função vira uma server function
+ * lendo `campaigns`, `orders`, `webhook_events`, etc.
  */
 
 export type Campaign = {
@@ -60,12 +61,6 @@ export const mockIntegrations: Integration[] = [
   { platform: "Taboola", status: "erro", account: "expirado" },
 ];
 
-export const mockRevenueSeries = Array.from({ length: 14 }).map((_, i) => ({
-  day: `${String(i + 1).padStart(2, "0")}/07`,
-  receita: 2000 + Math.round(Math.sin(i / 2) * 800 + Math.random() * 1200),
-  gasto: 800 + Math.round(Math.cos(i / 3) * 300 + Math.random() * 500),
-}));
-
 export const mockTokenUsage = Array.from({ length: 7 }).map((_, i) => ({
   day: `Dia ${i + 1}`,
   tokens: 5000 + Math.round(Math.random() * 12000),
@@ -77,10 +72,159 @@ export const mockProviders: Provider[] = [
   { id: "anthropic", name: "Anthropic (Claude Sonnet)", active: false },
   { id: "google", name: "Google (Gemini 2.5)", active: false },
   { id: "mistral", name: "Mistral", active: false },
-  { id: "xai", name: "xAI (Grok)", active: false },
-  { id: "cohere", name: "Cohere", active: false },
-  { id: "groq", name: "Groq", active: false },
-  { id: "deepseek", name: "DeepSeek", active: false },
-  { id: "perplexity", name: "Perplexity", active: false },
-  { id: "azure_openai", name: "Azure OpenAI", active: false },
 ];
+
+// ─────────────────────────────────────────────────────────────
+// Séries diárias determinísticas — geradas a partir do "hoje".
+// Determinístico pra evitar hydration mismatch em SSR.
+
+type DailyPoint = {
+  date: string; // ISO yyyy-mm-dd
+  label: string; // dd/MM
+  revenue: number;
+  spend: number;
+  orders: number;
+  visitors: number;
+};
+
+// PRNG simples (mulberry32) — semente fixa por dia.
+function seeded(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function toYmd(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Retorna N dias terminando em `end` (default: hoje). */
+export function getDailyRange(days: number, end = new Date()): DailyPoint[] {
+  const rnd = seeded(days * 7 + end.getFullYear() * 100 + end.getMonth());
+  const out: DailyPoint[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(end);
+    d.setDate(end.getDate() - i);
+    const base = 1800 + Math.sin(i / 2) * 700;
+    const rev = Math.round(base + rnd() * 1400);
+    const spend = Math.round(600 + Math.cos(i / 3) * 260 + rnd() * 420);
+    const orders = Math.round(6 + rnd() * 20);
+    const visitors = Math.round(220 + rnd() * 480);
+    out.push({
+      date: toYmd(d),
+      label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
+      revenue: rev,
+      spend,
+      orders,
+      visitors,
+    });
+  }
+  return out;
+}
+
+export function sumRange(range: DailyPoint[]) {
+  return range.reduce(
+    (acc, p) => ({
+      revenue: acc.revenue + p.revenue,
+      spend: acc.spend + p.spend,
+      orders: acc.orders + p.orders,
+      visitors: acc.visitors + p.visitors,
+    }),
+    { revenue: 0, spend: 0, orders: 0, visitors: 0 },
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Vendas / pedidos (estilo Utmify)
+
+export type OrderStatus = "aprovado" | "pendente" | "reembolsado" | "recusado";
+export type Order = {
+  id: string;
+  product: string;
+  customer: string;
+  amount: number; // bruto
+  net: number; // líquido após taxas
+  status: OrderStatus;
+  channel: string; // Meta / Google / TikTok / Orgânico / Direto
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  provider: "hotmart" | "kiwify" | "stripe" | "mercadopago";
+  createdAt: string;
+};
+
+const productPool = ["Curso Tráfego Pago", "Mentoria 1:1", "eBook Copywriting", "Assinatura Pro", "Bundle Anual"];
+const customerPool = ["Ana Souza", "Bruno Lima", "Carla Dias", "Diego Alves", "Elisa Pinto", "Felipe Rocha", "Gisele Torres", "Hugo Marques"];
+const channelPool: Array<{ ch: string; src: string; med: string; camp: string }> = [
+  { ch: "Meta", src: "facebook", med: "cpc", camp: "bf2025" },
+  { ch: "Google", src: "google", med: "cpc", camp: "brand" },
+  { ch: "TikTok", src: "tiktok", med: "cpc", camp: "aware-q4" },
+  { ch: "Orgânico", src: "blog", med: "organic", camp: "seo" },
+  { ch: "Direto", src: "(direct)", med: "(none)", camp: "(none)" },
+];
+const providers: Order["provider"][] = ["hotmart", "kiwify", "stripe", "mercadopago"];
+const statuses: OrderStatus[] = ["aprovado", "aprovado", "aprovado", "pendente", "reembolsado", "recusado"];
+
+export function getOrders(days: number, end = new Date()): Order[] {
+  const rnd = seeded(days * 13 + end.getDate());
+  const count = Math.min(120, days * 6);
+  const out: Order[] = [];
+  for (let i = 0; i < count; i++) {
+    const d = new Date(end);
+    d.setDate(end.getDate() - Math.floor(rnd() * days));
+    d.setHours(Math.floor(rnd() * 24), Math.floor(rnd() * 60));
+    const ch = channelPool[Math.floor(rnd() * channelPool.length)];
+    const amount = [47, 97, 197, 297, 497, 997][Math.floor(rnd() * 6)];
+    const status = statuses[Math.floor(rnd() * statuses.length)];
+    out.push({
+      id: `ord-${i.toString(36)}-${Math.floor(rnd() * 1e6).toString(36)}`,
+      product: productPool[Math.floor(rnd() * productPool.length)],
+      customer: customerPool[Math.floor(rnd() * customerPool.length)],
+      amount,
+      net: Math.round(amount * 0.895 * 100) / 100,
+      status,
+      channel: ch.ch,
+      utmSource: ch.src,
+      utmMedium: ch.med,
+      utmCampaign: ch.camp,
+      provider: providers[Math.floor(rnd() * providers.length)],
+      createdAt: d.toISOString(),
+    });
+  }
+  return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export type ChannelMetrics = {
+  channel: string;
+  revenue: number;
+  spend: number;
+  orders: number;
+  cpa: number;
+  ticket: number;
+  roas: number;
+};
+
+export function aggregateByChannel(orders: Order[]): ChannelMetrics[] {
+  const map = new Map<string, ChannelMetrics>();
+  for (const o of orders) {
+    if (o.status !== "aprovado") continue;
+    const cur = map.get(o.channel) ?? { channel: o.channel, revenue: 0, spend: 0, orders: 0, cpa: 0, ticket: 0, roas: 0 };
+    cur.revenue += o.amount;
+    cur.orders += 1;
+    map.set(o.channel, cur);
+  }
+  // Gasto estimado por canal (mock — no real vem de `ad_spend`).
+  const spendMap: Record<string, number> = { Meta: 4520, Google: 1840, TikTok: 2210, Orgânico: 0, Direto: 0 };
+  for (const m of map.values()) {
+    m.spend = spendMap[m.channel] ?? 0;
+    m.cpa = m.orders > 0 ? Math.round((m.spend / m.orders) * 100) / 100 : 0;
+    m.ticket = m.orders > 0 ? Math.round((m.revenue / m.orders) * 100) / 100 : 0;
+    m.roas = m.spend > 0 ? Math.round((m.revenue / m.spend) * 100) / 100 : 0;
+  }
+  return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+}

@@ -113,14 +113,16 @@ function writeResetTokens(tokens: Record<string, { email: string; expires: numbe
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<MockUser | null>(null);
   const [loading, setLoading] = useState(true);
+  // `usersVersion` só existe para forçar rerender quando alteramos roles.
+  const [, setUsersVersion] = useState(0);
+  const refreshUsers = () => setUsersVersion((v) => v + 1);
 
   useEffect(() => {
-    // Lê sessão só no cliente pra não quebrar SSR.
     setUser(readSession());
     setLoading(false);
-    // Mantém sincronizado entre abas.
     const onStorage = (e: StorageEvent) => {
       if (e.key === SESSION_KEY) setUser(readSession());
+      if (e.key === USERS_KEY) refreshUsers();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);

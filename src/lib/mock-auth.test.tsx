@@ -116,7 +116,7 @@ describe("mock-auth :: reset de senha", () => {
 
   it("rejeita e-mail inexistente ao solicitar reset", async () => {
     const result = await mount();
-    let res;
+    let res: { error?: string; token?: string } = {};
     await act(async () => {
       res = await result.current.requestPasswordReset("ninguem@ex.com");
     });

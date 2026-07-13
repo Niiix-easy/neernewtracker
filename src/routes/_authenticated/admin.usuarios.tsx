@@ -25,7 +25,7 @@ import {
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth, type MockUser } from "@/lib/mock-auth";
 
-export const Route = createFileRoute("/_authenticated/admin.usuarios")({
+export const Route = createFileRoute("/_authenticated/admin/usuarios")({
   head: () => ({ meta: [{ title: "Usuários — NeerTracker" }, { name: "robots", content: "noindex" }] }),
   component: AdminUsersPage,
 });

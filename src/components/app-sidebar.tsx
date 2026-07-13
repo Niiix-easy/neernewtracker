@@ -15,6 +15,7 @@ import {
   LogOut,
   ShoppingCart,
   Link2,
+  Users,
 } from "lucide-react";
 import {
   Sidebar,

@@ -203,9 +203,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {};
   };
 
+  const listUsers: AuthState["listUsers"] = () =>
+    readUsers().map(({ password: _p, ...u }) => u);
+
+  const updateUserRole: AuthState["updateUserRole"] = async (userId, role) => {
+    const users = readUsers();
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) return { error: "Usuário não encontrado." };
+    users[idx] = { ...users[idx], role };
+    writeUsers(users);
+    // Se alteramos o próprio usuário logado, refletir na sessão ativa.
+    if (user && user.id === userId) {
+      const updated = { ...user, role };
+      writeSession(updated);
+      setUser(updated);
+    }
+    refreshUsers();
+    return {};
+  };
+
   return (
     <AuthContext.Provider
-      value={{ user, loading, signIn, signUp, signOut, requestPasswordReset, resetPassword }}
+      value={{
+        user,
+        loading,
+        signIn,
+        signUp,
+        signOut,
+        requestPasswordReset,
+        resetPassword,
+        listUsers,
+        updateUserRole,
+        refreshUsers,
+      }}
     >
       {children}
     </AuthContext.Provider>

@@ -20,6 +20,8 @@ import {
 } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { Download } from "lucide-react";
 
 const searchSchema = z.object({
   period: fallback(z.string(), "14").default("14"),

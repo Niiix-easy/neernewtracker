@@ -1,0 +1,140 @@
+import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import {
+  LayoutDashboard,
+  Target,
+  Activity,
+  Wallet,
+  Percent,
+  Plug,
+  Bell,
+  Webhook,
+  Bot,
+  CreditCard,
+  Settings,
+  ShieldCheck,
+  LogOut,
+} from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { useAuth } from "@/lib/mock-auth";
+
+const mainItems = [
+  { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
+  { title: "Campanhas", url: "/campanhas", icon: Target },
+  { title: "Eventos", url: "/eventos", icon: Activity },
+];
+
+const financeItems = [
+  { title: "Despesas", url: "/despesas", icon: Wallet },
+  { title: "Taxas", url: "/taxas", icon: Percent },
+  { title: "Assinatura", url: "/assinatura", icon: CreditCard },
+];
+
+const configItems = [
+  { title: "Integrações", url: "/integracoes", icon: Plug },
+  { title: "Notificações", url: "/notificacoes", icon: Bell },
+  { title: "Webhooks", url: "/webhooks", icon: Webhook },
+  { title: "Assistente IA", url: "/assistente", icon: Bot },
+  { title: "Configurações", url: "/configuracoes", icon: Settings },
+];
+
+export function AppSidebar() {
+  const { state } = useSidebar();
+  const collapsed = state === "collapsed";
+  const currentPath = useRouterState({ select: (r) => r.location.pathname });
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const isActive = (p: string) => currentPath === p;
+
+  const renderGroup = (label: string, items: typeof mainItems) => (
+    <SidebarGroup>
+      {!collapsed && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {items.map((item) => (
+            <SidebarMenuItem key={item.url}>
+              <SidebarMenuButton asChild isActive={isActive(item.url)}>
+                <Link to={item.url} className="flex items-center gap-2">
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  {!collapsed && <span>{item.title}</span>}
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <div className="flex items-center gap-2 px-2 py-1.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
+            N
+          </div>
+          {!collapsed && (
+            <div className="leading-tight">
+              <div className="font-semibold text-sm">NeerTracker</div>
+              <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                UTM · Atribuição · ROAS
+              </div>
+            </div>
+          )}
+        </div>
+      </SidebarHeader>
+
+      <SidebarContent>
+        {renderGroup("Análise", mainItems)}
+        {renderGroup("Financeiro", financeItems)}
+        {renderGroup("Configuração", configItems)}
+
+        {user?.role === "admin" && (
+          <SidebarGroup>
+            {!collapsed && <SidebarGroupLabel>Admin</SidebarGroupLabel>}
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin")}>
+                    <Link to="/admin" className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Painel Admin</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+      </SidebarContent>
+
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={async () => {
+                await signOut();
+                navigate({ to: "/auth", replace: true });
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              {!collapsed && <span>Sair</span>}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}

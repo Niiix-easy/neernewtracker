@@ -15,7 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getOrders, type OrderStatus } from "@/lib/mock-data";
+import { getOrders, type Order, type OrderStatus } from "@/lib/mock-data";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { Download } from "lucide-react";
 
 const searchSchema = z.object({
   period: fallback(z.string(), "30").default("30"),
@@ -61,11 +63,34 @@ function VendasPage() {
   const totalBruto = filtered.filter((o) => o.status === "aprovado").reduce((s, o) => s + o.amount, 0);
   const totalLiquido = filtered.filter((o) => o.status === "aprovado").reduce((s, o) => s + o.net, 0);
 
+  function exportCsv() {
+    const cols: CsvColumn<Order>[] = [
+      { key: "createdAt", header: "Data", value: (o) => new Date(o.createdAt).toISOString() },
+      { key: "customer", header: "Cliente", value: (o) => o.customer },
+      { key: "product", header: "Produto", value: (o) => o.product },
+      { key: "channel", header: "Canal", value: (o) => o.channel },
+      { key: "utmSource", header: "utm_source", value: (o) => o.utmSource },
+      { key: "utmMedium", header: "utm_medium", value: (o) => o.utmMedium },
+      { key: "utmCampaign", header: "utm_campaign", value: (o) => o.utmCampaign },
+      { key: "provider", header: "Provedor", value: (o) => o.provider },
+      { key: "status", header: "Status", value: (o) => o.status },
+      { key: "amount", header: "Bruto", value: (o) => o.amount },
+      { key: "net", header: "Liquido", value: (o) => o.net },
+    ];
+    const csv = toCsv(filtered, cols);
+    downloadCsv(`vendas_${period}d_${status}_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+  }
+
   return (
     <div>
       <PageHeader
         title="Vendas"
         description="Pedidos rastreados com atribuição UTM e provedor de pagamento."
+        actions={
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Download className="mr-2 h-4 w-4" /> Exportar CSV
+          </Button>
+        }
       />
       <MockNotice />
 

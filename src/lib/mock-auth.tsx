@@ -29,6 +29,9 @@ type AuthState = {
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ error?: string; token?: string }>;
   resetPassword: (token: string, newPassword: string) => Promise<{ error?: string }>;
+  listUsers: () => MockUser[];
+  updateUserRole: (userId: string, role: MockUser["role"]) => Promise<{ error?: string }>;
+  refreshUsers: () => void;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -110,14 +113,16 @@ function writeResetTokens(tokens: Record<string, { email: string; expires: numbe
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<MockUser | null>(null);
   const [loading, setLoading] = useState(true);
+  // `usersVersion` só existe para forçar rerender quando alteramos roles.
+  const [, setUsersVersion] = useState(0);
+  const refreshUsers = () => setUsersVersion((v) => v + 1);
 
   useEffect(() => {
-    // Lê sessão só no cliente pra não quebrar SSR.
     setUser(readSession());
     setLoading(false);
-    // Mantém sincronizado entre abas.
     const onStorage = (e: StorageEvent) => {
       if (e.key === SESSION_KEY) setUser(readSession());
+      if (e.key === USERS_KEY) refreshUsers();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -198,9 +203,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {};
   };
 
+  const listUsers: AuthState["listUsers"] = () =>
+    readUsers().map(({ password: _p, ...u }) => u);
+
+  const updateUserRole: AuthState["updateUserRole"] = async (userId, role) => {
+    const users = readUsers();
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) return { error: "Usuário não encontrado." };
+    users[idx] = { ...users[idx], role };
+    writeUsers(users);
+    // Se alteramos o próprio usuário logado, refletir na sessão ativa.
+    if (user && user.id === userId) {
+      const updated = { ...user, role };
+      writeSession(updated);
+      setUser(updated);
+    }
+    refreshUsers();
+    return {};
+  };
+
   return (
     <AuthContext.Provider
-      value={{ user, loading, signIn, signUp, signOut, requestPasswordReset, resetPassword }}
+      value={{
+        user,
+        loading,
+        signIn,
+        signUp,
+        signOut,
+        requestPasswordReset,
+        resetPassword,
+        listUsers,
+        updateUserRole,
+        refreshUsers,
+      }}
     >
       {children}
     </AuthContext.Provider>

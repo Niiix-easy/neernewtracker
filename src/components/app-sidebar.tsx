@@ -15,6 +15,7 @@ import {
   LogOut,
   ShoppingCart,
   Link2,
+  Users,
 } from "lucide-react";
 import {
   Sidebar,
@@ -115,6 +116,14 @@ export function AppSidebar() {
                     <Link to="/admin" className="flex items-center gap-2">
                       <ShieldCheck className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Painel Admin</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/usuarios")}>
+                    <Link to="/admin/usuarios" className="flex items-center gap-2">
+                      <Users className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Usuários</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

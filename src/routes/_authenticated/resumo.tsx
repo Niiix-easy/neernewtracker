@@ -20,6 +20,8 @@ import {
 } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { Download } from "lucide-react";
 
 const searchSchema = z.object({
   period: fallback(z.string(), "14").default("14"),
@@ -78,11 +80,34 @@ function ResumoPage() {
     receitaAnterior: previous[i]?.revenue ?? 0,
   }));
 
+  function exportCsv() {
+    type Row = (typeof chartData)[number] & { pedidos: number; visitantes: number };
+    const rows: Row[] = current.map((c, i) => ({
+      ...chartData[i],
+      pedidos: c.orders,
+      visitantes: c.visitors,
+    }));
+    const cols: CsvColumn<Row>[] = [
+      { key: "label", header: "Data", value: (r) => r.label },
+      { key: "receita", header: "Receita", value: (r) => r.receita },
+      { key: "gasto", header: "Gasto", value: (r) => r.gasto },
+      { key: "receitaAnterior", header: "Receita_periodo_anterior", value: (r) => r.receitaAnterior },
+      { key: "pedidos", header: "Pedidos", value: (r) => r.pedidos },
+      { key: "visitantes", header: "Visitantes", value: (r) => r.visitantes },
+    ];
+    downloadCsv(`resumo_${days}d_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows, cols));
+  }
+
   return (
     <div>
       <PageHeader
         title="Resumo"
         description={`Desempenho consolidado vs. período anterior de ${days} dias.`}
+        actions={
+          <Button size="sm" variant="outline" onClick={exportCsv}>
+            <Download className="mr-2 h-4 w-4" /> Exportar CSV
+          </Button>
+        }
       />
       <MockNotice />
 

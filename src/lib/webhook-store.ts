@@ -1,14 +1,15 @@
 /**
  * Webhook runtime store — server-only.
  *
- * Guarda idempotência (chaves já processadas) e um buffer de logs
- * estruturados em memória do worker. Enquanto o Lovable Cloud não
- * estiver ativo, isso substitui as tabelas `webhook_events` e
- * `webhook_dead_letters`. Ao ativar, cada função vira uma escrita
- * via `supabaseAdmin`.
+ * Guarda:
+ *  - Idempotência (chaves já processadas, TTL 24h)
+ *  - Buffer de logs estruturados em memória do worker
+ *  - Buffer de payloads brutos das requisições falhas para reprocessamento
+ *  - Contador sliding-window para rate limit por (provider, ip)
  *
- * Observação: workers são stateless — os dados somem quando o worker
- * é reciclado. É esperado no modo mock.
+ * Enquanto o Lovable Cloud não estiver ativo, isso substitui as tabelas
+ * `webhook_events` e `webhook_dead_letters`. Workers são stateless — os
+ * dados somem quando o worker é reciclado. É esperado no modo mock.
  */
 
 export type WebhookLogLevel = "info" | "warn" | "error";
@@ -23,12 +24,28 @@ export type WebhookLog = {
   status: number;
   durationMs: number;
   receivedAt: string;
+  /** Referência para o payload guardado em failed store (se houver). */
+  failedId?: string;
+};
+
+export type FailedRequest = {
+  id: string;
+  provider: string;
+  body: string;
+  signature: string;
+  timestamp: string;
+  idempotencyKey: string;
+  ip: string;
+  reason: string;
+  createdAt: string;
 };
 
 const MAX_LOGS = 200;
+const MAX_FAILED = 100;
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
 const logs: WebhookLog[] = [];
+const failed: FailedRequest[] = [];
 const processedKeys = new Map<string, number>();
 
 function purgeExpired() {
@@ -55,7 +72,6 @@ export function appendLog(entry: Omit<WebhookLog, "id" | "receivedAt">): Webhook
   };
   logs.unshift(log);
   if (logs.length > MAX_LOGS) logs.length = MAX_LOGS;
-  // Log estruturado para observabilidade do worker.
   const line = JSON.stringify({
     scope: "webhook",
     provider: log.provider,
@@ -64,6 +80,7 @@ export function appendLog(entry: Omit<WebhookLog, "id" | "receivedAt">): Webhook
     status: log.status,
     durationMs: log.durationMs,
     idempotencyKey: log.idempotencyKey,
+    failedId: log.failedId,
     message: log.message,
     at: log.receivedAt,
   });
@@ -75,4 +92,59 @@ export function appendLog(entry: Omit<WebhookLog, "id" | "receivedAt">): Webhook
 
 export function listLogs(): WebhookLog[] {
   return [...logs];
+}
+
+// ---------- Falhas guardadas para reprocessamento ----------
+
+export function saveFailed(entry: Omit<FailedRequest, "id" | "createdAt">): FailedRequest {
+  const rec: FailedRequest = {
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    ...entry,
+  };
+  failed.unshift(rec);
+  if (failed.length > MAX_FAILED) failed.length = MAX_FAILED;
+  return rec;
+}
+
+export function getFailed(id: string): FailedRequest | undefined {
+  return failed.find((f) => f.id === id);
+}
+
+export function listFailed(): FailedRequest[] {
+  return [...failed];
+}
+
+export function removeFailed(id: string) {
+  const idx = failed.findIndex((f) => f.id === id);
+  if (idx >= 0) failed.splice(idx, 1);
+}
+
+// ---------- Rate limit sliding-window por (provider, ip) ----------
+
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 60; // 60 req/min por IP por provedor
+const buckets = new Map<string, number[]>();
+
+export type RateResult = { allowed: boolean; remaining: number; resetInMs: number };
+
+export function checkRate(provider: string, ip: string): RateResult {
+  const key = `${provider}:${ip}`;
+  const now = Date.now();
+  const arr = (buckets.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (arr.length >= RATE_MAX) {
+    const oldest = arr[0]!;
+    return { allowed: false, remaining: 0, resetInMs: RATE_WINDOW_MS - (now - oldest) };
+  }
+  arr.push(now);
+  buckets.set(key, arr);
+  return { allowed: true, remaining: RATE_MAX - arr.length, resetInMs: RATE_WINDOW_MS };
+}
+
+/** Reseta buckets — usado em testes. */
+export function __resetStoreForTests() {
+  logs.length = 0;
+  failed.length = 0;
+  processedKeys.clear();
+  buckets.clear();
 }

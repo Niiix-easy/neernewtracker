@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
@@ -21,6 +21,16 @@ const providers = [
   { id: "stripe", label: "Stripe" },
   { id: "mercadopago", label: "Mercado Pago" },
 ];
+
+const ADMIN_TOKEN = "dev-admin-token";
+
+type FailedRef = {
+  id: string;
+  reason: string;
+  idempotencyKey: string;
+  createdAt: string;
+  preview: string;
+};
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -53,17 +63,21 @@ function WebhookProviderCard({
   const [sending, setSending] = useState(false);
   const url = `${typeof window !== "undefined" ? window.location.origin : ""}/api/public/webhooks/${provider.id}`;
 
-  async function test(kind: "valid" | "invalid" | "duplicate") {
+  async function test(kind: "valid" | "invalid" | "duplicate" | "replay" | "malformed") {
     setSending(true);
     try {
-      const body = JSON.stringify({
-        event: "sale.approved",
-        provider: provider.id,
-        amount: 197,
-        at: new Date().toISOString(),
-      });
+      const body =
+        kind === "malformed"
+          ? "{not json"
+          : JSON.stringify({
+              event: "sale.approved",
+              provider: provider.id,
+              amount: 197,
+              at: new Date().toISOString(),
+            });
+      const timestamp = kind === "replay" ? String(Date.now() - 10 * 60_000) : String(Date.now());
       const useSecret = kind === "invalid" ? "wrong-secret" : secret;
-      const signature = `sha256=${await hmacHex(useSecret, body)}`;
+      const signature = `sha256=${await hmacHex(useSecret, `${timestamp}.${body}`)}`;
       const idem = kind === "duplicate" ? "test-dup-key" : crypto.randomUUID();
       const send = async () =>
         fetch(`/api/public/webhooks/${provider.id}`, {
@@ -71,6 +85,7 @@ function WebhookProviderCard({
           headers: {
             "content-type": "application/json",
             "x-signature": signature,
+            "x-timestamp": timestamp,
             "x-idempotency-key": idem,
           },
           body,
@@ -108,20 +123,27 @@ function WebhookProviderCard({
             onChange={(e) => setSecret(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            No dev, o servidor usa <code className="font-mono">dev-mock-secret</code>. Em produção,
-            defina <code className="font-mono">WEBHOOK_SECRET_{provider.id.toUpperCase()}</code>.
+            Assinatura sobre <code className="font-mono">timestamp.body</code>. Rate limit
+            60 req/min por IP; janela replay ±5 min. Em prod, defina{" "}
+            <code className="font-mono">WEBHOOK_SECRET_{provider.id.toUpperCase()}</code>.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={sending} onClick={() => test("valid")}>
             {sending && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-            Enviar teste válido
+            Válido
           </Button>
           <Button size="sm" variant="outline" disabled={sending} onClick={() => test("invalid")}>
-            Testar HMAC inválido
+            HMAC inválido
           </Button>
           <Button size="sm" variant="outline" disabled={sending} onClick={() => test("duplicate")}>
-            Testar idempotência
+            Idempotência
+          </Button>
+          <Button size="sm" variant="outline" disabled={sending} onClick={() => test("replay")}>
+            Replay
+          </Button>
+          <Button size="sm" variant="outline" disabled={sending} onClick={() => test("malformed")}>
+            JSON quebrado
           </Button>
         </div>
       </CardContent>
@@ -131,7 +153,9 @@ function WebhookProviderCard({
 
 function WebhooksPage() {
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
+  const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
   const [loading, setLoading] = useState(false);
+  const [reprocessing, setReprocessing] = useState<string | null>(null);
 
   async function fetchLogs() {
     setLoading(true);
@@ -139,16 +163,36 @@ function WebhooksPage() {
       const results = await Promise.all(
         providers.map(async (p) => {
           const res = await fetch(`/api/public/webhooks/${p.id}`, {
-            headers: { "x-admin-token": "dev-admin-token" },
+            headers: { "x-admin-token": ADMIN_TOKEN },
           });
-          if (!res.ok) return [p.id, [] as WebhookLog[]] as const;
+          if (!res.ok) return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[] }] as const;
           const data = await res.json();
-          return [p.id, data.logs as WebhookLog[]] as const;
+          return [p.id, { logs: data.logs as WebhookLog[], failed: (data.failed ?? []) as FailedRef[] }] as const;
         }),
       );
-      setLogs(Object.fromEntries(results));
+      setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
+      setFailed(Object.fromEntries(results.map(([id, d]) => [id, d.failed])));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function reprocess(providerId: string, id: string) {
+    setReprocessing(id);
+    try {
+      const res = await fetch(
+        `/api/public/webhooks/${providerId}?action=reprocess&id=${id}`,
+        { method: "POST", headers: { "x-admin-token": ADMIN_TOKEN } },
+      );
+      const json = await res.json();
+      if (res.ok) {
+        toast.success(json.duplicated ? "Reprocessado (idempotência preservada)" : "Reprocessado com sucesso");
+      } else {
+        toast.error(`Falha ao reprocessar: ${json.error ?? res.status}`);
+      }
+      await fetchLogs();
+    } finally {
+      setReprocessing(null);
     }
   }
 
@@ -159,13 +203,15 @@ function WebhooksPage() {
   const flatLogs = providers
     .flatMap((p) => logs[p.id] ?? [])
     .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1))
-    .slice(0, 50);
+    .slice(0, 60);
+
+  const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
 
   return (
     <div>
       <PageHeader
         title="Webhooks"
-        description="Endpoints públicos com HMAC-SHA256, idempotência e logs estruturados."
+        description="Endpoints públicos com HMAC-SHA256, rate limit, replay protection, idempotência e reprocessamento manual."
       />
       <MockNotice />
 
@@ -174,6 +220,58 @@ function WebhooksPage() {
           <WebhookProviderCard key={p.id} provider={p} onSent={fetchLogs} />
         ))}
       </div>
+
+      <Card className="mb-6">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>Requisições falhas · fila de reprocessamento</CardTitle>
+          <Badge variant="outline">{flatFailed.length}</Badge>
+        </CardHeader>
+        <CardContent>
+          {flatFailed.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma falha guardada. Ao acumular erros de assinatura, replay ou JSON, elas aparecem aqui para reprocessamento.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {flatFailed.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/40 p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className="bg-destructive/15 text-destructive">{f.reason}</Badge>
+                      <span className="font-medium capitalize">{f.provider}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(f.createdAt).toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                      {f.preview}
+                    </div>
+                    <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                      idem: {f.idempotencyKey}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reprocessing === f.id}
+                    onClick={() => reprocess(f.provider, f.id)}
+                  >
+                    {reprocessing === f.id ? (
+                      <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="mr-2 h-3 w-3" />
+                    )}
+                    Reprocessar
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">

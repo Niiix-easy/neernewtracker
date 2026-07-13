@@ -15,7 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getOrders, type OrderStatus } from "@/lib/mock-data";
+import { getOrders, type Order, type OrderStatus } from "@/lib/mock-data";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { Download } from "lucide-react";
 
 const searchSchema = z.object({
   period: fallback(z.string(), "30").default("30"),

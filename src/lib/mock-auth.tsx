@@ -29,6 +29,9 @@ type AuthState = {
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ error?: string; token?: string }>;
   resetPassword: (token: string, newPassword: string) => Promise<{ error?: string }>;
+  listUsers: () => MockUser[];
+  updateUserRole: (userId: string, role: MockUser["role"]) => Promise<{ error?: string }>;
+  refreshUsers: () => void;
 };
 
 const AuthContext = createContext<AuthState | null>(null);

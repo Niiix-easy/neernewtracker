@@ -75,7 +75,7 @@ function VendasPage() {
             placeholder="Buscar por cliente, produto, campanha…"
             className="max-w-xs"
             value={q}
-            onChange={(e) => navigate({ search: (prev) => ({ ...prev, q: e.target.value }) })}
+            onChange={(e) => navigate({ search: { period, q: e.target.value, status } })}
           />
           <div className="flex gap-1">
             {["7", "30", "90"].map((p) => (

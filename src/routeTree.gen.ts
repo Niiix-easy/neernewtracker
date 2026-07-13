@@ -14,6 +14,8 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthResetRouteImport } from './routes/auth.reset'
 import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticated/webhooks'
+import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated/vendas'
+import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
@@ -49,6 +51,16 @@ const AuthResetRoute = AuthResetRouteImport.update({
 const AuthenticatedWebhooksRoute = AuthenticatedWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedVendasRoute = AuthenticatedVendasRouteImport.update({
+  id: '/vendas',
+  path: '/vendas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedUtmBuilderRoute = AuthenticatedUtmBuilderRouteImport.update({
+  id: '/utm-builder',
+  path: '/utm-builder',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedTaxasRoute = AuthenticatedTaxasRouteImport.update({
@@ -130,6 +142,8 @@ export interface FileRoutesByFullPath {
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -148,6 +162,8 @@ export interface FileRoutesByTo {
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -168,6 +184,8 @@ export interface FileRoutesById {
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
+  '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
+  '/_authenticated/vendas': typeof AuthenticatedVendasRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -188,6 +206,8 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/resumo'
     | '/taxas'
+    | '/utm-builder'
+    | '/vendas'
     | '/webhooks'
     | '/auth/reset'
     | '/api/public/webhooks/$provider'
@@ -206,6 +226,8 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/resumo'
     | '/taxas'
+    | '/utm-builder'
+    | '/vendas'
     | '/webhooks'
     | '/auth/reset'
     | '/api/public/webhooks/$provider'
@@ -225,6 +247,8 @@ export interface FileRouteTypes {
     | '/_authenticated/notificacoes'
     | '/_authenticated/resumo'
     | '/_authenticated/taxas'
+    | '/_authenticated/utm-builder'
+    | '/_authenticated/vendas'
     | '/_authenticated/webhooks'
     | '/auth/reset'
     | '/api/public/webhooks/$provider'
@@ -272,6 +296,20 @@ declare module '@tanstack/react-router' {
       path: '/webhooks'
       fullPath: '/webhooks'
       preLoaderRoute: typeof AuthenticatedWebhooksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/vendas': {
+      id: '/_authenticated/vendas'
+      path: '/vendas'
+      fullPath: '/vendas'
+      preLoaderRoute: typeof AuthenticatedVendasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/utm-builder': {
+      id: '/_authenticated/utm-builder'
+      path: '/utm-builder'
+      fullPath: '/utm-builder'
+      preLoaderRoute: typeof AuthenticatedUtmBuilderRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/taxas': {
@@ -373,6 +411,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
+  AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
+  AuthenticatedVendasRoute: typeof AuthenticatedVendasRoute
   AuthenticatedWebhooksRoute: typeof AuthenticatedWebhooksRoute
 }
 
@@ -388,6 +428,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
+  AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,
+  AuthenticatedVendasRoute: AuthenticatedVendasRoute,
   AuthenticatedWebhooksRoute: AuthenticatedWebhooksRoute,
 }
 

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Trash2, RefreshCw, Download, X, Eye } from "lucide-react";
+import { Loader2, Trash2, RefreshCw, Download, X, Eye, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +29,14 @@ import {
 import { useRequireRole } from "@/lib/require-role";
 import { clearAudit, listAudit, type AuditEntry } from "@/lib/audit-log";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
+import {
+  DEFAULT_REDACT_KEYS,
+  loadRedactKeys,
+  redactDeep,
+  redactString,
+  saveRedactKeys,
+} from "@/lib/redact";
+
 
 const PAGE_SIZE = 20;
 
@@ -77,6 +86,9 @@ function AuditPage() {
   const [version, setVersion] = useState(0);
   const [detail, setDetail] = useState<AuditEntry | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [redactOpen, setRedactOpen] = useState(false);
+  const [redactKeys, setRedactKeys] = useState<string[]>(() => loadRedactKeys());
+
 
   useEffect(() => {
     if (allowed) setEntries(listAudit());
@@ -156,7 +168,11 @@ function AuditPage() {
             >
               <Download className="mr-2 h-4 w-4" /> Exportar CSV
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setRedactOpen(true)}>
+              <ShieldAlert className="mr-2 h-4 w-4" /> Redação
+            </Button>
             <Button size="sm" variant="destructive" onClick={handleClear} disabled={entries.length === 0}>
+
               <Trash2 className="mr-2 h-4 w-4" /> Limpar
             </Button>
           </>
@@ -230,24 +246,25 @@ function AuditPage() {
                     <Badge variant="secondary">{e.action}</Badge>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div className="font-medium">{e.actorName ?? "—"}</div>
-                    <div className="text-xs text-muted-foreground">{e.actorEmail ?? ""}</div>
+                    <div className="font-medium">{redactString(e.actorName, redactKeys) || "—"}</div>
+                    <div className="text-xs text-muted-foreground">{redactString(e.actorEmail, redactKeys)}</div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div className="font-medium">{e.targetName ?? "—"}</div>
-                    <div className="text-xs text-muted-foreground">{e.targetEmail ?? ""}</div>
+                    <div className="font-medium">{redactString(e.targetName, redactKeys) || "—"}</div>
+                    <div className="text-xs text-muted-foreground">{redactString(e.targetEmail, redactKeys)}</div>
                   </TableCell>
                   <TableCell className="text-xs">
                     {e.before && e.after ? (
                       <>
-                        <Badge variant="outline">{e.before}</Badge>
+                        <Badge variant="outline">{redactString(e.before, redactKeys)}</Badge>
                         <span className="mx-1 text-muted-foreground">→</span>
-                        <Badge className="bg-primary/15 text-primary">{e.after}</Badge>
+                        <Badge className="bg-primary/15 text-primary">{redactString(e.after, redactKeys)}</Badge>
                       </>
                     ) : (
                       "—"
                     )}
                   </TableCell>
+
                   <TableCell>
                     <Button size="icon" variant="ghost" onClick={() => setDetail(e)} title="Ver detalhes">
                       <Eye className="h-4 w-4" />
@@ -302,26 +319,41 @@ function AuditPage() {
         quando o Cloud for ativado.
       </p>
 
-      <DetailDialog entry={detail} allEntries={entries} onClose={() => setDetail(null)} />
+      <DetailDialog entry={detail} allEntries={entries} redactKeys={redactKeys} onClose={() => setDetail(null)} />
       <ExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
         filtered={filtered}
         pageItems={pageItems}
+        redactKeys={redactKeys}
+      />
+      <RedactDialog
+        open={redactOpen}
+        onOpenChange={setRedactOpen}
+        keys={redactKeys}
+        onSave={(k) => {
+          saveRedactKeys(k);
+          setRedactKeys(loadRedactKeys());
+          toast.success("Regras de redação atualizadas.");
+        }}
       />
     </div>
   );
 }
 
+
 function DetailDialog({
   entry,
   allEntries,
+  redactKeys,
   onClose,
 }: {
   entry: AuditEntry | null;
   allEntries: AuditEntry[];
+  redactKeys: string[];
   onClose: () => void;
 }) {
+
   const history = useMemo(() => {
     if (!entry?.targetId) return [];
     return allEntries
@@ -344,16 +376,16 @@ function DetailDialog({
               <section className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-md border border-border/60 bg-muted/30 p-3">
                   <div className="mb-1 text-xs uppercase text-muted-foreground">Admin responsável</div>
-                  <div className="font-medium">{entry.actorName ?? "—"}</div>
-                  <div className="text-xs text-muted-foreground">{entry.actorEmail ?? ""}</div>
+                  <div className="font-medium">{redactString(entry.actorName, redactKeys) || "—"}</div>
+                  <div className="text-xs text-muted-foreground">{redactString(entry.actorEmail, redactKeys)}</div>
                   <div className="mt-1 font-mono text-[10px] text-muted-foreground">
                     id: {entry.actorId ?? "—"}
                   </div>
                 </div>
                 <div className="rounded-md border border-border/60 bg-muted/30 p-3">
                   <div className="mb-1 text-xs uppercase text-muted-foreground">Usuário afetado</div>
-                  <div className="font-medium">{entry.targetName ?? "—"}</div>
-                  <div className="text-xs text-muted-foreground">{entry.targetEmail ?? ""}</div>
+                  <div className="font-medium">{redactString(entry.targetName, redactKeys) || "—"}</div>
+                  <div className="text-xs text-muted-foreground">{redactString(entry.targetEmail, redactKeys)}</div>
                   <div className="mt-1 font-mono text-[10px] text-muted-foreground">
                     id: {entry.targetId ?? "—"}
                   </div>
@@ -363,18 +395,19 @@ function DetailDialog({
               <section>
                 <div className="mb-1 text-xs uppercase text-muted-foreground">Mudança</div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline">{entry.before ?? "—"}</Badge>
+                  <Badge variant="outline">{redactString(entry.before, redactKeys) || "—"}</Badge>
                   <span className="text-muted-foreground">→</span>
-                  <Badge className="bg-primary/15 text-primary">{entry.after ?? "—"}</Badge>
+                  <Badge className="bg-primary/15 text-primary">{redactString(entry.after, redactKeys) || "—"}</Badge>
                 </div>
               </section>
 
               <section>
-                <div className="mb-1 text-xs uppercase text-muted-foreground">Payload (evento)</div>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Payload (evento, redigido)</div>
                 <pre className="max-h-48 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-[11px]">
-                  {JSON.stringify(entry, null, 2)}
+                  {JSON.stringify(redactDeep(entry, redactKeys), null, 2)}
                 </pre>
               </section>
+
 
               <section>
                 <div className="mb-1 text-xs uppercase text-muted-foreground">
@@ -426,11 +459,13 @@ function ExportDialog({
   onOpenChange,
   filtered,
   pageItems,
+  redactKeys,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   filtered: AuditEntry[];
   pageItems: AuditEntry[];
+  redactKeys: string[];
 }) {
   const defaultName = `auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
   const [filename, setFilename] = useState(defaultName);
@@ -450,11 +485,13 @@ function ExportDialog({
   }, [open]);
 
   const rows = scope === "filtered" ? filtered : pageItems;
+  // Aplica redação nos valores exportados — nunca despeja segredos no CSV.
   const cols: CsvColumn<AuditEntry>[] = ALL_COLUMNS.filter((c) => selected.has(c.key)).map((c) => ({
     key: c.key,
     header: c.header,
-    value: c.value,
+    value: (e) => redactString(c.value(e), redactKeys),
   }));
+
 
   async function doExport() {
     if (cols.length === 0) {
@@ -544,6 +581,70 @@ function ExportDialog({
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Exportar {rows.length} linha(s)
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RedactDialog({
+  open,
+  onOpenChange,
+  keys,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  keys: string[];
+  onSave: (k: string[]) => void;
+}) {
+  const [text, setText] = useState(keys.join(", "));
+
+  useEffect(() => {
+    if (open) setText(keys.join(", "));
+  }, [open, keys]);
+
+  function apply() {
+    const list = text
+      .split(/[,\n]/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    onSave(list);
+    onOpenChange(false);
+  }
+
+  function reset() {
+    setText(DEFAULT_REDACT_KEYS.join(", "));
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Regras de redação</DialogTitle>
+          <DialogDescription>
+            Lista de chaves (case-insensitive, match parcial) cujos valores
+            serão substituídos por <code className="font-mono">[REDACTED]</code>{" "}
+            na tela, no modal de detalhes e nos exports CSV. Strings tipo JWT
+            também são mascaradas automaticamente.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="redact-keys" className="text-xs">
+            Chaves (separadas por vírgula ou linha)
+          </Label>
+          <Textarea
+            id="redact-keys"
+            rows={6}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={DEFAULT_REDACT_KEYS.join(", ")}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={reset}>Restaurar padrão</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button onClick={apply}>Salvar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

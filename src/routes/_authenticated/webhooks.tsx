@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,8 +7,26 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Loader2, RefreshCw, Download, X } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
+import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
+
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
   head: () => ({ meta: [{ title: "Webhooks — NeerTracker" }] }),
@@ -232,10 +250,52 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
-  const flatAttempts = providers
-    .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
-    .sort((a, b) => (a.at < b.at ? 1 : -1))
-    .slice(0, 40);
+  const allAttempts = useMemo(
+    () =>
+      providers
+        .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
+        .sort((a, b) => (a.at < b.at ? 1 : -1)),
+    [attempts],
+  );
+
+  // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
+  const [aProvider, setAProvider] = useState<string>("all");
+  const [aStatus, setAStatus] = useState<string>("all");
+  const [aFrom, setAFrom] = useState("");
+  const [aTo, setATo] = useState("");
+  const [aPage, setAPage] = useState(1);
+  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const A_PAGE_SIZE = 10;
+
+  const filteredAttempts = useMemo(() => {
+    const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
+    const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
+    return allAttempts.filter((a) => {
+      if (aProvider !== "all" && a.provider !== aProvider) return false;
+      if (aStatus !== "all" && a.status !== aStatus) return false;
+      const ts = new Date(a.at).getTime();
+      if (fromMs !== null && ts < fromMs) return false;
+      if (toMs !== null && ts > toMs) return false;
+      return true;
+    });
+  }, [allAttempts, aProvider, aStatus, aFrom, aTo]);
+
+  const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
+  const aCurrentPage = Math.min(aPage, aTotalPages);
+  const attemptsPageItems = useMemo(
+    () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
+    [filteredAttempts, aCurrentPage],
+  );
+  useEffect(() => setAPage(1), [aProvider, aStatus, aFrom, aTo]);
+
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aFrom || aTo;
+
+  function clearAttemptFilters() {
+    setAProvider("all");
+    setAStatus("all");
+    setAFrom("");
+    setATo("");
+  }
 
   const attemptStyle = (s: ReprocessAttempt["status"]) =>
     s === "success"
@@ -243,6 +303,7 @@ function WebhooksPage() {
       : s === "duplicated"
         ? "bg-yellow-500/15 text-yellow-500"
         : "bg-destructive/15 text-destructive";
+
 
   return (
     <div>
@@ -313,16 +374,72 @@ function WebhooksPage() {
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>Tentativas de reprocessamento</CardTitle>
-          <Badge variant="outline">{flatAttempts.length}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExportAttemptsOpen(true)}
+              disabled={filteredAttempts.length === 0}
+            >
+              <Download className="mr-2 h-3 w-3" /> CSV
+            </Button>
+          </div>
         </CardHeader>
-        <CardContent>
-          {flatAttempts.length === 0 ? (
+        <CardContent className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <Label className="text-xs">Provider</Label>
+              <Select value={aProvider} onValueChange={setAProvider}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Status</Label>
+              <Select value={aStatus} onValueChange={setAStatus}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="success">success</SelectItem>
+                  <SelectItem value="duplicated">duplicated</SelectItem>
+                  <SelectItem value="failed">failed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">De</Label>
+              <Input type="date" value={aFrom} onChange={(e) => setAFrom(e.target.value)} />
+            </div>
+            <div>
+              <Label className="text-xs">Até</Label>
+              <Input type="date" value={aTo} onChange={(e) => setATo(e.target.value)} />
+            </div>
+            {hasAttemptFilters && (
+              <div className="flex items-end">
+                <Button size="sm" variant="ghost" onClick={clearAttemptFilters}>
+                  <X className="mr-1 h-3 w-3" /> Limpar
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {allAttempts.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
             </p>
+          ) : attemptsPageItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma tentativa corresponde aos filtros.
+            </p>
           ) : (
             <div className="space-y-2">
-              {flatAttempts.map((a) => (
+              {attemptsPageItems.map((a) => (
                 <div
                   key={a.id}
                   className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/40 p-3 text-sm"
@@ -362,8 +479,26 @@ function WebhooksPage() {
               ))}
             </div>
           )}
+
+          {filteredAttempts.length > A_PAGE_SIZE && (
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <span className="text-muted-foreground">
+                Página {aCurrentPage} de {aTotalPages} · {filteredAttempts.length} tentativa(s)
+              </span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={aCurrentPage === 1} onClick={() => setAPage((p) => Math.max(1, p - 1))}>
+                  Anterior
+                </Button>
+                <Button size="sm" variant="outline" disabled={aCurrentPage === aTotalPages} onClick={() => setAPage((p) => Math.min(aTotalPages, p + 1))}>
+                  Próxima
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+
 
 
       <Card>
@@ -411,6 +546,152 @@ function WebhooksPage() {
           )}
         </CardContent>
       </Card>
+
+      <ExportAttemptsDialog
+        open={exportAttemptsOpen}
+        onOpenChange={setExportAttemptsOpen}
+        filtered={filteredAttempts}
+        pageItems={attemptsPageItems}
+      />
     </div>
   );
 }
+
+type AttemptRow = ReprocessAttempt & { provider: string };
+
+type AttemptColKey =
+  | "at"
+  | "provider"
+  | "status"
+  | "httpStatus"
+  | "durationMs"
+  | "idempotencyKey"
+  | "failedId"
+  | "error"
+  | "id";
+
+const ATTEMPT_COLUMNS: {
+  key: AttemptColKey;
+  header: string;
+  value: (a: AttemptRow) => string | number;
+}[] = [
+  { key: "at", header: "Quando", value: (a) => a.at },
+  { key: "provider", header: "Provider", value: (a) => a.provider },
+  { key: "status", header: "Status", value: (a) => a.status },
+  { key: "httpStatus", header: "HTTP", value: (a) => a.httpStatus },
+  { key: "durationMs", header: "Duracao_ms", value: (a) => a.durationMs },
+  { key: "idempotencyKey", header: "Idempotency_key", value: (a) => a.idempotencyKey },
+  { key: "failedId", header: "Failed_id", value: (a) => a.failedId },
+  { key: "error", header: "Erro", value: (a) => a.error ?? "" },
+  { key: "id", header: "Attempt_id", value: (a) => a.id },
+];
+
+function ExportAttemptsDialog({
+  open,
+  onOpenChange,
+  filtered,
+  pageItems,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  filtered: AttemptRow[];
+  pageItems: AttemptRow[];
+}) {
+  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`;
+  const [filename, setFilename] = useState(defaultName);
+  const [scope, setScope] = useState<"filtered" | "page">("filtered");
+  const [selected, setSelected] = useState<Set<AttemptColKey>>(
+    () => new Set(ATTEMPT_COLUMNS.map((c) => c.key)),
+  );
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setFilename(defaultName);
+      setScope("filtered");
+      setSelected(new Set(ATTEMPT_COLUMNS.map((c) => c.key)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const rows = scope === "filtered" ? filtered : pageItems;
+  const cols: CsvColumn<AttemptRow>[] = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
+    (c) => ({ key: c.key, header: c.header, value: c.value }),
+  );
+
+  async function doExport() {
+    if (cols.length === 0) {
+      toast.error("Selecione ao menos uma coluna.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const name = filename.trim().endsWith(".csv") ? filename.trim() : `${filename.trim()}.csv`;
+      const stream = toCsvStream(rows, cols, { chunkSize: 200 });
+      await downloadCsvStream(name || defaultName, stream);
+      toast.success(`Exportado ${rows.length} tentativa(s).`);
+      onOpenChange(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Exportar tentativas de reprocessamento</DialogTitle>
+          <DialogDescription>
+            Respeita provider, status e período selecionados. Streaming em chunks.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div>
+            <Label className="text-xs">Nome do arquivo</Label>
+            <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder={defaultName} />
+          </div>
+          <div>
+            <Label className="text-xs">Escopo</Label>
+            <div className="mt-1 flex gap-2">
+              <Button size="sm" variant={scope === "filtered" ? "default" : "outline"} onClick={() => setScope("filtered")}>
+                Todas filtradas ({filtered.length})
+              </Button>
+              <Button size="sm" variant={scope === "page" ? "default" : "outline"} onClick={() => setScope("page")}>
+                Página atual ({pageItems.length})
+              </Button>
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs">Colunas</Label>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {ATTEMPT_COLUMNS.map((c) => (
+                <label key={c.key} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={selected.has(c.key)}
+                    onCheckedChange={(v) => {
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (v) next.add(c.key);
+                        else next.delete(c.key);
+                        return next;
+                      });
+                    }}
+                  />
+                  {c.header}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button onClick={doExport} disabled={busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Exportar {rows.length} linha(s)
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

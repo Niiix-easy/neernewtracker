@@ -586,3 +586,67 @@ function ExportDialog({
     </Dialog>
   );
 }
+
+function RedactDialog({
+  open,
+  onOpenChange,
+  keys,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  keys: string[];
+  onSave: (k: string[]) => void;
+}) {
+  const [text, setText] = useState(keys.join(", "));
+
+  useEffect(() => {
+    if (open) setText(keys.join(", "));
+  }, [open, keys]);
+
+  function apply() {
+    const list = text
+      .split(/[,\n]/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    onSave(list);
+    onOpenChange(false);
+  }
+
+  function reset() {
+    setText(DEFAULT_REDACT_KEYS.join(", "));
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Regras de redação</DialogTitle>
+          <DialogDescription>
+            Lista de chaves (case-insensitive, match parcial) cujos valores
+            serão substituídos por <code className="font-mono">[REDACTED]</code>{" "}
+            na tela, no modal de detalhes e nos exports CSV. Strings tipo JWT
+            também são mascaradas automaticamente.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="redact-keys" className="text-xs">
+            Chaves (separadas por vírgula ou linha)
+          </Label>
+          <Textarea
+            id="redact-keys"
+            rows={6}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={DEFAULT_REDACT_KEYS.join(", ")}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={reset}>Restaurar padrão</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button onClick={apply}>Salvar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

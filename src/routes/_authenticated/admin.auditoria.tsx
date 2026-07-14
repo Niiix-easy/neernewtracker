@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Trash2, RefreshCw, Download, X } from "lucide-react";
+import { Loader2, Trash2, RefreshCw, Download, X, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,6 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -32,6 +41,31 @@ export const Route = createFileRoute("/_authenticated/admin/auditoria")({
   component: AuditPage,
 });
 
+type ColKey =
+  | "createdAt"
+  | "action"
+  | "actorName"
+  | "actorEmail"
+  | "actorId"
+  | "targetName"
+  | "targetEmail"
+  | "targetId"
+  | "before"
+  | "after";
+
+const ALL_COLUMNS: { key: ColKey; header: string; value: (e: AuditEntry) => string }[] = [
+  { key: "createdAt", header: "Quando", value: (e) => e.createdAt },
+  { key: "action", header: "Acao", value: (e) => e.action },
+  { key: "actorName", header: "Admin", value: (e) => e.actorName ?? "" },
+  { key: "actorEmail", header: "Admin_email", value: (e) => e.actorEmail ?? "" },
+  { key: "actorId", header: "Admin_id", value: (e) => e.actorId ?? "" },
+  { key: "targetName", header: "Alvo", value: (e) => e.targetName ?? "" },
+  { key: "targetEmail", header: "Alvo_email", value: (e) => e.targetEmail ?? "" },
+  { key: "targetId", header: "Alvo_id", value: (e) => e.targetId ?? "" },
+  { key: "before", header: "Antes", value: (e) => e.before ?? "" },
+  { key: "after", header: "Depois", value: (e) => e.after ?? "" },
+];
+
 function AuditPage() {
   const { allowed, loading } = useRequireRole("admin");
   const [entries, setEntries] = useState<AuditEntry[]>([]);
@@ -41,6 +75,8 @@ function AuditPage() {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
+  const [detail, setDetail] = useState<AuditEntry | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   useEffect(() => {
     if (allowed) setEntries(listAudit());
@@ -74,7 +110,6 @@ function AuditPage() {
     [filtered, currentPage],
   );
 
-  // Reset paginação quando filtros mudam
   useEffect(() => {
     setPage(1);
   }, [actorQ, targetQ, from, to, version]);
@@ -85,21 +120,6 @@ function AuditPage() {
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
-  }
-
-  async function exportCsv() {
-    const cols: CsvColumn<AuditEntry>[] = [
-      { key: "createdAt", header: "Quando", value: (e) => e.createdAt },
-      { key: "action", header: "Acao", value: (e) => e.action },
-      { key: "actorName", header: "Admin", value: (e) => e.actorName ?? "" },
-      { key: "actorEmail", header: "Admin_email", value: (e) => e.actorEmail ?? "" },
-      { key: "targetName", header: "Alvo", value: (e) => e.targetName ?? "" },
-      { key: "targetEmail", header: "Alvo_email", value: (e) => e.targetEmail ?? "" },
-      { key: "before", header: "Antes", value: (e) => e.before ?? "" },
-      { key: "after", header: "Depois", value: (e) => e.after ?? "" },
-    ];
-    const stream = toCsvStream(filtered, cols, { chunkSize: 200 });
-    await downloadCsvStream(`auditoria_${new Date().toISOString().slice(0, 10)}.csv`, stream);
   }
 
   function handleClear() {
@@ -128,7 +148,12 @@ function AuditPage() {
             <Button size="sm" variant="outline" onClick={() => setVersion((v) => v + 1)}>
               <RefreshCw className="mr-2 h-4 w-4" /> Atualizar
             </Button>
-            <Button size="sm" variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExportOpen(true)}
+              disabled={filtered.length === 0}
+            >
               <Download className="mr-2 h-4 w-4" /> Exportar CSV
             </Button>
             <Button size="sm" variant="destructive" onClick={handleClear} disabled={entries.length === 0}>
@@ -192,6 +217,7 @@ function AuditPage() {
                 <TableHead>Admin responsável</TableHead>
                 <TableHead>Usuário afetado</TableHead>
                 <TableHead>Mudança</TableHead>
+                <TableHead className="w-16"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -222,11 +248,16 @@ function AuditPage() {
                       "—"
                     )}
                   </TableCell>
+                  <TableCell>
+                    <Button size="icon" variant="ghost" onClick={() => setDetail(e)} title="Ver detalhes">
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
               {pageItems.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="p-8 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
                     {entries.length === 0
                       ? "Nenhum evento registrado."
                       : "Nenhum evento corresponde aos filtros."}
@@ -270,6 +301,251 @@ function AuditPage() {
         <code className="mx-1 font-mono">has_role(auth.uid(), 'admin')</code>
         quando o Cloud for ativado.
       </p>
+
+      <DetailDialog entry={detail} allEntries={entries} onClose={() => setDetail(null)} />
+      <ExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        filtered={filtered}
+        pageItems={pageItems}
+      />
     </div>
+  );
+}
+
+function DetailDialog({
+  entry,
+  allEntries,
+  onClose,
+}: {
+  entry: AuditEntry | null;
+  allEntries: AuditEntry[];
+  onClose: () => void;
+}) {
+  const history = useMemo(() => {
+    if (!entry?.targetId) return [];
+    return allEntries
+      .filter((e) => e.targetId === entry.targetId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }, [entry, allEntries]);
+
+  return (
+    <Dialog open={!!entry} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-2xl">
+        {entry && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Detalhes do evento</DialogTitle>
+              <DialogDescription>
+                {new Date(entry.createdAt).toLocaleString("pt-BR")} · {entry.action}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="max-h-[60vh] space-y-4 overflow-y-auto text-sm">
+              <section className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-md border border-border/60 bg-muted/30 p-3">
+                  <div className="mb-1 text-xs uppercase text-muted-foreground">Admin responsável</div>
+                  <div className="font-medium">{entry.actorName ?? "—"}</div>
+                  <div className="text-xs text-muted-foreground">{entry.actorEmail ?? ""}</div>
+                  <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+                    id: {entry.actorId ?? "—"}
+                  </div>
+                </div>
+                <div className="rounded-md border border-border/60 bg-muted/30 p-3">
+                  <div className="mb-1 text-xs uppercase text-muted-foreground">Usuário afetado</div>
+                  <div className="font-medium">{entry.targetName ?? "—"}</div>
+                  <div className="text-xs text-muted-foreground">{entry.targetEmail ?? ""}</div>
+                  <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+                    id: {entry.targetId ?? "—"}
+                  </div>
+                </div>
+              </section>
+
+              <section>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Mudança</div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{entry.before ?? "—"}</Badge>
+                  <span className="text-muted-foreground">→</span>
+                  <Badge className="bg-primary/15 text-primary">{entry.after ?? "—"}</Badge>
+                </div>
+              </section>
+
+              <section>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Payload (evento)</div>
+                <pre className="max-h-48 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-[11px]">
+                  {JSON.stringify(entry, null, 2)}
+                </pre>
+              </section>
+
+              <section>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">
+                  Histórico do usuário afetado ({history.length})
+                </div>
+                {history.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum outro evento registrado para este usuário.
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {history.map((h) => (
+                      <div
+                        key={h.id}
+                        className={`flex items-center gap-2 rounded-md border border-border/60 p-2 text-xs ${
+                          h.id === entry.id ? "bg-primary/10" : "bg-muted/20"
+                        }`}
+                      >
+                        <span className="text-muted-foreground">
+                          {new Date(h.createdAt).toLocaleString("pt-BR")}
+                        </span>
+                        <Badge variant="secondary" className="text-[10px]">{h.action}</Badge>
+                        <span className="truncate text-muted-foreground">
+                          por {h.actorName ?? h.actorEmail ?? "—"}
+                        </span>
+                        {h.before && h.after && (
+                          <span className="ml-auto font-mono text-[10px]">
+                            {h.before} → {h.after}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={onClose}>Fechar</Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ExportDialog({
+  open,
+  onOpenChange,
+  filtered,
+  pageItems,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  filtered: AuditEntry[];
+  pageItems: AuditEntry[];
+}) {
+  const defaultName = `auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
+  const [filename, setFilename] = useState(defaultName);
+  const [scope, setScope] = useState<"filtered" | "page">("filtered");
+  const [selected, setSelected] = useState<Set<ColKey>>(
+    () => new Set(ALL_COLUMNS.map((c) => c.key)),
+  );
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setFilename(defaultName);
+      setScope("filtered");
+      setSelected(new Set(ALL_COLUMNS.map((c) => c.key)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const rows = scope === "filtered" ? filtered : pageItems;
+  const cols: CsvColumn<AuditEntry>[] = ALL_COLUMNS.filter((c) => selected.has(c.key)).map((c) => ({
+    key: c.key,
+    header: c.header,
+    value: c.value,
+  }));
+
+  async function doExport() {
+    if (cols.length === 0) {
+      toast.error("Selecione ao menos uma coluna.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const name = filename.trim().endsWith(".csv") ? filename.trim() : `${filename.trim()}.csv`;
+      const stream = toCsvStream(rows, cols, { chunkSize: 200 });
+      await downloadCsvStream(name || defaultName, stream);
+      toast.success(`Exportado ${rows.length} linha(s).`);
+      onOpenChange(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Exportar auditoria em CSV</DialogTitle>
+          <DialogDescription>
+            Mantém os filtros aplicados. Streaming em chunks — seguro para
+            volumes altos.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="csv-filename" className="text-xs">Nome do arquivo</Label>
+            <Input
+              id="csv-filename"
+              value={filename}
+              onChange={(e) => setFilename(e.target.value)}
+              placeholder={defaultName}
+            />
+          </div>
+
+          <div>
+            <Label className="text-xs">Escopo</Label>
+            <div className="mt-1 flex gap-2">
+              <Button
+                size="sm"
+                variant={scope === "filtered" ? "default" : "outline"}
+                onClick={() => setScope("filtered")}
+              >
+                Todas filtradas ({filtered.length})
+              </Button>
+              <Button
+                size="sm"
+                variant={scope === "page" ? "default" : "outline"}
+                onClick={() => setScope("page")}
+              >
+                Página atual ({pageItems.length})
+              </Button>
+            </div>
+          </div>
+
+          <div>
+            <Label className="text-xs">Colunas</Label>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {ALL_COLUMNS.map((c) => (
+                <label key={c.key} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={selected.has(c.key)}
+                    onCheckedChange={(v) => {
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (v) next.add(c.key);
+                        else next.delete(c.key);
+                        return next;
+                      });
+                    }}
+                  />
+                  {c.header}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button onClick={doExport} disabled={busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Exportar {rows.length} linha(s)
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

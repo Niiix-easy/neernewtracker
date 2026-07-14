@@ -7,10 +7,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { processWebhook } from "@/lib/webhook-handler";
 import { denyIfNotAdmin, jsonResponse } from "@/lib/admin-auth.server";
 import {
+  appendReprocessAttempt,
   getFailed,
   listFailed,
   listLogs,
+  listReprocessAttempts,
   removeFailed,
+  type ReprocessStatus,
 } from "@/lib/webhook-store";
 
 function clientIp(request: Request): string {
@@ -29,6 +32,13 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
         const deny = denyIfNotAdmin(request);
         if (deny) return deny;
         const provider = params.provider.toLowerCase();
+
+        const url = new URL(request.url);
+        if (url.searchParams.get("view") === "reprocess") {
+          const list = listReprocessAttempts().filter((a) => a.provider === provider);
+          return jsonResponse(200, { provider, count: list.length, attempts: list });
+        }
+
         const providerLogs = listLogs().filter((l) => l.provider === provider);
         const providerFailed = listFailed().filter((f) => f.provider === provider);
         return jsonResponse(200, {
@@ -60,6 +70,7 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
             return jsonResponse(400, { error: "provider_mismatch" });
           }
 
+          const started = Date.now();
           const res = await processWebhook({
             provider,
             rawBody: failed.body,
@@ -69,7 +80,38 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
             ip: failed.ip,
             admin: true,
           });
-          if (res.status === 200) removeFailed(id);
+
+          let status: ReprocessStatus = "failed";
+          let errorMsg: string | undefined;
+          if (res.status === 200) {
+            const clone = res.clone();
+            try {
+              const data = await clone.json();
+              status = data?.duplicated ? "duplicated" : "success";
+            } catch {
+              status = "success";
+            }
+          } else {
+            try {
+              const clone = res.clone();
+              const data = await clone.json();
+              errorMsg = data?.error ?? `http_${res.status}`;
+            } catch {
+              errorMsg = `http_${res.status}`;
+            }
+          }
+
+          appendReprocessAttempt({
+            provider,
+            failedId: id,
+            idempotencyKey: failed.idempotencyKey,
+            status,
+            httpStatus: res.status,
+            error: errorMsg,
+            durationMs: Date.now() - started,
+          });
+
+          if (status === "success") removeFailed(id);
           return res;
         }
 

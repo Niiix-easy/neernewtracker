@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Trash2, RefreshCw, Download, X, Eye } from "lucide-react";
+import { Loader2, Trash2, RefreshCw, Download, X, Eye, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +29,14 @@ import {
 import { useRequireRole } from "@/lib/require-role";
 import { clearAudit, listAudit, type AuditEntry } from "@/lib/audit-log";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
+import {
+  DEFAULT_REDACT_KEYS,
+  loadRedactKeys,
+  redactDeep,
+  redactString,
+  saveRedactKeys,
+} from "@/lib/redact";
+
 
 const PAGE_SIZE = 20;
 

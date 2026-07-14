@@ -166,6 +166,7 @@ function WebhookProviderCard({
 function WebhooksPage() {
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
+  const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
   const [loading, setLoading] = useState(false);
   const [reprocessing, setReprocessing] = useState<string | null>(null);
 
@@ -174,16 +175,29 @@ function WebhooksPage() {
     try {
       const results = await Promise.all(
         providers.map(async (p) => {
-          const res = await fetch(`/api/public/webhooks/${p.id}`, {
-            headers: { "x-admin-token": ADMIN_TOKEN },
-          });
-          if (!res.ok) return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[] }] as const;
-          const data = await res.json();
-          return [p.id, { logs: data.logs as WebhookLog[], failed: (data.failed ?? []) as FailedRef[] }] as const;
+          const [logsRes, attemptsRes] = await Promise.all([
+            fetch(`/api/public/webhooks/${p.id}`, {
+              headers: { "x-admin-token": ADMIN_TOKEN },
+            }),
+            fetch(`/api/public/webhooks/${p.id}?view=reprocess`, {
+              headers: { "x-admin-token": ADMIN_TOKEN },
+            }),
+          ]);
+          const data = logsRes.ok ? await logsRes.json() : { logs: [], failed: [] };
+          const attemptsData = attemptsRes.ok ? await attemptsRes.json() : { attempts: [] };
+          return [
+            p.id,
+            {
+              logs: (data.logs ?? []) as WebhookLog[],
+              failed: (data.failed ?? []) as FailedRef[],
+              attempts: (attemptsData.attempts ?? []) as ReprocessAttempt[],
+            },
+          ] as const;
         }),
       );
       setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
       setFailed(Object.fromEntries(results.map(([id, d]) => [id, d.failed])));
+      setAttempts(Object.fromEntries(results.map(([id, d]) => [id, d.attempts])));
     } finally {
       setLoading(false);
     }
@@ -218,6 +232,17 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
+  const flatAttempts = providers
+    .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .slice(0, 40);
+
+  const attemptStyle = (s: ReprocessAttempt["status"]) =>
+    s === "success"
+      ? "bg-primary/15 text-primary"
+      : s === "duplicated"
+        ? "bg-yellow-500/15 text-yellow-500"
+        : "bg-destructive/15 text-destructive";
 
   return (
     <div>

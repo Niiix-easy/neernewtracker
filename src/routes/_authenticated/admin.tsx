@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -11,7 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
-import { Loader2 } from "lucide-react";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
@@ -51,6 +52,46 @@ function AdminPage() {
         <MetricCard label="Eventos rastreados (30d)" value="4,2M" delta="+11%" positive />
         <MetricCard label="MRR" value="R$ 21.049" delta="+R$ 776" positive />
       </div>
+
+      <div className="mt-6 grid gap-4 md:grid-cols-3">
+        <AdminNavCard
+          to="/admin/usuarios"
+          icon={<Users className="h-5 w-5" />}
+          title="Usuários"
+          desc="Ver e alterar roles (admin/user)."
+        />
+        <AdminNavCard
+          to="/admin/auditoria"
+          icon={<ClipboardList className="h-5 w-5" />}
+          title="Auditoria"
+          desc="Histórico completo de alterações administrativas."
+        />
+        <AdminNavCard
+          to="/webhooks"
+          icon={<Webhook className="h-5 w-5" />}
+          title="Webhooks"
+          desc="Inspeção, reprocessamento e simulação."
+        />
+      </div>
+
+      <Card className="mt-6">
+        <CardHeader><CardTitle>APIs administrativas</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          <p className="text-muted-foreground">
+            Enquanto o Cloud não estiver ativo, os endpoints exigem
+            <code className="mx-1 rounded bg-muted px-1 py-0.5 font-mono">x-admin-token</code>
+            e devolvem esqueleto/documentação. Depois passam por RLS
+            <code className="mx-1 rounded bg-muted px-1 py-0.5 font-mono">has_role(auth.uid(), 'admin')</code>.
+          </p>
+          <ul className="space-y-1 font-mono">
+            <li><Badge variant="secondary">GET</Badge> <code>/api/admin</code> — índice</li>
+            <li><Badge variant="secondary">GET</Badge> <code>/api/admin/users</code></li>
+            <li><Badge variant="secondary">GET</Badge> <code>/api/admin/audit</code></li>
+            <li><Badge variant="secondary">GET</Badge> <code>/api/public/webhooks/:provider</code></li>
+            <li><Badge variant="secondary">POST</Badge> <code>/api/public/webhooks/:provider?action=reprocess&amp;id=…</code></li>
+          </ul>
+        </CardContent>
+      </Card>
 
       <Card className="mt-6">
         <CardHeader><CardTitle>Usuários recentes</CardTitle></CardHeader>

@@ -6,6 +6,7 @@
  * Toda API é assíncrona pra facilitar o swap.
  */
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { appendAudit } from "@/lib/audit-log";
 
 const USERS_KEY = "neertracker.mock.users";
 const SESSION_KEY = "neertracker.mock.session";
@@ -210,8 +211,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const users = readUsers();
     const idx = users.findIndex((u) => u.id === userId);
     if (idx < 0) return { error: "Usuário não encontrado." };
-    users[idx] = { ...users[idx], role };
+    const before = users[idx].role;
+    if (before === role) return {};
+    const target = users[idx];
+    users[idx] = { ...target, role };
     writeUsers(users);
+    appendAudit({
+      action: "role_change",
+      actorId: user?.id ?? null,
+      actorName: user?.name ?? null,
+      actorEmail: user?.email ?? null,
+      targetId: target.id,
+      targetName: target.name,
+      targetEmail: target.email,
+      before,
+      after: role,
+    });
     // Se alteramos o próprio usuário logado, refletir na sessão ativa.
     if (user && user.id === userId) {
       const updated = { ...user, role };

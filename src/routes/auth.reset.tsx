@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { useAuth } from "@/lib/mock-auth";
 import { Loader2 } from "lucide-react";
 
@@ -73,14 +74,14 @@ function ResetPasswordPage() {
             <form onSubmit={onSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="password">Nova senha</Label>
-                <Input id="password" type="password" autoComplete="new-password" {...form.register("password")} />
+                <PasswordInput id="password" autoComplete="new-password" {...form.register("password")} />
                 {form.formState.errors.password && (
                   <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
                 )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="confirm">Confirmar senha</Label>
-                <Input id="confirm" type="password" autoComplete="new-password" {...form.register("confirm")} />
+                <PasswordInput id="confirm" autoComplete="new-password" {...form.register("confirm")} />
                 {form.formState.errors.confirm && (
                   <p className="text-xs text-destructive">{form.formState.errors.confirm.message}</p>
                 )}

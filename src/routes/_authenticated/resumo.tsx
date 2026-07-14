@@ -20,7 +20,7 @@ import {
 } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { Download } from "lucide-react";
 
 const searchSchema = z.object({
@@ -80,7 +80,7 @@ function ResumoPage() {
     receitaAnterior: previous[i]?.revenue ?? 0,
   }));
 
-  function exportCsv() {
+  async function exportCsv() {
     type Row = (typeof chartData)[number] & { pedidos: number; visitantes: number };
     const rows: Row[] = current.map((c, i) => ({
       ...chartData[i],
@@ -95,7 +95,11 @@ function ResumoPage() {
       { key: "pedidos", header: "Pedidos", value: (r) => r.pedidos },
       { key: "visitantes", header: "Visitantes", value: (r) => r.visitantes },
     ];
-    downloadCsv(`resumo_${days}d_${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows, cols));
+    const stream = toCsvStream(rows, cols, { chunkSize: 200 });
+    await downloadCsvStream(
+      `resumo_${days}d_${new Date().toISOString().slice(0, 10)}.csv`,
+      stream,
+    );
   }
 
   return (

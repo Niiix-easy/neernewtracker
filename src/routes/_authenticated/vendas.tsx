@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getOrders, type Order, type OrderStatus } from "@/lib/mock-data";
-import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { Download } from "lucide-react";
 
 const searchSchema = z.object({
@@ -63,7 +63,7 @@ function VendasPage() {
   const totalBruto = filtered.filter((o) => o.status === "aprovado").reduce((s, o) => s + o.amount, 0);
   const totalLiquido = filtered.filter((o) => o.status === "aprovado").reduce((s, o) => s + o.net, 0);
 
-  function exportCsv() {
+  async function exportCsv() {
     const cols: CsvColumn<Order>[] = [
       { key: "createdAt", header: "Data", value: (o) => new Date(o.createdAt).toISOString() },
       { key: "customer", header: "Cliente", value: (o) => o.customer },
@@ -77,8 +77,12 @@ function VendasPage() {
       { key: "amount", header: "Bruto", value: (o) => o.amount },
       { key: "net", header: "Liquido", value: (o) => o.net },
     ];
-    const csv = toCsv(filtered, cols);
-    downloadCsv(`vendas_${period}d_${status}_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+    // Stream em blocos de 500 linhas — mantém baixo o pico de memória.
+    const stream = toCsvStream(filtered, cols, { chunkSize: 500 });
+    await downloadCsvStream(
+      `vendas_${period}d_${status}_${new Date().toISOString().slice(0, 10)}.csv`,
+      stream,
+    );
   }
 
   return (

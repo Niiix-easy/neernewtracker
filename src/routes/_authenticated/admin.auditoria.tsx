@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Trash2, RefreshCw, Download } from "lucide-react";
+import { Loader2, Trash2, RefreshCw, Download, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +20,8 @@ import { useRequireRole } from "@/lib/require-role";
 import { clearAudit, listAudit, type AuditEntry } from "@/lib/audit-log";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 
+const PAGE_SIZE = 20;
+
 export const Route = createFileRoute("/_authenticated/admin/auditoria")({
   head: () => ({
     meta: [
@@ -32,7 +35,11 @@ export const Route = createFileRoute("/_authenticated/admin/auditoria")({
 function AuditPage() {
   const { allowed, loading } = useRequireRole("admin");
   const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [q, setQ] = useState("");
+  const [actorQ, setActorQ] = useState("");
+  const [targetQ, setTargetQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -40,17 +47,37 @@ function AuditPage() {
   }, [allowed, version]);
 
   const filtered = useMemo(() => {
-    if (!q) return entries;
-    const n = q.toLowerCase();
-    return entries.filter(
-      (e) =>
-        (e.actorName ?? "").toLowerCase().includes(n) ||
-        (e.actorEmail ?? "").toLowerCase().includes(n) ||
-        (e.targetName ?? "").toLowerCase().includes(n) ||
-        (e.targetEmail ?? "").toLowerCase().includes(n) ||
-        e.action.toLowerCase().includes(n),
-    );
-  }, [entries, q]);
+    const a = actorQ.trim().toLowerCase();
+    const t = targetQ.trim().toLowerCase();
+    const fromMs = from ? new Date(`${from}T00:00:00`).getTime() : null;
+    const toMs = to ? new Date(`${to}T23:59:59.999`).getTime() : null;
+    return entries.filter((e) => {
+      if (a) {
+        const hay = `${e.actorName ?? ""} ${e.actorEmail ?? ""}`.toLowerCase();
+        if (!hay.includes(a)) return false;
+      }
+      if (t) {
+        const hay = `${e.targetName ?? ""} ${e.targetEmail ?? ""}`.toLowerCase();
+        if (!hay.includes(t)) return false;
+      }
+      const ts = new Date(e.createdAt).getTime();
+      if (fromMs !== null && ts < fromMs) return false;
+      if (toMs !== null && ts > toMs) return false;
+      return true;
+    });
+  }, [entries, actorQ, targetQ, from, to]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageItems = useMemo(
+    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filtered, currentPage],
+  );
+
+  // Reset paginação quando filtros mudam
+  useEffect(() => {
+    setPage(1);
+  }, [actorQ, targetQ, from, to, version]);
 
   if (loading || !allowed) {
     return (
@@ -82,6 +109,15 @@ function AuditPage() {
     toast.success("Log de auditoria limpo.");
   }
 
+  function clearFilters() {
+    setActorQ("");
+    setTargetQ("");
+    setFrom("");
+    setTo("");
+  }
+
+  const hasFilters = actorQ || targetQ || from || to;
+
   return (
     <div>
       <PageHeader
@@ -104,13 +140,45 @@ function AuditPage() {
       <MockNotice />
 
       <Card className="mb-4">
-        <CardContent className="p-4">
-          <Input
-            placeholder="Buscar por admin, alvo ou ação…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="max-w-sm"
-          />
+        <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="lg:col-span-2">
+            <Label htmlFor="f-actor" className="text-xs">Admin responsável</Label>
+            <Input
+              id="f-actor"
+              placeholder="nome ou email"
+              value={actorQ}
+              onChange={(e) => setActorQ(e.target.value)}
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <Label htmlFor="f-target" className="text-xs">Usuário afetado</Label>
+            <Input
+              id="f-target"
+              placeholder="nome ou email"
+              value={targetQ}
+              onChange={(e) => setTargetQ(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 lg:col-span-1">
+            <div>
+              <Label htmlFor="f-from" className="text-xs">De</Label>
+              <Input id="f-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="f-to" className="text-xs">Até</Label>
+              <Input id="f-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            </div>
+          </div>
+          {hasFilters && (
+            <div className="sm:col-span-2 lg:col-span-5">
+              <Button size="sm" variant="ghost" onClick={clearFilters}>
+                <X className="mr-2 h-4 w-4" /> Limpar filtros
+              </Button>
+              <span className="ml-2 text-xs text-muted-foreground">
+                {filtered.length} de {entries.length} evento(s)
+              </span>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -127,7 +195,7 @@ function AuditPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((e) => (
+              {pageItems.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                     {new Date(e.createdAt).toLocaleString("pt-BR")}
@@ -156,10 +224,12 @@ function AuditPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {filtered.length === 0 && (
+              {pageItems.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="p-8 text-center text-sm text-muted-foreground">
-                    Nenhum evento registrado.
+                    {entries.length === 0
+                      ? "Nenhum evento registrado."
+                      : "Nenhum evento corresponde aos filtros."}
                   </TableCell>
                 </TableRow>
               )}
@@ -167,6 +237,32 @@ function AuditPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {filtered.length > PAGE_SIZE && (
+        <div className="mt-4 flex items-center justify-between text-sm">
+          <span className="text-muted-foreground">
+            Página {currentPage} de {totalPages} · {filtered.length} evento(s)
+          </span>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+            >
+              Anterior
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+            >
+              Próxima
+            </Button>
+          </div>
+        </div>
+      )}
 
       <p className="mt-4 text-xs text-muted-foreground">
         Armazenado em <code className="font-mono">localStorage</code>. Migra

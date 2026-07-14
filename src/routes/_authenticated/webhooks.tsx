@@ -310,6 +310,62 @@ function WebhooksPage() {
         </CardContent>
       </Card>
 
+      <Card className="mb-6">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>Tentativas de reprocessamento</CardTitle>
+          <Badge variant="outline">{flatAttempts.length}</Badge>
+        </CardHeader>
+        <CardContent>
+          {flatAttempts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {flatAttempts.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/40 p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className={attemptStyle(a.status)}>{a.status}</Badge>
+                      <span className="font-medium capitalize">{a.provider}</span>
+                      <Badge variant="outline">HTTP {a.httpStatus}</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(a.at).toLocaleString("pt-BR")}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{a.durationMs}ms</span>
+                    </div>
+                    {a.error && (
+                      <div className="mt-1 text-xs text-destructive">erro: {a.error}</div>
+                    )}
+                    <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                      idem: {a.idempotencyKey}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reprocessing === a.failedId}
+                    onClick={() => reprocess(a.provider, a.failedId)}
+                    title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
+                  >
+                    {reprocessing === a.failedId ? (
+                      <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="mr-2 h-3 w-3" />
+                    )}
+                    Tentar novamente
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>Logs recentes</CardTitle>

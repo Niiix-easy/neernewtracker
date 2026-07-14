@@ -86,6 +86,9 @@ function AuditPage() {
   const [version, setVersion] = useState(0);
   const [detail, setDetail] = useState<AuditEntry | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [redactOpen, setRedactOpen] = useState(false);
+  const [redactKeys, setRedactKeys] = useState<string[]>(() => loadRedactKeys());
+
 
   useEffect(() => {
     if (allowed) setEntries(listAudit());

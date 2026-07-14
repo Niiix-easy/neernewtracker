@@ -32,6 +32,18 @@ type FailedRef = {
   preview: string;
 };
 
+type ReprocessAttempt = {
+  id: string;
+  provider: string;
+  failedId: string;
+  idempotencyKey: string;
+  status: "success" | "duplicated" | "failed";
+  httpStatus: number;
+  error?: string;
+  durationMs: number;
+  at: string;
+};
+
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",

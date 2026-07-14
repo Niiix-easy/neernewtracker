@@ -246,24 +246,25 @@ function AuditPage() {
                     <Badge variant="secondary">{e.action}</Badge>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div className="font-medium">{e.actorName ?? "—"}</div>
-                    <div className="text-xs text-muted-foreground">{e.actorEmail ?? ""}</div>
+                    <div className="font-medium">{redactString(e.actorName, redactKeys) || "—"}</div>
+                    <div className="text-xs text-muted-foreground">{redactString(e.actorEmail, redactKeys)}</div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div className="font-medium">{e.targetName ?? "—"}</div>
-                    <div className="text-xs text-muted-foreground">{e.targetEmail ?? ""}</div>
+                    <div className="font-medium">{redactString(e.targetName, redactKeys) || "—"}</div>
+                    <div className="text-xs text-muted-foreground">{redactString(e.targetEmail, redactKeys)}</div>
                   </TableCell>
                   <TableCell className="text-xs">
                     {e.before && e.after ? (
                       <>
-                        <Badge variant="outline">{e.before}</Badge>
+                        <Badge variant="outline">{redactString(e.before, redactKeys)}</Badge>
                         <span className="mx-1 text-muted-foreground">→</span>
-                        <Badge className="bg-primary/15 text-primary">{e.after}</Badge>
+                        <Badge className="bg-primary/15 text-primary">{redactString(e.after, redactKeys)}</Badge>
                       </>
                     ) : (
                       "—"
                     )}
                   </TableCell>
+
                   <TableCell>
                     <Button size="icon" variant="ghost" onClick={() => setDetail(e)} title="Ver detalhes">
                       <Eye className="h-4 w-4" />

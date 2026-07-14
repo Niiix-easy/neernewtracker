@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/mock-auth";
 import { Loader2 } from "lucide-react";
@@ -136,7 +137,7 @@ function SignInForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">Senha</Label>
-            <Input id="password" type="password" autoComplete="current-password" {...form.register("password")} />
+            <PasswordInput id="password" autoComplete="current-password" {...form.register("password")} />
             {form.formState.errors.password && (
               <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
             )}
@@ -189,7 +190,7 @@ function SignUpForm() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="password-su">Senha</Label>
-            <Input id="password-su" type="password" autoComplete="new-password" {...form.register("password")} />
+            <PasswordInput id="password-su" autoComplete="new-password" {...form.register("password")} />
             {form.formState.errors.password && (
               <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
             )}

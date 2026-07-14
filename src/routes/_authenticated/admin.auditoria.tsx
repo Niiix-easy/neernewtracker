@@ -376,16 +376,16 @@ function DetailDialog({
               <section className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-md border border-border/60 bg-muted/30 p-3">
                   <div className="mb-1 text-xs uppercase text-muted-foreground">Admin responsável</div>
-                  <div className="font-medium">{entry.actorName ?? "—"}</div>
-                  <div className="text-xs text-muted-foreground">{entry.actorEmail ?? ""}</div>
+                  <div className="font-medium">{redactString(entry.actorName, redactKeys) || "—"}</div>
+                  <div className="text-xs text-muted-foreground">{redactString(entry.actorEmail, redactKeys)}</div>
                   <div className="mt-1 font-mono text-[10px] text-muted-foreground">
                     id: {entry.actorId ?? "—"}
                   </div>
                 </div>
                 <div className="rounded-md border border-border/60 bg-muted/30 p-3">
                   <div className="mb-1 text-xs uppercase text-muted-foreground">Usuário afetado</div>
-                  <div className="font-medium">{entry.targetName ?? "—"}</div>
-                  <div className="text-xs text-muted-foreground">{entry.targetEmail ?? ""}</div>
+                  <div className="font-medium">{redactString(entry.targetName, redactKeys) || "—"}</div>
+                  <div className="text-xs text-muted-foreground">{redactString(entry.targetEmail, redactKeys)}</div>
                   <div className="mt-1 font-mono text-[10px] text-muted-foreground">
                     id: {entry.targetId ?? "—"}
                   </div>
@@ -395,18 +395,19 @@ function DetailDialog({
               <section>
                 <div className="mb-1 text-xs uppercase text-muted-foreground">Mudança</div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline">{entry.before ?? "—"}</Badge>
+                  <Badge variant="outline">{redactString(entry.before, redactKeys) || "—"}</Badge>
                   <span className="text-muted-foreground">→</span>
-                  <Badge className="bg-primary/15 text-primary">{entry.after ?? "—"}</Badge>
+                  <Badge className="bg-primary/15 text-primary">{redactString(entry.after, redactKeys) || "—"}</Badge>
                 </div>
               </section>
 
               <section>
-                <div className="mb-1 text-xs uppercase text-muted-foreground">Payload (evento)</div>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Payload (evento, redigido)</div>
                 <pre className="max-h-48 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-[11px]">
-                  {JSON.stringify(entry, null, 2)}
+                  {JSON.stringify(redactDeep(entry, redactKeys), null, 2)}
                 </pre>
               </section>
+
 
               <section>
                 <div className="mb-1 text-xs uppercase text-muted-foreground">

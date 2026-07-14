@@ -345,12 +345,15 @@ function AuditPage() {
 function DetailDialog({
   entry,
   allEntries,
+  redactKeys,
   onClose,
 }: {
   entry: AuditEntry | null;
   allEntries: AuditEntry[];
+  redactKeys: string[];
   onClose: () => void;
 }) {
+
   const history = useMemo(() => {
     if (!entry?.targetId) return [];
     return allEntries

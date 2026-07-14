@@ -374,16 +374,72 @@ function WebhooksPage() {
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>Tentativas de reprocessamento</CardTitle>
-          <Badge variant="outline">{flatAttempts.length}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExportAttemptsOpen(true)}
+              disabled={filteredAttempts.length === 0}
+            >
+              <Download className="mr-2 h-3 w-3" /> CSV
+            </Button>
+          </div>
         </CardHeader>
-        <CardContent>
-          {flatAttempts.length === 0 ? (
+        <CardContent className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <Label className="text-xs">Provider</Label>
+              <Select value={aProvider} onValueChange={setAProvider}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Status</Label>
+              <Select value={aStatus} onValueChange={setAStatus}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="success">success</SelectItem>
+                  <SelectItem value="duplicated">duplicated</SelectItem>
+                  <SelectItem value="failed">failed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">De</Label>
+              <Input type="date" value={aFrom} onChange={(e) => setAFrom(e.target.value)} />
+            </div>
+            <div>
+              <Label className="text-xs">Até</Label>
+              <Input type="date" value={aTo} onChange={(e) => setATo(e.target.value)} />
+            </div>
+            {hasAttemptFilters && (
+              <div className="flex items-end">
+                <Button size="sm" variant="ghost" onClick={clearAttemptFilters}>
+                  <X className="mr-1 h-3 w-3" /> Limpar
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {allAttempts.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
             </p>
+          ) : attemptsPageItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma tentativa corresponde aos filtros.
+            </p>
           ) : (
             <div className="space-y-2">
-              {flatAttempts.map((a) => (
+              {attemptsPageItems.map((a) => (
                 <div
                   key={a.id}
                   className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/40 p-3 text-sm"
@@ -423,8 +479,26 @@ function WebhooksPage() {
               ))}
             </div>
           )}
+
+          {filteredAttempts.length > A_PAGE_SIZE && (
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <span className="text-muted-foreground">
+                Página {aCurrentPage} de {aTotalPages} · {filteredAttempts.length} tentativa(s)
+              </span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={aCurrentPage === 1} onClick={() => setAPage((p) => Math.max(1, p - 1))}>
+                  Anterior
+                </Button>
+                <Button size="sm" variant="outline" disabled={aCurrentPage === aTotalPages} onClick={() => setAPage((p) => Math.min(aTotalPages, p + 1))}>
+                  Próxima
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+
 
 
       <Card>

@@ -546,6 +546,152 @@ function WebhooksPage() {
           )}
         </CardContent>
       </Card>
+
+      <ExportAttemptsDialog
+        open={exportAttemptsOpen}
+        onOpenChange={setExportAttemptsOpen}
+        filtered={filteredAttempts}
+        pageItems={attemptsPageItems}
+      />
     </div>
   );
 }
+
+type AttemptRow = ReprocessAttempt & { provider: string };
+
+type AttemptColKey =
+  | "at"
+  | "provider"
+  | "status"
+  | "httpStatus"
+  | "durationMs"
+  | "idempotencyKey"
+  | "failedId"
+  | "error"
+  | "id";
+
+const ATTEMPT_COLUMNS: {
+  key: AttemptColKey;
+  header: string;
+  value: (a: AttemptRow) => string | number;
+}[] = [
+  { key: "at", header: "Quando", value: (a) => a.at },
+  { key: "provider", header: "Provider", value: (a) => a.provider },
+  { key: "status", header: "Status", value: (a) => a.status },
+  { key: "httpStatus", header: "HTTP", value: (a) => a.httpStatus },
+  { key: "durationMs", header: "Duracao_ms", value: (a) => a.durationMs },
+  { key: "idempotencyKey", header: "Idempotency_key", value: (a) => a.idempotencyKey },
+  { key: "failedId", header: "Failed_id", value: (a) => a.failedId },
+  { key: "error", header: "Erro", value: (a) => a.error ?? "" },
+  { key: "id", header: "Attempt_id", value: (a) => a.id },
+];
+
+function ExportAttemptsDialog({
+  open,
+  onOpenChange,
+  filtered,
+  pageItems,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  filtered: AttemptRow[];
+  pageItems: AttemptRow[];
+}) {
+  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`;
+  const [filename, setFilename] = useState(defaultName);
+  const [scope, setScope] = useState<"filtered" | "page">("filtered");
+  const [selected, setSelected] = useState<Set<AttemptColKey>>(
+    () => new Set(ATTEMPT_COLUMNS.map((c) => c.key)),
+  );
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setFilename(defaultName);
+      setScope("filtered");
+      setSelected(new Set(ATTEMPT_COLUMNS.map((c) => c.key)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const rows = scope === "filtered" ? filtered : pageItems;
+  const cols: CsvColumn<AttemptRow>[] = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
+    (c) => ({ key: c.key, header: c.header, value: c.value }),
+  );
+
+  async function doExport() {
+    if (cols.length === 0) {
+      toast.error("Selecione ao menos uma coluna.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const name = filename.trim().endsWith(".csv") ? filename.trim() : `${filename.trim()}.csv`;
+      const stream = toCsvStream(rows, cols, { chunkSize: 200 });
+      await downloadCsvStream(name || defaultName, stream);
+      toast.success(`Exportado ${rows.length} tentativa(s).`);
+      onOpenChange(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Exportar tentativas de reprocessamento</DialogTitle>
+          <DialogDescription>
+            Respeita provider, status e período selecionados. Streaming em chunks.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div>
+            <Label className="text-xs">Nome do arquivo</Label>
+            <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder={defaultName} />
+          </div>
+          <div>
+            <Label className="text-xs">Escopo</Label>
+            <div className="mt-1 flex gap-2">
+              <Button size="sm" variant={scope === "filtered" ? "default" : "outline"} onClick={() => setScope("filtered")}>
+                Todas filtradas ({filtered.length})
+              </Button>
+              <Button size="sm" variant={scope === "page" ? "default" : "outline"} onClick={() => setScope("page")}>
+                Página atual ({pageItems.length})
+              </Button>
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs">Colunas</Label>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {ATTEMPT_COLUMNS.map((c) => (
+                <label key={c.key} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={selected.has(c.key)}
+                    onCheckedChange={(v) => {
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (v) next.add(c.key);
+                        else next.delete(c.key);
+                        return next;
+                      });
+                    }}
+                  />
+                  {c.header}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button onClick={doExport} disabled={busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Exportar {rows.length} linha(s)
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

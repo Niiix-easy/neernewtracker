@@ -1,22 +1,17 @@
 /**
  * Endpoint público de webhooks — casca HTTP.
- * A lógica está em `@/lib/webhook-handler`.
+ * Ingestão pública (POST sem action) e inspeção/reprocessamento admin
+ * (GET, POST?action=reprocess) protegidos pelo guard admin server-side.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { processWebhook } from "@/lib/webhook-handler";
+import { denyIfNotAdmin, jsonResponse } from "@/lib/admin-auth.server";
 import {
   getFailed,
   listFailed,
   listLogs,
   removeFailed,
 } from "@/lib/webhook-store";
-
-function json(status: number, data: unknown): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
-}
 
 function clientIp(request: Request): string {
   return (
@@ -27,20 +22,16 @@ function clientIp(request: Request): string {
   );
 }
 
-function isAdmin(request: Request): boolean {
-  const token = request.headers.get("x-admin-token");
-  return !!token && token === (process.env.WEBHOOKS_ADMIN_TOKEN ?? "dev-admin-token");
-}
-
 export const Route = createFileRoute("/api/public/webhooks/$provider")({
   server: {
     handlers: {
       GET: async ({ request, params }) => {
-        if (!isAdmin(request)) return json(401, { error: "unauthorized" });
+        const deny = denyIfNotAdmin(request);
+        if (deny) return deny;
         const provider = params.provider.toLowerCase();
         const providerLogs = listLogs().filter((l) => l.provider === provider);
         const providerFailed = listFailed().filter((f) => f.provider === provider);
-        return json(200, {
+        return jsonResponse(200, {
           provider,
           count: providerLogs.length,
           logs: providerLogs,
@@ -59,12 +50,15 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
         const provider = params.provider.toLowerCase();
 
         if (url.searchParams.get("action") === "reprocess") {
-          if (!isAdmin(request)) return json(401, { error: "unauthorized" });
+          const deny = denyIfNotAdmin(request);
+          if (deny) return deny;
           const id = url.searchParams.get("id");
-          if (!id) return json(400, { error: "missing_id" });
+          if (!id) return jsonResponse(400, { error: "missing_id" });
           const failed = getFailed(id);
-          if (!failed) return json(404, { error: "not_found" });
-          if (failed.provider !== provider) return json(400, { error: "provider_mismatch" });
+          if (!failed) return jsonResponse(404, { error: "not_found" });
+          if (failed.provider !== provider) {
+            return jsonResponse(400, { error: "provider_mismatch" });
+          }
 
           const res = await processWebhook({
             provider,

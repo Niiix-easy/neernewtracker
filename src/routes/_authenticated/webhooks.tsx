@@ -32,6 +32,18 @@ type FailedRef = {
   preview: string;
 };
 
+type ReprocessAttempt = {
+  id: string;
+  provider: string;
+  failedId: string;
+  idempotencyKey: string;
+  status: "success" | "duplicated" | "failed";
+  httpStatus: number;
+  error?: string;
+  durationMs: number;
+  at: string;
+};
+
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -154,6 +166,7 @@ function WebhookProviderCard({
 function WebhooksPage() {
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
+  const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
   const [loading, setLoading] = useState(false);
   const [reprocessing, setReprocessing] = useState<string | null>(null);
 
@@ -162,16 +175,29 @@ function WebhooksPage() {
     try {
       const results = await Promise.all(
         providers.map(async (p) => {
-          const res = await fetch(`/api/public/webhooks/${p.id}`, {
-            headers: { "x-admin-token": ADMIN_TOKEN },
-          });
-          if (!res.ok) return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[] }] as const;
-          const data = await res.json();
-          return [p.id, { logs: data.logs as WebhookLog[], failed: (data.failed ?? []) as FailedRef[] }] as const;
+          const [logsRes, attemptsRes] = await Promise.all([
+            fetch(`/api/public/webhooks/${p.id}`, {
+              headers: { "x-admin-token": ADMIN_TOKEN },
+            }),
+            fetch(`/api/public/webhooks/${p.id}?view=reprocess`, {
+              headers: { "x-admin-token": ADMIN_TOKEN },
+            }),
+          ]);
+          const data = logsRes.ok ? await logsRes.json() : { logs: [], failed: [] };
+          const attemptsData = attemptsRes.ok ? await attemptsRes.json() : { attempts: [] };
+          return [
+            p.id,
+            {
+              logs: (data.logs ?? []) as WebhookLog[],
+              failed: (data.failed ?? []) as FailedRef[],
+              attempts: (attemptsData.attempts ?? []) as ReprocessAttempt[],
+            },
+          ] as const;
         }),
       );
       setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
       setFailed(Object.fromEntries(results.map(([id, d]) => [id, d.failed])));
+      setAttempts(Object.fromEntries(results.map(([id, d]) => [id, d.attempts])));
     } finally {
       setLoading(false);
     }
@@ -206,6 +232,17 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
+  const flatAttempts = providers
+    .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .slice(0, 40);
+
+  const attemptStyle = (s: ReprocessAttempt["status"]) =>
+    s === "success"
+      ? "bg-primary/15 text-primary"
+      : s === "duplicated"
+        ? "bg-yellow-500/15 text-yellow-500"
+        : "bg-destructive/15 text-destructive";
 
   return (
     <div>
@@ -272,6 +309,62 @@ function WebhooksPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card className="mb-6">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>Tentativas de reprocessamento</CardTitle>
+          <Badge variant="outline">{flatAttempts.length}</Badge>
+        </CardHeader>
+        <CardContent>
+          {flatAttempts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {flatAttempts.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/40 p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className={attemptStyle(a.status)}>{a.status}</Badge>
+                      <span className="font-medium capitalize">{a.provider}</span>
+                      <Badge variant="outline">HTTP {a.httpStatus}</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(a.at).toLocaleString("pt-BR")}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{a.durationMs}ms</span>
+                    </div>
+                    {a.error && (
+                      <div className="mt-1 text-xs text-destructive">erro: {a.error}</div>
+                    )}
+                    <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                      idem: {a.idempotencyKey}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reprocessing === a.failedId}
+                    onClick={() => reprocess(a.provider, a.failedId)}
+                    title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
+                  >
+                    {reprocessing === a.failedId ? (
+                      <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="mr-2 h-3 w-3" />
+                    )}
+                    Tentar novamente
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">

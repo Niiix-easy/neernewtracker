@@ -141,10 +141,47 @@ export function checkRate(provider: string, ip: string): RateResult {
   return { allowed: true, remaining: RATE_MAX - arr.length, resetInMs: RATE_WINDOW_MS };
 }
 
+// ---------- Tentativas de reprocessamento admin ----------
+
+export type ReprocessStatus = "success" | "duplicated" | "failed";
+
+export type ReprocessAttempt = {
+  id: string;
+  provider: string;
+  failedId: string;
+  idempotencyKey: string;
+  status: ReprocessStatus;
+  httpStatus: number;
+  error?: string;
+  durationMs: number;
+  at: string;
+};
+
+const MAX_ATTEMPTS = 200;
+const attempts: ReprocessAttempt[] = [];
+
+export function appendReprocessAttempt(
+  entry: Omit<ReprocessAttempt, "id" | "at">,
+): ReprocessAttempt {
+  const rec: ReprocessAttempt = {
+    id: crypto.randomUUID(),
+    at: new Date().toISOString(),
+    ...entry,
+  };
+  attempts.unshift(rec);
+  if (attempts.length > MAX_ATTEMPTS) attempts.length = MAX_ATTEMPTS;
+  return rec;
+}
+
+export function listReprocessAttempts(): ReprocessAttempt[] {
+  return [...attempts];
+}
+
 /** Reseta buckets — usado em testes. */
 export function __resetStoreForTests() {
   logs.length = 0;
   failed.length = 0;
   processedKeys.clear();
   buckets.clear();
+  attempts.length = 0;
 }

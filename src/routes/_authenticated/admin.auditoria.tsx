@@ -459,11 +459,13 @@ function ExportDialog({
   onOpenChange,
   filtered,
   pageItems,
+  redactKeys,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   filtered: AuditEntry[];
   pageItems: AuditEntry[];
+  redactKeys: string[];
 }) {
   const defaultName = `auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
   const [filename, setFilename] = useState(defaultName);
@@ -483,11 +485,13 @@ function ExportDialog({
   }, [open]);
 
   const rows = scope === "filtered" ? filtered : pageItems;
+  // Aplica redação nos valores exportados — nunca despeja segredos no CSV.
   const cols: CsvColumn<AuditEntry>[] = ALL_COLUMNS.filter((c) => selected.has(c.key)).map((c) => ({
     key: c.key,
     header: c.header,
-    value: c.value,
+    value: (e) => redactString(c.value(e), redactKeys),
   }));
+
 
   async function doExport() {
     if (cols.length === 0) {

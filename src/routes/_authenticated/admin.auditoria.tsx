@@ -319,16 +319,28 @@ function AuditPage() {
         quando o Cloud for ativado.
       </p>
 
-      <DetailDialog entry={detail} allEntries={entries} onClose={() => setDetail(null)} />
+      <DetailDialog entry={detail} allEntries={entries} redactKeys={redactKeys} onClose={() => setDetail(null)} />
       <ExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
         filtered={filtered}
         pageItems={pageItems}
+        redactKeys={redactKeys}
+      />
+      <RedactDialog
+        open={redactOpen}
+        onOpenChange={setRedactOpen}
+        keys={redactKeys}
+        onSave={(k) => {
+          saveRedactKeys(k);
+          setRedactKeys(loadRedactKeys());
+          toast.success("Regras de redação atualizadas.");
+        }}
       />
     </div>
   );
 }
+
 
 function DetailDialog({
   entry,

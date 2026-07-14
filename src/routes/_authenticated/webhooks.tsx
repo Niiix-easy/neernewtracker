@@ -250,10 +250,52 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
-  const flatAttempts = providers
-    .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
-    .sort((a, b) => (a.at < b.at ? 1 : -1))
-    .slice(0, 40);
+  const allAttempts = useMemo(
+    () =>
+      providers
+        .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
+        .sort((a, b) => (a.at < b.at ? 1 : -1)),
+    [attempts],
+  );
+
+  // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
+  const [aProvider, setAProvider] = useState<string>("all");
+  const [aStatus, setAStatus] = useState<string>("all");
+  const [aFrom, setAFrom] = useState("");
+  const [aTo, setATo] = useState("");
+  const [aPage, setAPage] = useState(1);
+  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const A_PAGE_SIZE = 10;
+
+  const filteredAttempts = useMemo(() => {
+    const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
+    const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
+    return allAttempts.filter((a) => {
+      if (aProvider !== "all" && a.provider !== aProvider) return false;
+      if (aStatus !== "all" && a.status !== aStatus) return false;
+      const ts = new Date(a.at).getTime();
+      if (fromMs !== null && ts < fromMs) return false;
+      if (toMs !== null && ts > toMs) return false;
+      return true;
+    });
+  }, [allAttempts, aProvider, aStatus, aFrom, aTo]);
+
+  const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
+  const aCurrentPage = Math.min(aPage, aTotalPages);
+  const attemptsPageItems = useMemo(
+    () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
+    [filteredAttempts, aCurrentPage],
+  );
+  useEffect(() => setAPage(1), [aProvider, aStatus, aFrom, aTo]);
+
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aFrom || aTo;
+
+  function clearAttemptFilters() {
+    setAProvider("all");
+    setAStatus("all");
+    setAFrom("");
+    setATo("");
+  }
 
   const attemptStyle = (s: ReprocessAttempt["status"]) =>
     s === "success"
@@ -261,6 +303,7 @@ function WebhooksPage() {
       : s === "duplicated"
         ? "bg-yellow-500/15 text-yellow-500"
         : "bg-destructive/15 text-destructive";
+
 
   return (
     <div>

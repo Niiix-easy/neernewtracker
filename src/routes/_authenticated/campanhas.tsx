@@ -12,7 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { mockCampaigns } from "@/lib/mock-data";
-import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { Download, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/campanhas")({
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_authenticated/campanhas")({
 });
 
 function CampanhasPage() {
-  function exportCsv() {
+  async function exportCsv() {
     const cols: CsvColumn<(typeof mockCampaigns)[number]>[] = [
       { key: "name", header: "Campanha", value: (c) => c.name },
       { key: "platform", header: "Plataforma", value: (c) => c.platform },
@@ -38,9 +38,10 @@ function CampanhasPage() {
         value: (c) => (c.spend > 0 ? (c.revenue / c.spend).toFixed(2) : ""),
       },
     ];
-    downloadCsv(
+    const stream = toCsvStream(mockCampaigns, cols, { chunkSize: 200 });
+    await downloadCsvStream(
       `campanhas_${new Date().toISOString().slice(0, 10)}.csv`,
-      toCsv(mockCampaigns, cols),
+      stream,
     );
   }
 

@@ -168,7 +168,11 @@ function AuditPage() {
             >
               <Download className="mr-2 h-4 w-4" /> Exportar CSV
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setRedactOpen(true)}>
+              <ShieldAlert className="mr-2 h-4 w-4" /> Redação
+            </Button>
             <Button size="sm" variant="destructive" onClick={handleClear} disabled={entries.length === 0}>
+
               <Trash2 className="mr-2 h-4 w-4" /> Limpar
             </Button>
           </>

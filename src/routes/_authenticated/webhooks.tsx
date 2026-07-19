@@ -665,6 +665,79 @@ function WebhooksPage() {
         filtered={filteredAttempts}
         pageItems={attemptsPageItems}
       />
+
+      <AttemptDetailsDialog
+        attempt={detailAttempt}
+        onOpenChange={(o) => !o && setDetailAttempt(null)}
+      />
+    </div>
+  );
+}
+
+function AttemptDetailsDialog({
+  attempt,
+  onOpenChange,
+}: {
+  attempt: (ReprocessAttempt & { provider: string }) | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const open = attempt !== null;
+  async function copyCorr() {
+    if (!attempt) return;
+    try {
+      await navigator.clipboard.writeText(attempt.correlationId);
+      toast.success("Correlation ID copiado");
+    } catch {
+      toast.error("Falha ao copiar");
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Detalhes da tentativa</DialogTitle>
+          <DialogDescription>
+            Metadados server-side desta execução de reprocessamento.
+          </DialogDescription>
+        </DialogHeader>
+        {attempt && (
+          <div className="space-y-2 text-sm">
+            <DetailRow label="Correlation ID">
+              <span className="font-mono text-xs">{attempt.correlationId}</span>
+              <Button size="sm" variant="ghost" onClick={copyCorr}>
+                <Copy className="h-3 w-3" />
+              </Button>
+            </DetailRow>
+            <DetailRow label="Attempt ID"><span className="font-mono text-xs">{attempt.id}</span></DetailRow>
+            <DetailRow label="Provider">{attempt.provider}</DetailRow>
+            <DetailRow label="Status">
+              <Badge>{attempt.status}</Badge>
+              <Badge variant="outline">HTTP {attempt.httpStatus}</Badge>
+            </DetailRow>
+            <DetailRow label="Quando">{new Date(attempt.at).toLocaleString("pt-BR")}</DetailRow>
+            <DetailRow label="Duração">{attempt.durationMs} ms</DetailRow>
+            <DetailRow label="Idempotency"><span className="font-mono text-xs">{attempt.idempotencyKey}</span></DetailRow>
+            <DetailRow label="Failed ID"><span className="font-mono text-xs">{attempt.failedId}</span></DetailRow>
+            {attempt.error && <DetailRow label="Erro"><span className="text-destructive">{attempt.error}</span></DetailRow>}
+            <DetailRow label="Ator">
+              {attempt.actorEmail ?? attempt.actorSubject ?? "—"}
+              {attempt.actorVia && <span className="opacity-70">({attempt.actorVia})</span>}
+            </DetailRow>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-border/40 py-1 last:border-0">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap items-center gap-2 text-right">{children}</div>
     </div>
   );
 }

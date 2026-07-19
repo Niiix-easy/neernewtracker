@@ -542,21 +542,48 @@ function WebhooksPage() {
         </CardContent>
       </Card>
 
+      {retention && (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="text-base">Política de retenção</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm sm:grid-cols-4">
+            <RetentionCell label="Janela" value={`${Math.round(retention.retentionMs / 86_400_000)} dias`} />
+            <RetentionCell
+              label="Última execução"
+              value={retention.lastRunAt ? new Date(retention.lastRunAt).toLocaleString("pt-BR") : "—"}
+              sub={`removeu ${retention.lastRemoved}`}
+            />
+            <RetentionCell
+              label="Próxima execução"
+              value={retention.nextScheduledAt ? new Date(retention.nextScheduledAt).toLocaleString("pt-BR") : "—"}
+              sub="job horário"
+            />
+            <RetentionCell
+              label="Totais"
+              value={`${retention.attemptsTotal} tentativas`}
+              sub={`${retention.totalRuns} runs · ${retention.totalRemoved} removidos`}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle>Tentativas de reprocessamento</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
-              Retenção {Math.round(30)} dias · limpeza automática horária.
+              Filtros/ordenação/paginação aplicados no servidor. Retenção de {retention ? Math.round(retention.retentionMs / 86_400_000) : 30} dias.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
+            <Badge variant="outline">{filteredTotal} tentativa(s)</Badge>
+            {attemptsLoading && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
             <Button
               size="sm"
               variant="outline"
               onClick={() => setExportAttemptsOpen(true)}
-              disabled={filteredAttempts.length === 0}
+              disabled={filteredTotal === 0}
             >
               <Download className="mr-2 h-3 w-3" /> Exportar
             </Button>
@@ -574,7 +601,7 @@ function WebhooksPage() {
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>
-              <Select value={aProvider} onValueChange={setAProvider}>
+              <Select value={aProvider} onValueChange={(v) => setSearch({ provider: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
@@ -586,7 +613,7 @@ function WebhooksPage() {
             </div>
             <div>
               <Label className="text-xs">Status</Label>
-              <Select value={aStatus} onValueChange={setAStatus}>
+              <Select value={aStatus} onValueChange={(v) => setSearch({ status: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
@@ -601,16 +628,16 @@ function WebhooksPage() {
               <Input
                 placeholder="ex.: admin@…"
                 value={aActor}
-                onChange={(e) => setAActor(e.target.value)}
+                onChange={(e) => setSearch({ actor: e.target.value, page: 1 })}
               />
             </div>
             <div>
               <Label className="text-xs">De</Label>
-              <Input type="date" value={aFrom} onChange={(e) => setAFrom(e.target.value)} />
+              <Input type="date" value={aFrom} onChange={(e) => setSearch({ from: e.target.value, page: 1 })} />
             </div>
             <div>
               <Label className="text-xs">Até</Label>
-              <Input type="date" value={aTo} onChange={(e) => setATo(e.target.value)} />
+              <Input type="date" value={aTo} onChange={(e) => setSearch({ to: e.target.value, page: 1 })} />
             </div>
             {hasAttemptFilters && (
               <div className="flex items-end">
@@ -621,13 +648,33 @@ function WebhooksPage() {
             )}
           </div>
 
-          {allAttempts.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/40 pt-2 text-xs">
+            <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+            <span className="text-muted-foreground">Ordenar por</span>
+            <Select value={aSortBy} onValueChange={(v) => setSearch({ sortBy: v, page: 1 })}>
+              <SelectTrigger className="h-8 w-[160px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="at">Data</SelectItem>
+                <SelectItem value="provider">Provider</SelectItem>
+                <SelectItem value="actor">Ator</SelectItem>
+                <SelectItem value="status">Resultado</SelectItem>
+                <SelectItem value="correlationId">Correlation ID</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={aSortDir} onValueChange={(v) => setSearch({ sortDir: v, page: 1 })}>
+              <SelectTrigger className="h-8 w-[120px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">Desc</SelectItem>
+                <SelectItem value="asc">Asc</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {filteredTotal === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
-            </p>
-          ) : attemptsPageItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nenhuma tentativa corresponde aos filtros.
+              {hasAttemptFilters
+                ? "Nenhuma tentativa corresponde aos filtros."
+                : "Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico."}
             </p>
           ) : (
             <div className="space-y-2">
@@ -654,7 +701,20 @@ function WebhooksPage() {
                     </div>
                     <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-muted-foreground">
                       <span>corr:</span>
-                      <span className="font-medium text-foreground/80">{a.correlationId}</span>
+                      <button
+                        className="font-medium text-foreground/80 hover:underline"
+                        onClick={() => setSearch({ corr: a.correlationId })}
+                        title="Abrir detalhes por correlation ID"
+                      >
+                        {a.correlationId}
+                      </button>
+                      <button
+                        className="ml-1 text-muted-foreground hover:text-foreground"
+                        onClick={() => copyDeepLink(a.correlationId)}
+                        title="Copiar deep link"
+                      >
+                        <Link2 className="h-3 w-3" />
+                      </button>
                     </div>
                     {(a.actorEmail || a.actorSubject) && (
                       <div className="mt-1 text-[11px] text-muted-foreground">
@@ -680,7 +740,7 @@ function WebhooksPage() {
                       )}
                       Tentar novamente
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDetailAttempt(a)}>
+                    <Button size="sm" variant="ghost" onClick={() => setSearch({ corr: a.correlationId })}>
                       Detalhes
                     </Button>
                   </div>
@@ -689,16 +749,16 @@ function WebhooksPage() {
             </div>
           )}
 
-          {filteredAttempts.length > A_PAGE_SIZE && (
+          {aTotalPages > 1 && (
             <div className="flex items-center justify-between pt-1 text-xs">
               <span className="text-muted-foreground">
-                Página {aCurrentPage} de {aTotalPages} · {filteredAttempts.length} tentativa(s)
+                Página {aPage} de {aTotalPages} · {filteredTotal} tentativa(s)
               </span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={aCurrentPage === 1} onClick={() => setAPage((p) => Math.max(1, p - 1))}>
+                <Button size="sm" variant="outline" disabled={aPage === 1} onClick={() => setSearch({ page: Math.max(1, aPage - 1) })}>
                   Anterior
                 </Button>
-                <Button size="sm" variant="outline" disabled={aCurrentPage === aTotalPages} onClick={() => setAPage((p) => Math.min(aTotalPages, p + 1))}>
+                <Button size="sm" variant="outline" disabled={aPage === aTotalPages} onClick={() => setSearch({ page: Math.min(aTotalPages, aPage + 1) })}>
                   Próxima
                 </Button>
               </div>
@@ -706,6 +766,7 @@ function WebhooksPage() {
           )}
         </CardContent>
       </Card>
+
 
 
 

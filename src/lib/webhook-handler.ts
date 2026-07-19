@@ -13,6 +13,20 @@ import {
   markProcessedCloud,
 } from "@/lib/webhook-persistence.server";
 
+// Debounce da avaliação de regras: no máx 1 execução a cada 30s por worker.
+let lastEval = 0;
+function triggerNotify(): void {
+  const now = Date.now();
+  if (now - lastEval < 30_000) return;
+  lastEval = now;
+  void (async () => {
+    try {
+      const { evaluateAndNotify } = await import("@/lib/webhook-notifications.server");
+      await evaluateAndNotify();
+    } catch { /* best-effort */ }
+  })();
+}
+
 export const KNOWN_PROVIDERS = new Set([
   "hotmart",
   "kiwify",

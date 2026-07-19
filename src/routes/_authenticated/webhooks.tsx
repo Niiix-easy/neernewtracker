@@ -245,6 +245,15 @@ function WebhooksPage() {
   const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
   const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [alertSettings, setAlertSettingsState] = useState<{
+    providerFailureThreshold: number;
+    correlationFailureThreshold: number;
+    windowMs: number;
+  }>({
+    providerFailureThreshold: DEFAULT_FAILURE_ALERT_THRESHOLD,
+    correlationFailureThreshold: DEFAULT_CORRELATION_ALERT_THRESHOLD,
+    windowMs: DEFAULT_FAILURE_ALERT_WINDOW_MS,
+  });
   const A_PAGE_SIZE = 10;
 
   const setSearch = useCallback(

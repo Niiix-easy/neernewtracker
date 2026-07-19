@@ -408,6 +408,7 @@ function WebhooksPage() {
   const aProvider = search.provider;
   const aStatus = search.status;
   const aActor = search.actor;
+  const aQuery = search.q;
   const aFrom = search.from;
   const aTo = search.to;
   const aSortBy = search.sortBy;
@@ -417,7 +418,7 @@ function WebhooksPage() {
   const filteredTotal = pageResult.total;
   const aTotalPages = pageResult.totalPages;
 
-  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aQuery || aFrom || aTo;
 
   // Alertas: providers com muitas falhas de reprocessamento na janela recente.
   const providerAlerts = (() => {
@@ -428,8 +429,21 @@ function WebhooksPage() {
       .map(([provider, count]) => ({ provider, count }));
   })();
 
+  // Alertas: correlationIds com falhas repetidas na janela — sinal de retry loop.
+  const correlationAlerts = (() => {
+    const counts = new Map<string, { provider: string; count: number }>();
+    for (const a of alertAttempts) {
+      const cur = counts.get(a.correlationId);
+      if (cur) cur.count += 1;
+      else counts.set(a.correlationId, { provider: a.provider, count: 1 });
+    }
+    return [...counts.entries()]
+      .filter(([, v]) => v.count >= CORRELATION_ALERT_THRESHOLD)
+      .map(([correlationId, v]) => ({ correlationId, provider: v.provider, count: v.count }));
+  })();
+
   function clearAttemptFilters() {
-    setSearch({ provider: "all", status: "all", actor: "", from: "", to: "", page: 1 });
+    setSearch({ provider: "all", status: "all", actor: "", q: "", from: "", to: "", page: 1 });
   }
 
   async function runCleanup() {

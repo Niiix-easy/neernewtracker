@@ -74,7 +74,7 @@ export const Route = createFileRoute("/_authenticated/admin/deep-links")({
 });
 
 function DeepLinksPage() {
-  const { allowed, checking } = useRequireRole("admin");
+  const { allowed, loading: checking } = useRequireRole("admin");
   const [data, setData] = useState<ViewsResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);

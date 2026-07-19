@@ -504,6 +504,31 @@ function WebhooksPage() {
         </div>
       )}
 
+      {correlationAlerts.length > 0 && (
+        <div className="mb-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-yellow-600 dark:text-yellow-500">
+            <AlertTriangle className="h-4 w-4" />
+            Correlations com falhas repetidas nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+          </div>
+          <ul className="mt-2 space-y-1 text-xs">
+            {correlationAlerts.map((a) => (
+              <li key={a.correlationId} className="flex items-center gap-2">
+                <Badge variant="outline" className="capitalize">{a.provider}</Badge>
+                <button
+                  className="font-mono text-primary hover:underline"
+                  onClick={() => setSearch({ corr: a.correlationId })}
+                >
+                  {a.correlationId}
+                </button>
+                <span className="text-muted-foreground">
+                  · {a.count} falhas (limite {CORRELATION_ALERT_THRESHOLD})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         {providers.map((p) => (
           <WebhookProviderCard key={p.id} provider={p} onSent={fetchLogs} />

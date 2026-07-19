@@ -358,6 +358,9 @@ function AttemptViewsPanel() {
   const [provider, setProvider] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [q, setQ] = useState("");
+  const [sortBy, setSortBy] = useState<"at" | "provider" | "correlationId">("at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
@@ -365,6 +368,9 @@ function AttemptViewsPanel() {
     provider: provider !== "all" ? provider : undefined,
     from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
+    q: q.trim() || undefined,
+    sortBy,
+    sortDir,
   });
 
   async function load() {

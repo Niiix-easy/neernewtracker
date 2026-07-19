@@ -643,6 +643,14 @@ function WebhooksPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div>
+            <Label className="text-xs">Busca (correlationId, provider, idempotency, failed id)</Label>
+            <Input
+              placeholder="rp_stripe_…  ou  stripe  ou  key-abc"
+              value={aQuery}
+              onChange={(e) => setSearch({ q: e.target.value, page: 1 })}
+            />
+          </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>

@@ -912,7 +912,8 @@ function CorrelationAlertsPanel() {
                 className="pl-7"
                 placeholder="rp_stripe_… ou stripe"
                 value={q}
-                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+                onChange={(e) => setSearch({ alertsQ: e.target.value, alertsPage: 1 })}
+
               />
             </div>
           </div>

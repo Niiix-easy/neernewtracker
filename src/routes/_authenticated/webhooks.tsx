@@ -928,6 +928,17 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+function RetentionCell({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-md border border-border/60 bg-card/40 p-3">
+      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm font-medium">{value}</div>
+      {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
+    </div>
+  );
+}
+
+
 type AttemptRow = ReprocessAttempt & { provider: string };
 
 type AttemptColKey =

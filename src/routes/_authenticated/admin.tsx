@@ -932,7 +932,8 @@ function CorrelationAlertsPanel() {
           </div>
           <div>
             <Label className="text-xs">Direção</Label>
-            <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
+            <Select value={sortDir} onValueChange={(v) => setSearch({ alertsSortDir: v, alertsPage: 1 })}>
+
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="desc">Desc</SelectItem>

@@ -629,14 +629,34 @@ function AlertSettingsPanel() {
   }
   useEffect(() => { void load(); }, []);
 
+  // Limites derivados do schema server-side (webhook-admin.functions.ts):
+  // thresholds 1..1000; windowMs 60_000..86_400_000 → 1..1440 min.
+  const errProvider =
+    !Number.isInteger(providerFailureThreshold) || providerFailureThreshold < 1 || providerFailureThreshold > 1000
+      ? "Use um número inteiro entre 1 e 1000."
+      : "";
+  const errCorrelation =
+    !Number.isInteger(correlationFailureThreshold) || correlationFailureThreshold < 1 || correlationFailureThreshold > 1000
+      ? "Use um número inteiro entre 1 e 1000."
+      : "";
+  const errWindow =
+    !Number.isInteger(windowMinutes) || windowMinutes < 1 || windowMinutes > 1440
+      ? "Use um número inteiro entre 1 e 1440 minutos."
+      : "";
+  const invalid = !!(errProvider || errCorrelation || errWindow);
+
   async function save() {
+    if (invalid) {
+      toast.error("Corrija os campos destacados antes de salvar.");
+      return;
+    }
     setSaving(true);
     try {
       const s = await setAlertSettingsFn({
         data: {
           providerFailureThreshold,
           correlationFailureThreshold,
-          windowMs: Math.max(60_000, windowMinutes * 60_000),
+          windowMs: windowMinutes * 60_000,
         },
       });
       setProviderFailureThreshold(s.providerFailureThreshold);
@@ -658,6 +678,7 @@ function AlertSettingsPanel() {
         </CardTitle>
         <p className="text-xs text-muted-foreground">
           Define quantas falhas dentro da janela disparam alerta em /webhooks e nesta tela.
+          Limites: thresholds 1–1000, janela 1–1440 min.
         </p>
       </CardHeader>
       <CardContent>
@@ -668,29 +689,35 @@ function AlertSettingsPanel() {
             <div>
               <Label className="text-xs">Falhas por provider</Label>
               <Input
-                type="number" min={1} max={100}
+                type="number" min={1} max={1000} step={1}
+                aria-invalid={!!errProvider}
                 value={providerFailureThreshold}
-                onChange={(e) => setProviderFailureThreshold(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) => setProviderFailureThreshold(parseInt(e.target.value, 10))}
               />
+              {errProvider && <p className="mt-1 text-[11px] text-destructive">{errProvider}</p>}
             </div>
             <div>
               <Label className="text-xs">Falhas por correlationId</Label>
               <Input
-                type="number" min={1} max={100}
+                type="number" min={1} max={1000} step={1}
+                aria-invalid={!!errCorrelation}
                 value={correlationFailureThreshold}
-                onChange={(e) => setCorrelationFailureThreshold(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) => setCorrelationFailureThreshold(parseInt(e.target.value, 10))}
               />
+              {errCorrelation && <p className="mt-1 text-[11px] text-destructive">{errCorrelation}</p>}
             </div>
             <div>
               <Label className="text-xs">Janela (min)</Label>
               <Input
-                type="number" min={1} max={1440}
+                type="number" min={1} max={1440} step={1}
+                aria-invalid={!!errWindow}
                 value={windowMinutes}
-                onChange={(e) => setWindowMinutes(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) => setWindowMinutes(parseInt(e.target.value, 10))}
               />
+              {errWindow && <p className="mt-1 text-[11px] text-destructive">{errWindow}</p>}
             </div>
             <div className="flex items-end">
-              <Button size="sm" onClick={save} disabled={saving}>
+              <Button size="sm" onClick={save} disabled={saving || invalid} title={invalid ? "Corrija os erros primeiro" : ""}>
                 {saving ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Save className="mr-2 h-3 w-3" />}
                 Salvar
               </Button>
@@ -701,6 +728,7 @@ function AlertSettingsPanel() {
     </Card>
   );
 }
+
 
 // ---------- CorrelationAlertsPanel ----------
 

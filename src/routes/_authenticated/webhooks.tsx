@@ -1,5 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,22 +25,38 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy } from "lucide-react";
+import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy, ArrowUpDown, Link2 } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
   cleanupReprocessHistory,
+  getRetentionStatus,
   getWebhookAdminView,
+  listReprocessAttemptsPaged,
+  openAttemptByCorrelationId,
   reprocessFailedWebhook,
 } from "@/lib/webhook-admin.functions";
 
+const attemptsSearchSchema = z.object({
+  corr: fallback(z.string(), "").default(""),
+  provider: fallback(z.string(), "all").default("all"),
+  status: fallback(z.string(), "all").default("all"),
+  actor: fallback(z.string(), "").default(""),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  sortBy: fallback(z.string(), "at").default("at"),
+  sortDir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+});
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
   head: () => ({ meta: [{ title: "Webhooks — NeerTracker" }] }),
+  validateSearch: zodValidator(attemptsSearchSchema),
   component: WebhooksPage,
 });
+
 
 const providers = [
   { id: "hotmart", label: "Hotmart" },
@@ -197,11 +215,40 @@ function WebhookProviderCard({
 function WebhooksPage() {
   const { allowed, loading: roleLoading } = useRequireRole("admin");
   const { user } = useAuth();
+  const navigate = useNavigate({ from: "/webhooks" });
+  const search = Route.useSearch();
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
-  const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
+  const [pageResult, setPageResult] = useState<{
+    items: (ReprocessAttempt & { provider: string })[];
+    total: number;
+    totalPages: number;
+    page: number;
+  }>({ items: [], total: 0, totalPages: 1, page: 1 });
+  const [alertAttempts, setAlertAttempts] = useState<(ReprocessAttempt & { provider: string })[]>([]);
+  const [retention, setRetention] = useState<{
+    retentionMs: number;
+    lastRunAt: string | null;
+    lastRemoved: number;
+    totalRuns: number;
+    totalRemoved: number;
+    nextScheduledAt: string | null;
+    attemptsTotal: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [attemptsLoading, setAttemptsLoading] = useState(false);
   const [reprocessing, setReprocessing] = useState<string | null>(null);
+  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const A_PAGE_SIZE = 10;
+
+  const setSearch = useCallback(
+    (patch: Partial<typeof search>) => {
+      navigate({ search: (prev: typeof search) => ({ ...prev, ...patch }), replace: true });
+    },
+    [navigate],
+  );
 
   async function fetchLogs() {
     if (!allowed) return;
@@ -216,24 +263,74 @@ function WebhooksPage() {
               {
                 logs: (data.logs ?? []) as WebhookLog[],
                 failed: (data.failed ?? []) as FailedRef[],
-                attempts: (data.attempts ?? []) as ReprocessAttempt[],
               },
-            ] as [string, { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] }];
+            ] as [string, { logs: WebhookLog[]; failed: FailedRef[] }];
           } catch {
-            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[], attempts: [] as ReprocessAttempt[] }] as [
+            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[] }] as [
               string,
-              { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] },
+              { logs: WebhookLog[]; failed: FailedRef[] },
             ];
           }
         }),
       );
       setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
       setFailed(Object.fromEntries(results.map(([id, d]) => [id, d.failed])));
-      setAttempts(Object.fromEntries(results.map(([id, d]) => [id, d.attempts])));
     } finally {
       setLoading(false);
     }
   }
+
+  const fetchAttempts = useCallback(async () => {
+    if (!allowed) return;
+    setAttemptsLoading(true);
+    try {
+      const cutoff = new Date(Date.now() - FAILURE_ALERT_WINDOW_MS).toISOString();
+      const [pageRes, alertRes, retState] = await Promise.all([
+        listReprocessAttemptsPaged({
+          data: {
+            provider: search.provider !== "all" ? search.provider : undefined,
+            status:
+              search.status === "success" || search.status === "duplicated" || search.status === "failed"
+                ? search.status
+                : undefined,
+            actor: search.actor || undefined,
+            from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+            to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+            sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+              ? (search.sortBy as "at")
+              : "at",
+            sortDir: search.sortDir === "asc" ? "asc" : "desc",
+            page: search.page,
+            pageSize: A_PAGE_SIZE,
+          },
+        }),
+        listReprocessAttemptsPaged({
+          data: { status: "failed", from: cutoff, pageSize: 200, page: 1 },
+        }),
+        getRetentionStatus(),
+      ]);
+      setPageResult({
+        items: pageRes.items as (ReprocessAttempt & { provider: string })[],
+        total: pageRes.total,
+        totalPages: pageRes.totalPages,
+        page: pageRes.page,
+      });
+      setAlertAttempts(alertRes.items as (ReprocessAttempt & { provider: string })[]);
+      setRetention(retState);
+    } finally {
+      setAttemptsLoading(false);
+    }
+  }, [
+    allowed,
+    search.provider,
+    search.status,
+    search.actor,
+    search.from,
+    search.to,
+    search.sortBy,
+    search.sortDir,
+    search.page,
+  ]);
 
   async function reprocess(providerId: string, id: string) {
     setReprocessing(id);
@@ -250,7 +347,7 @@ function WebhooksPage() {
       } else {
         toast.error(`Falha ao reprocessar: ${result.error ?? result.httpStatus}`);
       }
-      await fetchLogs();
+      await Promise.all([fetchLogs(), fetchAttempts()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao reprocessar");
     } finally {
@@ -263,6 +360,36 @@ function WebhooksPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
+  useEffect(() => {
+    if (allowed) fetchAttempts();
+  }, [allowed, fetchAttempts]);
+
+  // Deep link: ?corr=rp_... abre modal e registra visualização no audit server-side.
+  const deepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!allowed || !search.corr || deepLinkRef.current === search.corr) return;
+    deepLinkRef.current = search.corr;
+    (async () => {
+      try {
+        const res = await openAttemptByCorrelationId({
+          data: {
+            correlationId: search.corr,
+            source: "deep_link",
+            actor: user ? { subject: user.id, email: user.email } : undefined,
+          },
+        });
+        if (res.ok) {
+          setDetailAttempt(res.attempt as ReprocessAttempt & { provider: string });
+        } else {
+          toast.error("Correlation ID não encontrado.");
+          setSearch({ corr: "" });
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Falha ao abrir tentativa");
+      }
+    })();
+  }, [allowed, search.corr, user, setSearch]);
+
   if (roleLoading || !allowed) return null;
 
   const flatLogs = providers
@@ -271,74 +398,32 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
-  const allAttempts = useMemo(
-    () =>
-      providers
-        .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
-        .sort((a, b) => (a.at < b.at ? 1 : -1)),
-    [attempts],
-  );
 
-  // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
-  const [aProvider, setAProvider] = useState<string>("all");
-  const [aStatus, setAStatus] = useState<string>("all");
-  const [aActor, setAActor] = useState<string>("");
-  const [aFrom, setAFrom] = useState("");
-  const [aTo, setATo] = useState("");
-  const [aPage, setAPage] = useState(1);
-  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
-  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
-  const [cleaning, setCleaning] = useState(false);
-  const A_PAGE_SIZE = 10;
-
-  const filteredAttempts = useMemo(() => {
-    const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
-    const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
-    const actorQ = aActor.trim().toLowerCase();
-    return allAttempts.filter((a) => {
-      if (aProvider !== "all" && a.provider !== aProvider) return false;
-      if (aStatus !== "all" && a.status !== aStatus) return false;
-      if (actorQ) {
-        const hay = `${a.actorEmail ?? ""} ${a.actorSubject ?? ""}`.toLowerCase();
-        if (!hay.includes(actorQ)) return false;
-      }
-      const ts = new Date(a.at).getTime();
-      if (fromMs !== null && ts < fromMs) return false;
-      if (toMs !== null && ts > toMs) return false;
-      return true;
-    });
-  }, [allAttempts, aProvider, aStatus, aActor, aFrom, aTo]);
-
-  const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
-  const aCurrentPage = Math.min(aPage, aTotalPages);
-  const attemptsPageItems = useMemo(
-    () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
-    [filteredAttempts, aCurrentPage],
-  );
-  useEffect(() => setAPage(1), [aProvider, aStatus, aActor, aFrom, aTo]);
+  const aProvider = search.provider;
+  const aStatus = search.status;
+  const aActor = search.actor;
+  const aFrom = search.from;
+  const aTo = search.to;
+  const aSortBy = search.sortBy;
+  const aSortDir = search.sortDir;
+  const aPage = pageResult.page;
+  const attemptsPageItems = pageResult.items;
+  const filteredTotal = pageResult.total;
+  const aTotalPages = pageResult.totalPages;
 
   const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
 
   // Alertas: providers com muitas falhas de reprocessamento na janela recente.
-  const providerAlerts = useMemo(() => {
-    const cutoff = Date.now() - FAILURE_ALERT_WINDOW_MS;
+  const providerAlerts = (() => {
     const counts = new Map<string, number>();
-    for (const a of allAttempts) {
-      if (a.status !== "failed") continue;
-      if (new Date(a.at).getTime() < cutoff) continue;
-      counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
-    }
+    for (const a of alertAttempts) counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
     return [...counts.entries()]
       .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
       .map(([provider, count]) => ({ provider, count }));
-  }, [allAttempts]);
+  })();
 
   function clearAttemptFilters() {
-    setAProvider("all");
-    setAStatus("all");
-    setAActor("");
-    setAFrom("");
-    setATo("");
+    setSearch({ provider: "all", status: "all", actor: "", from: "", to: "", page: 1 });
   }
 
   async function runCleanup() {
@@ -346,11 +431,21 @@ function WebhooksPage() {
     try {
       const { removed } = await cleanupReprocessHistory();
       toast.success(`Retenção aplicada: ${removed} registro(s) removido(s).`);
-      await fetchLogs();
+      await fetchAttempts();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na limpeza");
     } finally {
       setCleaning(false);
+    }
+  }
+
+  async function copyDeepLink(correlationId: string) {
+    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Deep link copiado.");
+    } catch {
+      toast.error("Falha ao copiar deep link.");
     }
   }
 
@@ -360,6 +455,8 @@ function WebhooksPage() {
       : s === "duplicated"
         ? "bg-yellow-500/15 text-yellow-500"
         : "bg-destructive/15 text-destructive";
+
+
 
 
   return (
@@ -445,21 +542,48 @@ function WebhooksPage() {
         </CardContent>
       </Card>
 
+      {retention && (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="text-base">Política de retenção</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm sm:grid-cols-4">
+            <RetentionCell label="Janela" value={`${Math.round(retention.retentionMs / 86_400_000)} dias`} />
+            <RetentionCell
+              label="Última execução"
+              value={retention.lastRunAt ? new Date(retention.lastRunAt).toLocaleString("pt-BR") : "—"}
+              sub={`removeu ${retention.lastRemoved}`}
+            />
+            <RetentionCell
+              label="Próxima execução"
+              value={retention.nextScheduledAt ? new Date(retention.nextScheduledAt).toLocaleString("pt-BR") : "—"}
+              sub="job horário"
+            />
+            <RetentionCell
+              label="Totais"
+              value={`${retention.attemptsTotal} tentativas`}
+              sub={`${retention.totalRuns} runs · ${retention.totalRemoved} removidos`}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle>Tentativas de reprocessamento</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
-              Retenção {Math.round(30)} dias · limpeza automática horária.
+              Filtros/ordenação/paginação aplicados no servidor. Retenção de {retention ? Math.round(retention.retentionMs / 86_400_000) : 30} dias.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
+            <Badge variant="outline">{filteredTotal} tentativa(s)</Badge>
+            {attemptsLoading && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
             <Button
               size="sm"
               variant="outline"
               onClick={() => setExportAttemptsOpen(true)}
-              disabled={filteredAttempts.length === 0}
+              disabled={filteredTotal === 0}
             >
               <Download className="mr-2 h-3 w-3" /> Exportar
             </Button>
@@ -477,7 +601,7 @@ function WebhooksPage() {
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>
-              <Select value={aProvider} onValueChange={setAProvider}>
+              <Select value={aProvider} onValueChange={(v) => setSearch({ provider: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
@@ -489,7 +613,7 @@ function WebhooksPage() {
             </div>
             <div>
               <Label className="text-xs">Status</Label>
-              <Select value={aStatus} onValueChange={setAStatus}>
+              <Select value={aStatus} onValueChange={(v) => setSearch({ status: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
@@ -504,16 +628,16 @@ function WebhooksPage() {
               <Input
                 placeholder="ex.: admin@…"
                 value={aActor}
-                onChange={(e) => setAActor(e.target.value)}
+                onChange={(e) => setSearch({ actor: e.target.value, page: 1 })}
               />
             </div>
             <div>
               <Label className="text-xs">De</Label>
-              <Input type="date" value={aFrom} onChange={(e) => setAFrom(e.target.value)} />
+              <Input type="date" value={aFrom} onChange={(e) => setSearch({ from: e.target.value, page: 1 })} />
             </div>
             <div>
               <Label className="text-xs">Até</Label>
-              <Input type="date" value={aTo} onChange={(e) => setATo(e.target.value)} />
+              <Input type="date" value={aTo} onChange={(e) => setSearch({ to: e.target.value, page: 1 })} />
             </div>
             {hasAttemptFilters && (
               <div className="flex items-end">
@@ -524,13 +648,33 @@ function WebhooksPage() {
             )}
           </div>
 
-          {allAttempts.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/40 pt-2 text-xs">
+            <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+            <span className="text-muted-foreground">Ordenar por</span>
+            <Select value={aSortBy} onValueChange={(v) => setSearch({ sortBy: v, page: 1 })}>
+              <SelectTrigger className="h-8 w-[160px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="at">Data</SelectItem>
+                <SelectItem value="provider">Provider</SelectItem>
+                <SelectItem value="actor">Ator</SelectItem>
+                <SelectItem value="status">Resultado</SelectItem>
+                <SelectItem value="correlationId">Correlation ID</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={aSortDir} onValueChange={(v) => setSearch({ sortDir: v, page: 1 })}>
+              <SelectTrigger className="h-8 w-[120px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">Desc</SelectItem>
+                <SelectItem value="asc">Asc</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {filteredTotal === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico.
-            </p>
-          ) : attemptsPageItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nenhuma tentativa corresponde aos filtros.
+              {hasAttemptFilters
+                ? "Nenhuma tentativa corresponde aos filtros."
+                : "Nenhuma tentativa registrada. Reprocesse uma falha para começar o histórico."}
             </p>
           ) : (
             <div className="space-y-2">
@@ -557,7 +701,20 @@ function WebhooksPage() {
                     </div>
                     <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-muted-foreground">
                       <span>corr:</span>
-                      <span className="font-medium text-foreground/80">{a.correlationId}</span>
+                      <button
+                        className="font-medium text-foreground/80 hover:underline"
+                        onClick={() => setSearch({ corr: a.correlationId })}
+                        title="Abrir detalhes por correlation ID"
+                      >
+                        {a.correlationId}
+                      </button>
+                      <button
+                        className="ml-1 text-muted-foreground hover:text-foreground"
+                        onClick={() => copyDeepLink(a.correlationId)}
+                        title="Copiar deep link"
+                      >
+                        <Link2 className="h-3 w-3" />
+                      </button>
                     </div>
                     {(a.actorEmail || a.actorSubject) && (
                       <div className="mt-1 text-[11px] text-muted-foreground">
@@ -583,7 +740,7 @@ function WebhooksPage() {
                       )}
                       Tentar novamente
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDetailAttempt(a)}>
+                    <Button size="sm" variant="ghost" onClick={() => setSearch({ corr: a.correlationId })}>
                       Detalhes
                     </Button>
                   </div>
@@ -592,16 +749,16 @@ function WebhooksPage() {
             </div>
           )}
 
-          {filteredAttempts.length > A_PAGE_SIZE && (
+          {aTotalPages > 1 && (
             <div className="flex items-center justify-between pt-1 text-xs">
               <span className="text-muted-foreground">
-                Página {aCurrentPage} de {aTotalPages} · {filteredAttempts.length} tentativa(s)
+                Página {aPage} de {aTotalPages} · {filteredTotal} tentativa(s)
               </span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={aCurrentPage === 1} onClick={() => setAPage((p) => Math.max(1, p - 1))}>
+                <Button size="sm" variant="outline" disabled={aPage === 1} onClick={() => setSearch({ page: Math.max(1, aPage - 1) })}>
                   Anterior
                 </Button>
-                <Button size="sm" variant="outline" disabled={aCurrentPage === aTotalPages} onClick={() => setAPage((p) => Math.min(aTotalPages, p + 1))}>
+                <Button size="sm" variant="outline" disabled={aPage === aTotalPages} onClick={() => setSearch({ page: Math.min(aTotalPages, aPage + 1) })}>
                   Próxima
                 </Button>
               </div>
@@ -609,6 +766,7 @@ function WebhooksPage() {
           )}
         </CardContent>
       </Card>
+
 
 
 
@@ -662,9 +820,37 @@ function WebhooksPage() {
       <ExportAttemptsDialog
         open={exportAttemptsOpen}
         onOpenChange={setExportAttemptsOpen}
-        filtered={filteredAttempts}
+        filteredCount={filteredTotal}
         pageItems={attemptsPageItems}
+        fetchAllFiltered={async () => {
+          const all: AttemptRow[] = [];
+          const pageSize = 200;
+          for (let p = 1; p < 100; p++) {
+            const r = await listReprocessAttemptsPaged({
+              data: {
+                provider: search.provider !== "all" ? search.provider : undefined,
+                status:
+                  search.status === "success" || search.status === "duplicated" || search.status === "failed"
+                    ? search.status
+                    : undefined,
+                actor: search.actor || undefined,
+                from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+                to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+                sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+                  ? (search.sortBy as "at")
+                  : "at",
+                sortDir: search.sortDir === "asc" ? "asc" : "desc",
+                page: p,
+                pageSize,
+              },
+            });
+            all.push(...(r.items as AttemptRow[]));
+            if (p >= r.totalPages) break;
+          }
+          return all;
+        }}
       />
+
 
       <AttemptDetailsDialog
         attempt={detailAttempt}
@@ -742,6 +928,17 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+function RetentionCell({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-md border border-border/60 bg-card/40 p-3">
+      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm font-medium">{value}</div>
+      {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
+    </div>
+  );
+}
+
+
 type AttemptRow = ReprocessAttempt & { provider: string };
 
 type AttemptColKey =
@@ -800,13 +997,15 @@ function toJsonBlob(rows: AttemptRow[], cols: { key: string; header: string; val
 function ExportAttemptsDialog({
   open,
   onOpenChange,
-  filtered,
+  filteredCount,
   pageItems,
+  fetchAllFiltered,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  filtered: AttemptRow[];
+  filteredCount: number;
   pageItems: AttemptRow[];
+  fetchAllFiltered: () => Promise<AttemptRow[]>;
 }) {
   const [format, setFormat] = useState<"csv" | "json">("csv");
   const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.${format}`;
@@ -834,7 +1033,6 @@ function ExportAttemptsDialog({
     });
   }, [format]);
 
-  const rows = scope === "filtered" ? filtered : pageItems;
   const cols = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
     (c) => ({ key: c.key, header: c.header, value: c.value }),
   );
@@ -846,6 +1044,7 @@ function ExportAttemptsDialog({
     }
     setBusy(true);
     try {
+      const rows = scope === "filtered" ? await fetchAllFiltered() : pageItems;
       const ext = `.${format}`;
       const trimmed = filename.trim();
       const name = trimmed.toLowerCase().endsWith(ext) ? trimmed : `${trimmed}${ext}`;
@@ -869,6 +1068,7 @@ function ExportAttemptsDialog({
       setBusy(false);
     }
   }
+
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -899,7 +1099,7 @@ function ExportAttemptsDialog({
             <Label className="text-xs">Escopo</Label>
             <div className="mt-1 flex gap-2">
               <Button size="sm" variant={scope === "filtered" ? "default" : "outline"} onClick={() => setScope("filtered")}>
-                Todas filtradas ({filtered.length})
+                Todas filtradas ({filteredCount})
               </Button>
               <Button size="sm" variant={scope === "page" ? "default" : "outline"} onClick={() => setScope("page")}>
                 Página atual ({pageItems.length})
@@ -932,7 +1132,7 @@ function ExportAttemptsDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button onClick={doExport} disabled={busy}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Exportar {rows.length} linha(s)
+            Exportar {scope === "filtered" ? filteredCount : pageItems.length} linha(s)
           </Button>
         </DialogFooter>
       </DialogContent>

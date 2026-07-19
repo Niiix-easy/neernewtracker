@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight } from "lucide-react";
+import { cleanupReprocessHistory, getRetentionStatus } from "@/lib/webhook-admin.functions";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2 } from "lucide-react";
+
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
@@ -74,6 +77,9 @@ function AdminPage() {
           desc="Inspeção, reprocessamento e simulação."
         />
       </div>
+
+      <RetentionPanel />
+
 
       <Card className="mt-6">
         <CardHeader><CardTitle>APIs administrativas</CardTitle></CardHeader>
@@ -161,5 +167,89 @@ function AdminNavCard({
         </Button>
       </CardContent>
     </Card>
+  );
+}
+
+type RetentionState = Awaited<ReturnType<typeof getRetentionStatus>>;
+
+function RetentionPanel() {
+  const [state, setState] = useState<RetentionState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const s = await getRetentionStatus();
+      setState(s);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function runCleanup() {
+    setRunning(true);
+    try {
+      const res = await cleanupReprocessHistory();
+      toast.success(`Limpeza executada — ${res.removed} registro(s) removido(s).`);
+      await load();
+    } catch (e) {
+      toast.error("Falha ao executar limpeza.");
+      console.error(e);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const days = state ? Math.round(state.retentionMs / 86_400_000) : 30;
+  const last = state?.lastRunAt ? new Date(state.lastRunAt).toLocaleString("pt-BR") : "—";
+  const next = state?.nextScheduledAt ? new Date(state.nextScheduledAt).toLocaleString("pt-BR") : "—";
+
+  return (
+    <Card className="mt-6">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle>Política de retenção — webhooks</CardTitle>
+        <Button size="sm" variant="outline" onClick={runCleanup} disabled={running || loading}>
+          {running ? (
+            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="mr-2 h-3.5 w-3.5" />
+          )}
+          Executar limpeza agora
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {loading || !state ? (
+          <div className="flex items-center justify-center py-6">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-4">
+            <RetentionStat label="Janela de retenção" value={`${days} dias`} />
+            <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
+            <RetentionStat
+              label="Última execução"
+              value={last}
+              sub={state.lastRemoved != null ? `${state.lastRemoved} removido(s)` : undefined}
+            />
+            <RetentionStat label="Próxima execução (agendada)" value={next} sub="A cada 1h" />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RetentionStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-md border border-border/60 bg-card/40 p-3">
+      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm font-medium">{value}</div>
+      {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
+    </div>
   );
 }

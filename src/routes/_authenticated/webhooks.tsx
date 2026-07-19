@@ -64,6 +64,9 @@ type ReprocessAttempt = {
   error?: string;
   durationMs: number;
   at: string;
+  actorSubject?: string;
+  actorEmail?: string;
+  actorVia?: "bearer" | "shared" | "mock";
 };
 
 async function hmacHex(secret: string, body: string): Promise<string> {

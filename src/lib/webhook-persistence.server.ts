@@ -348,7 +348,60 @@ export async function getPersistenceAlerts(opts: { windowMin?: number } = {}): P
   }
 }
 
-// ---------- Snapshot p/ painel de storage ----------
+// ---------- Cloud status ----------
+export type CloudStatus = {
+  storeMode: "cloud" | "memory";
+  isCloud: boolean;
+  windowMin: number;
+  eventsByKind: Array<{ kind: WebhookEventKind; count: number }>;
+  recentPersistErrors: Array<{ occurred_at: string; provider: string; ip: string | null; message: string | null }>;
+  totalEvents: number;
+  checkedAt: string;
+};
+
+export async function getCloudStatus(opts: { windowMin?: number } = {}): Promise<CloudStatus> {
+  const windowMin = opts.windowMin ?? 60;
+  const now = new Date().toISOString();
+  const storeMode = mode();
+  if (storeMode === "memory") {
+    return {
+      storeMode, isCloud: false, windowMin,
+      eventsByKind: [], recentPersistErrors: [], totalEvents: 0, checkedAt: now,
+    };
+  }
+  try {
+    const db = await admin();
+    const since = new Date(Date.now() - windowMin * 60_000).toISOString();
+    const { data } = await db
+      .from("webhook_events")
+      .select("kind")
+      .gte("occurred_at", since)
+      .limit(20_000);
+    const counts = new Map<string, number>();
+    for (const r of data ?? []) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+    const { data: errs } = await db
+      .from("webhook_events")
+      .select("occurred_at, provider, ip, message")
+      .eq("kind", "persist_error")
+      .order("occurred_at", { ascending: false })
+      .limit(20);
+    return {
+      storeMode, isCloud: true, windowMin,
+      eventsByKind: Array.from(counts, ([kind, count]) => ({ kind: kind as WebhookEventKind, count }))
+        .sort((a, b) => b.count - a.count),
+      recentPersistErrors: errs ?? [],
+      totalEvents: (data ?? []).length,
+      checkedAt: now,
+    };
+  } catch (e) {
+    console.warn("getCloudStatus failed:", (e as Error).message);
+    return {
+      storeMode, isCloud: true, windowMin,
+      eventsByKind: [], recentPersistErrors: [], totalEvents: 0, checkedAt: now,
+    };
+  }
+}
+
 export async function getWebhookStorageSnapshot(opts: {
   from?: string;
   to?: string;

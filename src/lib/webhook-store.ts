@@ -248,6 +248,7 @@ export function appendReprocessAttempt(
   };
   attempts.unshift(rec);
   if (attempts.length > MAX_ATTEMPTS) attempts.length = MAX_ATTEMPTS;
+  persist();
   return rec;
 }
 

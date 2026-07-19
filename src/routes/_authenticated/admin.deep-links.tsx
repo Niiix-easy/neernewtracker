@@ -174,6 +174,7 @@ function DeepLinksPage() {
         title="Deep links"
         description="Auditoria de acessos por correlationId."
       />
+      <SummaryPanel filters={filters()} />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>

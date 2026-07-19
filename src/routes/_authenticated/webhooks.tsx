@@ -555,6 +555,10 @@ function WebhooksPage() {
                     <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
                       idem: {a.idempotencyKey}
                     </div>
+                    <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-muted-foreground">
+                      <span>corr:</span>
+                      <span className="font-medium text-foreground/80">{a.correlationId}</span>
+                    </div>
                     {(a.actorEmail || a.actorSubject) && (
                       <div className="mt-1 text-[11px] text-muted-foreground">
                         por <span className="font-medium">{a.actorEmail ?? a.actorSubject}</span>
@@ -564,20 +568,25 @@ function WebhooksPage() {
                       </div>
                     )}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={reprocessing === a.failedId}
-                    onClick={() => reprocess(a.provider, a.failedId)}
-                    title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
-                  >
-                    {reprocessing === a.failedId ? (
-                      <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                    ) : (
-                      <RefreshCw className="mr-2 h-3 w-3" />
-                    )}
-                    Tentar novamente
-                  </Button>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={reprocessing === a.failedId}
+                      onClick={() => reprocess(a.provider, a.failedId)}
+                      title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
+                    >
+                      {reprocessing === a.failedId ? (
+                        <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="mr-2 h-3 w-3" />
+                      )}
+                      Tentar novamente
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDetailAttempt(a)}>
+                      Detalhes
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

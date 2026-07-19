@@ -92,11 +92,10 @@ type ReprocessAttempt = {
   actorVia?: "bearer" | "shared" | "mock";
 };
 
-/** Config de alerta: N falhas na janela dispara aviso no painel. */
-const FAILURE_ALERT_THRESHOLD = 3;
-const FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
-/** Limite de falhas repetidas por correlationId dentro da janela. */
-const CORRELATION_ALERT_THRESHOLD = 2;
+/** Config default de alerta — sobrescrita pelo backend (getAlertSettingsFn). */
+const DEFAULT_FAILURE_ALERT_THRESHOLD = 3;
+const DEFAULT_FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_CORRELATION_ALERT_THRESHOLD = 2;
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(

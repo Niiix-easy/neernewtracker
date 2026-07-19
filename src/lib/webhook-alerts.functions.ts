@@ -6,13 +6,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-async function requireAdmin(context: { userId: string; supabase: { rpc: (fn: string, args: unknown) => Promise<{ data: unknown; error: unknown }> } }) {
-  const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId, _role: "admin",
-  });
-  if (error) throw new Error("role_check_failed");
-  if (!data) throw new Error("forbidden");
-}
+// Inline admin check em cada handler (evita conflitos de tipo com o context tipado do TanStack).
+
 
 // ---------- Alert Rules ----------
 const RuleInputSchema = z.object({

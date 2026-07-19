@@ -481,6 +481,64 @@ function WebhooksPage() {
       setCleaning(false);
     }
   }
+  const [quickExporting, setQuickExporting] = useState<null | "csv" | "json">(null);
+
+  const fetchAllAttemptsFiltered = useCallback(async (): Promise<AttemptRow[]> => {
+    const all: AttemptRow[] = [];
+    const pageSize = 200;
+    for (let p = 1; p < 100; p++) {
+      const r = await listReprocessAttemptsPaged({
+        data: {
+          provider: search.provider !== "all" ? search.provider : undefined,
+          status:
+            search.status === "success" || search.status === "duplicated" || search.status === "failed"
+              ? search.status
+              : undefined,
+          actor: search.actor || undefined,
+          q: search.q || undefined,
+          from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+          to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+          sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+            ? (search.sortBy as "at")
+            : "at",
+          sortDir: search.sortDir === "asc" ? "asc" : "desc",
+          page: p,
+          pageSize,
+        },
+      });
+      all.push(...(r.items as AttemptRow[]));
+      if (p >= r.totalPages) break;
+    }
+    return all;
+  }, [search.provider, search.status, search.actor, search.q, search.from, search.to, search.sortBy, search.sortDir]);
+
+  async function quickExport(format: "csv" | "json") {
+    setQuickExporting(format);
+    try {
+      const rows = await fetchAllAttemptsFiltered();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const name = `webhook_reprocess_${stamp}.${format}`;
+      if (format === "csv") {
+        const stream = toCsvStream(rows, ATTEMPT_COLUMNS as unknown as CsvColumn<AttemptRow>[], { chunkSize: 200 });
+        await downloadCsvStream(name, stream);
+      } else {
+        const blob = toJsonBlob(rows, ATTEMPT_COLUMNS);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} tentativa(s) (${format.toUpperCase()}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar");
+    } finally {
+      setQuickExporting(null);
+    }
+  }
 
   async function copyDeepLink(correlationId: string) {
     const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}`;

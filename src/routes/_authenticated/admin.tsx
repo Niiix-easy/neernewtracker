@@ -993,12 +993,13 @@ function CorrelationAlertsPanel() {
               <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                 <div>Página {pg} de {totalPages}</div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={pg === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  <Button size="sm" variant="outline" disabled={pg === 1} onClick={() => setSearch({ alertsPage: Math.max(1, pg - 1) })}>
                     Anterior
                   </Button>
-                  <Button size="sm" variant="outline" disabled={pg >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                  <Button size="sm" variant="outline" disabled={pg >= totalPages} onClick={() => setSearch({ alertsPage: Math.min(totalPages, pg + 1) })}>
                     Próxima
                   </Button>
+
                 </div>
               </div>
             )}

@@ -473,7 +473,19 @@ function AttemptViewsPanel() {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 grid gap-3 md:grid-cols-4">
+        <div className="mb-4 grid gap-3 md:grid-cols-6">
+          <div className="md:col-span-2">
+            <Label className="text-xs">Busca (correlationId, provider)</Label>
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-7"
+                placeholder="rp_stripe_..."
+                value={q}
+                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              />
+            </div>
+          </div>
           <div>
             <Label className="text-xs">Provider</Label>
             <Select value={provider} onValueChange={(v) => { setProvider(v); setPage(1); }}>
@@ -496,11 +508,33 @@ function AttemptViewsPanel() {
             <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
           </div>
           <div className="flex items-end">
-            <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setFrom(""); setTo(""); setPage(1); }}>
-              Limpar filtros
+            <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
+              Limpar
             </Button>
           </div>
+          <div className="md:col-span-3">
+            <Label className="text-xs">Ordenar por</Label>
+            <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="at">Data</SelectItem>
+                <SelectItem value="provider">Provider</SelectItem>
+                <SelectItem value="correlationId">Correlation ID</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="md:col-span-3">
+            <Label className="text-xs">Direção</Label>
+            <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">Desc</SelectItem>
+                <SelectItem value="asc">Asc</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
+
 
         {loading ? (
           <div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>

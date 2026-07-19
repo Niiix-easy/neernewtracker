@@ -14,8 +14,29 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
-import { cleanupReprocessHistory, getRetentionStatus } from "@/lib/webhook-admin.functions";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2 } from "lucide-react";
+import { cleanupReprocessHistory, getRetentionStatus, listAttemptViewsPaged } from "@/lib/webhook-admin.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye } from "lucide-react";
+
 
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -79,6 +100,9 @@ function AdminPage() {
       </div>
 
       <RetentionPanel />
+
+      <AttemptViewsPanel />
+
 
 
       <Card className="mt-6">
@@ -191,11 +215,16 @@ function RetentionPanel() {
     void load();
   }, []);
 
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [lastRun, setLastRun] = useState<{ removed: number; at: string } | null>(null);
+
   async function runCleanup() {
     setRunning(true);
+    setConfirmOpen(false);
     try {
       const res = await cleanupReprocessHistory();
-      toast.success(`Limpeza executada — ${res.removed} registro(s) removido(s).`);
+      toast.success(`Limpeza concluída — ${res.removed} registro(s) removido(s).`);
+      setLastRun({ removed: res.removed, at: new Date().toISOString() });
       await load();
     } catch (e) {
       toast.error("Falha ao executar limpeza.");
@@ -213,14 +242,33 @@ function RetentionPanel() {
     <Card className="mt-6">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Política de retenção — webhooks</CardTitle>
-        <Button size="sm" variant="outline" onClick={runCleanup} disabled={running || loading}>
-          {running ? (
-            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="mr-2 h-3.5 w-3.5" />
-          )}
-          Executar limpeza agora
-        </Button>
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogTrigger asChild>
+            <Button size="sm" variant="outline" disabled={running || loading}>
+              {running ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+              )}
+              {running ? "Executando…" : "Executar limpeza agora"}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Executar limpeza agora?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Isso remove permanentemente as tentativas de reprocessamento com
+                mais de {days} dias. A operação é irreversível.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={running}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={runCleanup} disabled={running}>
+                Confirmar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardHeader>
       <CardContent>
         {loading || !state ? (
@@ -228,21 +276,30 @@ function RetentionPanel() {
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-4">
-            <RetentionStat label="Janela de retenção" value={`${days} dias`} />
-            <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
-            <RetentionStat
-              label="Última execução"
-              value={last}
-              sub={state.lastRemoved != null ? `${state.lastRemoved} removido(s)` : undefined}
-            />
-            <RetentionStat label="Próxima execução (agendada)" value={next} sub="A cada 1h" />
-          </div>
+          <>
+            <div className="grid gap-3 md:grid-cols-4">
+              <RetentionStat label="Janela de retenção" value={`${days} dias`} />
+              <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
+              <RetentionStat
+                label="Última execução"
+                value={last}
+                sub={state.lastRemoved != null ? `${state.lastRemoved} removido(s)` : undefined}
+              />
+              <RetentionStat label="Próxima execução (agendada)" value={next} sub="A cada 1h" />
+            </div>
+            {lastRun && (
+              <div className="mt-3 rounded-md border border-primary/40 bg-primary/5 p-3 text-xs">
+                Última execução manual: <strong>{lastRun.removed}</strong> registro(s)
+                removido(s) em {new Date(lastRun.at).toLocaleString("pt-BR")}.
+              </div>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
   );
 }
+
 
 function RetentionStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -251,5 +308,142 @@ function RetentionStat({ label, value, sub }: { label: string; value: string; su
       <div className="mt-1 text-sm font-medium">{value}</div>
       {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
     </div>
+  );
+}
+
+type ViewsResp = Awaited<ReturnType<typeof listAttemptViewsPaged>>;
+
+function AttemptViewsPanel() {
+  const [data, setData] = useState<ViewsResp | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [provider, setProvider] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await listAttemptViewsPaged({
+        data: {
+          provider: provider !== "all" ? provider : undefined,
+          from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
+          to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
+          page,
+          pageSize,
+        },
+      });
+      setData(r);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, from, to, page]);
+
+  const totalPages = data?.totalPages ?? 1;
+
+  return (
+    <Card className="mt-6">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="flex items-center gap-2">
+          <Eye className="h-4 w-4" />
+          Visualizações por correlationId
+        </CardTitle>
+        <Badge variant="secondary">{data?.total ?? 0} total</Badge>
+      </CardHeader>
+      <CardContent>
+        <div className="mb-4 grid gap-3 md:grid-cols-4">
+          <div>
+            <Label className="text-xs">Provider</Label>
+            <Select value={provider} onValueChange={(v) => { setProvider(v); setPage(1); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="stripe">Stripe</SelectItem>
+                <SelectItem value="hotmart">Hotmart</SelectItem>
+                <SelectItem value="kiwify">Kiwify</SelectItem>
+                <SelectItem value="mercadopago">Mercado Pago</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">De</Label>
+            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
+          </div>
+          <div>
+            <Label className="text-xs">Até</Label>
+            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
+          </div>
+          <div className="flex items-end">
+            <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setFrom(""); setTo(""); setPage(1); }}>
+              Limpar filtros
+            </Button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+        ) : (data?.items.length ?? 0) === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">Nenhuma visualização registrada com esses filtros.</div>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Quando</TableHead>
+                  <TableHead>Provider</TableHead>
+                  <TableHead>Correlation ID</TableHead>
+                  <TableHead>Fonte</TableHead>
+                  <TableHead>Ator</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data!.items.map((v) => (
+                  <TableRow key={v.id}>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {new Date(v.at).toLocaleString("pt-BR")}
+                    </TableCell>
+                    <TableCell><Badge variant="secondary">{v.provider}</Badge></TableCell>
+                    <TableCell>
+                      <Link
+                        to="/webhooks"
+                        search={{ corr: v.correlationId }}
+                        className="font-mono text-xs text-primary hover:underline"
+                      >
+                        {v.correlationId}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={v.source === "deep_link" ? "default" : "outline"}>
+                        {v.source}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {v.actorEmail ?? v.actorSubject ?? "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+              <div>Página {data!.page} de {totalPages}</div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  Anterior
+                </Button>
+                <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                  Próxima
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

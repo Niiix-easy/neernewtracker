@@ -101,6 +101,9 @@ function AdminPage() {
 
       <RetentionPanel />
 
+      <AttemptViewsPanel />
+
+
 
       <Card className="mt-6">
         <CardHeader><CardTitle>APIs administrativas</CardTitle></CardHeader>

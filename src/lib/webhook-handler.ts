@@ -154,7 +154,7 @@ export async function processWebhook(opts: {
 
   const idempotencyKey = idempotencyKeyHeader ?? (await hashBody(rawBody));
 
-  if (isDuplicate(idempotencyKey)) {
+  if (await isDuplicateCloud(provider, idempotencyKey)) {
     appendLog({
       provider, event: "duplicate", level: "info",
       message: "Evento duplicado ignorado (idempotência)",

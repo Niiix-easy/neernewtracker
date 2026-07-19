@@ -854,8 +854,17 @@ function WebhooksPage() {
 
       <AttemptDetailsDialog
         attempt={detailAttempt}
-        onOpenChange={(o) => !o && setDetailAttempt(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setDetailAttempt(null);
+            if (search.corr) {
+              deepLinkRef.current = null;
+              setSearch({ corr: "" });
+            }
+          }
+        }}
       />
+
     </div>
   );
 }

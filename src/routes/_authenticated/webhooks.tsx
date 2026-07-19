@@ -215,11 +215,40 @@ function WebhookProviderCard({
 function WebhooksPage() {
   const { allowed, loading: roleLoading } = useRequireRole("admin");
   const { user } = useAuth();
+  const navigate = useNavigate({ from: "/webhooks" });
+  const search = Route.useSearch();
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
-  const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
+  const [pageResult, setPageResult] = useState<{
+    items: (ReprocessAttempt & { provider: string })[];
+    total: number;
+    totalPages: number;
+    page: number;
+  }>({ items: [], total: 0, totalPages: 1, page: 1 });
+  const [alertAttempts, setAlertAttempts] = useState<(ReprocessAttempt & { provider: string })[]>([]);
+  const [retention, setRetention] = useState<{
+    retentionMs: number;
+    lastRunAt: string | null;
+    lastRemoved: number;
+    totalRuns: number;
+    totalRemoved: number;
+    nextScheduledAt: string | null;
+    attemptsTotal: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [attemptsLoading, setAttemptsLoading] = useState(false);
   const [reprocessing, setReprocessing] = useState<string | null>(null);
+  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const A_PAGE_SIZE = 10;
+
+  const setSearch = useCallback(
+    (patch: Partial<typeof search>) => {
+      navigate({ search: (prev: typeof search) => ({ ...prev, ...patch }), replace: true });
+    },
+    [navigate],
+  );
 
   async function fetchLogs() {
     if (!allowed) return;
@@ -234,24 +263,74 @@ function WebhooksPage() {
               {
                 logs: (data.logs ?? []) as WebhookLog[],
                 failed: (data.failed ?? []) as FailedRef[],
-                attempts: (data.attempts ?? []) as ReprocessAttempt[],
               },
-            ] as [string, { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] }];
+            ] as [string, { logs: WebhookLog[]; failed: FailedRef[] }];
           } catch {
-            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[], attempts: [] as ReprocessAttempt[] }] as [
+            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[] }] as [
               string,
-              { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] },
+              { logs: WebhookLog[]; failed: FailedRef[] },
             ];
           }
         }),
       );
       setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
       setFailed(Object.fromEntries(results.map(([id, d]) => [id, d.failed])));
-      setAttempts(Object.fromEntries(results.map(([id, d]) => [id, d.attempts])));
     } finally {
       setLoading(false);
     }
   }
+
+  const fetchAttempts = useCallback(async () => {
+    if (!allowed) return;
+    setAttemptsLoading(true);
+    try {
+      const cutoff = new Date(Date.now() - FAILURE_ALERT_WINDOW_MS).toISOString();
+      const [pageRes, alertRes, retState] = await Promise.all([
+        listReprocessAttemptsPaged({
+          data: {
+            provider: search.provider !== "all" ? search.provider : undefined,
+            status:
+              search.status === "success" || search.status === "duplicated" || search.status === "failed"
+                ? search.status
+                : undefined,
+            actor: search.actor || undefined,
+            from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+            to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+            sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+              ? (search.sortBy as "at")
+              : "at",
+            sortDir: search.sortDir === "asc" ? "asc" : "desc",
+            page: search.page,
+            pageSize: A_PAGE_SIZE,
+          },
+        }),
+        listReprocessAttemptsPaged({
+          data: { status: "failed", from: cutoff, pageSize: 200, page: 1 },
+        }),
+        getRetentionStatus(),
+      ]);
+      setPageResult({
+        items: pageRes.items as (ReprocessAttempt & { provider: string })[],
+        total: pageRes.total,
+        totalPages: pageRes.totalPages,
+        page: pageRes.page,
+      });
+      setAlertAttempts(alertRes.items as (ReprocessAttempt & { provider: string })[]);
+      setRetention(retState);
+    } finally {
+      setAttemptsLoading(false);
+    }
+  }, [
+    allowed,
+    search.provider,
+    search.status,
+    search.actor,
+    search.from,
+    search.to,
+    search.sortBy,
+    search.sortDir,
+    search.page,
+  ]);
 
   async function reprocess(providerId: string, id: string) {
     setReprocessing(id);
@@ -268,7 +347,7 @@ function WebhooksPage() {
       } else {
         toast.error(`Falha ao reprocessar: ${result.error ?? result.httpStatus}`);
       }
-      await fetchLogs();
+      await Promise.all([fetchLogs(), fetchAttempts()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao reprocessar");
     } finally {
@@ -281,6 +360,36 @@ function WebhooksPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
+  useEffect(() => {
+    if (allowed) fetchAttempts();
+  }, [allowed, fetchAttempts]);
+
+  // Deep link: ?corr=rp_... abre modal e registra visualização no audit server-side.
+  const deepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!allowed || !search.corr || deepLinkRef.current === search.corr) return;
+    deepLinkRef.current = search.corr;
+    (async () => {
+      try {
+        const res = await openAttemptByCorrelationId({
+          data: {
+            correlationId: search.corr,
+            source: "deep_link",
+            actor: user ? { subject: user.id, email: user.email } : undefined,
+          },
+        });
+        if (res.ok) {
+          setDetailAttempt(res.attempt as ReprocessAttempt & { provider: string });
+        } else {
+          toast.error("Correlation ID não encontrado.");
+          setSearch({ corr: "" });
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Falha ao abrir tentativa");
+      }
+    })();
+  }, [allowed, search.corr, user, setSearch]);
+
   if (roleLoading || !allowed) return null;
 
   const flatLogs = providers
@@ -289,74 +398,32 @@ function WebhooksPage() {
     .slice(0, 60);
 
   const flatFailed = providers.flatMap((p) => (failed[p.id] ?? []).map((f) => ({ ...f, provider: p.id })));
-  const allAttempts = useMemo(
-    () =>
-      providers
-        .flatMap((p) => (attempts[p.id] ?? []).map((a) => ({ ...a, provider: p.id })))
-        .sort((a, b) => (a.at < b.at ? 1 : -1)),
-    [attempts],
-  );
 
-  // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
-  const [aProvider, setAProvider] = useState<string>("all");
-  const [aStatus, setAStatus] = useState<string>("all");
-  const [aActor, setAActor] = useState<string>("");
-  const [aFrom, setAFrom] = useState("");
-  const [aTo, setATo] = useState("");
-  const [aPage, setAPage] = useState(1);
-  const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
-  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
-  const [cleaning, setCleaning] = useState(false);
-  const A_PAGE_SIZE = 10;
-
-  const filteredAttempts = useMemo(() => {
-    const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
-    const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
-    const actorQ = aActor.trim().toLowerCase();
-    return allAttempts.filter((a) => {
-      if (aProvider !== "all" && a.provider !== aProvider) return false;
-      if (aStatus !== "all" && a.status !== aStatus) return false;
-      if (actorQ) {
-        const hay = `${a.actorEmail ?? ""} ${a.actorSubject ?? ""}`.toLowerCase();
-        if (!hay.includes(actorQ)) return false;
-      }
-      const ts = new Date(a.at).getTime();
-      if (fromMs !== null && ts < fromMs) return false;
-      if (toMs !== null && ts > toMs) return false;
-      return true;
-    });
-  }, [allAttempts, aProvider, aStatus, aActor, aFrom, aTo]);
-
-  const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
-  const aCurrentPage = Math.min(aPage, aTotalPages);
-  const attemptsPageItems = useMemo(
-    () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
-    [filteredAttempts, aCurrentPage],
-  );
-  useEffect(() => setAPage(1), [aProvider, aStatus, aActor, aFrom, aTo]);
+  const aProvider = search.provider;
+  const aStatus = search.status;
+  const aActor = search.actor;
+  const aFrom = search.from;
+  const aTo = search.to;
+  const aSortBy = search.sortBy;
+  const aSortDir = search.sortDir;
+  const aPage = pageResult.page;
+  const attemptsPageItems = pageResult.items;
+  const filteredTotal = pageResult.total;
+  const aTotalPages = pageResult.totalPages;
 
   const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
 
   // Alertas: providers com muitas falhas de reprocessamento na janela recente.
-  const providerAlerts = useMemo(() => {
-    const cutoff = Date.now() - FAILURE_ALERT_WINDOW_MS;
+  const providerAlerts = (() => {
     const counts = new Map<string, number>();
-    for (const a of allAttempts) {
-      if (a.status !== "failed") continue;
-      if (new Date(a.at).getTime() < cutoff) continue;
-      counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
-    }
+    for (const a of alertAttempts) counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
     return [...counts.entries()]
       .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
       .map(([provider, count]) => ({ provider, count }));
-  }, [allAttempts]);
+  })();
 
   function clearAttemptFilters() {
-    setAProvider("all");
-    setAStatus("all");
-    setAActor("");
-    setAFrom("");
-    setATo("");
+    setSearch({ provider: "all", status: "all", actor: "", from: "", to: "", page: 1 });
   }
 
   async function runCleanup() {
@@ -364,11 +431,21 @@ function WebhooksPage() {
     try {
       const { removed } = await cleanupReprocessHistory();
       toast.success(`Retenção aplicada: ${removed} registro(s) removido(s).`);
-      await fetchLogs();
+      await fetchAttempts();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na limpeza");
     } finally {
       setCleaning(false);
+    }
+  }
+
+  async function copyDeepLink(correlationId: string) {
+    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Deep link copiado.");
+    } catch {
+      toast.error("Falha ao copiar deep link.");
     }
   }
 
@@ -378,6 +455,8 @@ function WebhooksPage() {
       : s === "duplicated"
         ? "bg-yellow-500/15 text-yellow-500"
         : "bg-destructive/15 text-destructive";
+
+
 
 
   return (

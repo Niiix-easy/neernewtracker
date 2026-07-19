@@ -986,13 +986,15 @@ function toJsonBlob(rows: AttemptRow[], cols: { key: string; header: string; val
 function ExportAttemptsDialog({
   open,
   onOpenChange,
-  filtered,
+  filteredCount,
   pageItems,
+  fetchAllFiltered,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  filtered: AttemptRow[];
+  filteredCount: number;
   pageItems: AttemptRow[];
+  fetchAllFiltered: () => Promise<AttemptRow[]>;
 }) {
   const [format, setFormat] = useState<"csv" | "json">("csv");
   const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.${format}`;
@@ -1020,7 +1022,6 @@ function ExportAttemptsDialog({
     });
   }, [format]);
 
-  const rows = scope === "filtered" ? filtered : pageItems;
   const cols = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
     (c) => ({ key: c.key, header: c.header, value: c.value }),
   );
@@ -1032,6 +1033,7 @@ function ExportAttemptsDialog({
     }
     setBusy(true);
     try {
+      const rows = scope === "filtered" ? await fetchAllFiltered() : pageItems;
       const ext = `.${format}`;
       const trimmed = filename.trim();
       const name = trimmed.toLowerCase().endsWith(ext) ? trimmed : `${trimmed}${ext}`;
@@ -1055,6 +1057,7 @@ function ExportAttemptsDialog({
       setBusy(false);
     }
   }
+
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

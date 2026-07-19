@@ -147,6 +147,9 @@ export type ReprocessStatus = "success" | "duplicated" | "failed";
 
 export type ReprocessAttempt = {
   id: string;
+  /** Identificador de correlação legível — atravessa logs, UI e exports.
+   *  Diferente de `id` (UUID interno) para facilitar buscas cross-system. */
+  correlationId: string;
   provider: string;
   failedId: string;
   idempotencyKey: string;
@@ -162,14 +165,37 @@ export type ReprocessAttempt = {
   actorVia?: "bearer" | "shared" | "mock";
 };
 
-const MAX_ATTEMPTS = 200;
+const MAX_ATTEMPTS = 500;
+/** Retenção padrão: 30 dias. Sem Cloud/DB, aplica-se ao buffer em memória.
+ *  `pruneOldAttempts()` roda no append e é exposta para jobs agendados. */
+export const REPROCESS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const attempts: ReprocessAttempt[] = [];
 
+function makeCorrelationId(provider: string): string {
+  const rand = crypto.randomUUID().split("-")[0];
+  const ts = Date.now().toString(36);
+  return `rp_${provider}_${ts}_${rand}`;
+}
+
+export function pruneOldAttempts(now = Date.now()): number {
+  const cutoff = now - REPROCESS_RETENTION_MS;
+  let removed = 0;
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    if (new Date(attempts[i]!.at).getTime() < cutoff) {
+      attempts.splice(i, 1);
+      removed++;
+    }
+  }
+  return removed;
+}
+
 export function appendReprocessAttempt(
-  entry: Omit<ReprocessAttempt, "id" | "at">,
+  entry: Omit<ReprocessAttempt, "id" | "at" | "correlationId"> & { correlationId?: string },
 ): ReprocessAttempt {
+  pruneOldAttempts();
   const rec: ReprocessAttempt = {
     id: crypto.randomUUID(),
+    correlationId: entry.correlationId ?? makeCorrelationId(entry.provider),
     at: new Date().toISOString(),
     ...entry,
   };
@@ -180,6 +206,24 @@ export function appendReprocessAttempt(
 
 export function listReprocessAttempts(): ReprocessAttempt[] {
   return [...attempts];
+}
+
+// Job agendado de limpeza — roda no worker de longa duração. Workers
+// serverless são reciclados, então isso é best-effort; a poda no append
+// garante que datasets grandes nunca ultrapassem o TTL.
+declare global {
+  // eslint-disable-next-line no-var
+  var __reprocessCleanupTimer: ReturnType<typeof setInterval> | undefined;
+}
+if (typeof globalThis !== "undefined" && !globalThis.__reprocessCleanupTimer) {
+  try {
+    globalThis.__reprocessCleanupTimer = setInterval(
+      () => pruneOldAttempts(),
+      60 * 60 * 1000, // 1h
+    );
+  } catch {
+    // ambientes que não suportam setInterval (edge) — pruneOnAppend cobre
+  }
 }
 
 /** Reseta buckets — usado em testes. */

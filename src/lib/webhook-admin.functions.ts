@@ -17,7 +17,9 @@ import {
   listFailed,
   listLogs,
   listReprocessAttempts,
+  pruneOldAttempts,
   removeFailed,
+  REPROCESS_RETENTION_MS,
   type ReprocessStatus,
 } from "@/lib/webhook-store";
 
@@ -94,7 +96,7 @@ export const reprocessFailedWebhook = createServerFn({ method: "POST" })
       }
     }
 
-    appendReprocessAttempt({
+    const rec = appendReprocessAttempt({
       provider,
       failedId: data.id,
       idempotencyKey: failed.idempotencyKey,
@@ -108,5 +110,19 @@ export const reprocessFailedWebhook = createServerFn({ method: "POST" })
     });
 
     if (status === "success") removeFailed(data.id);
-    return { ok: res.ok, duplicated, httpStatus: res.status, error: errorMsg };
+    return {
+      ok: res.ok,
+      duplicated,
+      httpStatus: res.status,
+      error: errorMsg,
+      correlationId: rec.correlationId,
+    };
   });
+
+/** Job de limpeza manual — expira registros além da política de retenção.
+ *  Enquanto o Cloud não estiver ativo, atua sobre o buffer em memória do
+ *  worker. Com Cloud, este handler deve virar um DELETE agendado. */
+export const cleanupReprocessHistory = createServerFn({ method: "POST" }).handler(async () => {
+  const removed = pruneOldAttempts();
+  return { removed, retentionMs: REPROCESS_RETENTION_MS };
+});

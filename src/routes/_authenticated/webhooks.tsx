@@ -23,12 +23,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Loader2, RefreshCw, Download, X } from "lucide-react";
+import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
+  cleanupReprocessHistory,
   getWebhookAdminView,
   reprocessFailedWebhook,
 } from "@/lib/webhook-admin.functions";
@@ -56,6 +57,7 @@ type FailedRef = {
 
 type ReprocessAttempt = {
   id: string;
+  correlationId: string;
   provider: string;
   failedId: string;
   idempotencyKey: string;
@@ -68,6 +70,10 @@ type ReprocessAttempt = {
   actorEmail?: string;
   actorVia?: "bearer" | "shared" | "mock";
 };
+
+/** Config de alerta: N falhas na janela dispara aviso no painel. */
+const FAILURE_ALERT_THRESHOLD = 3;
+const FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -276,24 +282,32 @@ function WebhooksPage() {
   // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
   const [aProvider, setAProvider] = useState<string>("all");
   const [aStatus, setAStatus] = useState<string>("all");
+  const [aActor, setAActor] = useState<string>("");
   const [aFrom, setAFrom] = useState("");
   const [aTo, setATo] = useState("");
   const [aPage, setAPage] = useState(1);
   const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const A_PAGE_SIZE = 10;
 
   const filteredAttempts = useMemo(() => {
     const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
     const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
+    const actorQ = aActor.trim().toLowerCase();
     return allAttempts.filter((a) => {
       if (aProvider !== "all" && a.provider !== aProvider) return false;
       if (aStatus !== "all" && a.status !== aStatus) return false;
+      if (actorQ) {
+        const hay = `${a.actorEmail ?? ""} ${a.actorSubject ?? ""}`.toLowerCase();
+        if (!hay.includes(actorQ)) return false;
+      }
       const ts = new Date(a.at).getTime();
       if (fromMs !== null && ts < fromMs) return false;
       if (toMs !== null && ts > toMs) return false;
       return true;
     });
-  }, [allAttempts, aProvider, aStatus, aFrom, aTo]);
+  }, [allAttempts, aProvider, aStatus, aActor, aFrom, aTo]);
 
   const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
   const aCurrentPage = Math.min(aPage, aTotalPages);
@@ -301,15 +315,43 @@ function WebhooksPage() {
     () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
     [filteredAttempts, aCurrentPage],
   );
-  useEffect(() => setAPage(1), [aProvider, aStatus, aFrom, aTo]);
+  useEffect(() => setAPage(1), [aProvider, aStatus, aActor, aFrom, aTo]);
 
-  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aFrom || aTo;
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
+
+  // Alertas: providers com muitas falhas de reprocessamento na janela recente.
+  const providerAlerts = useMemo(() => {
+    const cutoff = Date.now() - FAILURE_ALERT_WINDOW_MS;
+    const counts = new Map<string, number>();
+    for (const a of allAttempts) {
+      if (a.status !== "failed") continue;
+      if (new Date(a.at).getTime() < cutoff) continue;
+      counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
+      .map(([provider, count]) => ({ provider, count }));
+  }, [allAttempts]);
 
   function clearAttemptFilters() {
     setAProvider("all");
     setAStatus("all");
+    setAActor("");
     setAFrom("");
     setATo("");
+  }
+
+  async function runCleanup() {
+    setCleaning(true);
+    try {
+      const { removed } = await cleanupReprocessHistory();
+      toast.success(`Retenção aplicada: ${removed} registro(s) removido(s).`);
+      await fetchLogs();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na limpeza");
+    } finally {
+      setCleaning(false);
+    }
   }
 
   const attemptStyle = (s: ReprocessAttempt["status"]) =>
@@ -327,6 +369,23 @@ function WebhooksPage() {
         description="Endpoints públicos com HMAC-SHA256, rate limit, replay protection, idempotência e reprocessamento manual."
       />
       <MockNotice />
+
+      {providerAlerts.length > 0 && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Muitas falhas de reprocessamento nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+          </div>
+          <ul className="mt-2 space-y-1 text-xs text-destructive/90">
+            {providerAlerts.map((a) => (
+              <li key={a.provider}>
+                <span className="font-medium capitalize">{a.provider}</span>: {a.count} tentativa(s)
+                falha(s) (limite {FAILURE_ALERT_THRESHOLD}) · investigue segredo/rotina do provedor.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         {providers.map((p) => (
@@ -388,8 +447,13 @@ function WebhooksPage() {
 
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle>Tentativas de reprocessamento</CardTitle>
-          <div className="flex items-center gap-2">
+          <div>
+            <CardTitle>Tentativas de reprocessamento</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Retenção {Math.round(30)} dias · limpeza automática horária.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
             <Button
               size="sm"
@@ -397,12 +461,20 @@ function WebhooksPage() {
               onClick={() => setExportAttemptsOpen(true)}
               disabled={filteredAttempts.length === 0}
             >
-              <Download className="mr-2 h-3 w-3" /> CSV
+              <Download className="mr-2 h-3 w-3" /> Exportar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={runCleanup} disabled={cleaning}>
+              {cleaning ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-3 w-3" />
+              )}
+              Aplicar retenção
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>
               <Select value={aProvider} onValueChange={setAProvider}>
@@ -426,6 +498,14 @@ function WebhooksPage() {
                   <SelectItem value="failed">failed</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Ator (email/subject)</Label>
+              <Input
+                placeholder="ex.: admin@…"
+                value={aActor}
+                onChange={(e) => setAActor(e.target.value)}
+              />
             </div>
             <div>
               <Label className="text-xs">De</Label>
@@ -475,6 +555,10 @@ function WebhooksPage() {
                     <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
                       idem: {a.idempotencyKey}
                     </div>
+                    <div className="mt-1 flex items-center gap-1 truncate font-mono text-[10px] text-muted-foreground">
+                      <span>corr:</span>
+                      <span className="font-medium text-foreground/80">{a.correlationId}</span>
+                    </div>
                     {(a.actorEmail || a.actorSubject) && (
                       <div className="mt-1 text-[11px] text-muted-foreground">
                         por <span className="font-medium">{a.actorEmail ?? a.actorSubject}</span>
@@ -484,20 +568,25 @@ function WebhooksPage() {
                       </div>
                     )}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={reprocessing === a.failedId}
-                    onClick={() => reprocess(a.provider, a.failedId)}
-                    title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
-                  >
-                    {reprocessing === a.failedId ? (
-                      <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                    ) : (
-                      <RefreshCw className="mr-2 h-3 w-3" />
-                    )}
-                    Tentar novamente
-                  </Button>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={reprocessing === a.failedId}
+                      onClick={() => reprocess(a.provider, a.failedId)}
+                      title="Tenta novamente reusando o mesmo idempotency key — duplicatas viram status 'duplicated'."
+                    >
+                      {reprocessing === a.failedId ? (
+                        <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="mr-2 h-3 w-3" />
+                      )}
+                      Tentar novamente
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDetailAttempt(a)}>
+                      Detalhes
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -576,6 +665,79 @@ function WebhooksPage() {
         filtered={filteredAttempts}
         pageItems={attemptsPageItems}
       />
+
+      <AttemptDetailsDialog
+        attempt={detailAttempt}
+        onOpenChange={(o) => !o && setDetailAttempt(null)}
+      />
+    </div>
+  );
+}
+
+function AttemptDetailsDialog({
+  attempt,
+  onOpenChange,
+}: {
+  attempt: (ReprocessAttempt & { provider: string }) | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const open = attempt !== null;
+  async function copyCorr() {
+    if (!attempt) return;
+    try {
+      await navigator.clipboard.writeText(attempt.correlationId);
+      toast.success("Correlation ID copiado");
+    } catch {
+      toast.error("Falha ao copiar");
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Detalhes da tentativa</DialogTitle>
+          <DialogDescription>
+            Metadados server-side desta execução de reprocessamento.
+          </DialogDescription>
+        </DialogHeader>
+        {attempt && (
+          <div className="space-y-2 text-sm">
+            <DetailRow label="Correlation ID">
+              <span className="font-mono text-xs">{attempt.correlationId}</span>
+              <Button size="sm" variant="ghost" onClick={copyCorr}>
+                <Copy className="h-3 w-3" />
+              </Button>
+            </DetailRow>
+            <DetailRow label="Attempt ID"><span className="font-mono text-xs">{attempt.id}</span></DetailRow>
+            <DetailRow label="Provider">{attempt.provider}</DetailRow>
+            <DetailRow label="Status">
+              <Badge>{attempt.status}</Badge>
+              <Badge variant="outline">HTTP {attempt.httpStatus}</Badge>
+            </DetailRow>
+            <DetailRow label="Quando">{new Date(attempt.at).toLocaleString("pt-BR")}</DetailRow>
+            <DetailRow label="Duração">{attempt.durationMs} ms</DetailRow>
+            <DetailRow label="Idempotency"><span className="font-mono text-xs">{attempt.idempotencyKey}</span></DetailRow>
+            <DetailRow label="Failed ID"><span className="font-mono text-xs">{attempt.failedId}</span></DetailRow>
+            {attempt.error && <DetailRow label="Erro"><span className="text-destructive">{attempt.error}</span></DetailRow>}
+            <DetailRow label="Ator">
+              {attempt.actorEmail ?? attempt.actorSubject ?? "—"}
+              {attempt.actorVia && <span className="opacity-70">({attempt.actorVia})</span>}
+            </DetailRow>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-border/40 py-1 last:border-0">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap items-center gap-2 text-right">{children}</div>
     </div>
   );
 }
@@ -584,6 +746,7 @@ type AttemptRow = ReprocessAttempt & { provider: string };
 
 type AttemptColKey =
   | "at"
+  | "correlationId"
   | "provider"
   | "status"
   | "httpStatus"
@@ -602,6 +765,7 @@ const ATTEMPT_COLUMNS: {
   value: (a: AttemptRow) => string | number;
 }[] = [
   { key: "at", header: "Quando", value: (a) => a.at },
+  { key: "correlationId", header: "Correlation_id", value: (a) => a.correlationId },
   { key: "provider", header: "Provider", value: (a) => a.provider },
   { key: "status", header: "Status", value: (a) => a.status },
   { key: "httpStatus", header: "HTTP", value: (a) => a.httpStatus },
@@ -615,6 +779,24 @@ const ATTEMPT_COLUMNS: {
   { key: "id", header: "Attempt_id", value: (a) => a.id },
 ];
 
+/** Neutraliza strings potencialmente interpretadas como fórmula quando o
+ *  JSON é convertido em planilha (importadores de CSV a partir de JSON).
+ *  Mesmo critério do escape CSV (=, +, -, @, TAB, CR). */
+function sanitizeJsonValue(v: string | number): string | number {
+  if (typeof v !== "string") return v;
+  if (v.length > 0 && /^[=+\-@\t\r]/.test(v)) return `'${v}`;
+  return v;
+}
+
+function toJsonBlob(rows: AttemptRow[], cols: { key: string; header: string; value: (a: AttemptRow) => string | number }[]): Blob {
+  const out = rows.map((r) => {
+    const o: Record<string, string | number> = {};
+    for (const c of cols) o[c.header] = sanitizeJsonValue(c.value(r));
+    return o;
+  });
+  return new Blob([JSON.stringify(out, null, 2)], { type: "application/json;charset=utf-8" });
+}
+
 function ExportAttemptsDialog({
   open,
   onOpenChange,
@@ -626,7 +808,8 @@ function ExportAttemptsDialog({
   filtered: AttemptRow[];
   pageItems: AttemptRow[];
 }) {
-  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`;
+  const [format, setFormat] = useState<"csv" | "json">("csv");
+  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.${format}`;
   const [filename, setFilename] = useState(defaultName);
   const [scope, setScope] = useState<"filtered" | "page">("filtered");
   const [selected, setSelected] = useState<Set<AttemptColKey>>(
@@ -636,15 +819,23 @@ function ExportAttemptsDialog({
 
   useEffect(() => {
     if (open) {
-      setFilename(defaultName);
+      setFormat("csv");
+      setFilename(`webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`);
       setScope("filtered");
       setSelected(new Set(ATTEMPT_COLUMNS.map((c) => c.key)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    setFilename((f) => {
+      const base = f.replace(/\.(csv|json)$/i, "");
+      return `${base}.${format}`;
+    });
+  }, [format]);
+
   const rows = scope === "filtered" ? filtered : pageItems;
-  const cols: CsvColumn<AttemptRow>[] = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
+  const cols = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
     (c) => ({ key: c.key, header: c.header, value: c.value }),
   );
 
@@ -655,10 +846,24 @@ function ExportAttemptsDialog({
     }
     setBusy(true);
     try {
-      const name = filename.trim().endsWith(".csv") ? filename.trim() : `${filename.trim()}.csv`;
-      const stream = toCsvStream(rows, cols, { chunkSize: 200 });
-      await downloadCsvStream(name || defaultName, stream);
-      toast.success(`Exportado ${rows.length} tentativa(s).`);
+      const ext = `.${format}`;
+      const trimmed = filename.trim();
+      const name = trimmed.toLowerCase().endsWith(ext) ? trimmed : `${trimmed}${ext}`;
+      if (format === "csv") {
+        const stream = toCsvStream(rows, cols as CsvColumn<AttemptRow>[], { chunkSize: 200 });
+        await downloadCsvStream(name || defaultName, stream);
+      } else {
+        const blob = toJsonBlob(rows, cols);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name || defaultName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} tentativa(s) (${format.toUpperCase()}).`);
       onOpenChange(false);
     } finally {
       setBusy(false);
@@ -671,10 +876,21 @@ function ExportAttemptsDialog({
         <DialogHeader>
           <DialogTitle>Exportar tentativas de reprocessamento</DialogTitle>
           <DialogDescription>
-            Respeita provider, status e período selecionados. Streaming em chunks.
+            Respeita provider, status, ator e período selecionados. Fórmulas neutralizadas em CSV e JSON.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          <div>
+            <Label className="text-xs">Formato</Label>
+            <div className="mt-1 flex gap-2">
+              <Button size="sm" variant={format === "csv" ? "default" : "outline"} onClick={() => setFormat("csv")}>
+                CSV
+              </Button>
+              <Button size="sm" variant={format === "json" ? "default" : "outline"} onClick={() => setFormat("json")}>
+                JSON
+              </Button>
+            </div>
+          </div>
           <div>
             <Label className="text-xs">Nome do arquivo</Label>
             <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder={defaultName} />

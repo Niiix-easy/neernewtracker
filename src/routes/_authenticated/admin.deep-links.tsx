@@ -1,10 +1,15 @@
 /**
  * /admin/deep-links — auditoria dedicada de visualizações via deep link
- * (correlationId). Suporta busca global, filtros de período/provider,
- * ordenação, paginação, e export CSV/JSON.
+ * (correlationId). Filtros/ordenação/paginação são persistidos na URL
+ * (via TanStack Router search params) para manter a mesma visão ao
+ * atualizar ou navegar de volta. Suporta export CSV/JSON de TODOS os
+ * resultados (ignorando a paginação, respeitando filtros e ordenação)
+ * e download do gráfico do resumo em PNG/SVG.
  */
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { useRequireRole } from "@/lib/require-role";
@@ -29,8 +34,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Eye, Download, Search, BarChart3 } from "lucide-react";
+import { Loader2, Eye, Download, Search, BarChart3, Image as ImageIcon } from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { downloadPngFromSvg, downloadSvg } from "@/lib/chart-export";
 import {
   Bar,
   BarChart,
@@ -72,6 +78,18 @@ function sanitizeJsonValue(v: string | number | null | undefined): string | numb
   return v;
 }
 
+const searchSchema = z.object({
+  q: fallback(z.string(), "").default(""),
+  provider: fallback(z.string(), "all").default("all"),
+  source: fallback(z.string(), "all").default("all"),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  sortBy: fallback(z.string(), "at").default("at"),
+  sortDir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+  group: fallback(z.string(), "provider").default("provider"),
+});
+
 export const Route = createFileRoute("/_authenticated/admin/deep-links")({
   head: () => ({
     meta: [
@@ -80,52 +98,68 @@ export const Route = createFileRoute("/_authenticated/admin/deep-links")({
       { name: "robots", content: "noindex" },
     ],
   }),
+  validateSearch: zodValidator(searchSchema),
   component: DeepLinksPage,
 });
 
 function DeepLinksPage() {
   const { allowed, loading: checking } = useRequireRole("admin");
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/_authenticated/admin/deep-links" });
+
+  const provider = search.provider;
+  const source = search.source as "all" | "deep_link" | "modal" | "admin_alert";
+  const q = search.q;
+  const from = search.from;
+  const to = search.to;
+  const sortBy = search.sortBy as "at" | "provider" | "correlationId";
+  const sortDir = search.sortDir as "asc" | "desc";
+  const page = search.page;
+  const group = search.group as "provider" | "source";
+  const pageSize = 20;
+
+  const setSearch = useCallback(
+    (patch: Partial<z.infer<typeof searchSchema>>) => {
+      void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+    },
+    [navigate],
+  );
+
   const [data, setData] = useState<ViewsResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
-  const [provider, setProvider] = useState("all");
-  const [source, setSource] = useState<"all" | "deep_link" | "modal" | "admin_alert">("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [q, setQ] = useState("");
-  const [sortBy, setSortBy] = useState<"at" | "provider" | "correlationId">("at");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
 
-  const filters = () => ({
-    provider: provider !== "all" ? provider : undefined,
-    source: source !== "all" ? source : undefined,
-    from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
-    to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
-    q: q.trim() || undefined,
-    sortBy,
-    sortDir,
-  });
-
-
-  async function load() {
-    if (!allowed) return;
-    setLoading(true);
-    try {
-      const r = await listAttemptViewsPaged({ data: { ...filters(), page, pageSize } });
-      setData(r);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao carregar");
-    } finally {
-      setLoading(false);
-    }
-  }
+  const filters = useMemo(
+    () => ({
+      provider: provider !== "all" ? provider : undefined,
+      source: source !== "all" ? source : undefined,
+      from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
+      to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
+      q: q.trim() || undefined,
+      sortBy,
+      sortDir,
+    }),
+    [provider, source, from, to, q, sortBy, sortDir],
+  );
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, provider, source, from, to, q, sortBy, sortDir, page]);
+    if (!allowed) return;
+    let cancel = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const r = await listAttemptViewsPaged({ data: { ...filters, page, pageSize } });
+        if (!cancel) setData(r);
+      } catch (e) {
+        if (!cancel) toast.error(e instanceof Error ? e.message : "Falha ao carregar");
+      } finally {
+        if (!cancel) setLoading(false);
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [allowed, filters, page]);
 
   async function exportAll(format: "csv" | "json") {
     setExporting(format);
@@ -133,7 +167,7 @@ function DeepLinksPage() {
       const all: ViewRow[] = [];
       const size = 200;
       for (let p = 1; p < 100; p++) {
-        const r = await listAttemptViewsPaged({ data: { ...filters(), page: p, pageSize: size } });
+        const r = await listAttemptViewsPaged({ data: { ...filters, page: p, pageSize: size } });
         all.push(...r.items);
         if (p >= r.totalPages) break;
       }
@@ -184,7 +218,11 @@ function DeepLinksPage() {
         title="Deep links"
         description="Auditoria de acessos por correlationId."
       />
-      <SummaryPanel filters={filters()} />
+      <SummaryPanel
+        filters={filters}
+        group={group}
+        onGroupChange={(g) => setSearch({ group: g })}
+      />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -202,6 +240,7 @@ function DeepLinksPage() {
               variant="outline"
               onClick={() => exportAll("csv")}
               disabled={exporting !== null || (data?.total ?? 0) === 0}
+              title="Exporta todos os registros filtrados (ignora paginação)"
             >
               {exporting === "csv" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Download className="mr-2 h-3 w-3" />}
               CSV
@@ -211,6 +250,7 @@ function DeepLinksPage() {
               variant="outline"
               onClick={() => exportAll("json")}
               disabled={exporting !== null || (data?.total ?? 0) === 0}
+              title="Exporta todos os registros filtrados (ignora paginação)"
             >
               {exporting === "json" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Download className="mr-2 h-3 w-3" />}
               JSON
@@ -227,13 +267,13 @@ function DeepLinksPage() {
                   className="pl-7"
                   placeholder="correlationId, provider…"
                   value={q}
-                  onChange={(e) => { setQ(e.target.value); setPage(1); }}
+                  onChange={(e) => setSearch({ q: e.target.value, page: 1 })}
                 />
               </div>
             </div>
             <div>
               <Label className="text-xs">Provider</Label>
-              <Select value={provider} onValueChange={(v) => { setProvider(v); setPage(1); }}>
+              <Select value={provider} onValueChange={(v) => setSearch({ provider: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todos</SelectItem>
@@ -246,15 +286,15 @@ function DeepLinksPage() {
             </div>
             <div>
               <Label className="text-xs">De</Label>
-              <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
+              <Input type="date" value={from} onChange={(e) => setSearch({ from: e.target.value, page: 1 })} />
             </div>
             <div>
               <Label className="text-xs">Até</Label>
-              <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
+              <Input type="date" value={to} onChange={(e) => setSearch({ to: e.target.value, page: 1 })} />
             </div>
             <div>
               <Label className="text-xs">Fonte</Label>
-              <Select value={source} onValueChange={(v) => { setSource(v as typeof source); setPage(1); }}>
+              <Select value={source} onValueChange={(v) => setSearch({ source: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Todas</SelectItem>
@@ -265,14 +305,29 @@ function DeepLinksPage() {
               </Select>
             </div>
             <div className="flex items-end">
-              <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setSource("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setSearch({
+                    provider: "all",
+                    source: "all",
+                    from: "",
+                    to: "",
+                    q: "",
+                    sortBy: "at",
+                    sortDir: "desc",
+                    page: 1,
+                  })
+                }
+              >
                 Limpar
               </Button>
             </div>
 
             <div className="md:col-span-3">
               <Label className="text-xs">Ordenar por</Label>
-              <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+              <Select value={sortBy} onValueChange={(v) => setSearch({ sortBy: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="at">Data</SelectItem>
@@ -283,7 +338,7 @@ function DeepLinksPage() {
             </div>
             <div className="md:col-span-3">
               <Label className="text-xs">Direção</Label>
-              <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
+              <Select value={sortDir} onValueChange={(v) => setSearch({ sortDir: v, page: 1 })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="desc">Desc</SelectItem>
@@ -347,10 +402,10 @@ function DeepLinksPage() {
               <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                 <div>Página {data!.page} de {totalPages}</div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setSearch({ page: Math.max(1, page - 1) })}>
                     Anterior
                   </Button>
-                  <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                  <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setSearch({ page: Math.min(totalPages, page + 1) })}>
                     Próxima
                   </Button>
                 </div>
@@ -375,11 +430,20 @@ type SummaryFilters = {
 
 type SummaryBucket = { day: string; total: number } & Record<string, number | string>;
 
-function SummaryPanel({ filters }: { filters: SummaryFilters }) {
+function SummaryPanel({
+  filters,
+  group,
+  onGroupChange,
+}: {
+  filters: SummaryFilters;
+  group: "provider" | "source";
+  onGroupChange: (g: "provider" | "source") => void;
+}) {
   const [loading, setLoading] = useState(false);
-  const [groupBy, setGroupBy] = useState<"provider" | "source">("provider");
   const [rows, setRows] = useState<ViewRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const chartRef = useRef<HTMLDivElement | null>(null);
+  const [downloading, setDownloading] = useState<null | "png" | "svg">(null);
 
   useEffect(() => {
     let cancel = false;
@@ -404,15 +468,14 @@ function SummaryPanel({ filters }: { filters: SummaryFilters }) {
     return () => {
       cancel = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(filters)]);
+  }, [filters]);
 
-  const { data, keys, peak } = (() => {
+  const { data, keys, peak } = useMemo(() => {
     const map = new Map<string, SummaryBucket>();
     const keySet = new Set<string>();
     for (const r of rows) {
       const day = r.at.slice(0, 10);
-      const key = groupBy === "provider" ? r.provider : r.source;
+      const key = group === "provider" ? r.provider : r.source;
       keySet.add(key);
       let bucket = map.get(day);
       if (!bucket) {
@@ -428,9 +491,32 @@ function SummaryPanel({ filters }: { filters: SummaryFilters }) {
       null,
     );
     return { data: arr, keys: Array.from(keySet).sort(), peak: peakBucket };
-  })();
+  }, [rows, group]);
 
   const palette = ["#2563eb", "#16a34a", "#dc2626", "#ca8a04", "#7c3aed", "#0891b2", "#db2777"];
+
+  async function downloadChart(format: "png" | "svg") {
+    const svg = chartRef.current?.querySelector("svg") as SVGSVGElement | null;
+    if (!svg) {
+      toast.error("Gráfico indisponível para download.");
+      return;
+    }
+    setDownloading(format);
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const name = `deep_links_resumo_${group}_${stamp}.${format}`;
+      if (format === "svg") {
+        downloadSvg(name, svg);
+      } else {
+        await downloadPngFromSvg(name, svg);
+      }
+      toast.success(`Gráfico exportado (${format.toUpperCase()}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar gráfico");
+    } finally {
+      setDownloading(null);
+    }
+  }
 
   return (
     <Card className="mb-4">
@@ -449,7 +535,7 @@ function SummaryPanel({ filters }: { filters: SummaryFilters }) {
               Pico: {new Date(`${peak.day}T00:00:00`).toLocaleDateString("pt-BR")} ({String(peak.total)})
             </Badge>
           )}
-          <Select value={groupBy} onValueChange={(v) => setGroupBy(v as "provider" | "source")}>
+          <Select value={group} onValueChange={(v) => onGroupChange(v as "provider" | "source")}>
             <SelectTrigger className="w-[140px]">
               <SelectValue />
             </SelectTrigger>
@@ -458,6 +544,26 @@ function SummaryPanel({ filters }: { filters: SummaryFilters }) {
               <SelectItem value="source">Por fonte</SelectItem>
             </SelectContent>
           </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => downloadChart("png")}
+            disabled={downloading !== null || data.length === 0}
+            title="Baixar gráfico como PNG"
+          >
+            {downloading === "png" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <ImageIcon className="mr-2 h-3 w-3" />}
+            PNG
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => downloadChart("svg")}
+            disabled={downloading !== null || data.length === 0}
+            title="Baixar gráfico como SVG"
+          >
+            {downloading === "svg" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Download className="mr-2 h-3 w-3" />}
+            SVG
+          </Button>
         </div>
       </CardHeader>
       <CardContent>
@@ -472,7 +578,7 @@ function SummaryPanel({ filters }: { filters: SummaryFilters }) {
             Sem dados para os filtros atuais.
           </div>
         ) : (
-          <div style={{ width: "100%", height: 260 }}>
+          <div ref={chartRef} style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
               <BarChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.3} />

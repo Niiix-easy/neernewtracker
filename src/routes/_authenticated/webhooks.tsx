@@ -26,6 +26,11 @@ import {
 import { Loader2, RefreshCw, Download, X } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
+import { useRequireRole } from "@/lib/require-role";
+import {
+  getWebhookAdminView,
+  reprocessFailedWebhook,
+} from "@/lib/webhook-admin.functions";
 
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
@@ -39,8 +44,6 @@ const providers = [
   { id: "stripe", label: "Stripe" },
   { id: "mercadopago", label: "Mercado Pago" },
 ];
-
-const ADMIN_TOKEN = "dev-admin-token";
 
 type FailedRef = {
   id: string;

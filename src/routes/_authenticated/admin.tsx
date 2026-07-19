@@ -14,8 +14,29 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
-import { cleanupReprocessHistory, getRetentionStatus } from "@/lib/webhook-admin.functions";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2 } from "lucide-react";
+import { cleanupReprocessHistory, getRetentionStatus, listAttemptViewsPaged } from "@/lib/webhook-admin.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye } from "lucide-react";
+
 
 
 export const Route = createFileRoute("/_authenticated/admin")({

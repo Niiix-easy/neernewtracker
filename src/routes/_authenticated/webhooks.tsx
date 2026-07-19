@@ -447,8 +447,13 @@ function WebhooksPage() {
 
       <Card className="mb-6">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle>Tentativas de reprocessamento</CardTitle>
-          <div className="flex items-center gap-2">
+          <div>
+            <CardTitle>Tentativas de reprocessamento</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Retenção {Math.round(30)} dias · limpeza automática horária.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{filteredAttempts.length} / {allAttempts.length}</Badge>
             <Button
               size="sm"
@@ -456,12 +461,20 @@ function WebhooksPage() {
               onClick={() => setExportAttemptsOpen(true)}
               disabled={filteredAttempts.length === 0}
             >
-              <Download className="mr-2 h-3 w-3" /> CSV
+              <Download className="mr-2 h-3 w-3" /> Exportar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={runCleanup} disabled={cleaning}>
+              {cleaning ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-3 w-3" />
+              )}
+              Aplicar retenção
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>
               <Select value={aProvider} onValueChange={setAProvider}>

@@ -358,6 +358,7 @@ export function recordAttemptView(entry: Omit<AttemptView, "id" | "at">): Attemp
       correlationId: rec.correlationId,
       provider: rec.provider,
       actor: rec.actorEmail ?? rec.actorSubject ?? null,
+      userAgent: rec.userAgent ?? null,
       source: rec.source,
       at: rec.at,
     }),

@@ -29,8 +29,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Eye, Download, Search } from "lucide-react";
+import { Loader2, Eye, Download, Search, BarChart3 } from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 type ViewRow = {
   id: string;
@@ -174,6 +184,7 @@ function DeepLinksPage() {
         title="Deep links"
         description="Auditoria de acessos por correlationId."
       />
+      <SummaryPanel filters={filters()} />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -349,5 +360,140 @@ function DeepLinksPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+type SummaryFilters = {
+  provider?: string;
+  source?: "deep_link" | "modal" | "admin_alert";
+  from?: string;
+  to?: string;
+  q?: string;
+  sortBy?: "at" | "provider" | "correlationId";
+  sortDir?: "asc" | "desc";
+};
+
+type SummaryBucket = { day: string; total: number } & Record<string, number | string>;
+
+function SummaryPanel({ filters }: { filters: SummaryFilters }) {
+  const [loading, setLoading] = useState(false);
+  const [groupBy, setGroupBy] = useState<"provider" | "source">("provider");
+  const [rows, setRows] = useState<ViewRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancel = false;
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const acc: ViewRow[] = [];
+        const size = 200;
+        for (let p = 1; p < 25; p++) {
+          const r = await listAttemptViewsPaged({ data: { ...filters, page: p, pageSize: size } });
+          acc.push(...r.items);
+          if (p >= r.totalPages) break;
+        }
+        if (!cancel) setRows(acc);
+      } catch (e) {
+        if (!cancel) setError(e instanceof Error ? e.message : "Falha ao carregar resumo");
+      } finally {
+        if (!cancel) setLoading(false);
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(filters)]);
+
+  const { data, keys, peak } = (() => {
+    const map = new Map<string, SummaryBucket>();
+    const keySet = new Set<string>();
+    for (const r of rows) {
+      const day = r.at.slice(0, 10);
+      const key = groupBy === "provider" ? r.provider : r.source;
+      keySet.add(key);
+      let bucket = map.get(day);
+      if (!bucket) {
+        bucket = { day, total: 0 };
+        map.set(day, bucket);
+      }
+      bucket[key] = ((bucket[key] as number) ?? 0) + 1;
+      bucket.total = (bucket.total as number) + 1;
+    }
+    const arr = Array.from(map.values()).sort((a, b) => a.day.localeCompare(b.day));
+    const peakBucket = arr.reduce<SummaryBucket | null>(
+      (best, cur) => (!best || (cur.total as number) > (best.total as number) ? cur : best),
+      null,
+    );
+    return { data: arr, keys: Array.from(keySet).sort(), peak: peakBucket };
+  })();
+
+  const palette = ["#2563eb", "#16a34a", "#dc2626", "#ca8a04", "#7c3aed", "#0891b2", "#db2777"];
+
+  return (
+    <Card className="mb-4">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <BarChart3 className="h-4 w-4" /> Resumo por período
+          </CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Visualizações agrupadas por dia — use para identificar picos rapidamente.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {peak && (
+            <Badge variant="outline">
+              Pico: {new Date(`${peak.day}T00:00:00`).toLocaleDateString("pt-BR")} ({String(peak.total)})
+            </Badge>
+          )}
+          <Select value={groupBy} onValueChange={(v) => setGroupBy(v as "provider" | "source")}>
+            <SelectTrigger className="w-[140px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="provider">Por provider</SelectItem>
+              <SelectItem value="source">Por fonte</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {loading ? (
+          <div className="flex items-center justify-center py-10">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : error ? (
+          <div className="py-8 text-center text-sm text-destructive">{error}</div>
+        ) : data.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            Sem dados para os filtros atuais.
+          </div>
+        ) : (
+          <div style={{ width: "100%", height: 260 }}>
+            <ResponsiveContainer>
+              <BarChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                <XAxis
+                  dataKey="day"
+                  tickFormatter={(d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
+                  fontSize={11}
+                />
+                <YAxis allowDecimals={false} fontSize={11} />
+                <Tooltip
+                  labelFormatter={(d) => new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR")}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {keys.map((k, i) => (
+                  <Bar key={k} dataKey={k} stackId="s" fill={palette[i % palette.length]} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

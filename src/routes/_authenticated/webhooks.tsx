@@ -44,6 +44,7 @@ const attemptsSearchSchema = z.object({
   provider: fallback(z.string(), "all").default("all"),
   status: fallback(z.string(), "all").default("all"),
   actor: fallback(z.string(), "").default(""),
+  q: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),
   sortBy: fallback(z.string(), "at").default("at"),
@@ -92,6 +93,8 @@ type ReprocessAttempt = {
 /** Config de alerta: N falhas na janela dispara aviso no painel. */
 const FAILURE_ALERT_THRESHOLD = 3;
 const FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
+/** Limite de falhas repetidas por correlationId dentro da janela. */
+const CORRELATION_ALERT_THRESHOLD = 2;
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -294,6 +297,7 @@ function WebhooksPage() {
                 ? search.status
                 : undefined,
             actor: search.actor || undefined,
+            q: search.q || undefined,
             from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
             to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
             sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
@@ -325,6 +329,7 @@ function WebhooksPage() {
     search.provider,
     search.status,
     search.actor,
+    search.q,
     search.from,
     search.to,
     search.sortBy,
@@ -375,6 +380,7 @@ function WebhooksPage() {
           data: {
             correlationId: search.corr,
             source: "deep_link",
+            userAgent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 500) : undefined,
             actor: user ? { subject: user.id, email: user.email } : undefined,
           },
         });
@@ -402,6 +408,7 @@ function WebhooksPage() {
   const aProvider = search.provider;
   const aStatus = search.status;
   const aActor = search.actor;
+  const aQuery = search.q;
   const aFrom = search.from;
   const aTo = search.to;
   const aSortBy = search.sortBy;
@@ -411,7 +418,7 @@ function WebhooksPage() {
   const filteredTotal = pageResult.total;
   const aTotalPages = pageResult.totalPages;
 
-  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aQuery || aFrom || aTo;
 
   // Alertas: providers com muitas falhas de reprocessamento na janela recente.
   const providerAlerts = (() => {
@@ -422,8 +429,21 @@ function WebhooksPage() {
       .map(([provider, count]) => ({ provider, count }));
   })();
 
+  // Alertas: correlationIds com falhas repetidas na janela — sinal de retry loop.
+  const correlationAlerts = (() => {
+    const counts = new Map<string, { provider: string; count: number }>();
+    for (const a of alertAttempts) {
+      const cur = counts.get(a.correlationId);
+      if (cur) cur.count += 1;
+      else counts.set(a.correlationId, { provider: a.provider, count: 1 });
+    }
+    return [...counts.entries()]
+      .filter(([, v]) => v.count >= CORRELATION_ALERT_THRESHOLD)
+      .map(([correlationId, v]) => ({ correlationId, provider: v.provider, count: v.count }));
+  })();
+
   function clearAttemptFilters() {
-    setSearch({ provider: "all", status: "all", actor: "", from: "", to: "", page: 1 });
+    setSearch({ provider: "all", status: "all", actor: "", q: "", from: "", to: "", page: 1 });
   }
 
   async function runCleanup() {
@@ -478,6 +498,31 @@ function WebhooksPage() {
               <li key={a.provider}>
                 <span className="font-medium capitalize">{a.provider}</span>: {a.count} tentativa(s)
                 falha(s) (limite {FAILURE_ALERT_THRESHOLD}) · investigue segredo/rotina do provedor.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {correlationAlerts.length > 0 && (
+        <div className="mb-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-yellow-600 dark:text-yellow-500">
+            <AlertTriangle className="h-4 w-4" />
+            Correlations com falhas repetidas nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+          </div>
+          <ul className="mt-2 space-y-1 text-xs">
+            {correlationAlerts.map((a) => (
+              <li key={a.correlationId} className="flex items-center gap-2">
+                <Badge variant="outline" className="capitalize">{a.provider}</Badge>
+                <button
+                  className="font-mono text-primary hover:underline"
+                  onClick={() => setSearch({ corr: a.correlationId })}
+                >
+                  {a.correlationId}
+                </button>
+                <span className="text-muted-foreground">
+                  · {a.count} falhas (limite {CORRELATION_ALERT_THRESHOLD})
+                </span>
               </li>
             ))}
           </ul>
@@ -598,6 +643,14 @@ function WebhooksPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div>
+            <Label className="text-xs">Busca (correlationId, provider, idempotency, failed id)</Label>
+            <Input
+              placeholder="rp_stripe_…  ou  stripe  ou  key-abc"
+              value={aQuery}
+              onChange={(e) => setSearch({ q: e.target.value, page: 1 })}
+            />
+          </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <Label className="text-xs">Provider</Label>
@@ -834,6 +887,7 @@ function WebhooksPage() {
                     ? search.status
                     : undefined,
                 actor: search.actor || undefined,
+                q: search.q || undefined,
                 from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
                 to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
                 sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)

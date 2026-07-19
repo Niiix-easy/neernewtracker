@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
 import { cleanupReprocessHistory, getRetentionStatus, listAttemptViewsPaged } from "@/lib/webhook-admin.functions";
+import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csv";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye } from "lucide-react";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download } from "lucide-react";
 
 
 
@@ -312,28 +313,46 @@ function RetentionStat({ label, value, sub }: { label: string; value: string; su
 }
 
 type ViewsResp = Awaited<ReturnType<typeof listAttemptViewsPaged>>;
+type ViewRow = ViewsResp["items"][number];
+
+const VIEW_COLUMNS: CsvColumn<ViewRow>[] = [
+  { key: "at", header: "Quando", value: (v) => v.at },
+  { key: "provider", header: "Provider", value: (v) => v.provider },
+  { key: "correlationId", header: "Correlation_id", value: (v) => v.correlationId },
+  { key: "source", header: "Fonte", value: (v) => v.source },
+  { key: "actorEmail", header: "Ator_email", value: (v) => v.actorEmail ?? "" },
+  { key: "actorSubject", header: "Ator_subject", value: (v) => v.actorSubject ?? "" },
+  { key: "userAgent", header: "User_agent", value: (v) => v.userAgent ?? "" },
+  { key: "id", header: "View_id", value: (v) => v.id },
+];
+
+function sanitizeJsonValue(v: string | number | null | undefined): string | number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "string") return v;
+  if (v.length > 0 && /^[=+\-@\t\r]/.test(v)) return `'${v}`;
+  return v;
+}
 
 function AttemptViewsPanel() {
   const [data, setData] = useState<ViewsResp | null>(null);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState<null | "csv" | "json">(null);
   const [provider, setProvider] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
+  const filters = () => ({
+    provider: provider !== "all" ? provider : undefined,
+    from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
+    to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
+  });
+
   async function load() {
     setLoading(true);
     try {
-      const r = await listAttemptViewsPaged({
-        data: {
-          provider: provider !== "all" ? provider : undefined,
-          from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
-          to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
-          page,
-          pageSize,
-        },
-      });
+      const r = await listAttemptViewsPaged({ data: { ...filters(), page, pageSize } });
       setData(r);
     } finally {
       setLoading(false);
@@ -345,6 +364,51 @@ function AttemptViewsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, from, to, page]);
 
+  async function fetchAllFiltered(): Promise<ViewRow[]> {
+    const all: ViewRow[] = [];
+    const size = 200;
+    for (let p = 1; p < 100; p++) {
+      const r = await listAttemptViewsPaged({ data: { ...filters(), page: p, pageSize: size } });
+      all.push(...r.items);
+      if (p >= r.totalPages) break;
+    }
+    return all;
+  }
+
+  async function exportViews(format: "csv" | "json") {
+    setExporting(format);
+    try {
+      const rows = await fetchAllFiltered();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const name = `webhook_views_${stamp}.${format}`;
+      if (format === "csv") {
+        downloadCsv(name, toCsv(rows, VIEW_COLUMNS));
+      } else {
+        const out = rows.map((r) => {
+          const o: Record<string, string | number | null> = {};
+          for (const c of VIEW_COLUMNS) o[c.header] = sanitizeJsonValue(c.value(r));
+          return o;
+        });
+        const blob = new Blob([JSON.stringify(out, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} visualização(ões) (${format.toUpperCase()}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar");
+    } finally {
+      setExporting(null);
+    }
+  }
+
   const totalPages = data?.totalPages ?? 1;
 
   return (
@@ -354,7 +418,35 @@ function AttemptViewsPanel() {
           <Eye className="h-4 w-4" />
           Visualizações por correlationId
         </CardTitle>
-        <Badge variant="secondary">{data?.total ?? 0} total</Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary">{data?.total ?? 0} total</Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportViews("csv")}
+            disabled={exporting !== null || (data?.total ?? 0) === 0}
+          >
+            {exporting === "csv" ? (
+              <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-3 w-3" />
+            )}
+            CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportViews("json")}
+            disabled={exporting !== null || (data?.total ?? 0) === 0}
+          >
+            {exporting === "json" ? (
+              <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-3 w-3" />
+            )}
+            JSON
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         <div className="mb-4 grid gap-3 md:grid-cols-4">
@@ -400,6 +492,7 @@ function AttemptViewsPanel() {
                   <TableHead>Correlation ID</TableHead>
                   <TableHead>Fonte</TableHead>
                   <TableHead>Ator</TableHead>
+                  <TableHead>User agent</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -425,6 +518,12 @@ function AttemptViewsPanel() {
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {v.actorEmail ?? v.actorSubject ?? "—"}
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[220px] truncate text-[10px] text-muted-foreground"
+                      title={v.userAgent ?? ""}
+                    >
+                      {v.userAgent ?? "—"}
                     </TableCell>
                   </TableRow>
                 ))}

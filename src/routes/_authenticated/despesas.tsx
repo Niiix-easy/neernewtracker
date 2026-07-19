@@ -7,7 +7,7 @@ import { mockExpenses } from "@/lib/mock-data";
 import { Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/despesas")({
-  head: () => ({ meta: [{ title: "Despesas — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Despesas — NerTracker" }] }),
   component: DespesasPage,
 });
 

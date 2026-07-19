@@ -55,7 +55,7 @@ const attemptsSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
-  head: () => ({ meta: [{ title: "Webhooks — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Webhooks — NerTracker" }] }),
   validateSearch: zodValidator(attemptsSearchSchema),
   component: WebhooksPage,
 });

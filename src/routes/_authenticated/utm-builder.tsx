@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/_authenticated/utm-builder")({
-  head: () => ({ meta: [{ title: "Gerador de UTM — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Gerador de UTM — NerTracker" }] }),
   component: UtmBuilderPage,
 });
 

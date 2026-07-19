@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated/admin/webhook-settings")({
   component: Page,
   head: () => ({
     meta: [
-      { title: "Configurações de Webhooks · Admin · NeerTracker" },
+      { title: "Configurações de Webhooks · Admin · NerTracker" },
       { name: "description", content: "Ajuste TTL de idempotência, janela e teto de rate limit sem tocar em variáveis de ambiente." },
     ],
   }),

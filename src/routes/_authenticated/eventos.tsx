@@ -13,7 +13,7 @@ import {
 import { mockEvents } from "@/lib/mock-data";
 
 export const Route = createFileRoute("/_authenticated/eventos")({
-  head: () => ({ meta: [{ title: "Eventos — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Eventos — NerTracker" }] }),
   component: EventosPage,
 });
 

@@ -14,7 +14,7 @@ import {
 import { useAuth } from "@/lib/mock-auth";
 
 export const Route = createFileRoute("/_authenticated/configuracoes")({
-  head: () => ({ meta: [{ title: "Configurações — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Configurações — NerTracker" }] }),
   component: ConfigPage,
 });
 

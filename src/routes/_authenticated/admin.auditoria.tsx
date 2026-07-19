@@ -43,7 +43,7 @@ const PAGE_SIZE = 20;
 export const Route = createFileRoute("/_authenticated/admin/auditoria")({
   head: () => ({
     meta: [
-      { title: "Auditoria — NeerTracker" },
+      { title: "Auditoria — NerTracker" },
       { name: "robots", content: "noindex" },
     ],
   }),

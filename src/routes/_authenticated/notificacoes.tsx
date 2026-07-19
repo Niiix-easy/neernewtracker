@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { useNotifications } from "@/lib/notifications";
 
 export const Route = createFileRoute("/_authenticated/notificacoes")({
-  head: () => ({ meta: [{ title: "Notificações — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Notificações — NerTracker" }] }),
   component: NotificacoesPage,
 });
 

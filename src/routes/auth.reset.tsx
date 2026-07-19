@@ -17,7 +17,7 @@ type Search = { token?: string };
 export const Route = createFileRoute("/auth/reset")({
   head: () => ({
     meta: [
-      { title: "Nova senha — NeerTracker" },
+      { title: "Nova senha — NerTracker" },
       { name: "robots", content: "noindex" },
     ],
   }),

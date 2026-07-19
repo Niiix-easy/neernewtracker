@@ -56,7 +56,7 @@ const adminSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/admin")({
-  head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [{ title: "Admin — NerTracker" }, { name: "robots", content: "noindex" }] }),
   validateSearch: zodValidator(adminSearchSchema),
   component: AdminPage,
 });

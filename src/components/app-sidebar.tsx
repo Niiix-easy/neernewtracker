@@ -97,7 +97,7 @@ export function AppSidebar() {
           </div>
           {!collapsed && (
             <div className="leading-tight">
-              <div className="font-semibold text-sm">NeerTracker</div>
+              <div className="font-semibold text-sm">NerTracker</div>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
                 UTM · Atribuição · ROAS
               </div>

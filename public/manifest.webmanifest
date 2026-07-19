@@ -1,6 +1,6 @@
 {
-  "name": "NeerTracker",
-  "short_name": "NeerTracker",
+  "name": "NerTracker",
+  "short_name": "NerTracker",
   "description": "Rastreia UTM, atribuição e ROAS dos seus leads e vendas.",
   "start_url": "/",
   "scope": "/",

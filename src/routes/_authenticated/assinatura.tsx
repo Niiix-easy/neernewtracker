@@ -6,14 +6,14 @@ import { Badge } from "@/components/ui/badge";
 import { Check } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/assinatura")({
-  head: () => ({ meta: [{ title: "Assinatura — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Assinatura — NerTracker" }] }),
   component: AssinaturaPage,
 });
 
 function AssinaturaPage() {
   return (
     <div>
-      <PageHeader title="Assinatura" description="Gerencie seu plano do NeerTracker." />
+      <PageHeader title="Assinatura" description="Gerencie seu plano do NerTracker." />
       <MockNotice />
       <Card className="mb-6">
         <CardHeader><CardTitle>Plano atual</CardTitle></CardHeader>

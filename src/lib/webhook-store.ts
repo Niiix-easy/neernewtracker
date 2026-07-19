@@ -368,6 +368,47 @@ export function listAttemptViews(): AttemptView[] {
   return [...attemptViews];
 }
 
+export type ViewQuery = {
+  provider?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type ViewQueryResult = {
+  items: AttemptView[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+export function queryAttemptViews(q: ViewQuery = {}): ViewQueryResult {
+  const { provider, from, to, page = 1, pageSize = 10 } = q;
+  const fromMs = from ? new Date(from).getTime() : null;
+  const toMs = to ? new Date(to).getTime() : null;
+  const items = attemptViews.filter((v) => {
+    if (provider && v.provider !== provider) return false;
+    const ts = new Date(v.at).getTime();
+    if (fromMs !== null && ts < fromMs) return false;
+    if (toMs !== null && ts > toMs) return false;
+    return true;
+  });
+  const total = items.length;
+  const size = Math.max(1, Math.min(200, pageSize));
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const pg = Math.max(1, Math.min(page, totalPages));
+  return {
+    items: items.slice((pg - 1) * size, pg * size),
+    total,
+    page: pg,
+    pageSize: size,
+    totalPages,
+  };
+}
+
+
 // Job agendado de limpeza — roda no worker de longa duração. Workers
 // serverless são reciclados, então isso é best-effort; a poda no append
 // garante que datasets grandes nunca ultrapassem o TTL.

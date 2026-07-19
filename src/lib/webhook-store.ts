@@ -250,6 +250,8 @@ export type AttemptQuery = {
   provider?: string;
   status?: ReprocessStatus;
   actor?: string;
+  /** Busca global — casa contra correlationId, provider, idempotencyKey, failedId. */
+  q?: string;
   from?: string;
   to?: string;
   sortBy?: AttemptSortKey;
@@ -275,6 +277,7 @@ export function queryReprocessAttempts(q: AttemptQuery = {}): AttemptQueryResult
     provider,
     status,
     actor,
+    q: globalQ,
     from,
     to,
     sortBy = "at",
@@ -285,6 +288,7 @@ export function queryReprocessAttempts(q: AttemptQuery = {}): AttemptQueryResult
   const fromMs = from ? new Date(from).getTime() : null;
   const toMs = to ? new Date(to).getTime() : null;
   const actorQ = actor?.trim().toLowerCase() ?? "";
+  const gq = globalQ?.trim().toLowerCase() ?? "";
 
   let items = attempts.filter((a) => {
     if (provider && a.provider !== provider) return false;
@@ -292,6 +296,10 @@ export function queryReprocessAttempts(q: AttemptQuery = {}): AttemptQueryResult
     if (actorQ) {
       const hay = `${a.actorEmail ?? ""} ${a.actorSubject ?? ""}`.toLowerCase();
       if (!hay.includes(actorQ)) return false;
+    }
+    if (gq) {
+      const hay = `${a.correlationId} ${a.provider} ${a.idempotencyKey} ${a.failedId}`.toLowerCase();
+      if (!hay.includes(gq)) return false;
     }
     const ts = new Date(a.at).getTime();
     if (fromMs !== null && ts < fromMs) return false;

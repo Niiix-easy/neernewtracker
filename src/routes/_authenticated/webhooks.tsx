@@ -1121,7 +1121,7 @@ function ExportAttemptsDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button onClick={doExport} disabled={busy}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Exportar {rows.length} linha(s)
+            Exportar {scope === "filtered" ? filteredCount : pageItems.length} linha(s)
           </Button>
         </DialogFooter>
       </DialogContent>

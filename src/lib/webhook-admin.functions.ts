@@ -186,3 +186,16 @@ export const openAttemptByCorrelationId = createServerFn({ method: "POST" })
     return { ok: true as const, attempt };
   });
 
+
+const viewsQuerySchema = z.object({
+  provider: z.string().max(50).regex(/^[a-z0-9_-]+$/).optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+  page: z.number().int().min(1).max(10000).optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
+});
+
+/** Histórico paginado de visualizações por correlationId (deep link/modal). */
+export const listAttemptViewsPaged = createServerFn({ method: "GET" })
+  .inputValidator((data) => viewsQuerySchema.parse(data))
+  .handler(async ({ data }) => queryAttemptViews(data));

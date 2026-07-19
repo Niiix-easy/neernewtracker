@@ -1,0 +1,101 @@
+/**
+ * Server functions para operações administrativas de webhooks.
+ * Substituem chamadas client -> HTTP admin endpoint (que exigiam token
+ * compartilhado no browser). Executam no servidor e leem/escrevem o
+ * webhook-store diretamente, sem expor segredos ao bundle do cliente.
+ *
+ * O gating de admin permanece client-side (useRequireRole("admin") em
+ * /webhooks) até que uma auth real (Lovable Cloud) esteja disponível
+ * para validar `context.userId` + `has_role('admin')` server-side.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { processWebhook } from "@/lib/webhook-handler";
+import {
+  appendReprocessAttempt,
+  getFailed,
+  listFailed,
+  listLogs,
+  listReprocessAttempts,
+  removeFailed,
+  type ReprocessStatus,
+} from "@/lib/webhook-store";
+
+const providerSchema = z.object({
+  provider: z.string().min(1).max(50).regex(/^[a-z0-9_-]+$/),
+});
+
+export const getWebhookAdminView = createServerFn({ method: "GET" })
+  .inputValidator((data) => providerSchema.parse(data))
+  .handler(async ({ data }) => {
+    const provider = data.provider.toLowerCase();
+    const logs = listLogs().filter((l) => l.provider === provider);
+    const failed = listFailed()
+      .filter((f) => f.provider === provider)
+      .map((f) => ({
+        id: f.id,
+        reason: f.reason,
+        idempotencyKey: f.idempotencyKey,
+        createdAt: f.createdAt,
+        preview: f.body.slice(0, 120),
+      }));
+    const attempts = listReprocessAttempts().filter((a) => a.provider === provider);
+    return { provider, logs, failed, attempts };
+  });
+
+const reprocessSchema = providerSchema.extend({ id: z.string().min(1).max(200) });
+
+export const reprocessFailedWebhook = createServerFn({ method: "POST" })
+  .inputValidator((data) => reprocessSchema.parse(data))
+  .handler(async ({ data }) => {
+    const provider = data.provider.toLowerCase();
+    const failed = getFailed(data.id);
+    if (!failed) return { ok: false, error: "not_found" as const, httpStatus: 404 };
+    if (failed.provider !== provider) {
+      return { ok: false, error: "provider_mismatch" as const, httpStatus: 400 };
+    }
+
+    const started = Date.now();
+    const res = await processWebhook({
+      provider,
+      rawBody: failed.body,
+      signature: failed.signature,
+      timestampHeader: failed.timestamp,
+      idempotencyKeyHeader: failed.idempotencyKey,
+      ip: failed.ip,
+      admin: true,
+    });
+
+    let status: ReprocessStatus = "failed";
+    let errorMsg: string | undefined;
+    let duplicated = false;
+    if (res.status === 200) {
+      try {
+        const body = await res.clone().json();
+        duplicated = !!body?.duplicated;
+        status = duplicated ? "duplicated" : "success";
+      } catch {
+        status = "success";
+      }
+    } else {
+      try {
+        const body = await res.clone().json();
+        errorMsg = body?.error ?? `http_${res.status}`;
+      } catch {
+        errorMsg = `http_${res.status}`;
+      }
+    }
+
+    appendReprocessAttempt({
+      provider,
+      failedId: data.id,
+      idempotencyKey: failed.idempotencyKey,
+      status,
+      httpStatus: res.status,
+      error: errorMsg,
+      durationMs: Date.now() - started,
+    });
+
+    if (status === "success") removeFailed(data.id);
+    return { ok: res.ok, duplicated, httpStatus: res.status, error: errorMsg };
+  });

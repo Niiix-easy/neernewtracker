@@ -137,6 +137,14 @@ export function AppSidebar() {
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-storage")}>
+                    <Link to="/admin/webhook-storage" className="flex items-center gap-2">
+                      <Database className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Storage</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

@@ -402,7 +402,7 @@ function WebhooksPage() {
         const res = await openAttemptByCorrelationId({
           data: {
             correlationId: search.corr,
-            source: "deep_link",
+            source: search.source === "admin_alert" ? "admin_alert" : "deep_link",
             userAgent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 500) : undefined,
             actor: user ? { subject: user.id, email: user.email } : undefined,
           },

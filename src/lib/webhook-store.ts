@@ -48,6 +48,21 @@ const logs: WebhookLog[] = [];
 const failed: FailedRequest[] = [];
 const processedKeys = new Map<string, number>();
 
+import { loadSnapshot, saveSnapshotDebounced, isFileMode } from "@/lib/webhook-store-persist";
+
+/** Persiste estado em arquivo JSON quando WEBHOOK_STORE_FILE está definido.
+ *  Debounced — não bloqueia caminho quente. Idempotente. */
+function persist() {
+  if (!isFileMode()) return;
+  saveSnapshotDebounced(() => ({
+    processedKeys: Array.from(processedKeys.entries()),
+    failed: failed as unknown[],
+    buckets: Array.from(buckets.entries()),
+    attempts: attempts as unknown[],
+    attemptViews: attemptViews as unknown[],
+  }));
+}
+
 function purgeExpired() {
   const now = Date.now();
   for (const [key, expires] of processedKeys) {

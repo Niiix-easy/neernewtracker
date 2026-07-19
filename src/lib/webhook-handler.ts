@@ -5,13 +5,12 @@
  * Server-only: usa `node:crypto`.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { appendLog, saveFailed } from "@/lib/webhook-store";
 import {
-  appendLog,
-  checkRate,
-  isDuplicate,
-  markProcessed,
-  saveFailed,
-} from "@/lib/webhook-store";
+  checkRateCloud,
+  isDuplicateCloud,
+  markProcessedCloud,
+} from "@/lib/webhook-persistence.server";
 
 export const KNOWN_PROVIDERS = new Set([
   "hotmart",

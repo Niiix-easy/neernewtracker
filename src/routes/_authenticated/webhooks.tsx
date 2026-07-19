@@ -500,6 +500,14 @@ function WebhooksPage() {
               </Select>
             </div>
             <div>
+              <Label className="text-xs">Ator (email/subject)</Label>
+              <Input
+                placeholder="ex.: admin@…"
+                value={aActor}
+                onChange={(e) => setAActor(e.target.value)}
+              />
+            </div>
+            <div>
               <Label className="text-xs">De</Label>
               <Input type="date" value={aFrom} onChange={(e) => setAFrom(e.target.value)} />
             </div>

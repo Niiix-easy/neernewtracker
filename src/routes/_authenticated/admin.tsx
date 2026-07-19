@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRequireRole } from "@/lib/require-role";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight } from "lucide-react";
+import { cleanupReprocessHistory, getRetentionStatus } from "@/lib/webhook-admin.functions";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2 } from "lucide-react";
+
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),

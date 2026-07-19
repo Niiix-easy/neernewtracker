@@ -5,7 +5,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { processWebhook } from "@/lib/webhook-handler";
-import { denyIfNotAdmin, jsonResponse } from "@/lib/admin-auth.server";
+import { denyIfNotAdmin, requireAdmin, jsonResponse } from "@/lib/admin-auth.server";
 import {
   appendReprocessAttempt,
   getFailed,

@@ -475,6 +475,14 @@ function WebhooksPage() {
                     <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
                       idem: {a.idempotencyKey}
                     </div>
+                    {(a.actorEmail || a.actorSubject) && (
+                      <div className="mt-1 text-[11px] text-muted-foreground">
+                        por <span className="font-medium">{a.actorEmail ?? a.actorSubject}</span>
+                        {a.actorVia && (
+                          <span className="ml-1 opacity-70">({a.actorVia})</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <Button
                     size="sm"

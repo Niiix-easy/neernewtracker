@@ -211,10 +211,21 @@ export const listAttemptViewsPaged = createServerFn({ method: "GET" })
 
 // ---------- Config de alertas ----------
 
+const thresholdField = z
+  .number({ invalid_type_error: "Informe um número inteiro." })
+  .int({ message: "Use um número inteiro (sem casas decimais)." })
+  .min(1, { message: "O limite deve ser no mínimo 1." })
+  .max(1000, { message: "O limite deve ser no máximo 1000." });
+
 const alertSettingsSchema = z.object({
-  providerFailureThreshold: z.number().int().min(1).max(1000).optional(),
-  correlationFailureThreshold: z.number().int().min(1).max(1000).optional(),
-  windowMs: z.number().int().min(60_000).max(24 * 60 * 60_000).optional(),
+  providerFailureThreshold: thresholdField.optional(),
+  correlationFailureThreshold: thresholdField.optional(),
+  windowMs: z
+    .number({ invalid_type_error: "Informe um número inteiro." })
+    .int({ message: "Use um número inteiro (sem casas decimais)." })
+    .min(60_000, { message: "A janela deve ser no mínimo 1 minuto." })
+    .max(24 * 60 * 60_000, { message: "A janela deve ser no máximo 1440 minutos (24 h)." })
+    .optional(),
 });
 
 export const getAlertSettingsFn = createServerFn({ method: "GET" }).handler(async () =>

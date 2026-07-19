@@ -79,6 +79,7 @@ function DeepLinksPage() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
   const [provider, setProvider] = useState("all");
+  const [source, setSource] = useState<"all" | "deep_link" | "modal" | "admin_alert">("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
@@ -89,12 +90,14 @@ function DeepLinksPage() {
 
   const filters = () => ({
     provider: provider !== "all" ? provider : undefined,
+    source: source !== "all" ? source : undefined,
     from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
     q: q.trim() || undefined,
     sortBy,
     sortDir,
   });
+
 
   async function load() {
     if (!allowed) return;
@@ -112,7 +115,7 @@ function DeepLinksPage() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, provider, from, to, q, sortBy, sortDir, page]);
+  }, [allowed, provider, source, from, to, q, sortBy, sortDir, page]);
 
   async function exportAll(format: "csv" | "json") {
     setExporting(format);
@@ -238,11 +241,24 @@ function DeepLinksPage() {
               <Label className="text-xs">Até</Label>
               <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
             </div>
+            <div>
+              <Label className="text-xs">Fonte</Label>
+              <Select value={source} onValueChange={(v) => { setSource(v as typeof source); setPage(1); }}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas</SelectItem>
+                  <SelectItem value="deep_link">deep_link</SelectItem>
+                  <SelectItem value="modal">modal</SelectItem>
+                  <SelectItem value="admin_alert">admin_alert</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="flex items-end">
-              <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
+              <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setSource("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
                 Limpar
               </Button>
             </div>
+
             <div className="md:col-span-3">
               <Label className="text-xs">Ordenar por</Label>
               <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>

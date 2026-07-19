@@ -384,6 +384,7 @@ export type ViewSortKey = "at" | "provider" | "correlationId";
 
 export type ViewQuery = {
   provider?: string;
+  source?: AttemptViewSource;
   from?: string;
   to?: string;
   q?: string;
@@ -402,12 +403,13 @@ export type ViewQueryResult = {
 };
 
 export function queryAttemptViews(q: ViewQuery = {}): ViewQueryResult {
-  const { provider, from, to, q: globalQ, sortBy = "at", sortDir = "desc", page = 1, pageSize = 10 } = q;
+  const { provider, source, from, to, q: globalQ, sortBy = "at", sortDir = "desc", page = 1, pageSize = 10 } = q;
   const fromMs = from ? new Date(from).getTime() : null;
   const toMs = to ? new Date(to).getTime() : null;
   const gq = globalQ?.trim().toLowerCase() ?? "";
   let items = attemptViews.filter((v) => {
     if (provider && v.provider !== provider) return false;
+    if (source && v.source !== source) return false;
     if (gq) {
       const hay = `${v.correlationId} ${v.provider} ${v.actorEmail ?? ""} ${v.actorSubject ?? ""}`.toLowerCase();
       if (!hay.includes(gq)) return false;
@@ -417,6 +419,7 @@ export function queryAttemptViews(q: ViewQuery = {}): ViewQueryResult {
     if (toMs !== null && ts > toMs) return false;
     return true;
   });
+
   const dir = sortDir === "asc" ? 1 : -1;
   items = items.slice().sort((a, b) => {
     const av = sortBy === "provider" ? a.provider : sortBy === "correlationId" ? a.correlationId : a.at;

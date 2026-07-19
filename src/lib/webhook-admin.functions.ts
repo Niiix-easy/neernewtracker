@@ -193,6 +193,7 @@ export const openAttemptByCorrelationId = createServerFn({ method: "POST" })
 
 const viewsQuerySchema = z.object({
   provider: z.string().max(50).regex(/^[a-z0-9_-]+$/).optional(),
+  source: z.enum(["deep_link", "modal", "admin_alert"]).optional(),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
   q: z.string().max(200).optional(),
@@ -201,6 +202,7 @@ const viewsQuerySchema = z.object({
   page: z.number().int().min(1).max(10000).optional(),
   pageSize: z.number().int().min(1).max(200).optional(),
 });
+
 
 /** Histórico paginado de visualizações por correlationId (deep link/modal). */
 export const listAttemptViewsPaged = createServerFn({ method: "GET" })

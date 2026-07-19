@@ -1,5 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +25,7 @@ import {
   setAlertSettingsFn,
 } from "@/lib/webhook-admin.functions";
 import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csv";
+import { copyDeepLink } from "@/lib/deep-link";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,12 +48,19 @@ import {
 } from "@/components/ui/select";
 import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2 } from "lucide-react";
 
-
+const adminSearchSchema = z.object({
+  alertsQ: fallback(z.string(), "").default(""),
+  alertsSortBy: fallback(z.string(), "count").default("count"),
+  alertsSortDir: fallback(z.string(), "desc").default("desc"),
+  alertsPage: fallback(z.number().int(), 1).default(1),
+});
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: zodValidator(adminSearchSchema),
   component: AdminPage,
 });
+
 
 const users = [
   { name: "Admin Demo", email: "admin@neertracker.local", plan: "pro", projects: 4, joined: "2026-05-12" },
@@ -747,15 +757,28 @@ const ALERT_COLUMNS: CsvColumn<AlertItem>[] = [
 ];
 
 function CorrelationAlertsPanel() {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/_authenticated/admin" });
+  const q = search.alertsQ;
+  const sortBy = search.alertsSortBy as "count" | "lastAt" | "provider" | "correlationId";
+  const sortDir = search.alertsSortDir as "asc" | "desc";
+  const page = search.alertsPage;
+
+  const setSearch = useCallback(
+    (patch: Partial<z.infer<typeof adminSearchSchema>>) => {
+      void navigate({
+        search: (prev: z.infer<typeof adminSearchSchema>) => ({ ...prev, ...patch }),
+        replace: true,
+      });
+    },
+    [navigate],
+  );
+
   const [items, setItems] = useState<AlertItem[]>([]);
   const [threshold, setThreshold] = useState(2);
   const [windowMs, setWindowMs] = useState(15 * 60 * 1000);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
-  const [q, setQ] = useState("");
-  const [sortBy, setSortBy] = useState<"count" | "lastAt" | "provider" | "correlationId">("count");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(1);
   const pageSize = 10;
 
   async function load() {
@@ -809,15 +832,6 @@ function CorrelationAlertsPanel() {
   const pg = Math.min(page, totalPages);
   const pageItems = filtered.slice((pg - 1) * pageSize, pg * pageSize);
 
-  async function copyDeepLink(correlationId: string) {
-    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}&source=admin_alert`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Deep link copiado.");
-    } catch {
-      toast.error("Falha ao copiar deep link.");
-    }
-  }
 
   function exportAlerts(format: "csv" | "json") {
     setExporting(format);
@@ -898,13 +912,15 @@ function CorrelationAlertsPanel() {
                 className="pl-7"
                 placeholder="rp_stripe_… ou stripe"
                 value={q}
-                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+                onChange={(e) => setSearch({ alertsQ: e.target.value, alertsPage: 1 })}
+
               />
             </div>
           </div>
           <div>
             <Label className="text-xs">Ordenar por</Label>
-            <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+            <Select value={sortBy} onValueChange={(v) => setSearch({ alertsSortBy: v, alertsPage: 1 })}>
+
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="count">Falhas</SelectItem>
@@ -916,7 +932,8 @@ function CorrelationAlertsPanel() {
           </div>
           <div>
             <Label className="text-xs">Direção</Label>
-            <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
+            <Select value={sortDir} onValueChange={(v) => setSearch({ alertsSortDir: v, alertsPage: 1 })}>
+
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="desc">Desc</SelectItem>
@@ -976,12 +993,13 @@ function CorrelationAlertsPanel() {
               <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                 <div>Página {pg} de {totalPages}</div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={pg === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  <Button size="sm" variant="outline" disabled={pg === 1} onClick={() => setSearch({ alertsPage: Math.max(1, pg - 1) })}>
                     Anterior
                   </Button>
-                  <Button size="sm" variant="outline" disabled={pg >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                  <Button size="sm" variant="outline" disabled={pg >= totalPages} onClick={() => setSearch({ alertsPage: Math.min(totalPages, pg + 1) })}>
                     Próxima
                   </Button>
+
                 </div>
               </div>
             )}

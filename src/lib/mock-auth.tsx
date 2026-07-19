@@ -142,7 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name,
       email,
       password,
-      role: "user",
+      // Primeiro cadastro na instância vira admin; demais são user.
+      role: users.length === 0 ? "admin" : "user",
       createdAt: new Date().toISOString(),
     };
     writeUsers([...users, newUser]);

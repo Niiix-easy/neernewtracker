@@ -501,5 +501,6 @@ export function __resetStoreForTests() {
   retentionState.totalRuns = 0;
   retentionState.totalRemoved = 0;
   retentionState.nextScheduledAt = null;
+  alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 }
 

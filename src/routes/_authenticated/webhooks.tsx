@@ -44,6 +44,7 @@ const attemptsSearchSchema = z.object({
   provider: fallback(z.string(), "all").default("all"),
   status: fallback(z.string(), "all").default("all"),
   actor: fallback(z.string(), "").default(""),
+  q: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),
   sortBy: fallback(z.string(), "at").default("at"),

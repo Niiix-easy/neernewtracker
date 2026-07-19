@@ -30,7 +30,10 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
+import { Route as AuthenticatedAdminWebhookTrendsRouteImport } from './routes/_authenticated/admin.webhook-trends'
 import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_authenticated/admin.webhook-storage'
+import { Route as AuthenticatedAdminWebhookSettingsRouteImport } from './routes/_authenticated/admin.webhook-settings'
+import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
@@ -143,10 +146,28 @@ const ApiAdminAuditRoute = ApiAdminAuditRouteImport.update({
   path: '/api/admin/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminWebhookTrendsRoute =
+  AuthenticatedAdminWebhookTrendsRouteImport.update({
+    id: '/webhook-trends',
+    path: '/webhook-trends',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminWebhookStorageRoute =
   AuthenticatedAdminWebhookStorageRouteImport.update({
     id: '/webhook-storage',
     path: '/webhook-storage',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminWebhookSettingsRoute =
+  AuthenticatedAdminWebhookSettingsRouteImport.update({
+    id: '/webhook-settings',
+    path: '/webhook-settings',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminWebhookAlertsRoute =
+  AuthenticatedAdminWebhookAlertsRouteImport.update({
+    id: '/webhook-alerts',
+    path: '/webhook-alerts',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminUsuariosRoute =
@@ -195,7 +216,10 @@ export interface FileRoutesByFullPath {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
+  '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -222,7 +246,10 @@ export interface FileRoutesByTo {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
+  '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin': typeof ApiAdminIndexRoute
@@ -251,7 +278,10 @@ export interface FileRoutesById {
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/_authenticated/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/_authenticated/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
+  '/_authenticated/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -280,7 +310,10 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
+    | '/admin/webhook-alerts'
+    | '/admin/webhook-settings'
     | '/admin/webhook-storage'
+    | '/admin/webhook-trends'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -307,7 +340,10 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
+    | '/admin/webhook-alerts'
+    | '/admin/webhook-settings'
     | '/admin/webhook-storage'
+    | '/admin/webhook-trends'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin'
@@ -335,7 +371,10 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/webhook-alerts'
+    | '/_authenticated/admin/webhook-settings'
     | '/_authenticated/admin/webhook-storage'
+    | '/_authenticated/admin/webhook-trends'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -501,11 +540,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/webhook-trends': {
+      id: '/_authenticated/admin/webhook-trends'
+      path: '/webhook-trends'
+      fullPath: '/admin/webhook-trends'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookTrendsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/webhook-storage': {
       id: '/_authenticated/admin/webhook-storage'
       path: '/webhook-storage'
       fullPath: '/admin/webhook-storage'
       preLoaderRoute: typeof AuthenticatedAdminWebhookStorageRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/webhook-settings': {
+      id: '/_authenticated/admin/webhook-settings'
+      path: '/webhook-settings'
+      fullPath: '/admin/webhook-settings'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookSettingsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/webhook-alerts': {
+      id: '/_authenticated/admin/webhook-alerts'
+      path: '/webhook-alerts'
+      fullPath: '/admin/webhook-alerts'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookAlertsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/usuarios': {
@@ -543,14 +603,21 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
+  AuthenticatedAdminWebhookSettingsRoute: typeof AuthenticatedAdminWebhookSettingsRoute
   AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
+  AuthenticatedAdminWebhookTrendsRoute: typeof AuthenticatedAdminWebhookTrendsRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
+  AuthenticatedAdminWebhookSettingsRoute:
+    AuthenticatedAdminWebhookSettingsRoute,
   AuthenticatedAdminWebhookStorageRoute: AuthenticatedAdminWebhookStorageRoute,
+  AuthenticatedAdminWebhookTrendsRoute: AuthenticatedAdminWebhookTrendsRoute,
 }
 
 const AuthenticatedAdminRouteWithChildren =

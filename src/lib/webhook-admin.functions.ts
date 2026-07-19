@@ -129,5 +129,58 @@ export const reprocessFailedWebhook = createServerFn({ method: "POST" })
  *  worker. Com Cloud, este handler deve virar um DELETE agendado. */
 export const cleanupReprocessHistory = createServerFn({ method: "POST" }).handler(async () => {
   const removed = pruneOldAttempts();
-  return { removed, retentionMs: REPROCESS_RETENTION_MS };
+  const state = getRetentionState();
+  return { removed, retentionMs: REPROCESS_RETENTION_MS, state };
 });
+
+/** Estado observável do job de retenção para o painel admin. */
+export const getRetentionStatus = createServerFn({ method: "GET" }).handler(async () => {
+  const state = getRetentionState();
+  const attemptsTotal = listReprocessAttempts().length;
+  return { ...state, attemptsTotal };
+});
+
+const attemptQuerySchema = z.object({
+  provider: z.string().max(50).regex(/^[a-z0-9_-]+$/).optional(),
+  status: z.enum(["success", "duplicated", "failed"]).optional(),
+  actor: z.string().max(200).optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+  sortBy: z.enum(["at", "provider", "actor", "status", "correlationId"]).optional(),
+  sortDir: z.enum(["asc", "desc"]).optional(),
+  page: z.number().int().min(1).max(10000).optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
+});
+
+/** Filtro/ordenação/paginação server-side — fonte de verdade para a UI. */
+export const listReprocessAttemptsPaged = createServerFn({ method: "GET" })
+  .inputValidator((data) => attemptQuerySchema.parse(data))
+  .handler(async ({ data }) => queryReprocessAttempts(data));
+
+const viewSchema = z.object({
+  correlationId: z.string().min(1).max(200),
+  source: z.enum(["deep_link", "modal"]).default("modal"),
+  actor: z
+    .object({
+      subject: z.string().max(200).optional(),
+      email: z.string().email().max(200).optional(),
+    })
+    .optional(),
+});
+
+/** Retorna a tentativa por correlationId e registra a visualização. */
+export const openAttemptByCorrelationId = createServerFn({ method: "POST" })
+  .inputValidator((data) => viewSchema.parse(data))
+  .handler(async ({ data }) => {
+    const attempt = getAttemptByCorrelationId(data.correlationId);
+    if (!attempt) return { ok: false as const, error: "not_found" as const };
+    recordAttemptView({
+      correlationId: attempt.correlationId,
+      provider: attempt.provider,
+      source: data.source,
+      actorSubject: data.actor?.subject,
+      actorEmail: data.actor?.email,
+    });
+    return { ok: true as const, attempt };
+  });
+

@@ -35,6 +35,54 @@ export type Database = {
         }
         Relationships: []
       }
+      webhook_alert_rules: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          enabled: boolean
+          id: string
+          ip: string | null
+          kind: string
+          notify_email: boolean
+          notify_slack: boolean
+          provider: string | null
+          severity: string
+          threshold: number
+          updated_at: string
+          window_min: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          id?: string
+          ip?: string | null
+          kind: string
+          notify_email?: boolean
+          notify_slack?: boolean
+          provider?: string | null
+          severity?: string
+          threshold: number
+          updated_at?: string
+          window_min?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          id?: string
+          ip?: string | null
+          kind?: string
+          notify_email?: boolean
+          notify_slack?: boolean
+          provider?: string | null
+          severity?: string
+          threshold?: number
+          updated_at?: string
+          window_min?: number
+        }
+        Relationships: []
+      }
       webhook_events: {
         Row: {
           correlation_id: string | null
@@ -89,6 +137,56 @@ export type Database = {
         }
         Relationships: []
       }
+      webhook_notifications_sent: {
+        Row: {
+          channel: string
+          count_in_window: number | null
+          id: string
+          ip: string | null
+          kind: string
+          message: string | null
+          provider: string | null
+          rule_id: string | null
+          sent_at: string
+          severity: string
+          status: string
+        }
+        Insert: {
+          channel: string
+          count_in_window?: number | null
+          id?: string
+          ip?: string | null
+          kind: string
+          message?: string | null
+          provider?: string | null
+          rule_id?: string | null
+          sent_at?: string
+          severity: string
+          status: string
+        }
+        Update: {
+          channel?: string
+          count_in_window?: number | null
+          id?: string
+          ip?: string | null
+          kind?: string
+          message?: string | null
+          provider?: string | null
+          rule_id?: string | null
+          sent_at?: string
+          severity?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "webhook_notifications_sent_rule_id_fkey"
+            columns: ["rule_id"]
+            isOneToOne: false
+            referencedRelation: "webhook_alert_rules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       webhook_rate_limits: {
         Row: {
           hit_at: string
@@ -110,40 +208,115 @@ export type Database = {
         }
         Relationships: []
       }
+      webhook_replay_audit: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string | null
+          actor_via: string
+          correlation_id: string
+          created_at: string
+          duration_ms: number | null
+          error: string | null
+          failed_id: string | null
+          finished_at: string | null
+          http_status: number | null
+          id: string
+          idempotency_key: string | null
+          provider: string
+          result_detail: Json | null
+          source: string
+          started_at: string
+          status: string | null
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          actor_via?: string
+          correlation_id: string
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          failed_id?: string | null
+          finished_at?: string | null
+          http_status?: number | null
+          id?: string
+          idempotency_key?: string | null
+          provider: string
+          result_detail?: Json | null
+          source?: string
+          started_at?: string
+          status?: string | null
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          actor_via?: string
+          correlation_id?: string
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          failed_id?: string | null
+          finished_at?: string | null
+          http_status?: number | null
+          id?: string
+          idempotency_key?: string | null
+          provider?: string
+          result_detail?: Json | null
+          source?: string
+          started_at?: string
+          status?: string | null
+        }
+        Relationships: []
+      }
       webhook_settings: {
         Row: {
+          email_recipients: string[]
           hmac_alert_threshold: number
           hmac_alert_window_min: number
           id: string
           idempotency_ttl_ms: number
+          min_severity: string
+          notification_cooldown_min: number
+          notifications_enabled: boolean
           persist_error_alert_threshold: number
           rate_max: number
           rate_window_ms: number
           singleton: boolean
+          slack_webhook_url: string | null
           updated_at: string
           updated_by: string | null
         }
         Insert: {
+          email_recipients?: string[]
           hmac_alert_threshold?: number
           hmac_alert_window_min?: number
           id?: string
           idempotency_ttl_ms?: number
+          min_severity?: string
+          notification_cooldown_min?: number
+          notifications_enabled?: boolean
           persist_error_alert_threshold?: number
           rate_max?: number
           rate_window_ms?: number
           singleton?: boolean
+          slack_webhook_url?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
+          email_recipients?: string[]
           hmac_alert_threshold?: number
           hmac_alert_window_min?: number
           id?: string
           idempotency_ttl_ms?: number
+          min_severity?: string
+          notification_cooldown_min?: number
+          notifications_enabled?: boolean
           persist_error_alert_threshold?: number
           rate_max?: number
           rate_window_ms?: number
           singleton?: boolean
+          slack_webhook_url?: string | null
           updated_at?: string
           updated_by?: string | null
         }

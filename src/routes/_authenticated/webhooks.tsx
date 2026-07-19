@@ -808,7 +808,8 @@ function ExportAttemptsDialog({
   filtered: AttemptRow[];
   pageItems: AttemptRow[];
 }) {
-  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`;
+  const [format, setFormat] = useState<"csv" | "json">("csv");
+  const defaultName = `webhook_reprocess_${new Date().toISOString().slice(0, 10)}.${format}`;
   const [filename, setFilename] = useState(defaultName);
   const [scope, setScope] = useState<"filtered" | "page">("filtered");
   const [selected, setSelected] = useState<Set<AttemptColKey>>(
@@ -818,15 +819,23 @@ function ExportAttemptsDialog({
 
   useEffect(() => {
     if (open) {
-      setFilename(defaultName);
+      setFormat("csv");
+      setFilename(`webhook_reprocess_${new Date().toISOString().slice(0, 10)}.csv`);
       setScope("filtered");
       setSelected(new Set(ATTEMPT_COLUMNS.map((c) => c.key)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    setFilename((f) => {
+      const base = f.replace(/\.(csv|json)$/i, "");
+      return `${base}.${format}`;
+    });
+  }, [format]);
+
   const rows = scope === "filtered" ? filtered : pageItems;
-  const cols: CsvColumn<AttemptRow>[] = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
+  const cols = ATTEMPT_COLUMNS.filter((c) => selected.has(c.key)).map(
     (c) => ({ key: c.key, header: c.header, value: c.value }),
   );
 
@@ -837,10 +846,24 @@ function ExportAttemptsDialog({
     }
     setBusy(true);
     try {
-      const name = filename.trim().endsWith(".csv") ? filename.trim() : `${filename.trim()}.csv`;
-      const stream = toCsvStream(rows, cols, { chunkSize: 200 });
-      await downloadCsvStream(name || defaultName, stream);
-      toast.success(`Exportado ${rows.length} tentativa(s).`);
+      const ext = `.${format}`;
+      const trimmed = filename.trim();
+      const name = trimmed.toLowerCase().endsWith(ext) ? trimmed : `${trimmed}${ext}`;
+      if (format === "csv") {
+        const stream = toCsvStream(rows, cols as CsvColumn<AttemptRow>[], { chunkSize: 200 });
+        await downloadCsvStream(name || defaultName, stream);
+      } else {
+        const blob = toJsonBlob(rows, cols);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name || defaultName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} tentativa(s) (${format.toUpperCase()}).`);
       onOpenChange(false);
     } finally {
       setBusy(false);
@@ -853,10 +876,21 @@ function ExportAttemptsDialog({
         <DialogHeader>
           <DialogTitle>Exportar tentativas de reprocessamento</DialogTitle>
           <DialogDescription>
-            Respeita provider, status e período selecionados. Streaming em chunks.
+            Respeita provider, status, ator e período selecionados. Fórmulas neutralizadas em CSV e JSON.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          <div>
+            <Label className="text-xs">Formato</Label>
+            <div className="mt-1 flex gap-2">
+              <Button size="sm" variant={format === "csv" ? "default" : "outline"} onClick={() => setFormat("csv")}>
+                CSV
+              </Button>
+              <Button size="sm" variant={format === "json" ? "default" : "outline"} onClick={() => setFormat("json")}>
+                JSON
+              </Button>
+            </div>
+          </div>
           <div>
             <Label className="text-xs">Nome do arquivo</Label>
             <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder={defaultName} />

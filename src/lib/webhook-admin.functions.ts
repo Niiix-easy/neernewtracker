@@ -13,6 +13,7 @@ import { z } from "zod";
 import { processWebhook } from "@/lib/webhook-handler";
 import {
   appendReprocessAttempt,
+  getAlertSettings,
   getAttemptByCorrelationId,
   getFailed,
   getRetentionState,
@@ -23,9 +24,9 @@ import {
   queryAttemptViews,
   queryReprocessAttempts,
   recordAttemptView,
-
   removeFailed,
   REPROCESS_RETENTION_MS,
+  setAlertSettings,
   type ReprocessStatus,
 } from "@/lib/webhook-store";
 

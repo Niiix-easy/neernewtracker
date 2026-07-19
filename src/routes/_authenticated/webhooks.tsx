@@ -23,12 +23,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Loader2, RefreshCw, Download, X } from "lucide-react";
+import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
+  cleanupReprocessHistory,
   getWebhookAdminView,
   reprocessFailedWebhook,
 } from "@/lib/webhook-admin.functions";

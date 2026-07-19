@@ -746,6 +746,7 @@ type AttemptRow = ReprocessAttempt & { provider: string };
 
 type AttemptColKey =
   | "at"
+  | "correlationId"
   | "provider"
   | "status"
   | "httpStatus"
@@ -764,6 +765,7 @@ const ATTEMPT_COLUMNS: {
   value: (a: AttemptRow) => string | number;
 }[] = [
   { key: "at", header: "Quando", value: (a) => a.at },
+  { key: "correlationId", header: "Correlation_id", value: (a) => a.correlationId },
   { key: "provider", header: "Provider", value: (a) => a.provider },
   { key: "status", header: "Status", value: (a) => a.status },
   { key: "httpStatus", header: "HTTP", value: (a) => a.httpStatus },
@@ -776,6 +778,24 @@ const ATTEMPT_COLUMNS: {
   { key: "actorVia", header: "Ator_via", value: (a) => a.actorVia ?? "" },
   { key: "id", header: "Attempt_id", value: (a) => a.id },
 ];
+
+/** Neutraliza strings potencialmente interpretadas como fórmula quando o
+ *  JSON é convertido em planilha (importadores de CSV a partir de JSON).
+ *  Mesmo critério do escape CSV (=, +, -, @, TAB, CR). */
+function sanitizeJsonValue(v: string | number): string | number {
+  if (typeof v !== "string") return v;
+  if (v.length > 0 && /^[=+\-@\t\r]/.test(v)) return `'${v}`;
+  return v;
+}
+
+function toJsonBlob(rows: AttemptRow[], cols: { key: string; header: string; value: (a: AttemptRow) => string | number }[]): Blob {
+  const out = rows.map((r) => {
+    const o: Record<string, string | number> = {};
+    for (const c of cols) o[c.header] = sanitizeJsonValue(c.value(r));
+    return o;
+  });
+  return new Blob([JSON.stringify(out, null, 2)], { type: "application/json;charset=utf-8" });
+}
 
 function ExportAttemptsDialog({
   open,

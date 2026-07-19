@@ -156,11 +156,9 @@ function DeepLinksPage() {
 
   if (checking) {
     return (
-      <AppShell title="Deep links">
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </AppShell>
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
     );
   }
   if (!allowed) return null;

@@ -18,6 +18,9 @@ import {
   Users,
   ClipboardList,
   Database,
+  TrendingUp,
+  Sliders,
+  BellRing,
 } from "lucide-react";
 import {
   Sidebar,
@@ -142,6 +145,30 @@ export function AppSidebar() {
                     <Link to="/admin/webhook-storage" className="flex items-center gap-2">
                       <Database className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Webhook Storage</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-trends")}>
+                    <Link to="/admin/webhook-trends" className="flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Trends</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-alerts")}>
+                    <Link to="/admin/webhook-alerts" className="flex items-center gap-2">
+                      <BellRing className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Alerts</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-settings")}>
+                    <Link to="/admin/webhook-settings" className="flex items-center gap-2">
+                      <Sliders className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Settings</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

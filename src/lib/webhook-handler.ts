@@ -9,6 +9,7 @@ import { appendLog, saveFailed } from "@/lib/webhook-store";
 import {
   checkRateCloud,
   isDuplicateCloud,
+  logEvent,
   markProcessedCloud,
 } from "@/lib/webhook-persistence.server";
 
@@ -81,8 +82,10 @@ export async function processWebhook(opts: {
   }
 
   if (!admin) {
+    void logEvent({ kind: "received", provider, ip });
     const rate = await checkRateCloud(provider, ip);
     if (!rate.allowed) {
+      void logEvent({ kind: "rate_limited", provider, ip });
       appendLog({
         provider,
         event: "rate_limited",
@@ -139,6 +142,7 @@ export async function processWebhook(opts: {
   if (!signature || !verifySignature(secret, signedPayload, signature)) {
     const status = 401;
     const key = idempotencyKeyHeader ?? (await hashBody(rawBody));
+    void logEvent({ kind: "hmac_invalid", provider, ip, correlationId: key });
     const failedRec = saveFailed({
       provider, body: rawBody, signature, timestamp: timestampHeader,
       idempotencyKey: key, ip, reason: "invalid_signature",
@@ -155,6 +159,7 @@ export async function processWebhook(opts: {
   const idempotencyKey = idempotencyKeyHeader ?? (await hashBody(rawBody));
 
   if (await isDuplicateCloud(provider, idempotencyKey)) {
+    void logEvent({ kind: "duplicate", provider, ip, correlationId: idempotencyKey });
     appendLog({
       provider, event: "duplicate", level: "info",
       message: "Evento duplicado ignorado (idempotência)",
@@ -188,6 +193,7 @@ export async function processWebhook(opts: {
       : null) ?? "unknown_event";
 
   await markProcessedCloud(provider, idempotencyKey);
+  void logEvent({ kind: "processed", provider, ip, correlationId: idempotencyKey, message: eventName });
 
   appendLog({
     provider, event: eventName, level: "info",

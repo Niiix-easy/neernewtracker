@@ -11,7 +11,8 @@ import {
   __webhookPersistenceForTests,
 } from "@/lib/webhook-persistence.server";
 
-const { RATE_MAX } = __webhookPersistenceForTests;
+const { DEFAULT_SETTINGS } = __webhookPersistenceForTests;
+const RATE_MAX = DEFAULT_SETTINGS.rateMax;
 
 describe("webhook persistence — modo memory", () => {
   beforeEach(() => {

@@ -1,0 +1,48 @@
+name: Webhooks E2E Validation
+
+on:
+  push:
+    paths:
+      - "src/lib/webhook-**"
+      - "src/routes/api/public/webhooks/**"
+      - "scripts/validate-webhooks.ts"
+      - ".github/workflows/webhooks-validation.yml"
+  pull_request:
+    paths:
+      - "src/lib/webhook-**"
+      - "src/routes/api/public/webhooks/**"
+      - "scripts/validate-webhooks.ts"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK_STORE_MODE: memory
+      WEBHOOK_SECRET: ci-mock-secret
+      WEBHOOK_SECRET_STRIPE: ci-mock-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Unit tests (webhook)
+        run: bunx vitest run src/lib/webhook-store.test.ts src/lib/webhook-persistence.test.ts src/lib/webhook-handler.test.ts
+
+      - name: Start dev server
+        run: |
+          bun run dev &
+          echo $! > .devpid
+          for i in {1..60}; do
+            curl -sf http://localhost:8080/ > /dev/null && break
+            sleep 1
+          done
+
+      - name: E2E validate idempotency + rate-limit
+        run: bun run scripts/validate-webhooks.ts http://localhost:8080
+
+      - name: Stop dev server
+        if: always()
+        run: kill "$(cat .devpid)" || true

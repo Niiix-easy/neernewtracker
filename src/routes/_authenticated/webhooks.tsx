@@ -32,6 +32,7 @@ import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
   cleanupReprocessHistory,
+  getAlertSettingsFn,
   getRetentionStatus,
   getWebhookAdminView,
   listReprocessAttemptsPaged,
@@ -41,6 +42,7 @@ import {
 
 const attemptsSearchSchema = z.object({
   corr: fallback(z.string(), "").default(""),
+  source: fallback(z.string(), "").default(""),
   provider: fallback(z.string(), "all").default("all"),
   status: fallback(z.string(), "all").default("all"),
   actor: fallback(z.string(), "").default(""),

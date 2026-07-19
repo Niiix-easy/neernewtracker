@@ -120,6 +120,7 @@ export function saveFailed(entry: Omit<FailedRequest, "id" | "createdAt">): Fail
   };
   failed.unshift(rec);
   if (failed.length > MAX_FAILED) failed.length = MAX_FAILED;
+  persist();
   return rec;
 }
 
@@ -133,7 +134,7 @@ export function listFailed(): FailedRequest[] {
 
 export function removeFailed(id: string) {
   const idx = failed.findIndex((f) => f.id === id);
-  if (idx >= 0) failed.splice(idx, 1);
+  if (idx >= 0) { failed.splice(idx, 1); persist(); }
 }
 
 // ---------- Rate limit sliding-window por (provider, ip) ----------
@@ -154,6 +155,7 @@ export function checkRate(provider: string, ip: string): RateResult {
   }
   arr.push(now);
   buckets.set(key, arr);
+  persist();
   return { allowed: true, remaining: RATE_MAX - arr.length, resetInMs: RATE_WINDOW_MS };
 }
 

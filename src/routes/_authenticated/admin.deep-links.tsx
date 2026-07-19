@@ -241,11 +241,24 @@ function DeepLinksPage() {
               <Label className="text-xs">Até</Label>
               <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
             </div>
+            <div>
+              <Label className="text-xs">Fonte</Label>
+              <Select value={source} onValueChange={(v) => { setSource(v as typeof source); setPage(1); }}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas</SelectItem>
+                  <SelectItem value="deep_link">deep_link</SelectItem>
+                  <SelectItem value="modal">modal</SelectItem>
+                  <SelectItem value="admin_alert">admin_alert</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="flex items-end">
-              <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
+              <Button size="sm" variant="outline" onClick={() => { setProvider("all"); setSource("all"); setFrom(""); setTo(""); setQ(""); setSortBy("at"); setSortDir("desc"); setPage(1); }}>
                 Limpar
               </Button>
             </div>
+
             <div className="md:col-span-3">
               <Label className="text-xs">Ordenar por</Label>
               <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>

@@ -207,7 +207,7 @@ function RetentionPanel() {
 
   const days = state ? Math.round(state.retentionMs / 86_400_000) : 30;
   const last = state?.lastRunAt ? new Date(state.lastRunAt).toLocaleString("pt-BR") : "—";
-  const next = state?.nextRunAt ? new Date(state.nextScheduledAt).toLocaleString("pt-BR") : "—";
+  const next = state?.nextScheduledAt ? new Date(state.nextScheduledAt).toLocaleString("pt-BR") : "—";
 
   return (
     <Card className="mt-6">

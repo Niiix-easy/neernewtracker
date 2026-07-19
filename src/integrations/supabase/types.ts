@@ -35,6 +35,36 @@ export type Database = {
         }
         Relationships: []
       }
+      webhook_events: {
+        Row: {
+          correlation_id: string | null
+          id: string
+          ip: string | null
+          kind: string
+          message: string | null
+          occurred_at: string
+          provider: string
+        }
+        Insert: {
+          correlation_id?: string | null
+          id?: string
+          ip?: string | null
+          kind: string
+          message?: string | null
+          occurred_at?: string
+          provider: string
+        }
+        Update: {
+          correlation_id?: string | null
+          id?: string
+          ip?: string | null
+          kind?: string
+          message?: string | null
+          occurred_at?: string
+          provider?: string
+        }
+        Relationships: []
+      }
       webhook_idempotency: {
         Row: {
           expires_at: string
@@ -77,6 +107,45 @@ export type Database = {
           id?: string
           ip?: string
           provider?: string
+        }
+        Relationships: []
+      }
+      webhook_settings: {
+        Row: {
+          hmac_alert_threshold: number
+          hmac_alert_window_min: number
+          id: string
+          idempotency_ttl_ms: number
+          persist_error_alert_threshold: number
+          rate_max: number
+          rate_window_ms: number
+          singleton: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          hmac_alert_threshold?: number
+          hmac_alert_window_min?: number
+          id?: string
+          idempotency_ttl_ms?: number
+          persist_error_alert_threshold?: number
+          rate_max?: number
+          rate_window_ms?: number
+          singleton?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          hmac_alert_threshold?: number
+          hmac_alert_window_min?: number
+          id?: string
+          idempotency_ttl_ms?: number
+          persist_error_alert_threshold?: number
+          rate_max?: number
+          rate_window_ms?: number
+          singleton?: boolean
+          updated_at?: string
+          updated_by?: string | null
         }
         Relationships: []
       }

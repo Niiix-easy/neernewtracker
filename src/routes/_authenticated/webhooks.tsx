@@ -887,6 +887,7 @@ function WebhooksPage() {
                     ? search.status
                     : undefined,
                 actor: search.actor || undefined,
+                q: search.q || undefined,
                 from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
                 to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
                 sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)

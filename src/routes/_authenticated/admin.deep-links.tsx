@@ -6,7 +6,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AppShell } from "@/components/app-sidebar";
+import { PageHeader } from "@/components/page-parts";
 import { useRequireRole } from "@/lib/require-role";
 import { listAttemptViewsPaged } from "@/lib/webhook-admin.functions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

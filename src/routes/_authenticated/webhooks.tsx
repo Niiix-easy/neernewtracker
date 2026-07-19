@@ -57,6 +57,7 @@ type FailedRef = {
 
 type ReprocessAttempt = {
   id: string;
+  correlationId: string;
   provider: string;
   failedId: string;
   idempotencyKey: string;
@@ -69,6 +70,10 @@ type ReprocessAttempt = {
   actorEmail?: string;
   actorVia?: "bearer" | "shared" | "mock";
 };
+
+/** Config de alerta: N falhas na janela dispara aviso no painel. */
+const FAILURE_ALERT_THRESHOLD = 3;
+const FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(

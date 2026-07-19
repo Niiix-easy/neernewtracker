@@ -381,6 +381,7 @@ export function recordAttemptView(entry: Omit<AttemptView, "id" | "at">): Attemp
   };
   attemptViews.unshift(rec);
   if (attemptViews.length > MAX_VIEWS) attemptViews.length = MAX_VIEWS;
+  persist();
   console.log(
     JSON.stringify({
       scope: "webhook_attempt_view",

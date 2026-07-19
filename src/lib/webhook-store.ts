@@ -527,3 +527,18 @@ export function __resetStoreForTests() {
   alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 }
 
+// ---------- Hidratação inicial a partir de snapshot em arquivo (modo demo) ----------
+try {
+  const snap = loadSnapshot();
+  if (snap) {
+    for (const [k, v] of snap.processedKeys) processedKeys.set(k, v);
+    (failed as FailedRequest[]).push(...(snap.failed as FailedRequest[]));
+    for (const [k, v] of snap.buckets) buckets.set(k, v);
+    (attempts as ReprocessAttempt[]).push(...(snap.attempts as ReprocessAttempt[]));
+    (attemptViews as AttemptView[]).push(...(snap.attemptViews as AttemptView[]));
+    console.log(`[webhook-store] hydrated from file: ${processedKeys.size} keys, ${failed.length} failed, ${attempts.length} attempts`);
+  }
+} catch (e) {
+  console.warn("[webhook-store] hydration failed:", (e as Error).message);
+}
+

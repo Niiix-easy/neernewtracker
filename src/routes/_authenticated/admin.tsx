@@ -1,5 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageHeader, MetricCard, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +25,7 @@ import {
   setAlertSettingsFn,
 } from "@/lib/webhook-admin.functions";
 import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csv";
+import { copyDeepLink } from "@/lib/deep-link";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,12 +48,19 @@ import {
 } from "@/components/ui/select";
 import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2 } from "lucide-react";
 
-
+const adminSearchSchema = z.object({
+  alertsQ: fallback(z.string(), "").default(""),
+  alertsSortBy: fallback(z.string(), "count").default("count"),
+  alertsSortDir: fallback(z.string(), "desc").default("desc"),
+  alertsPage: fallback(z.number().int(), 1).default(1),
+});
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — NeerTracker" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: zodValidator(adminSearchSchema),
   component: AdminPage,
 });
+
 
 const users = [
   { name: "Admin Demo", email: "admin@neertracker.local", plan: "pro", projects: 4, joined: "2026-05-12" },

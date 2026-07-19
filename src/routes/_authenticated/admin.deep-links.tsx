@@ -29,8 +29,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Eye, Download, Search } from "lucide-react";
+import { Loader2, Eye, Download, Search, BarChart3 } from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 type ViewRow = {
   id: string;

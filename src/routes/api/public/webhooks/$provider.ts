@@ -5,7 +5,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { processWebhook } from "@/lib/webhook-handler";
-import { denyIfNotAdmin, jsonResponse } from "@/lib/admin-auth.server";
+import { denyIfNotAdmin, requireAdmin, jsonResponse } from "@/lib/admin-auth.server";
 import {
   appendReprocessAttempt,
   getFailed,
@@ -60,8 +60,8 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
         const provider = params.provider.toLowerCase();
 
         if (url.searchParams.get("action") === "reprocess") {
-          const deny = denyIfNotAdmin(request);
-          if (deny) return deny;
+          const guard = requireAdmin(request);
+          if (!guard.ok) return jsonResponse(guard.status, { error: guard.error });
           const id = url.searchParams.get("id");
           if (!id) return jsonResponse(400, { error: "missing_id" });
           const failed = getFailed(id);
@@ -109,6 +109,8 @@ export const Route = createFileRoute("/api/public/webhooks/$provider")({
             httpStatus: res.status,
             error: errorMsg,
             durationMs: Date.now() - started,
+            actorSubject: guard.subject,
+            actorVia: guard.via,
           });
 
           if (status === "success") removeFailed(id);

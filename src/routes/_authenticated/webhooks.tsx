@@ -27,6 +27,7 @@ import { Loader2, RefreshCw, Download, X } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { useRequireRole } from "@/lib/require-role";
+import { useAuth } from "@/lib/mock-auth";
 import {
   getWebhookAdminView,
   reprocessFailedWebhook,
@@ -63,6 +64,9 @@ type ReprocessAttempt = {
   error?: string;
   durationMs: number;
   at: string;
+  actorSubject?: string;
+  actorEmail?: string;
+  actorVia?: "bearer" | "shared" | "mock";
 };
 
 async function hmacHex(secret: string, body: string): Promise<string> {
@@ -186,6 +190,7 @@ function WebhookProviderCard({
 
 function WebhooksPage() {
   const { allowed, loading: roleLoading } = useRequireRole("admin");
+  const { user } = useAuth();
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
   const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
@@ -227,7 +232,13 @@ function WebhooksPage() {
   async function reprocess(providerId: string, id: string) {
     setReprocessing(id);
     try {
-      const result = await reprocessFailedWebhook({ data: { provider: providerId, id } });
+      const result = await reprocessFailedWebhook({
+        data: {
+          provider: providerId,
+          id,
+          actor: user ? { subject: user.id, email: user.email } : undefined,
+        },
+      });
       if (result.ok) {
         toast.success(result.duplicated ? "Reprocessado (idempotência preservada)" : "Reprocessado com sucesso");
       } else {
@@ -464,6 +475,14 @@ function WebhooksPage() {
                     <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
                       idem: {a.idempotencyKey}
                     </div>
+                    {(a.actorEmail || a.actorSubject) && (
+                      <div className="mt-1 text-[11px] text-muted-foreground">
+                        por <span className="font-medium">{a.actorEmail ?? a.actorSubject}</span>
+                        {a.actorVia && (
+                          <span className="ml-1 opacity-70">({a.actorVia})</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <Button
                     size="sm"
@@ -572,6 +591,9 @@ type AttemptColKey =
   | "idempotencyKey"
   | "failedId"
   | "error"
+  | "actorEmail"
+  | "actorSubject"
+  | "actorVia"
   | "id";
 
 const ATTEMPT_COLUMNS: {
@@ -587,6 +609,9 @@ const ATTEMPT_COLUMNS: {
   { key: "idempotencyKey", header: "Idempotency_key", value: (a) => a.idempotencyKey },
   { key: "failedId", header: "Failed_id", value: (a) => a.failedId },
   { key: "error", header: "Erro", value: (a) => a.error ?? "" },
+  { key: "actorEmail", header: "Ator_email", value: (a) => a.actorEmail ?? "" },
+  { key: "actorSubject", header: "Ator_subject", value: (a) => a.actorSubject ?? "" },
+  { key: "actorVia", header: "Ator_via", value: (a) => a.actorVia ?? "" },
   { key: "id", header: "Attempt_id", value: (a) => a.id },
 ];
 

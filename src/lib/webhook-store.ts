@@ -155,6 +155,11 @@ export type ReprocessAttempt = {
   error?: string;
   durationMs: number;
   at: string;
+  /** Quem disparou o reprocessamento (subject vindo do guard admin
+   *  ou do mock-auth quando via server function). Server-side. */
+  actorSubject?: string;
+  actorEmail?: string;
+  actorVia?: "bearer" | "shared" | "mock";
 };
 
 const MAX_ATTEMPTS = 200;

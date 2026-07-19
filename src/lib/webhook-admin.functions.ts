@@ -43,7 +43,15 @@ export const getWebhookAdminView = createServerFn({ method: "GET" })
     return { provider, logs, failed, attempts };
   });
 
-const reprocessSchema = providerSchema.extend({ id: z.string().min(1).max(200) });
+const reprocessSchema = providerSchema.extend({
+  id: z.string().min(1).max(200),
+  actor: z
+    .object({
+      subject: z.string().max(200).optional(),
+      email: z.string().email().max(200).optional(),
+    })
+    .optional(),
+});
 
 export const reprocessFailedWebhook = createServerFn({ method: "POST" })
   .inputValidator((data) => reprocessSchema.parse(data))
@@ -94,6 +102,9 @@ export const reprocessFailedWebhook = createServerFn({ method: "POST" })
       httpStatus: res.status,
       error: errorMsg,
       durationMs: Date.now() - started,
+      actorSubject: data.actor?.subject,
+      actorEmail: data.actor?.email,
+      actorVia: data.actor ? "mock" : undefined,
     });
 
     if (status === "success") removeFailed(data.id);

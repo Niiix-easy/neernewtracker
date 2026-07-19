@@ -820,9 +820,37 @@ function WebhooksPage() {
       <ExportAttemptsDialog
         open={exportAttemptsOpen}
         onOpenChange={setExportAttemptsOpen}
-        filtered={filteredAttempts}
+        filteredCount={filteredTotal}
         pageItems={attemptsPageItems}
+        fetchAllFiltered={async () => {
+          const all: AttemptRow[] = [];
+          const pageSize = 200;
+          for (let p = 1; p < 100; p++) {
+            const r = await listReprocessAttemptsPaged({
+              data: {
+                provider: search.provider !== "all" ? search.provider : undefined,
+                status:
+                  search.status === "success" || search.status === "duplicated" || search.status === "failed"
+                    ? search.status
+                    : undefined,
+                actor: search.actor || undefined,
+                from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+                to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+                sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+                  ? (search.sortBy as "at")
+                  : "at",
+                sortDir: search.sortDir === "asc" ? "asc" : "desc",
+                page: p,
+                pageSize,
+              },
+            });
+            all.push(...(r.items as AttemptRow[]));
+            if (p >= r.totalPages) break;
+          }
+          return all;
+        }}
       />
+
 
       <AttemptDetailsDialog
         attempt={detailAttempt}

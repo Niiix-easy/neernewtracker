@@ -5,13 +5,12 @@
  * Server-only: usa `node:crypto`.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { appendLog, saveFailed } from "@/lib/webhook-store";
 import {
-  appendLog,
-  checkRate,
-  isDuplicate,
-  markProcessed,
-  saveFailed,
-} from "@/lib/webhook-store";
+  checkRateCloud,
+  isDuplicateCloud,
+  markProcessedCloud,
+} from "@/lib/webhook-persistence.server";
 
 export const KNOWN_PROVIDERS = new Set([
   "hotmart",
@@ -82,7 +81,7 @@ export async function processWebhook(opts: {
   }
 
   if (!admin) {
-    const rate = checkRate(provider, ip);
+    const rate = await checkRateCloud(provider, ip);
     if (!rate.allowed) {
       appendLog({
         provider,
@@ -155,7 +154,7 @@ export async function processWebhook(opts: {
 
   const idempotencyKey = idempotencyKeyHeader ?? (await hashBody(rawBody));
 
-  if (isDuplicate(idempotencyKey)) {
+  if (await isDuplicateCloud(provider, idempotencyKey)) {
     appendLog({
       provider, event: "duplicate", level: "info",
       message: "Evento duplicado ignorado (idempotência)",
@@ -188,7 +187,7 @@ export async function processWebhook(opts: {
       ? String((payload as Record<string, unknown>).event)
       : null) ?? "unknown_event";
 
-  markProcessed(idempotencyKey);
+  await markProcessedCloud(provider, idempotencyKey);
 
   appendLog({
     provider, event: eventName, level: "info",

@@ -30,6 +30,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
+import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_authenticated/admin.webhook-storage'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
@@ -142,6 +143,12 @@ const ApiAdminAuditRoute = ApiAdminAuditRouteImport.update({
   path: '/api/admin/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminWebhookStorageRoute =
+  AuthenticatedAdminWebhookStorageRouteImport.update({
+    id: '/webhook-storage',
+    path: '/webhook-storage',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminUsuariosRoute =
   AuthenticatedAdminUsuariosRouteImport.update({
     id: '/usuarios',
@@ -188,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -214,6 +222,7 @@ export interface FileRoutesByTo {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin': typeof ApiAdminIndexRoute
@@ -242,6 +251,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
+    | '/admin/webhook-storage'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
+    | '/admin/webhook-storage'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin'
@@ -323,6 +335,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/webhook-storage'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -488,6 +501,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/webhook-storage': {
+      id: '/_authenticated/admin/webhook-storage'
+      path: '/webhook-storage'
+      fullPath: '/admin/webhook-storage'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookStorageRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/usuarios': {
       id: '/_authenticated/admin/usuarios'
       path: '/usuarios'
@@ -523,12 +543,14 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminWebhookStorageRoute: AuthenticatedAdminWebhookStorageRoute,
 }
 
 const AuthenticatedAdminRouteWithChildren =
@@ -593,13 +615,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

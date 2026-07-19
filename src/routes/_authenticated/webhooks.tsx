@@ -377,6 +377,18 @@ function WebhooksPage() {
   }, [allowed]);
 
   useEffect(() => {
+    if (!allowed) return;
+    (async () => {
+      try {
+        const s = await getAlertSettingsFn();
+        setAlertSettingsState(s);
+      } catch {
+        /* keep defaults */
+      }
+    })();
+  }, [allowed]);
+
+  useEffect(() => {
     if (allowed) fetchAttempts();
   }, [allowed, fetchAttempts]);
 

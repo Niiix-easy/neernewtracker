@@ -28,7 +28,7 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authenticated/resumo")({
-  head: () => ({ meta: [{ title: "Resumo — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Resumo — NerTracker" }] }),
   validateSearch: zodValidator(searchSchema),
   component: ResumoPage,
 });

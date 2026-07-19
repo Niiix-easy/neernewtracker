@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_authenticated/admin/webhook-trends")({
   component: Page,
   head: () => ({
     meta: [
-      { title: "Tendências de Webhooks · Admin · NeerTracker" },
+      { title: "Tendências de Webhooks · Admin · NerTracker" },
       { name: "description", content: "Gráficos de recebimento, duplicidade, rate-limit e falhas HMAC por período." },
     ],
   }),

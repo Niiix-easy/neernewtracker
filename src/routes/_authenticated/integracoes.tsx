@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { mockIntegrations } from "@/lib/mock-data";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
-  head: () => ({ meta: [{ title: "Integrações — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Integrações — NerTracker" }] }),
   component: IntegracoesPage,
 });
 

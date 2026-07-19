@@ -93,7 +93,7 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_authenticated/admin/deep-links")({
   head: () => ({
     meta: [
-      { title: "Deep links — Admin — NeerTracker" },
+      { title: "Deep links — Admin — NerTracker" },
       { name: "description", content: "Auditoria de acessos por correlationId." },
       { name: "robots", content: "noindex" },
     ],

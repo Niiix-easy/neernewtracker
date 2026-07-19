@@ -21,6 +21,8 @@ import {
   TrendingUp,
   Sliders,
   BellRing,
+  History,
+  Send,
 } from "lucide-react";
 import {
   Sidebar,
@@ -97,7 +99,7 @@ export function AppSidebar() {
           </div>
           {!collapsed && (
             <div className="leading-tight">
-              <div className="font-semibold text-sm">NeerTracker</div>
+              <div className="font-semibold text-sm">NerTracker</div>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
                 UTM · Atribuição · ROAS
               </div>
@@ -161,6 +163,22 @@ export function AppSidebar() {
                     <Link to="/admin/webhook-alerts" className="flex items-center gap-2">
                       <BellRing className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Webhook Alerts</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-replays")}>
+                    <Link to="/admin/webhook-replays" className="flex items-center gap-2">
+                      <History className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Replays</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-notifications")}>
+                    <Link to="/admin/webhook-notifications" className="flex items-center gap-2">
+                      <Send className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Notificações</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

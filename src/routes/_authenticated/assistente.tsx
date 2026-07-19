@@ -10,7 +10,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Send } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/assistente")({
-  head: () => ({ meta: [{ title: "Assistente IA — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Assistente IA — NerTracker" }] }),
   component: AssistentePage,
 });
 

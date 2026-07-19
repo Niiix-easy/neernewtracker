@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_authenticated/admin/webhook-alerts")({
   component: Page,
   head: () => ({
     meta: [
-      { title: "Alertas de Webhooks · Admin · NeerTracker" },
+      { title: "Alertas de Webhooks · Admin · NerTracker" },
       { name: "description", content: "Alertas por provider/IP: falhas HMAC, idempotência inconsistente e erros de persistência." },
     ],
   }),

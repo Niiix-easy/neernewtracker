@@ -18,8 +18,8 @@ type Search = { tab?: "signin" | "signup" | "forgot" };
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Entrar — NeerTracker" },
-      { name: "description", content: "Entre ou crie sua conta no NeerTracker." },
+      { title: "Entrar — NerTracker" },
+      { name: "description", content: "Entre ou crie sua conta no NerTracker." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -66,14 +66,14 @@ function AuthPage() {
             <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
               N
             </div>
-            <span className="text-lg font-semibold">NeerTracker</span>
+            <span className="text-lg font-semibold">NerTracker</span>
           </Link>
           <blockquote className="max-w-sm text-muted-foreground">
             <p className="text-lg text-foreground">
               "Descobri em 2 dias que uma das minhas campanhas de melhor CTR era
               a de pior ROAS. Trocou o jogo aqui."
             </p>
-            <footer className="mt-2 text-sm">— Beta tester NeerTracker</footer>
+            <footer className="mt-2 text-sm">— Beta tester NerTracker</footer>
           </blockquote>
         </div>
       </div>
@@ -84,7 +84,7 @@ function AuthPage() {
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
               N
             </div>
-            <span className="font-semibold">NeerTracker</span>
+            <span className="font-semibold">NerTracker</span>
           </Link>
           <Tabs value={tab} onValueChange={(v) => navigate({ to: "/auth", search: { tab: v as Search["tab"] } })}>
             <TabsList className="grid w-full grid-cols-3">

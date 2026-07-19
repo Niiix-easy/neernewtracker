@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_authenticated/admin/webhook-storage")({
   component: WebhookStoragePage,
   head: () => ({
     meta: [
-      { title: "Webhook Storage · Admin · NeerTracker" },
+      { title: "Webhook Storage · Admin · NerTracker" },
       { name: "description", content: "Painel de idempotência e rate-limit persistidos para webhooks." },
     ],
   }),

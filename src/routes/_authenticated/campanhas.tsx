@@ -16,7 +16,7 @@ import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { Download, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/campanhas")({
-  head: () => ({ meta: [{ title: "Campanhas — NeerTracker" }] }),
+  head: () => ({ meta: [{ title: "Campanhas — NerTracker" }] }),
   component: CampanhasPage,
 });
 

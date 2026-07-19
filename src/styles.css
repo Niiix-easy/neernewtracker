@@ -48,7 +48,7 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
-/* NeerTracker — dark-first analytics theme */
+/* NerTracker — dark-first analytics theme */
 :root {
   --radius: 0.75rem;
   --background: oklch(0.16 0.02 265);

@@ -1,0 +1,293 @@
+/**
+ * Dispatcher de notificações Slack + Email para alertas de webhook.
+ *
+ * Consulta `webhook_alert_rules` (regras por provider/IP com severidade),
+ * conta ocorrências em `webhook_events` na janela, aplica cooldown baseado
+ * em `webhook_notifications_sent`, dispara Slack via webhook e email via
+ * Lovable Emails API. Todas as tentativas são auditadas.
+ *
+ * Chamado após ingestão de eventos e sob demanda pelo painel admin.
+ */
+import type { WebhookEventKind } from "@/lib/webhook-persistence.server";
+
+type Severity = "info" | "warning" | "critical";
+type Channel = "slack" | "email";
+type SentStatus = "sent" | "failed" | "skipped_cooldown" | "skipped_disabled";
+
+const SEVERITY_ORDER: Record<Severity, number> = { info: 0, warning: 1, critical: 2 };
+
+async function admin() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+
+type NotifyConfig = {
+  enabled: boolean;
+  slackUrl: string | null;
+  emailRecipients: string[];
+  minSeverity: Severity;
+  cooldownMin: number;
+};
+
+async function loadConfig(): Promise<NotifyConfig> {
+  try {
+    const db = await admin();
+    const { data } = await db
+      .from("webhook_settings")
+      .select("notifications_enabled, slack_webhook_url, email_recipients, min_severity, notification_cooldown_min")
+      .eq("id", "00000000-0000-0000-0000-000000000001")
+      .maybeSingle();
+    return {
+      enabled: !!data?.notifications_enabled,
+      slackUrl: data?.slack_webhook_url ?? null,
+      emailRecipients: (data?.email_recipients as string[] | null) ?? [],
+      minSeverity: ((data?.min_severity as Severity | null) ?? "warning"),
+      cooldownMin: data?.notification_cooldown_min ?? 10,
+    };
+  } catch {
+    return { enabled: false, slackUrl: null, emailRecipients: [], minSeverity: "warning", cooldownMin: 10 };
+  }
+}
+
+type Rule = {
+  id: string;
+  kind: WebhookEventKind;
+  provider: string | null;
+  ip: string | null;
+  threshold: number;
+  window_min: number;
+  severity: Severity;
+  enabled: boolean;
+  notify_slack: boolean;
+  notify_email: boolean;
+};
+
+async function loadRules(): Promise<Rule[]> {
+  const db = await admin();
+  const { data } = await db
+    .from("webhook_alert_rules")
+    .select("id, kind, provider, ip, threshold, window_min, severity, enabled, notify_slack, notify_email")
+    .eq("enabled", true);
+  return (data ?? []) as Rule[];
+}
+
+async function countEvents(kind: WebhookEventKind, provider: string | null, ip: string | null, windowMin: number): Promise<number> {
+  const db = await admin();
+  const since = new Date(Date.now() - windowMin * 60_000).toISOString();
+  let q = db
+    .from("webhook_events")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", kind)
+    .gte("occurred_at", since);
+  if (provider) q = q.eq("provider", provider);
+  if (ip) q = q.eq("ip", ip);
+  const { count } = await q;
+  return count ?? 0;
+}
+
+async function lastNotificationAt(
+  kind: string, provider: string | null, ip: string | null, channel: Channel,
+): Promise<number | null> {
+  const db = await admin();
+  let q = db
+    .from("webhook_notifications_sent")
+    .select("sent_at")
+    .eq("kind", kind)
+    .eq("channel", channel)
+    .eq("status", "sent")
+    .order("sent_at", { ascending: false })
+    .limit(1);
+  if (provider) q = q.eq("provider", provider);
+  if (ip) q = q.eq("ip", ip);
+  const { data } = await q;
+  const last = data?.[0]?.sent_at;
+  return last ? new Date(last).getTime() : null;
+}
+
+async function recordSent(input: {
+  ruleId: string | null;
+  kind: string;
+  provider: string | null;
+  ip: string | null;
+  severity: Severity;
+  channel: Channel;
+  status: SentStatus;
+  message: string;
+  countInWindow: number;
+}) {
+  try {
+    const db = await admin();
+    await db.from("webhook_notifications_sent").insert({
+      rule_id: input.ruleId,
+      kind: input.kind,
+      provider: input.provider,
+      ip: input.ip,
+      severity: input.severity,
+      channel: input.channel,
+      status: input.status,
+      message: input.message.slice(0, 2000),
+      count_in_window: input.countInWindow,
+    });
+  } catch (e) {
+    console.warn("recordSent failed:", (e as Error).message);
+  }
+}
+
+function severityEmoji(s: Severity) {
+  return s === "critical" ? "🚨" : s === "warning" ? "⚠️" : "ℹ️";
+}
+
+function buildMessage(rule: Rule, count: number): string {
+  const target = [
+    rule.provider ? `provider=${rule.provider}` : "todos providers",
+    rule.ip ? `ip=${rule.ip}` : null,
+  ].filter(Boolean).join(" · ");
+  return `${severityEmoji(rule.severity)} NerTracker · Webhooks · ${rule.kind.toUpperCase()}\n` +
+    `Contagem: ${count} nas últimas ${rule.window_min} min (limiar ${rule.threshold})\n` +
+    `Alvo: ${target}\nSeveridade: ${rule.severity.toUpperCase()}`;
+}
+
+async function sendSlack(url: string, text: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) return { ok: false, error: `slack_http_${res.status}` };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+async function sendEmails(recipients: string[], subject: string, text: string): Promise<{ ok: boolean; error?: string }> {
+  const apiKey = process.env.LOVABLE_API_KEY;
+  if (!apiKey) return { ok: false, error: "no_lovable_api_key" };
+  try {
+    const results = await Promise.allSettled(recipients.map((to) =>
+      fetch("https://email.lovable.app/api/v1/send", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          to, subject,
+          text,
+          html: `<pre style="font-family:ui-monospace,monospace;background:#f6f8fa;padding:12px;border-radius:6px">${text.replace(/</g, "&lt;")}</pre>`,
+        }),
+      }).then((r) => ({ ok: r.ok, status: r.status }))
+    ));
+    const failed = results.filter((r) => r.status === "rejected" || (r.status === "fulfilled" && !r.value.ok));
+    if (failed.length === recipients.length) return { ok: false, error: "all_recipients_failed" };
+    if (failed.length > 0) return { ok: true, error: `partial_${failed.length}_of_${recipients.length}` };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export type EvaluationResult = {
+  triggered: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+  details: Array<{
+    ruleId: string;
+    kind: string;
+    provider: string | null;
+    ip: string | null;
+    severity: Severity;
+    count: number;
+    slack: SentStatus | null;
+    email: SentStatus | null;
+  }>;
+};
+
+/**
+ * Avalia todas as regras habilitadas e dispara notificações
+ * respeitando severidade mínima e cooldown. Idempotente:
+ * se cooldown ativo, marca como skipped_cooldown sem enviar.
+ */
+export async function evaluateAndNotify(): Promise<EvaluationResult> {
+  const result: EvaluationResult = { triggered: 0, sent: 0, skipped: 0, failed: 0, details: [] };
+  const cfg = await loadConfig();
+  const rules = await loadRules();
+  const cooldownMs = cfg.cooldownMin * 60_000;
+  const minLevel = SEVERITY_ORDER[cfg.minSeverity];
+
+  for (const rule of rules) {
+    if (SEVERITY_ORDER[rule.severity] < minLevel) continue;
+    const count = await countEvents(rule.kind, rule.provider, rule.ip, rule.window_min);
+    if (count < rule.threshold) continue;
+
+    result.triggered++;
+    const text = buildMessage(rule, count);
+    const subject = `[NerTracker] ${rule.severity.toUpperCase()} · Webhook ${rule.kind}`;
+    const detail: EvaluationResult["details"][number] = {
+      ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip,
+      severity: rule.severity, count, slack: null, email: null,
+    };
+
+    // Slack
+    if (rule.notify_slack) {
+      if (!cfg.enabled || !cfg.slackUrl) {
+        detail.slack = "skipped_disabled";
+        await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "slack", status: "skipped_disabled", message: text, countInWindow: count });
+        result.skipped++;
+      } else {
+        const last = await lastNotificationAt(rule.kind, rule.provider, rule.ip, "slack");
+        if (last && Date.now() - last < cooldownMs) {
+          detail.slack = "skipped_cooldown";
+          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "slack", status: "skipped_cooldown", message: text, countInWindow: count });
+          result.skipped++;
+        } else {
+          const r = await sendSlack(cfg.slackUrl, text);
+          detail.slack = r.ok ? "sent" : "failed";
+          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "slack", status: r.ok ? "sent" : "failed", message: r.ok ? text : `${text}\nerror=${r.error}`, countInWindow: count });
+          if (r.ok) result.sent++; else result.failed++;
+        }
+      }
+    }
+
+    // Email
+    if (rule.notify_email) {
+      if (!cfg.enabled || cfg.emailRecipients.length === 0) {
+        detail.email = "skipped_disabled";
+        await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "email", status: "skipped_disabled", message: text, countInWindow: count });
+        result.skipped++;
+      } else {
+        const last = await lastNotificationAt(rule.kind, rule.provider, rule.ip, "email");
+        if (last && Date.now() - last < cooldownMs) {
+          detail.email = "skipped_cooldown";
+          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "email", status: "skipped_cooldown", message: text, countInWindow: count });
+          result.skipped++;
+        } else {
+          const r = await sendEmails(cfg.emailRecipients, subject, text);
+          detail.email = r.ok ? "sent" : "failed";
+          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "email", status: r.ok ? "sent" : "failed", message: r.ok ? text : `${text}\nerror=${r.error}`, countInWindow: count });
+          if (r.ok) result.sent++; else result.failed++;
+        }
+      }
+    }
+
+    result.details.push(detail);
+  }
+  return result;
+}
+
+/**
+ * Envia mensagem de teste para os canais configurados,
+ * ignorando cooldown e severidade mínima. Não grava em audit
+ * como sent para não interferir no cooldown de alertas reais.
+ */
+export async function sendTestNotification(): Promise<{ slack: { ok: boolean; error?: string } | null; email: { ok: boolean; error?: string } | null }> {
+  const cfg = await loadConfig();
+  const text = `${severityEmoji("info")} NerTracker · Teste de notificação (${new Date().toISOString()})`;
+  const subject = "[NerTracker] Teste de notificação";
+  const out: { slack: { ok: boolean; error?: string } | null; email: { ok: boolean; error?: string } | null } = { slack: null, email: null };
+  if (cfg.slackUrl) out.slack = await sendSlack(cfg.slackUrl, text);
+  if (cfg.emailRecipients.length > 0) out.email = await sendEmails(cfg.emailRecipients, subject, text);
+  return out;
+}

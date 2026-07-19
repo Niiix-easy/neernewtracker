@@ -370,6 +370,23 @@ function WebhooksPage() {
       />
       <MockNotice />
 
+      {providerAlerts.length > 0 && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Muitas falhas de reprocessamento nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+          </div>
+          <ul className="mt-2 space-y-1 text-xs text-destructive/90">
+            {providerAlerts.map((a) => (
+              <li key={a.provider}>
+                <span className="font-medium capitalize">{a.provider}</span>: {a.count} tentativa(s)
+                falha(s) (limite {FAILURE_ALERT_THRESHOLD}) · investigue segredo/rotina do provedor.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         {providers.map((p) => (
           <WebhookProviderCard key={p.id} provider={p} onSent={fetchLogs} />

@@ -757,15 +757,28 @@ const ALERT_COLUMNS: CsvColumn<AlertItem>[] = [
 ];
 
 function CorrelationAlertsPanel() {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/_authenticated/admin" });
+  const q = search.alertsQ;
+  const sortBy = search.alertsSortBy as "count" | "lastAt" | "provider" | "correlationId";
+  const sortDir = search.alertsSortDir as "asc" | "desc";
+  const page = search.alertsPage;
+
+  const setSearch = useCallback(
+    (patch: Partial<z.infer<typeof adminSearchSchema>>) => {
+      void navigate({
+        search: (prev: z.infer<typeof adminSearchSchema>) => ({ ...prev, ...patch }),
+        replace: true,
+      });
+    },
+    [navigate],
+  );
+
   const [items, setItems] = useState<AlertItem[]>([]);
   const [threshold, setThreshold] = useState(2);
   const [windowMs, setWindowMs] = useState(15 * 60 * 1000);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
-  const [q, setQ] = useState("");
-  const [sortBy, setSortBy] = useState<"count" | "lastAt" | "provider" | "correlationId">("count");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(1);
   const pageSize = 10;
 
   async function load() {
@@ -819,15 +832,6 @@ function CorrelationAlertsPanel() {
   const pg = Math.min(page, totalPages);
   const pageItems = filtered.slice((pg - 1) * pageSize, pg * pageSize);
 
-  async function copyDeepLink(correlationId: string) {
-    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}&source=admin_alert`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Deep link copiado.");
-    } catch {
-      toast.error("Falha ao copiar deep link.");
-    }
-  }
 
   function exportAlerts(format: "csv" | "json") {
     setExporting(format);

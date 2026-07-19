@@ -591,6 +591,9 @@ type AttemptColKey =
   | "idempotencyKey"
   | "failedId"
   | "error"
+  | "actorEmail"
+  | "actorSubject"
+  | "actorVia"
   | "id";
 
 const ATTEMPT_COLUMNS: {
@@ -606,6 +609,9 @@ const ATTEMPT_COLUMNS: {
   { key: "idempotencyKey", header: "Idempotency_key", value: (a) => a.idempotencyKey },
   { key: "failedId", header: "Failed_id", value: (a) => a.failedId },
   { key: "error", header: "Erro", value: (a) => a.error ?? "" },
+  { key: "actorEmail", header: "Ator_email", value: (a) => a.actorEmail ?? "" },
+  { key: "actorSubject", header: "Ator_subject", value: (a) => a.actorSubject ?? "" },
+  { key: "actorVia", header: "Ator_via", value: (a) => a.actorVia ?? "" },
   { key: "id", header: "Attempt_id", value: (a) => a.id },
 ];
 

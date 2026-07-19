@@ -217,7 +217,7 @@ const thresholdField = z
   .min(1, { message: "O limite deve ser no mínimo 1." })
   .max(1000, { message: "O limite deve ser no máximo 1000." });
 
-const alertSettingsSchema = z.object({
+export const alertSettingsSchema = z.object({
   providerFailureThreshold: thresholdField.optional(),
   correlationFailureThreshold: thresholdField.optional(),
   windowMs: z
@@ -227,6 +227,7 @@ const alertSettingsSchema = z.object({
     .max(24 * 60 * 60_000, { message: "A janela deve ser no máximo 1440 minutos (24 h)." })
     .optional(),
 });
+
 
 export const getAlertSettingsFn = createServerFn({ method: "GET" }).handler(async () =>
   getAlertSettings(),

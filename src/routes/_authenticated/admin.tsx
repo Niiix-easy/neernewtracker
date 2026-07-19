@@ -739,11 +739,24 @@ type AlertItem = {
   lastAt: string;
 };
 
+const ALERT_COLUMNS: CsvColumn<AlertItem>[] = [
+  { key: "correlationId", header: "Correlation_id", value: (a) => a.correlationId },
+  { key: "provider", header: "Provider", value: (a) => a.provider },
+  { key: "count", header: "Falhas", value: (a) => a.count },
+  { key: "lastAt", header: "Ultima_em", value: (a) => a.lastAt },
+];
+
 function CorrelationAlertsPanel() {
   const [items, setItems] = useState<AlertItem[]>([]);
   const [threshold, setThreshold] = useState(2);
   const [windowMs, setWindowMs] = useState(15 * 60 * 1000);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState<null | "csv" | "json">(null);
+  const [q, setQ] = useState("");
+  const [sortBy, setSortBy] = useState<"count" | "lastAt" | "provider" | "correlationId">("count");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
 
   async function load() {
     setLoading(true);
@@ -761,9 +774,7 @@ function CorrelationAlertsPanel() {
         if (cur) { cur.count++; if (a.at > cur.lastAt) cur.lastAt = a.at; }
         else map.set(a.correlationId, { correlationId: a.correlationId, provider: a.provider, count: 1, lastAt: a.at });
       }
-      const list = [...map.values()]
-        .filter((x) => x.count >= s.correlationFailureThreshold)
-        .sort((a, b) => b.count - a.count);
+      const list = [...map.values()].filter((x) => x.count >= s.correlationFailureThreshold);
       setItems(list);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao carregar alertas");
@@ -774,6 +785,74 @@ function CorrelationAlertsPanel() {
 
   useEffect(() => { void load(); }, []);
 
+  const filtered = (() => {
+    const needle = q.trim().toLowerCase();
+    let list = needle
+      ? items.filter((x) =>
+          x.correlationId.toLowerCase().includes(needle) || x.provider.toLowerCase().includes(needle),
+        )
+      : items.slice();
+    const dir = sortDir === "asc" ? 1 : -1;
+    list = list.sort((a, b) => {
+      const av: string | number =
+        sortBy === "count" ? a.count : sortBy === "provider" ? a.provider : sortBy === "correlationId" ? a.correlationId : a.lastAt;
+      const bv: string | number =
+        sortBy === "count" ? b.count : sortBy === "provider" ? b.provider : sortBy === "correlationId" ? b.correlationId : b.lastAt;
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return 0;
+    });
+    return list;
+  })();
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pg = Math.min(page, totalPages);
+  const pageItems = filtered.slice((pg - 1) * pageSize, pg * pageSize);
+
+  async function copyDeepLink(correlationId: string) {
+    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(correlationId)}&source=admin_alert`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Deep link copiado.");
+    } catch {
+      toast.error("Falha ao copiar deep link.");
+    }
+  }
+
+  function exportAlerts(format: "csv" | "json") {
+    setExporting(format);
+    try {
+      const rows = filtered;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const name = `correlation_alerts_${stamp}.${format}`;
+      if (format === "csv") {
+        downloadCsv(name, toCsv(rows, ALERT_COLUMNS));
+      } else {
+        const out = rows.map((r) => {
+          const o: Record<string, string | number | null> = {};
+          for (const c of ALERT_COLUMNS) o[c.header] = sanitizeJsonValue(c.value(r));
+          return o;
+        });
+        const blob = new Blob([JSON.stringify(out, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} alerta(s) (${format.toUpperCase()}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar");
+    } finally {
+      setExporting(null);
+    }
+  }
+
   return (
     <Card className="mt-6 border-destructive/40">
       <CardHeader className="flex flex-row items-center justify-between">
@@ -782,51 +861,134 @@ function CorrelationAlertsPanel() {
             <AlertTriangle className="h-4 w-4" /> Correlations com falhas repetidas
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            Janela {Math.round(windowMs / 60000)} min · limite {threshold} falha(s)
+            Janela {Math.round(windowMs / 60000)} min · limite {threshold} falha(s) · {filtered.length} alerta(s)
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={load} disabled={loading}>
-          {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : "Atualizar"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportAlerts("csv")}
+            disabled={exporting !== null || filtered.length === 0}
+          >
+            {exporting === "csv" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Download className="mr-2 h-3 w-3" />}
+            CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportAlerts("json")}
+            disabled={exporting !== null || filtered.length === 0}
+          >
+            {exporting === "json" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Download className="mr-2 h-3 w-3" />}
+            JSON
+          </Button>
+          <Button size="sm" variant="outline" onClick={load} disabled={loading}>
+            {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : "Atualizar"}
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
-        {items.length === 0 ? (
+        <div className="mb-3 grid gap-3 md:grid-cols-4">
+          <div className="md:col-span-2">
+            <Label className="text-xs">Busca (correlationId, provider)</Label>
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-7"
+                placeholder="rp_stripe_… ou stripe"
+                value={q}
+                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              />
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs">Ordenar por</Label>
+            <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="count">Falhas</SelectItem>
+                <SelectItem value="lastAt">Última</SelectItem>
+                <SelectItem value="provider">Provider</SelectItem>
+                <SelectItem value="correlationId">Correlation ID</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Direção</Label>
+            <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">Desc</SelectItem>
+                <SelectItem value="asc">Asc</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {pageItems.length === 0 ? (
           <div className="py-4 text-center text-sm text-muted-foreground">Nenhum alerta ativo.</div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Correlation ID</TableHead>
-                <TableHead>Provider</TableHead>
-                <TableHead>Falhas</TableHead>
-                <TableHead>Última</TableHead>
-                <TableHead className="text-right">Ação</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((it) => (
-                <TableRow key={it.correlationId}>
-                  <TableCell className="font-mono text-xs">{it.correlationId}</TableCell>
-                  <TableCell><Badge variant="secondary">{it.provider}</Badge></TableCell>
-                  <TableCell><Badge variant="destructive">{it.count}</Badge></TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {new Date(it.lastAt).toLocaleString("pt-BR")}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Link
-                      to="/webhooks"
-                      search={{ corr: it.correlationId, source: "admin_alert" }}
-                      className="text-xs text-primary hover:underline"
-                    >
-                      Abrir detalhes <ArrowRight className="ml-1 inline h-3 w-3" />
-                    </Link>
-                  </TableCell>
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Correlation ID</TableHead>
+                  <TableHead>Provider</TableHead>
+                  <TableHead>Falhas</TableHead>
+                  <TableHead>Última</TableHead>
+                  <TableHead className="text-right">Ação</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {pageItems.map((it) => (
+                  <TableRow key={it.correlationId}>
+                    <TableCell className="font-mono text-xs">{it.correlationId}</TableCell>
+                    <TableCell><Badge variant="secondary">{it.provider}</Badge></TableCell>
+                    <TableCell><Badge variant="destructive">{it.count}</Badge></TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {new Date(it.lastAt).toLocaleString("pt-BR")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => copyDeepLink(it.correlationId)}
+                          title="Copiar deep link"
+                        >
+                          <Link2 className="h-3 w-3" />
+                        </Button>
+                        <Link
+                          to="/webhooks"
+                          search={{ corr: it.correlationId, source: "admin_alert" }}
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Abrir <ArrowRight className="ml-1 inline h-3 w-3" />
+                        </Link>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {totalPages > 1 && (
+              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                <div>Página {pg} de {totalPages}</div>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={pg === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                    Anterior
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={pg >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                    Próxima
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
+
   );
 }

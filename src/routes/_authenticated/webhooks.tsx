@@ -297,7 +297,7 @@ function WebhooksPage() {
     if (!allowed) return;
     setAttemptsLoading(true);
     try {
-      const cutoff = new Date(Date.now() - FAILURE_ALERT_WINDOW_MS).toISOString();
+      const cutoff = new Date(Date.now() - alertSettings.windowMs).toISOString();
       const [pageRes, alertRes, retState] = await Promise.all([
         listReprocessAttemptsPaged({
           data: {
@@ -435,7 +435,7 @@ function WebhooksPage() {
     const counts = new Map<string, number>();
     for (const a of alertAttempts) counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
     return [...counts.entries()]
-      .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
+      .filter(([, n]) => n >= alertSettings.providerFailureThreshold)
       .map(([provider, count]) => ({ provider, count }));
   })();
 
@@ -448,7 +448,7 @@ function WebhooksPage() {
       else counts.set(a.correlationId, { provider: a.provider, count: 1 });
     }
     return [...counts.entries()]
-      .filter(([, v]) => v.count >= CORRELATION_ALERT_THRESHOLD)
+      .filter(([, v]) => v.count >= alertSettings.correlationFailureThreshold)
       .map(([correlationId, v]) => ({ correlationId, provider: v.provider, count: v.count }));
   })();
 
@@ -501,13 +501,13 @@ function WebhooksPage() {
         <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
           <div className="flex items-center gap-2 font-medium text-destructive">
             <AlertTriangle className="h-4 w-4" />
-            Muitas falhas de reprocessamento nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+            Muitas falhas de reprocessamento nos últimos {alertSettings.windowMs / 60000} min
           </div>
           <ul className="mt-2 space-y-1 text-xs text-destructive/90">
             {providerAlerts.map((a) => (
               <li key={a.provider}>
                 <span className="font-medium capitalize">{a.provider}</span>: {a.count} tentativa(s)
-                falha(s) (limite {FAILURE_ALERT_THRESHOLD}) · investigue segredo/rotina do provedor.
+                falha(s) (limite {alertSettings.providerFailureThreshold}) · investigue segredo/rotina do provedor.
               </li>
             ))}
           </ul>
@@ -518,7 +518,7 @@ function WebhooksPage() {
         <div className="mb-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm">
           <div className="flex items-center gap-2 font-medium text-yellow-600 dark:text-yellow-500">
             <AlertTriangle className="h-4 w-4" />
-            Correlations com falhas repetidas nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+            Correlations com falhas repetidas nos últimos {alertSettings.windowMs / 60000} min
           </div>
           <ul className="mt-2 space-y-1 text-xs">
             {correlationAlerts.map((a) => (
@@ -531,7 +531,7 @@ function WebhooksPage() {
                   {a.correlationId}
                 </button>
                 <span className="text-muted-foreground">
-                  · {a.count} falhas (limite {CORRELATION_ALERT_THRESHOLD})
+                  · {a.count} falhas (limite {alertSettings.correlationFailureThreshold})
                 </span>
               </li>
             ))}

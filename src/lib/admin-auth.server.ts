@@ -22,16 +22,16 @@ export type AdminAuthResult =
   | { ok: true; subject: string; via: "bearer" | "shared" }
   | { ok: false; status: 401 | 403; error: string };
 
-function adminSecret(): string {
+function adminSecret(): string | null {
   return (
     process.env.ADMIN_SIGNING_SECRET ??
     process.env.WEBHOOKS_ADMIN_TOKEN ??
-    "dev-admin-signing-secret"
+    null
   );
 }
 
-function sharedToken(): string {
-  return process.env.WEBHOOKS_ADMIN_TOKEN ?? "dev-admin-token";
+function sharedToken(): string | null {
+  return process.env.WEBHOOKS_ADMIN_TOKEN ?? null;
 }
 
 function safeEqHex(a: string, b: string): boolean {

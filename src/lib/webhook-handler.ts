@@ -193,6 +193,7 @@ export async function processWebhook(opts: {
       : null) ?? "unknown_event";
 
   await markProcessedCloud(provider, idempotencyKey);
+  void logEvent({ kind: "processed", provider, ip, correlationId: idempotencyKey, message: eventName });
 
   appendLog({
     provider, event: eventName, level: "info",

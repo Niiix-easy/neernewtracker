@@ -17,6 +17,7 @@ import {
   Link2,
   Users,
   ClipboardList,
+  Database,
 } from "lucide-react";
 import {
   Sidebar,

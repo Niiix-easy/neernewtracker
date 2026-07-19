@@ -936,7 +936,7 @@ function WebhooksPage() {
             setDetailAttempt(null);
             if (search.corr) {
               deepLinkRef.current = null;
-              setSearch({ corr: "" });
+              setSearch({ corr: "", source: "" });
             }
           }
         }}

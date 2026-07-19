@@ -81,7 +81,7 @@ export async function processWebhook(opts: {
   }
 
   if (!admin) {
-    const rate = checkRate(provider, ip);
+    const rate = await checkRateCloud(provider, ip);
     if (!rate.allowed) {
       appendLog({
         provider,

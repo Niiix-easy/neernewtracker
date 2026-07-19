@@ -166,7 +166,11 @@ function DeepLinksPage() {
   const totalPages = data?.totalPages ?? 1;
 
   return (
-    <AppShell title="Deep links">
+    <div>
+      <PageHeader
+        title="Deep links"
+        description="Auditoria de acessos por correlationId."
+      />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>

@@ -146,6 +146,7 @@ const attemptQuerySchema = z.object({
   provider: z.string().max(50).regex(/^[a-z0-9_-]+$/).optional(),
   status: z.enum(["success", "duplicated", "failed"]).optional(),
   actor: z.string().max(200).optional(),
+  q: z.string().max(200).optional(),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
   sortBy: z.enum(["at", "provider", "actor", "status", "correlationId"]).optional(),

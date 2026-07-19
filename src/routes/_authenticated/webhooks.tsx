@@ -1,5 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,22 +25,38 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy } from "lucide-react";
+import { Loader2, RefreshCw, Download, X, AlertTriangle, Trash2, Copy, ArrowUpDown, Link2 } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
   cleanupReprocessHistory,
+  getRetentionStatus,
   getWebhookAdminView,
+  listReprocessAttemptsPaged,
+  openAttemptByCorrelationId,
   reprocessFailedWebhook,
 } from "@/lib/webhook-admin.functions";
 
+const attemptsSearchSchema = z.object({
+  corr: fallback(z.string(), "").default(""),
+  provider: fallback(z.string(), "all").default("all"),
+  status: fallback(z.string(), "all").default("all"),
+  actor: fallback(z.string(), "").default(""),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  sortBy: fallback(z.string(), "at").default("at"),
+  sortDir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+});
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
   head: () => ({ meta: [{ title: "Webhooks — NeerTracker" }] }),
+  validateSearch: zodValidator(attemptsSearchSchema),
   component: WebhooksPage,
 });
+
 
 const providers = [
   { id: "hotmart", label: "Hotmart" },

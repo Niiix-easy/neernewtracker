@@ -163,6 +163,7 @@ export const listReprocessAttemptsPaged = createServerFn({ method: "GET" })
 const viewSchema = z.object({
   correlationId: z.string().min(1).max(200),
   source: z.enum(["deep_link", "modal"]).default("modal"),
+  userAgent: z.string().max(500).optional(),
   actor: z
     .object({
       subject: z.string().max(200).optional(),
@@ -183,6 +184,7 @@ export const openAttemptByCorrelationId = createServerFn({ method: "POST" })
       source: data.source,
       actorSubject: data.actor?.subject,
       actorEmail: data.actor?.email,
+      userAgent: data.userAgent,
     });
     return { ok: true as const, attempt };
   });

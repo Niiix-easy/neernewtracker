@@ -207,9 +207,12 @@ function WebhooksPage() {
                 failed: (data.failed ?? []) as FailedRef[],
                 attempts: (data.attempts ?? []) as ReprocessAttempt[],
               },
-            ] as const;
+            ] as [string, { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] }];
           } catch {
-            return [p.id, { logs: [], failed: [], attempts: [] }] as const;
+            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[], attempts: [] as ReprocessAttempt[] }] as [
+              string,
+              { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] },
+            ];
           }
         }),
       );

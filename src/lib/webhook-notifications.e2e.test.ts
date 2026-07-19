@@ -35,7 +35,7 @@ function makeBuilder(table: string) {
     insert(payload: Row | Row[]) {
       const arr = Array.isArray(payload) ? payload : [payload];
       tables[table] = tables[table] ?? [];
-      for (const r of arr) tables[table]!.push({ ...r, created_at: nowIso() });
+      for (const r of arr) tables[table]!.push({ sent_at: nowIso(), created_at: nowIso(), ...r });
       return Promise.resolve({ data: null, error: null });
     },
     then(resolve: (v: unknown) => void) {

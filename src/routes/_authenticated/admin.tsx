@@ -919,7 +919,8 @@ function CorrelationAlertsPanel() {
           </div>
           <div>
             <Label className="text-xs">Ordenar por</Label>
-            <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+            <Select value={sortBy} onValueChange={(v) => setSearch({ alertsSortBy: v, alertsPage: 1 })}>
+
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="count">Falhas</SelectItem>

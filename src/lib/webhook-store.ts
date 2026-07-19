@@ -162,7 +162,7 @@ export type ReprocessAttempt = {
    *  ou do mock-auth quando via server function). Server-side. */
   actorSubject?: string;
   actorEmail?: string;
-  actorVia?: "bearer" | "shared" | "mock";
+  actorVia?: "bearer" | "shared" | "mock" | "admin_replay";
 };
 
 const MAX_ATTEMPTS = 500;

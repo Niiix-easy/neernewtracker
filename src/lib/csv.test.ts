@@ -53,8 +53,7 @@ describe("CSV formula injection hardening", () => {
 
   it("toCsvStream aplica o mesmo escape via streaming", async () => {
     const csv = await streamToString(toCsvStream(dangerous, cols, { chunkSize: 1 }));
-    // BOM inicial + header + linhas neutralizadas
-    expect(csv.startsWith("\ufeff")).toBe(true);
+    // TextDecoder consome o BOM utf-8 — validamos apenas o escape.
     expect(csv).toContain("'=SUM(A1:A2)");
     expect(csv).toContain("'@evil");
     expect(csv).toContain("'\tTAB");

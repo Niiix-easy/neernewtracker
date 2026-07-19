@@ -17,7 +17,9 @@ import {
   listFailed,
   listLogs,
   listReprocessAttempts,
+  pruneOldAttempts,
   removeFailed,
+  REPROCESS_RETENTION_MS,
   type ReprocessStatus,
 } from "@/lib/webhook-store";
 

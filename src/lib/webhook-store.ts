@@ -77,6 +77,7 @@ export function isDuplicate(key: string): boolean {
 
 export function markProcessed(key: string) {
   processedKeys.set(key, Date.now() + IDEMPOTENCY_TTL_MS);
+  persist();
 }
 
 export function appendLog(entry: Omit<WebhookLog, "id" | "receivedAt">): WebhookLog {

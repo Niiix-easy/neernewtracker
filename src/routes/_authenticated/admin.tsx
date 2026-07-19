@@ -604,3 +604,201 @@ function AttemptViewsPanel() {
     </Card>
   );
 }
+
+// ---------- AlertSettingsPanel ----------
+
+function AlertSettingsPanel() {
+  const [providerFailureThreshold, setProviderFailureThreshold] = useState(3);
+  const [correlationFailureThreshold, setCorrelationFailureThreshold] = useState(2);
+  const [windowMinutes, setWindowMinutes] = useState(15);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const s = await getAlertSettingsFn();
+      setProviderFailureThreshold(s.providerFailureThreshold);
+      setCorrelationFailureThreshold(s.correlationFailureThreshold);
+      setWindowMinutes(Math.max(1, Math.round(s.windowMs / 60000)));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao carregar alertas");
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { void load(); }, []);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const s = await setAlertSettingsFn({
+        data: {
+          providerFailureThreshold,
+          correlationFailureThreshold,
+          windowMs: Math.max(60_000, windowMinutes * 60_000),
+        },
+      });
+      setProviderFailureThreshold(s.providerFailureThreshold);
+      setCorrelationFailureThreshold(s.correlationFailureThreshold);
+      setWindowMinutes(Math.max(1, Math.round(s.windowMs / 60000)));
+      toast.success("Configuração de alertas salva.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao salvar alertas");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="mt-6">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Bell className="h-4 w-4" /> Alertas de reprocessamento
+        </CardTitle>
+        <p className="text-xs text-muted-foreground">
+          Define quantas falhas dentro da janela disparam alerta em /webhooks e nesta tela.
+        </p>
+      </CardHeader>
+      <CardContent>
+        {loading ? (
+          <div className="flex items-center justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-4">
+            <div>
+              <Label className="text-xs">Falhas por provider</Label>
+              <Input
+                type="number" min={1} max={100}
+                value={providerFailureThreshold}
+                onChange={(e) => setProviderFailureThreshold(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Falhas por correlationId</Label>
+              <Input
+                type="number" min={1} max={100}
+                value={correlationFailureThreshold}
+                onChange={(e) => setCorrelationFailureThreshold(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Janela (min)</Label>
+              <Input
+                type="number" min={1} max={1440}
+                value={windowMinutes}
+                onChange={(e) => setWindowMinutes(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+            <div className="flex items-end">
+              <Button size="sm" onClick={save} disabled={saving}>
+                {saving ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Save className="mr-2 h-3 w-3" />}
+                Salvar
+              </Button>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- CorrelationAlertsPanel ----------
+
+type AlertItem = {
+  correlationId: string;
+  provider: string;
+  count: number;
+  lastAt: string;
+};
+
+function CorrelationAlertsPanel() {
+  const [items, setItems] = useState<AlertItem[]>([]);
+  const [threshold, setThreshold] = useState(2);
+  const [windowMs, setWindowMs] = useState(15 * 60 * 1000);
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const s = await getAlertSettingsFn();
+      setThreshold(s.correlationFailureThreshold);
+      setWindowMs(s.windowMs);
+      const cutoff = new Date(Date.now() - s.windowMs).toISOString();
+      const r = await listReprocessAttemptsPaged({
+        data: { status: "failed", from: cutoff, page: 1, pageSize: 200, sortBy: "at", sortDir: "desc" },
+      });
+      const map = new Map<string, AlertItem>();
+      for (const a of r.items) {
+        const cur = map.get(a.correlationId);
+        if (cur) { cur.count++; if (a.at > cur.lastAt) cur.lastAt = a.at; }
+        else map.set(a.correlationId, { correlationId: a.correlationId, provider: a.provider, count: 1, lastAt: a.at });
+      }
+      const list = [...map.values()]
+        .filter((x) => x.count >= s.correlationFailureThreshold)
+        .sort((a, b) => b.count - a.count);
+      setItems(list);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao carregar alertas");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  return (
+    <Card className="mt-6 border-destructive/40">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="h-4 w-4" /> Correlations com falhas repetidas
+          </CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Janela {Math.round(windowMs / 60000)} min · limite {threshold} falha(s)
+          </p>
+        </div>
+        <Button size="sm" variant="outline" onClick={load} disabled={loading}>
+          {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : "Atualizar"}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {items.length === 0 ? (
+          <div className="py-4 text-center text-sm text-muted-foreground">Nenhum alerta ativo.</div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Correlation ID</TableHead>
+                <TableHead>Provider</TableHead>
+                <TableHead>Falhas</TableHead>
+                <TableHead>Última</TableHead>
+                <TableHead className="text-right">Ação</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((it) => (
+                <TableRow key={it.correlationId}>
+                  <TableCell className="font-mono text-xs">{it.correlationId}</TableCell>
+                  <TableCell><Badge variant="secondary">{it.provider}</Badge></TableCell>
+                  <TableCell><Badge variant="destructive">{it.count}</Badge></TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {new Date(it.lastAt).toLocaleString("pt-BR")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Link
+                      to="/webhooks"
+                      search={{ corr: it.correlationId, source: "admin_alert" }}
+                      className="text-xs text-primary hover:underline"
+                    >
+                      Abrir detalhes <ArrowRight className="ml-1 inline h-3 w-3" />
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

@@ -337,6 +337,7 @@ export type AttemptView = {
   at: string;
   actorSubject?: string;
   actorEmail?: string;
+  userAgent?: string;
   source: "deep_link" | "modal";
 };
 

@@ -207,7 +207,7 @@ function RetentionPanel() {
 
   const days = state ? Math.round(state.retentionMs / 86_400_000) : 30;
   const last = state?.lastRunAt ? new Date(state.lastRunAt).toLocaleString("pt-BR") : "—";
-  const next = state?.nextRunAt ? new Date(state.nextRunAt).toLocaleString("pt-BR") : "—";
+  const next = state?.nextRunAt ? new Date(state.nextScheduledAt).toLocaleString("pt-BR") : "—";
 
   return (
     <Card className="mt-6">
@@ -230,7 +230,7 @@ function RetentionPanel() {
         ) : (
           <div className="grid gap-3 md:grid-cols-4">
             <RetentionStat label="Janela de retenção" value={`${days} dias`} />
-            <RetentionStat label="Registros ativos" value={String(state.activeCount)} />
+            <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
             <RetentionStat
               label="Última execução"
               value={last}

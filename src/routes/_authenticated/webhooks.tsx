@@ -1088,7 +1088,7 @@ function ExportAttemptsDialog({
             <Label className="text-xs">Escopo</Label>
             <div className="mt-1 flex gap-2">
               <Button size="sm" variant={scope === "filtered" ? "default" : "outline"} onClick={() => setScope("filtered")}>
-                Todas filtradas ({filtered.length})
+                Todas filtradas ({filteredCount})
               </Button>
               <Button size="sm" variant={scope === "page" ? "default" : "outline"} onClick={() => setScope("page")}>
                 Página atual ({pageItems.length})

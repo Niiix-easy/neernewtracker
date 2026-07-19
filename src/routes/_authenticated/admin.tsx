@@ -386,7 +386,7 @@ function AttemptViewsPanel() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, from, to, page]);
+  }, [provider, from, to, q, sortBy, sortDir, page]);
 
   async function fetchAllFiltered(): Promise<ViewRow[]> {
     const all: ViewRow[] = [];

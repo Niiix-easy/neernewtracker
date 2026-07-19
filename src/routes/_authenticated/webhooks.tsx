@@ -190,6 +190,7 @@ function WebhookProviderCard({
 
 function WebhooksPage() {
   const { allowed, loading: roleLoading } = useRequireRole("admin");
+  const { user } = useAuth();
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
   const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});

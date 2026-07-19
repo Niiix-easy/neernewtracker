@@ -332,6 +332,6 @@ function DeepLinksPage() {
           )}
         </CardContent>
       </Card>
-    </AppShell>
+    </div>
   );
 }

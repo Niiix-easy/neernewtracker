@@ -13,6 +13,7 @@ import { z } from "zod";
 import { processWebhook } from "@/lib/webhook-handler";
 import {
   appendReprocessAttempt,
+  getAlertSettings,
   getAttemptByCorrelationId,
   getFailed,
   getRetentionState,
@@ -23,9 +24,9 @@ import {
   queryAttemptViews,
   queryReprocessAttempts,
   recordAttemptView,
-
   removeFailed,
   REPROCESS_RETENTION_MS,
+  setAlertSettings,
   type ReprocessStatus,
 } from "@/lib/webhook-store";
 
@@ -162,7 +163,7 @@ export const listReprocessAttemptsPaged = createServerFn({ method: "GET" })
 
 const viewSchema = z.object({
   correlationId: z.string().min(1).max(200),
-  source: z.enum(["deep_link", "modal"]).default("modal"),
+  source: z.enum(["deep_link", "modal", "admin_alert"]).default("modal"),
   userAgent: z.string().max(500).optional(),
   actor: z
     .object({
@@ -194,6 +195,9 @@ const viewsQuerySchema = z.object({
   provider: z.string().max(50).regex(/^[a-z0-9_-]+$/).optional(),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
+  q: z.string().max(200).optional(),
+  sortBy: z.enum(["at", "provider", "correlationId"]).optional(),
+  sortDir: z.enum(["asc", "desc"]).optional(),
   page: z.number().int().min(1).max(10000).optional(),
   pageSize: z.number().int().min(1).max(200).optional(),
 });
@@ -202,3 +206,20 @@ const viewsQuerySchema = z.object({
 export const listAttemptViewsPaged = createServerFn({ method: "GET" })
   .inputValidator((data) => viewsQuerySchema.parse(data))
   .handler(async ({ data }) => queryAttemptViews(data));
+
+// ---------- Config de alertas ----------
+
+const alertSettingsSchema = z.object({
+  providerFailureThreshold: z.number().int().min(1).max(1000).optional(),
+  correlationFailureThreshold: z.number().int().min(1).max(1000).optional(),
+  windowMs: z.number().int().min(60_000).max(24 * 60 * 60_000).optional(),
+});
+
+export const getAlertSettingsFn = createServerFn({ method: "GET" }).handler(async () =>
+  getAlertSettings(),
+);
+
+export const setAlertSettingsFn = createServerFn({ method: "POST" })
+  .inputValidator((data) => alertSettingsSchema.parse(data))
+  .handler(async ({ data }) => setAlertSettings(data));
+

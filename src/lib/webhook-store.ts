@@ -338,6 +338,8 @@ export function queryReprocessAttempts(q: AttemptQuery = {}): AttemptQueryResult
 
 // ---------- Auditoria de visualizações via deep link ----------
 
+export type AttemptViewSource = "deep_link" | "modal" | "admin_alert";
+
 export type AttemptView = {
   id: string;
   correlationId: string;
@@ -346,7 +348,7 @@ export type AttemptView = {
   actorSubject?: string;
   actorEmail?: string;
   userAgent?: string;
-  source: "deep_link" | "modal";
+  source: AttemptViewSource;
 };
 
 const MAX_VIEWS = 500;
@@ -378,10 +380,15 @@ export function listAttemptViews(): AttemptView[] {
   return [...attemptViews];
 }
 
+export type ViewSortKey = "at" | "provider" | "correlationId";
+
 export type ViewQuery = {
   provider?: string;
   from?: string;
   to?: string;
+  q?: string;
+  sortBy?: ViewSortKey;
+  sortDir?: SortDir;
   page?: number;
   pageSize?: number;
 };
@@ -395,15 +402,28 @@ export type ViewQueryResult = {
 };
 
 export function queryAttemptViews(q: ViewQuery = {}): ViewQueryResult {
-  const { provider, from, to, page = 1, pageSize = 10 } = q;
+  const { provider, from, to, q: globalQ, sortBy = "at", sortDir = "desc", page = 1, pageSize = 10 } = q;
   const fromMs = from ? new Date(from).getTime() : null;
   const toMs = to ? new Date(to).getTime() : null;
-  const items = attemptViews.filter((v) => {
+  const gq = globalQ?.trim().toLowerCase() ?? "";
+  let items = attemptViews.filter((v) => {
     if (provider && v.provider !== provider) return false;
+    if (gq) {
+      const hay = `${v.correlationId} ${v.provider} ${v.actorEmail ?? ""} ${v.actorSubject ?? ""}`.toLowerCase();
+      if (!hay.includes(gq)) return false;
+    }
     const ts = new Date(v.at).getTime();
     if (fromMs !== null && ts < fromMs) return false;
     if (toMs !== null && ts > toMs) return false;
     return true;
+  });
+  const dir = sortDir === "asc" ? 1 : -1;
+  items = items.slice().sort((a, b) => {
+    const av = sortBy === "provider" ? a.provider : sortBy === "correlationId" ? a.correlationId : a.at;
+    const bv = sortBy === "provider" ? b.provider : sortBy === "correlationId" ? b.correlationId : b.at;
+    if (av < bv) return -1 * dir;
+    if (av > bv) return 1 * dir;
+    return 0;
   });
   const total = items.length;
   const size = Math.max(1, Math.min(200, pageSize));
@@ -417,6 +437,36 @@ export function queryAttemptViews(q: ViewQuery = {}): ViewQueryResult {
     totalPages,
   };
 }
+
+// ---------- Config de alertas (limite / janela) ----------
+
+export type AlertSettings = {
+  providerFailureThreshold: number;
+  correlationFailureThreshold: number;
+  windowMs: number;
+};
+
+const DEFAULT_ALERT_SETTINGS: AlertSettings = {
+  providerFailureThreshold: 3,
+  correlationFailureThreshold: 2,
+  windowMs: 15 * 60 * 1000,
+};
+
+let alertSettings: AlertSettings = { ...DEFAULT_ALERT_SETTINGS };
+
+export function getAlertSettings(): AlertSettings {
+  return { ...alertSettings };
+}
+
+export function setAlertSettings(next: Partial<AlertSettings>): AlertSettings {
+  alertSettings = {
+    providerFailureThreshold: Math.max(1, Math.min(1000, next.providerFailureThreshold ?? alertSettings.providerFailureThreshold)),
+    correlationFailureThreshold: Math.max(1, Math.min(1000, next.correlationFailureThreshold ?? alertSettings.correlationFailureThreshold)),
+    windowMs: Math.max(60_000, Math.min(24 * 60 * 60_000, next.windowMs ?? alertSettings.windowMs)),
+  };
+  return { ...alertSettings };
+}
+
 
 
 // Job agendado de limpeza — roda no worker de longa duração. Workers
@@ -451,5 +501,6 @@ export function __resetStoreForTests() {
   retentionState.totalRuns = 0;
   retentionState.totalRemoved = 0;
   retentionState.nextScheduledAt = null;
+  alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 }
 

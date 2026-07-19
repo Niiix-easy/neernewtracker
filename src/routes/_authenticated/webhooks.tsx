@@ -32,6 +32,7 @@ import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
 import {
   cleanupReprocessHistory,
+  getAlertSettingsFn,
   getRetentionStatus,
   getWebhookAdminView,
   listReprocessAttemptsPaged,
@@ -41,6 +42,7 @@ import {
 
 const attemptsSearchSchema = z.object({
   corr: fallback(z.string(), "").default(""),
+  source: fallback(z.string(), "").default(""),
   provider: fallback(z.string(), "all").default("all"),
   status: fallback(z.string(), "all").default("all"),
   actor: fallback(z.string(), "").default(""),
@@ -90,11 +92,10 @@ type ReprocessAttempt = {
   actorVia?: "bearer" | "shared" | "mock";
 };
 
-/** Config de alerta: N falhas na janela dispara aviso no painel. */
-const FAILURE_ALERT_THRESHOLD = 3;
-const FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
-/** Limite de falhas repetidas por correlationId dentro da janela. */
-const CORRELATION_ALERT_THRESHOLD = 2;
+/** Config default de alerta — sobrescrita pelo backend (getAlertSettingsFn). */
+const DEFAULT_FAILURE_ALERT_THRESHOLD = 3;
+const DEFAULT_FAILURE_ALERT_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_CORRELATION_ALERT_THRESHOLD = 2;
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -244,6 +245,15 @@ function WebhooksPage() {
   const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
   const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [alertSettings, setAlertSettingsState] = useState<{
+    providerFailureThreshold: number;
+    correlationFailureThreshold: number;
+    windowMs: number;
+  }>({
+    providerFailureThreshold: DEFAULT_FAILURE_ALERT_THRESHOLD,
+    correlationFailureThreshold: DEFAULT_CORRELATION_ALERT_THRESHOLD,
+    windowMs: DEFAULT_FAILURE_ALERT_WINDOW_MS,
+  });
   const A_PAGE_SIZE = 10;
 
   const setSearch = useCallback(
@@ -287,7 +297,7 @@ function WebhooksPage() {
     if (!allowed) return;
     setAttemptsLoading(true);
     try {
-      const cutoff = new Date(Date.now() - FAILURE_ALERT_WINDOW_MS).toISOString();
+      const cutoff = new Date(Date.now() - alertSettings.windowMs).toISOString();
       const [pageRes, alertRes, retState] = await Promise.all([
         listReprocessAttemptsPaged({
           data: {
@@ -335,6 +345,7 @@ function WebhooksPage() {
     search.sortBy,
     search.sortDir,
     search.page,
+    alertSettings.windowMs,
   ]);
 
   async function reprocess(providerId: string, id: string) {
@@ -366,6 +377,18 @@ function WebhooksPage() {
   }, [allowed]);
 
   useEffect(() => {
+    if (!allowed) return;
+    (async () => {
+      try {
+        const s = await getAlertSettingsFn();
+        setAlertSettingsState(s);
+      } catch {
+        /* keep defaults */
+      }
+    })();
+  }, [allowed]);
+
+  useEffect(() => {
     if (allowed) fetchAttempts();
   }, [allowed, fetchAttempts]);
 
@@ -379,7 +402,7 @@ function WebhooksPage() {
         const res = await openAttemptByCorrelationId({
           data: {
             correlationId: search.corr,
-            source: "deep_link",
+            source: search.source === "admin_alert" ? "admin_alert" : "deep_link",
             userAgent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 500) : undefined,
             actor: user ? { subject: user.id, email: user.email } : undefined,
           },
@@ -425,7 +448,7 @@ function WebhooksPage() {
     const counts = new Map<string, number>();
     for (const a of alertAttempts) counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
     return [...counts.entries()]
-      .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
+      .filter(([, n]) => n >= alertSettings.providerFailureThreshold)
       .map(([provider, count]) => ({ provider, count }));
   })();
 
@@ -438,7 +461,7 @@ function WebhooksPage() {
       else counts.set(a.correlationId, { provider: a.provider, count: 1 });
     }
     return [...counts.entries()]
-      .filter(([, v]) => v.count >= CORRELATION_ALERT_THRESHOLD)
+      .filter(([, v]) => v.count >= alertSettings.correlationFailureThreshold)
       .map(([correlationId, v]) => ({ correlationId, provider: v.provider, count: v.count }));
   })();
 
@@ -456,6 +479,64 @@ function WebhooksPage() {
       toast.error(e instanceof Error ? e.message : "Falha na limpeza");
     } finally {
       setCleaning(false);
+    }
+  }
+  const [quickExporting, setQuickExporting] = useState<null | "csv" | "json">(null);
+
+  const fetchAllAttemptsFiltered = useCallback(async (): Promise<AttemptRow[]> => {
+    const all: AttemptRow[] = [];
+    const pageSize = 200;
+    for (let p = 1; p < 100; p++) {
+      const r = await listReprocessAttemptsPaged({
+        data: {
+          provider: search.provider !== "all" ? search.provider : undefined,
+          status:
+            search.status === "success" || search.status === "duplicated" || search.status === "failed"
+              ? search.status
+              : undefined,
+          actor: search.actor || undefined,
+          q: search.q || undefined,
+          from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
+          to: search.to ? new Date(`${search.to}T23:59:59.999`).toISOString() : undefined,
+          sortBy: (["at", "provider", "actor", "status", "correlationId"] as const).includes(search.sortBy as never)
+            ? (search.sortBy as "at")
+            : "at",
+          sortDir: search.sortDir === "asc" ? "asc" : "desc",
+          page: p,
+          pageSize,
+        },
+      });
+      all.push(...(r.items as AttemptRow[]));
+      if (p >= r.totalPages) break;
+    }
+    return all;
+  }, [search.provider, search.status, search.actor, search.q, search.from, search.to, search.sortBy, search.sortDir]);
+
+  async function quickExport(format: "csv" | "json") {
+    setQuickExporting(format);
+    try {
+      const rows = await fetchAllAttemptsFiltered();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const name = `webhook_reprocess_${stamp}.${format}`;
+      if (format === "csv") {
+        const stream = toCsvStream(rows, ATTEMPT_COLUMNS as unknown as CsvColumn<AttemptRow>[], { chunkSize: 200 });
+        await downloadCsvStream(name, stream);
+      } else {
+        const blob = toJsonBlob(rows, ATTEMPT_COLUMNS);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast.success(`Exportado ${rows.length} tentativa(s) (${format.toUpperCase()}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar");
+    } finally {
+      setQuickExporting(null);
     }
   }
 
@@ -491,13 +572,13 @@ function WebhooksPage() {
         <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
           <div className="flex items-center gap-2 font-medium text-destructive">
             <AlertTriangle className="h-4 w-4" />
-            Muitas falhas de reprocessamento nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+            Muitas falhas de reprocessamento nos últimos {alertSettings.windowMs / 60000} min
           </div>
           <ul className="mt-2 space-y-1 text-xs text-destructive/90">
             {providerAlerts.map((a) => (
               <li key={a.provider}>
                 <span className="font-medium capitalize">{a.provider}</span>: {a.count} tentativa(s)
-                falha(s) (limite {FAILURE_ALERT_THRESHOLD}) · investigue segredo/rotina do provedor.
+                falha(s) (limite {alertSettings.providerFailureThreshold}) · investigue segredo/rotina do provedor.
               </li>
             ))}
           </ul>
@@ -508,7 +589,7 @@ function WebhooksPage() {
         <div className="mb-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm">
           <div className="flex items-center gap-2 font-medium text-yellow-600 dark:text-yellow-500">
             <AlertTriangle className="h-4 w-4" />
-            Correlations com falhas repetidas nos últimos {FAILURE_ALERT_WINDOW_MS / 60000} min
+            Correlations com falhas repetidas nos últimos {alertSettings.windowMs / 60000} min
           </div>
           <ul className="mt-2 space-y-1 text-xs">
             {correlationAlerts.map((a) => (
@@ -521,7 +602,7 @@ function WebhooksPage() {
                   {a.correlationId}
                 </button>
                 <span className="text-muted-foreground">
-                  · {a.count} falhas (limite {CORRELATION_ALERT_THRESHOLD})
+                  · {a.count} falhas (limite {alertSettings.correlationFailureThreshold})
                 </span>
               </li>
             ))}
@@ -627,10 +708,38 @@ function WebhooksPage() {
             <Button
               size="sm"
               variant="outline"
+              onClick={() => quickExport("csv")}
+              disabled={filteredTotal === 0 || quickExporting !== null}
+              title="Exporta CSV rápido com todas as tentativas filtradas"
+            >
+              {quickExporting === "csv" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-3 w-3" />
+              )}
+              CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => quickExport("json")}
+              disabled={filteredTotal === 0 || quickExporting !== null}
+              title="Exporta JSON rápido com todas as tentativas filtradas"
+            >
+              {quickExporting === "json" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-3 w-3" />
+              )}
+              JSON
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => setExportAttemptsOpen(true)}
               disabled={filteredTotal === 0}
             >
-              <Download className="mr-2 h-3 w-3" /> Exportar
+              <Download className="mr-2 h-3 w-3" /> Exportar…
             </Button>
             <Button size="sm" variant="ghost" onClick={runCleanup} disabled={cleaning}>
               {cleaning ? (
@@ -913,7 +1022,7 @@ function WebhooksPage() {
             setDetailAttempt(null);
             if (search.corr) {
               deepLinkRef.current = null;
-              setSearch({ corr: "" });
+              setSearch({ corr: "", source: "" });
             }
           }
         }}

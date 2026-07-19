@@ -142,6 +142,7 @@ export async function processWebhook(opts: {
   if (!signature || !verifySignature(secret, signedPayload, signature)) {
     const status = 401;
     const key = idempotencyKeyHeader ?? (await hashBody(rawBody));
+    void logEvent({ kind: "hmac_invalid", provider, ip, correlationId: key });
     const failedRec = saveFailed({
       provider, body: rawBody, signature, timestamp: timestampHeader,
       idempotencyKey: key, ip, reason: "invalid_signature",
@@ -158,6 +159,7 @@ export async function processWebhook(opts: {
   const idempotencyKey = idempotencyKeyHeader ?? (await hashBody(rawBody));
 
   if (await isDuplicateCloud(provider, idempotencyKey)) {
+    void logEvent({ kind: "duplicate", provider, ip, correlationId: idempotencyKey });
     appendLog({
       provider, event: "duplicate", level: "info",
       message: "Evento duplicado ignorado (idempotência)",

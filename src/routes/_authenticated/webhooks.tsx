@@ -232,7 +232,13 @@ function WebhooksPage() {
   async function reprocess(providerId: string, id: string) {
     setReprocessing(id);
     try {
-      const result = await reprocessFailedWebhook({ data: { provider: providerId, id } });
+      const result = await reprocessFailedWebhook({
+        data: {
+          provider: providerId,
+          id,
+          actor: user ? { subject: user.id, email: user.email } : undefined,
+        },
+      });
       if (result.ok) {
         toast.success(result.duplicated ? "Reprocessado (idempotência preservada)" : "Reprocessado com sucesso");
       } else {

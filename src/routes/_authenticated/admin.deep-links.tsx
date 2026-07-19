@@ -115,7 +115,7 @@ function DeepLinksPage() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, provider, from, to, q, sortBy, sortDir, page]);
+  }, [allowed, provider, source, from, to, q, sortBy, sortDir, page]);
 
   async function exportAll(format: "csv" | "json") {
     setExporting(format);

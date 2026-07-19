@@ -14,16 +14,87 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      webhook_idempotency: {
+        Row: {
+          expires_at: string
+          id: string
+          idempotency_key: string
+          processed_at: string
+          provider: string
+        }
+        Insert: {
+          expires_at?: string
+          id?: string
+          idempotency_key: string
+          processed_at?: string
+          provider: string
+        }
+        Update: {
+          expires_at?: string
+          id?: string
+          idempotency_key?: string
+          processed_at?: string
+          provider?: string
+        }
+        Relationships: []
+      }
+      webhook_rate_limits: {
+        Row: {
+          hit_at: string
+          id: string
+          ip: string
+          provider: string
+        }
+        Insert: {
+          hit_at?: string
+          id?: string
+          ip: string
+          provider: string
+        }
+        Update: {
+          hit_at?: string
+          id?: string
+          ip?: string
+          provider?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +221,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "user"],
+    },
   },
 } as const

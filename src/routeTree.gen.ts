@@ -33,6 +33,8 @@ import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
 import { Route as AuthenticatedAdminWebhookTrendsRouteImport } from './routes/_authenticated/admin.webhook-trends'
 import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_authenticated/admin.webhook-storage'
 import { Route as AuthenticatedAdminWebhookSettingsRouteImport } from './routes/_authenticated/admin.webhook-settings'
+import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_authenticated/admin.webhook-replays'
+import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
@@ -164,6 +166,18 @@ const AuthenticatedAdminWebhookSettingsRoute =
     path: '/webhook-settings',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminWebhookReplaysRoute =
+  AuthenticatedAdminWebhookReplaysRouteImport.update({
+    id: '/webhook-replays',
+    path: '/webhook-replays',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminWebhookNotificationsRoute =
+  AuthenticatedAdminWebhookNotificationsRouteImport.update({
+    id: '/webhook-notifications',
+    path: '/webhook-notifications',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminWebhookAlertsRoute =
   AuthenticatedAdminWebhookAlertsRouteImport.update({
     id: '/webhook-alerts',
@@ -217,6 +231,8 @@ export interface FileRoutesByFullPath {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
+  '/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
@@ -247,6 +263,8 @@ export interface FileRoutesByTo {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
+  '/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
@@ -279,6 +297,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
+  '/_authenticated/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/_authenticated/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/_authenticated/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/_authenticated/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
@@ -311,6 +331,8 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
+    | '/admin/webhook-notifications'
+    | '/admin/webhook-replays'
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
@@ -341,6 +363,8 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
+    | '/admin/webhook-notifications'
+    | '/admin/webhook-replays'
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
@@ -372,6 +396,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/usuarios'
     | '/_authenticated/admin/webhook-alerts'
+    | '/_authenticated/admin/webhook-notifications'
+    | '/_authenticated/admin/webhook-replays'
     | '/_authenticated/admin/webhook-settings'
     | '/_authenticated/admin/webhook-storage'
     | '/_authenticated/admin/webhook-trends'
@@ -561,6 +587,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminWebhookSettingsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/webhook-replays': {
+      id: '/_authenticated/admin/webhook-replays'
+      path: '/webhook-replays'
+      fullPath: '/admin/webhook-replays'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookReplaysRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/webhook-notifications': {
+      id: '/_authenticated/admin/webhook-notifications'
+      path: '/webhook-notifications'
+      fullPath: '/admin/webhook-notifications'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookNotificationsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/webhook-alerts': {
       id: '/_authenticated/admin/webhook-alerts'
       path: '/webhook-alerts'
@@ -604,6 +644,8 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
+  AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
+  AuthenticatedAdminWebhookReplaysRoute: typeof AuthenticatedAdminWebhookReplaysRoute
   AuthenticatedAdminWebhookSettingsRoute: typeof AuthenticatedAdminWebhookSettingsRoute
   AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
   AuthenticatedAdminWebhookTrendsRoute: typeof AuthenticatedAdminWebhookTrendsRoute
@@ -614,6 +656,9 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
+  AuthenticatedAdminWebhookNotificationsRoute:
+    AuthenticatedAdminWebhookNotificationsRoute,
+  AuthenticatedAdminWebhookReplaysRoute: AuthenticatedAdminWebhookReplaysRoute,
   AuthenticatedAdminWebhookSettingsRoute:
     AuthenticatedAdminWebhookSettingsRoute,
   AuthenticatedAdminWebhookStorageRoute: AuthenticatedAdminWebhookStorageRoute,

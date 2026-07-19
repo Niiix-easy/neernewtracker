@@ -187,7 +187,7 @@ export async function processWebhook(opts: {
       ? String((payload as Record<string, unknown>).event)
       : null) ?? "unknown_event";
 
-  markProcessed(idempotencyKey);
+  await markProcessedCloud(provider, idempotencyKey);
 
   appendLog({
     provider, event: eventName, level: "info",

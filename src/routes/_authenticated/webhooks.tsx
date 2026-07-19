@@ -708,10 +708,38 @@ function WebhooksPage() {
             <Button
               size="sm"
               variant="outline"
+              onClick={() => quickExport("csv")}
+              disabled={filteredTotal === 0 || quickExporting !== null}
+              title="Exporta CSV rápido com todas as tentativas filtradas"
+            >
+              {quickExporting === "csv" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-3 w-3" />
+              )}
+              CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => quickExport("json")}
+              disabled={filteredTotal === 0 || quickExporting !== null}
+              title="Exporta JSON rápido com todas as tentativas filtradas"
+            >
+              {quickExporting === "json" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-3 w-3" />
+              )}
+              JSON
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => setExportAttemptsOpen(true)}
               disabled={filteredTotal === 0}
             >
-              <Download className="mr-2 h-3 w-3" /> Exportar
+              <Download className="mr-2 h-3 w-3" /> Exportar…
             </Button>
             <Button size="sm" variant="ghost" onClick={runCleanup} disabled={cleaning}>
               {cleaning ? (

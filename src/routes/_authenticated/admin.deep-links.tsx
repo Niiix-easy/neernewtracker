@@ -79,6 +79,7 @@ function DeepLinksPage() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
   const [provider, setProvider] = useState("all");
+  const [source, setSource] = useState<"all" | "deep_link" | "modal" | "admin_alert">("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
@@ -89,12 +90,14 @@ function DeepLinksPage() {
 
   const filters = () => ({
     provider: provider !== "all" ? provider : undefined,
+    source: source !== "all" ? source : undefined,
     from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
     q: q.trim() || undefined,
     sortBy,
     sortDir,
   });
+
 
   async function load() {
     if (!allowed) return;

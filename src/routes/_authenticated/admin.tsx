@@ -105,11 +105,22 @@ function AdminPage() {
           title="Webhooks"
           desc="Inspeção, reprocessamento e simulação."
         />
+        <AdminNavCard
+          to="/admin/deep-links"
+          icon={<Eye className="h-5 w-5" />}
+          title="Deep links"
+          desc="Auditoria de acessos por correlationId."
+        />
       </div>
+
+      <AlertSettingsPanel />
+
+      <CorrelationAlertsPanel />
 
       <RetentionPanel />
 
       <AttemptViewsPanel />
+
 
 
 

@@ -37,6 +37,13 @@ export const fetchPersistenceAlerts = createServerFn({ method: "POST" })
     return getPersistenceAlerts(data);
   });
 
+export const fetchCloudStatus = createServerFn({ method: "POST" })
+  .inputValidator((i: unknown) => AlertsSchema.parse(i))
+  .handler(async ({ data }) => {
+    const { getCloudStatus } = await import("@/lib/webhook-persistence.server");
+    return getCloudStatus(data);
+  });
+
 export const replayByCorrelationId = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => ReplaySchema.parse(i))

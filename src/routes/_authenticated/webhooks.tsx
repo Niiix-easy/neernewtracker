@@ -1049,6 +1049,16 @@ function AttemptDetailsDialog({
       toast.error("Falha ao copiar");
     }
   }
+  async function copyDeepLink() {
+    if (!attempt) return;
+    const url = `${window.location.origin}/webhooks?corr=${encodeURIComponent(attempt.correlationId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Deep link copiado");
+    } catch {
+      toast.error("Falha ao copiar deep link");
+    }
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -1062,10 +1072,14 @@ function AttemptDetailsDialog({
           <div className="space-y-2 text-sm">
             <DetailRow label="Correlation ID">
               <span className="font-mono text-xs">{attempt.correlationId}</span>
-              <Button size="sm" variant="ghost" onClick={copyCorr}>
+              <Button size="sm" variant="ghost" onClick={copyCorr} title="Copiar correlation ID">
                 <Copy className="h-3 w-3" />
               </Button>
+              <Button size="sm" variant="ghost" onClick={copyDeepLink} title="Copiar deep link">
+                <Link2 className="h-3 w-3" />
+              </Button>
             </DetailRow>
+
             <DetailRow label="Attempt ID"><span className="font-mono text-xs">{attempt.id}</span></DetailRow>
             <DetailRow label="Provider">{attempt.provider}</DetailRow>
             <DetailRow label="Status">

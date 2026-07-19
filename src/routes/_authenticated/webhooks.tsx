@@ -345,6 +345,7 @@ function WebhooksPage() {
     search.sortBy,
     search.sortDir,
     search.page,
+    alertSettings.windowMs,
   ]);
 
   async function reprocess(providerId: string, id: string) {

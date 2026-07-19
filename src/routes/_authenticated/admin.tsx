@@ -212,11 +212,16 @@ function RetentionPanel() {
     void load();
   }, []);
 
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [lastRun, setLastRun] = useState<{ removed: number; at: string } | null>(null);
+
   async function runCleanup() {
     setRunning(true);
+    setConfirmOpen(false);
     try {
       const res = await cleanupReprocessHistory();
-      toast.success(`Limpeza executada — ${res.removed} registro(s) removido(s).`);
+      toast.success(`Limpeza concluída — ${res.removed} registro(s) removido(s).`);
+      setLastRun({ removed: res.removed, at: new Date().toISOString() });
       await load();
     } catch (e) {
       toast.error("Falha ao executar limpeza.");
@@ -234,14 +239,33 @@ function RetentionPanel() {
     <Card className="mt-6">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Política de retenção — webhooks</CardTitle>
-        <Button size="sm" variant="outline" onClick={runCleanup} disabled={running || loading}>
-          {running ? (
-            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="mr-2 h-3.5 w-3.5" />
-          )}
-          Executar limpeza agora
-        </Button>
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogTrigger asChild>
+            <Button size="sm" variant="outline" disabled={running || loading}>
+              {running ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+              )}
+              {running ? "Executando…" : "Executar limpeza agora"}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Executar limpeza agora?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Isso remove permanentemente as tentativas de reprocessamento com
+                mais de {days} dias. A operação é irreversível.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={running}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={runCleanup} disabled={running}>
+                Confirmar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardHeader>
       <CardContent>
         {loading || !state ? (
@@ -249,21 +273,30 @@ function RetentionPanel() {
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-4">
-            <RetentionStat label="Janela de retenção" value={`${days} dias`} />
-            <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
-            <RetentionStat
-              label="Última execução"
-              value={last}
-              sub={state.lastRemoved != null ? `${state.lastRemoved} removido(s)` : undefined}
-            />
-            <RetentionStat label="Próxima execução (agendada)" value={next} sub="A cada 1h" />
-          </div>
+          <>
+            <div className="grid gap-3 md:grid-cols-4">
+              <RetentionStat label="Janela de retenção" value={`${days} dias`} />
+              <RetentionStat label="Registros ativos" value={String(state.attemptsTotal)} />
+              <RetentionStat
+                label="Última execução"
+                value={last}
+                sub={state.lastRemoved != null ? `${state.lastRemoved} removido(s)` : undefined}
+              />
+              <RetentionStat label="Próxima execução (agendada)" value={next} sub="A cada 1h" />
+            </div>
+            {lastRun && (
+              <div className="mt-3 rounded-md border border-primary/40 bg-primary/5 p-3 text-xs">
+                Última execução manual: <strong>{lastRun.removed}</strong> registro(s)
+                removido(s) em {new Date(lastRun.at).toLocaleString("pt-BR")}.
+              </div>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
   );
 }
+
 
 function RetentionStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (

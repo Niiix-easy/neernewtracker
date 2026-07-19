@@ -329,6 +329,7 @@ function WebhooksPage() {
     search.provider,
     search.status,
     search.actor,
+    search.q,
     search.from,
     search.to,
     search.sortBy,

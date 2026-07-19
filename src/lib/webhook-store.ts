@@ -48,6 +48,21 @@ const logs: WebhookLog[] = [];
 const failed: FailedRequest[] = [];
 const processedKeys = new Map<string, number>();
 
+import { loadSnapshot, saveSnapshotDebounced, isFileMode } from "@/lib/webhook-store-persist";
+
+/** Persiste estado em arquivo JSON quando WEBHOOK_STORE_FILE está definido.
+ *  Debounced — não bloqueia caminho quente. Idempotente. */
+function persist() {
+  if (!isFileMode()) return;
+  saveSnapshotDebounced(() => ({
+    processedKeys: Array.from(processedKeys.entries()),
+    failed: failed as unknown[],
+    buckets: Array.from(buckets.entries()),
+    attempts: attempts as unknown[],
+    attemptViews: attemptViews as unknown[],
+  }));
+}
+
 function purgeExpired() {
   const now = Date.now();
   for (const [key, expires] of processedKeys) {
@@ -62,6 +77,7 @@ export function isDuplicate(key: string): boolean {
 
 export function markProcessed(key: string) {
   processedKeys.set(key, Date.now() + IDEMPOTENCY_TTL_MS);
+  persist();
 }
 
 export function appendLog(entry: Omit<WebhookLog, "id" | "receivedAt">): WebhookLog {
@@ -104,6 +120,7 @@ export function saveFailed(entry: Omit<FailedRequest, "id" | "createdAt">): Fail
   };
   failed.unshift(rec);
   if (failed.length > MAX_FAILED) failed.length = MAX_FAILED;
+  persist();
   return rec;
 }
 
@@ -117,7 +134,7 @@ export function listFailed(): FailedRequest[] {
 
 export function removeFailed(id: string) {
   const idx = failed.findIndex((f) => f.id === id);
-  if (idx >= 0) failed.splice(idx, 1);
+  if (idx >= 0) { failed.splice(idx, 1); persist(); }
 }
 
 // ---------- Rate limit sliding-window por (provider, ip) ----------
@@ -138,6 +155,7 @@ export function checkRate(provider: string, ip: string): RateResult {
   }
   arr.push(now);
   buckets.set(key, arr);
+  persist();
   return { allowed: true, remaining: RATE_MAX - arr.length, resetInMs: RATE_WINDOW_MS };
 }
 
@@ -230,6 +248,7 @@ export function appendReprocessAttempt(
   };
   attempts.unshift(rec);
   if (attempts.length > MAX_ATTEMPTS) attempts.length = MAX_ATTEMPTS;
+  persist();
   return rec;
 }
 
@@ -362,6 +381,7 @@ export function recordAttemptView(entry: Omit<AttemptView, "id" | "at">): Attemp
   };
   attemptViews.unshift(rec);
   if (attemptViews.length > MAX_VIEWS) attemptViews.length = MAX_VIEWS;
+  persist();
   console.log(
     JSON.stringify({
       scope: "webhook_attempt_view",
@@ -505,5 +525,20 @@ export function __resetStoreForTests() {
   retentionState.totalRemoved = 0;
   retentionState.nextScheduledAt = null;
   alertSettings = { ...DEFAULT_ALERT_SETTINGS };
+}
+
+// ---------- Hidratação inicial a partir de snapshot em arquivo (modo demo) ----------
+try {
+  const snap = loadSnapshot();
+  if (snap) {
+    for (const [k, v] of snap.processedKeys) processedKeys.set(k, v);
+    (failed as FailedRequest[]).push(...(snap.failed as FailedRequest[]));
+    for (const [k, v] of snap.buckets) buckets.set(k, v);
+    (attempts as ReprocessAttempt[]).push(...(snap.attempts as ReprocessAttempt[]));
+    (attemptViews as AttemptView[]).push(...(snap.attemptViews as AttemptView[]));
+    console.log(`[webhook-store] hydrated from file: ${processedKeys.size} keys, ${failed.length} failed, ${attempts.length} attempts`);
+  }
+} catch (e) {
+  console.warn("[webhook-store] hydration failed:", (e as Error).message);
 }
 

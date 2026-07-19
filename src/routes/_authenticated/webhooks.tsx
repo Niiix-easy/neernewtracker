@@ -282,24 +282,32 @@ function WebhooksPage() {
   // Filtros/paginação para tentativas de reprocessamento — mesmo padrão da auditoria.
   const [aProvider, setAProvider] = useState<string>("all");
   const [aStatus, setAStatus] = useState<string>("all");
+  const [aActor, setAActor] = useState<string>("");
   const [aFrom, setAFrom] = useState("");
   const [aTo, setATo] = useState("");
   const [aPage, setAPage] = useState(1);
   const [exportAttemptsOpen, setExportAttemptsOpen] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState<(ReprocessAttempt & { provider: string }) | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const A_PAGE_SIZE = 10;
 
   const filteredAttempts = useMemo(() => {
     const fromMs = aFrom ? new Date(`${aFrom}T00:00:00`).getTime() : null;
     const toMs = aTo ? new Date(`${aTo}T23:59:59.999`).getTime() : null;
+    const actorQ = aActor.trim().toLowerCase();
     return allAttempts.filter((a) => {
       if (aProvider !== "all" && a.provider !== aProvider) return false;
       if (aStatus !== "all" && a.status !== aStatus) return false;
+      if (actorQ) {
+        const hay = `${a.actorEmail ?? ""} ${a.actorSubject ?? ""}`.toLowerCase();
+        if (!hay.includes(actorQ)) return false;
+      }
       const ts = new Date(a.at).getTime();
       if (fromMs !== null && ts < fromMs) return false;
       if (toMs !== null && ts > toMs) return false;
       return true;
     });
-  }, [allAttempts, aProvider, aStatus, aFrom, aTo]);
+  }, [allAttempts, aProvider, aStatus, aActor, aFrom, aTo]);
 
   const aTotalPages = Math.max(1, Math.ceil(filteredAttempts.length / A_PAGE_SIZE));
   const aCurrentPage = Math.min(aPage, aTotalPages);
@@ -307,15 +315,43 @@ function WebhooksPage() {
     () => filteredAttempts.slice((aCurrentPage - 1) * A_PAGE_SIZE, aCurrentPage * A_PAGE_SIZE),
     [filteredAttempts, aCurrentPage],
   );
-  useEffect(() => setAPage(1), [aProvider, aStatus, aFrom, aTo]);
+  useEffect(() => setAPage(1), [aProvider, aStatus, aActor, aFrom, aTo]);
 
-  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aFrom || aTo;
+  const hasAttemptFilters = aProvider !== "all" || aStatus !== "all" || aActor || aFrom || aTo;
+
+  // Alertas: providers com muitas falhas de reprocessamento na janela recente.
+  const providerAlerts = useMemo(() => {
+    const cutoff = Date.now() - FAILURE_ALERT_WINDOW_MS;
+    const counts = new Map<string, number>();
+    for (const a of allAttempts) {
+      if (a.status !== "failed") continue;
+      if (new Date(a.at).getTime() < cutoff) continue;
+      counts.set(a.provider, (counts.get(a.provider) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .filter(([, n]) => n >= FAILURE_ALERT_THRESHOLD)
+      .map(([provider, count]) => ({ provider, count }));
+  }, [allAttempts]);
 
   function clearAttemptFilters() {
     setAProvider("all");
     setAStatus("all");
+    setAActor("");
     setAFrom("");
     setATo("");
+  }
+
+  async function runCleanup() {
+    setCleaning(true);
+    try {
+      const { removed } = await cleanupReprocessHistory();
+      toast.success(`Retenção aplicada: ${removed} registro(s) removido(s).`);
+      await fetchLogs();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na limpeza");
+    } finally {
+      setCleaning(false);
+    }
   }
 
   const attemptStyle = (s: ReprocessAttempt["status"]) =>

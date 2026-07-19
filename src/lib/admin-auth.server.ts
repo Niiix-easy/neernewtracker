@@ -22,16 +22,16 @@ export type AdminAuthResult =
   | { ok: true; subject: string; via: "bearer" | "shared" }
   | { ok: false; status: 401 | 403; error: string };
 
-function adminSecret(): string {
+function adminSecret(): string | null {
   return (
     process.env.ADMIN_SIGNING_SECRET ??
     process.env.WEBHOOKS_ADMIN_TOKEN ??
-    "dev-admin-signing-secret"
+    null
   );
 }
 
-function sharedToken(): string {
-  return process.env.WEBHOOKS_ADMIN_TOKEN ?? "dev-admin-token";
+function sharedToken(): string | null {
+  return process.env.WEBHOOKS_ADMIN_TOKEN ?? null;
 }
 
 function safeEqHex(a: string, b: string): boolean {
@@ -56,17 +56,21 @@ function safeEqUtf8(a: string, b: string): boolean {
  * httpOnly / Bearer.
  */
 export function signAdminToken(subject: string, ttlMs = 60 * 60 * 1000): string {
+  const secret = adminSecret();
+  if (!secret) throw new Error("ADMIN_SIGNING_SECRET not configured");
   const payload = `admin:${subject}:${Date.now() + ttlMs}`;
-  const sig = createHmac("sha256", adminSecret()).update(payload).digest("hex");
+  const sig = createHmac("sha256", secret).update(payload).digest("hex");
   return `${payload}.${sig}`;
 }
 
 function verifyBearer(token: string): AdminAuthResult {
+  const secret = adminSecret();
+  if (!secret) return { ok: false, status: 403, error: "not_configured" };
   const dot = token.lastIndexOf(".");
   if (dot < 0) return { ok: false, status: 403, error: "malformed_token" };
   const payload = token.slice(0, dot);
   const sig = token.slice(dot + 1);
-  const expected = createHmac("sha256", adminSecret()).update(payload).digest("hex");
+  const expected = createHmac("sha256", secret).update(payload).digest("hex");
   if (!safeEqHex(sig, expected)) return { ok: false, status: 403, error: "bad_signature" };
   const parts = payload.split(":");
   if (parts.length !== 3 || parts[0] !== "admin") {
@@ -86,7 +90,9 @@ export function requireAdmin(request: Request): AdminAuthResult {
   }
   const shared = request.headers.get("x-admin-token");
   if (shared) {
-    return safeEqUtf8(shared, sharedToken())
+    const expected = sharedToken();
+    if (!expected) return { ok: false, status: 403, error: "not_configured" };
+    return safeEqUtf8(shared, expected)
       ? { ok: true, subject: "shared-secret", via: "shared" }
       : { ok: false, status: 403, error: "bad_token" };
   }

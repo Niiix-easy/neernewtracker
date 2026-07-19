@@ -26,6 +26,11 @@ import {
 import { Loader2, RefreshCw, Download, X } from "lucide-react";
 import type { WebhookLog } from "@/lib/webhook-store";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
+import { useRequireRole } from "@/lib/require-role";
+import {
+  getWebhookAdminView,
+  reprocessFailedWebhook,
+} from "@/lib/webhook-admin.functions";
 
 
 export const Route = createFileRoute("/_authenticated/webhooks")({
@@ -39,8 +44,6 @@ const providers = [
   { id: "stripe", label: "Stripe" },
   { id: "mercadopago", label: "Mercado Pago" },
 ];
-
-const ADMIN_TOKEN = "dev-admin-token";
 
 type FailedRef = {
   id: string;
@@ -182,6 +185,7 @@ function WebhookProviderCard({
 }
 
 function WebhooksPage() {
+  const { allowed, loading: roleLoading } = useRequireRole("admin");
   const [logs, setLogs] = useState<Record<string, WebhookLog[]>>({});
   const [failed, setFailed] = useState<Record<string, FailedRef[]>>({});
   const [attempts, setAttempts] = useState<Record<string, ReprocessAttempt[]>>({});
@@ -189,28 +193,27 @@ function WebhooksPage() {
   const [reprocessing, setReprocessing] = useState<string | null>(null);
 
   async function fetchLogs() {
+    if (!allowed) return;
     setLoading(true);
     try {
       const results = await Promise.all(
         providers.map(async (p) => {
-          const [logsRes, attemptsRes] = await Promise.all([
-            fetch(`/api/public/webhooks/${p.id}`, {
-              headers: { "x-admin-token": ADMIN_TOKEN },
-            }),
-            fetch(`/api/public/webhooks/${p.id}?view=reprocess`, {
-              headers: { "x-admin-token": ADMIN_TOKEN },
-            }),
-          ]);
-          const data = logsRes.ok ? await logsRes.json() : { logs: [], failed: [] };
-          const attemptsData = attemptsRes.ok ? await attemptsRes.json() : { attempts: [] };
-          return [
-            p.id,
-            {
-              logs: (data.logs ?? []) as WebhookLog[],
-              failed: (data.failed ?? []) as FailedRef[],
-              attempts: (attemptsData.attempts ?? []) as ReprocessAttempt[],
-            },
-          ] as const;
+          try {
+            const data = await getWebhookAdminView({ data: { provider: p.id } });
+            return [
+              p.id,
+              {
+                logs: (data.logs ?? []) as WebhookLog[],
+                failed: (data.failed ?? []) as FailedRef[],
+                attempts: (data.attempts ?? []) as ReprocessAttempt[],
+              },
+            ] as [string, { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] }];
+          } catch {
+            return [p.id, { logs: [] as WebhookLog[], failed: [] as FailedRef[], attempts: [] as ReprocessAttempt[] }] as [
+              string,
+              { logs: WebhookLog[]; failed: FailedRef[]; attempts: ReprocessAttempt[] },
+            ];
+          }
         }),
       );
       setLogs(Object.fromEntries(results.map(([id, d]) => [id, d.logs])));
@@ -224,25 +227,26 @@ function WebhooksPage() {
   async function reprocess(providerId: string, id: string) {
     setReprocessing(id);
     try {
-      const res = await fetch(
-        `/api/public/webhooks/${providerId}?action=reprocess&id=${id}`,
-        { method: "POST", headers: { "x-admin-token": ADMIN_TOKEN } },
-      );
-      const json = await res.json();
-      if (res.ok) {
-        toast.success(json.duplicated ? "Reprocessado (idempotência preservada)" : "Reprocessado com sucesso");
+      const result = await reprocessFailedWebhook({ data: { provider: providerId, id } });
+      if (result.ok) {
+        toast.success(result.duplicated ? "Reprocessado (idempotência preservada)" : "Reprocessado com sucesso");
       } else {
-        toast.error(`Falha ao reprocessar: ${json.error ?? res.status}`);
+        toast.error(`Falha ao reprocessar: ${result.error ?? result.httpStatus}`);
       }
       await fetchLogs();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao reprocessar");
     } finally {
       setReprocessing(null);
     }
   }
 
   useEffect(() => {
-    fetchLogs();
-  }, []);
+    if (allowed) fetchLogs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed]);
+
+  if (roleLoading || !allowed) return null;
 
   const flatLogs = providers
     .flatMap((p) => logs[p.id] ?? [])

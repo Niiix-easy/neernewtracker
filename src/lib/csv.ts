@@ -17,7 +17,13 @@ export type CsvColumn<T> = {
 
 function escape(cell: string | number | null | undefined): string {
   if (cell === null || cell === undefined) return "";
-  const s = String(cell);
+  let s = String(cell);
+  // CSV formula injection (CWE-1236): células iniciadas com =, +, -, @,
+  // TAB ou CR são interpretadas como fórmula por Excel/Sheets/Numbers.
+  // Prefixamos com aspa simples para neutralizar sem perder o conteúdo.
+  if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }

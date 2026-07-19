@@ -59,26 +59,12 @@ function writeUsers(users: StoredUser[]) {
 }
 
 function seedIfEmpty(): StoredUser[] {
-  const seed: StoredUser[] = [
-    {
-      id: "u-admin",
-      name: "Admin Demo",
-      email: "admin@neertracker.local",
-      password: "admin123",
-      role: "admin",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "u-demo",
-      name: "Usuário Demo",
-      email: "demo@neertracker.local",
-      password: "demo1234",
-      role: "user",
-      createdAt: new Date().toISOString(),
-    },
-  ];
-  writeUsers(seed);
-  return seed;
+  // Sem credenciais padrão embutidas no bundle. O primeiro usuário
+  // cadastrado via /auth recebe o papel `admin` automaticamente
+  // (ver `signUp` abaixo). Contas subsequentes são `user` até que um
+  // admin as promova em /admin/usuarios.
+  writeUsers([]);
+  return [];
 }
 
 function readSession(): MockUser | null {
@@ -156,7 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name,
       email,
       password,
-      role: "user",
+      // Primeiro cadastro na instância vira admin; demais são user.
+      role: users.length === 0 ? "admin" : "user",
       createdAt: new Date().toISOString(),
     };
     writeUsers([...users, newUser]);

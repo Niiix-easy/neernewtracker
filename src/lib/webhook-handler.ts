@@ -9,6 +9,7 @@ import { appendLog, saveFailed } from "@/lib/webhook-store";
 import {
   checkRateCloud,
   isDuplicateCloud,
+  logEvent,
   markProcessedCloud,
 } from "@/lib/webhook-persistence.server";
 

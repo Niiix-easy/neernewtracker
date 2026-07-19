@@ -114,7 +114,7 @@ describe("E2E notificações: HMAC inválido e rate-limit disparam alertas", () 
     expect(res.triggered).toBe(1);
     expect(res.sent).toBe(2); // slack + email
     expect(res.failed).toBe(0);
-    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    const urls = fetchMock.mock.calls.map((c: unknown[]) => String(c[0]));
     expect(urls.some((u) => u.includes("hooks.slack.com"))).toBe(true);
     expect(urls.some((u) => u.includes("email.lovable.app"))).toBe(true);
   });

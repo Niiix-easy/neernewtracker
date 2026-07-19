@@ -132,8 +132,8 @@ function WebhookStoragePage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <MetricCard title="Idempotência (janela)" value={String(snap.idempotency.total)} description="Chaves processadas com TTL 24h" />
-            <MetricCard title="Rate-limit hits (janela)" value={String(snap.rateLimits.total)} description="Total de requisições contabilizadas" />
+            <MetricCard label="Idempotência (janela)" value={String(snap.idempotency.total)} />
+            <MetricCard label="Rate-limit hits (janela)" value={String(snap.rateLimits.total)} />
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">

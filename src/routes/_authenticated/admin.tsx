@@ -78,6 +78,9 @@ function AdminPage() {
         />
       </div>
 
+      <RetentionPanel />
+
+
       <Card className="mt-6">
         <CardHeader><CardTitle>APIs administrativas</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-xs">

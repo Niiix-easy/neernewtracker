@@ -120,10 +120,14 @@ function DeepLinksPage() {
 
   const setSearch = useCallback(
     (patch: Partial<z.infer<typeof searchSchema>>) => {
-      void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+      void navigate({
+        search: (prev: z.infer<typeof searchSchema>) => ({ ...prev, ...patch }),
+        replace: true,
+      });
     },
     [navigate],
   );
+
 
   const [data, setData] = useState<ViewsResp | null>(null);
   const [loading, setLoading] = useState(false);

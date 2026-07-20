@@ -200,6 +200,30 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # ── Relatório HTML (schedule): severity + diff + trecho vitest ─
+      - name: Gera relatório HTML (schedule)
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        run: bash scripts/security-html-report.sh artifacts
+
+      # ── Recorrência: registra falhas por internal_id nos últimos runs
+      - name: Restore recurrence history
+        if: always()
+        id: recurrence_cache
+        uses: actions/cache@v4
+        with:
+          path: artifacts/recurrence.json
+          key: security-recurrence-v1-${{ github.run_id }}
+          restore-keys: |
+            security-recurrence-v1-
+
+      - name: Atualiza histórico de recorrência
+        if: always()
+        continue-on-error: true
+        env:
+          MAX_RUNS: "20"
+        run: bash scripts/security-recurrence.sh artifacts/regression.log artifacts/recurrence.json "$GITHUB_RUN_ID"
+
       - name: Upload scanner artifacts
         if: always()
         id: upload
@@ -209,7 +233,46 @@ jobs:
           path: artifacts/
           retention-days: 30
 
-      # ── Slack: severidade classificada por finding que falhou ──────
+      # ── PR comment: link do playwright-report + trecho da regressão ─
+      - name: Comment PR with playwright-report link and regression snippet
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            let snippet = '(sem trecho relevante — ver artifact)';
+            try {
+              const log = fs.readFileSync('artifacts/regression.log', 'utf8');
+              const lines = log.split('\n').filter(l => /FAIL|✕|Error|internal_id/i.test(l)).slice(0, 20);
+              if (lines.length) snippet = lines.join('\n');
+            } catch {}
+            const body = [
+              '### 🔒 security-findings-regression',
+              '',
+              `- Run: ${runUrl}`,
+              `- Playwright report: baixe o artifact **playwright-report-${context.runId}** deste run`,
+              `- Scanner artifacts: baixe **security-scanner-${context.runId}**`,
+              '',
+              '<details><summary>Trecho de regression.log</summary>',
+              '',
+              '```',
+              snippet,
+              '```',
+              '</details>',
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+            });
+            const marker = '### 🔒 security-findings-regression';
+            const existing = comments.find(c => c.body && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
+            }
+
+      # ── Slack: severidade classificada + recorrência dos últimos runs
       - name: Classify severity and notify Slack on failure
         if: failure() && env.SLACK_WEBHOOK_URL != ''
         env:
@@ -219,6 +282,7 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           LOG_FILE=artifacts/regression.log
+          REC_FILE=artifacts/recurrence.json
           CRITICAL_IDS=("SUPA_authenticated_security_definer_function_executable" "lgpd_exports_bucket_incomplete_policies")
           HIGH_IDS=("lgpd_requests_no_update_delete" "pwa_settings_public_select")
 
@@ -241,6 +305,16 @@ jobs:
 
           IDS_LIST="• *critical:* ${failed_critical[*]:-nenhum}\n• *high:* ${failed_high[*]:-nenhum}"
 
+          # Recorrência: conta falhas por internal_id nos últimos MAX_RUNS
+          REC_TEXT="(sem histórico)"
+          if [ -f "$REC_FILE" ] && command -v jq >/dev/null 2>&1; then
+            REC_TEXT="$(jq -r '
+              (.counts // {}) | to_entries
+              | map("• \(.key): *\(.value)* falha(s) nos últimos \(env.MAX_RUNS // "N") runs")
+              | join("\n")' "$REC_FILE" 2>/dev/null)"
+            [ -z "$REC_TEXT" ] && REC_TEXT="(sem falhas registradas no histórico)"
+          fi
+
           payload=$(cat <<EOF
           {
             "text": "${ICON} *${HEAD}* (${ENVIRONMENT}) — severidade *${SEV}*",
@@ -248,8 +322,9 @@ jobs:
               { "type": "header", "text": { "type": "plain_text", "text": "${HEAD}" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Severidade:* ${SEV}\n*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Findings que falharam:*\n${IDS_LIST}" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Recorrência (últimos runs):*\n${REC_TEXT}" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho do relatório:*\n\`\`\`${SNIPPET}\`\`\`" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifacts (relatório, health, diff, Playwright)>" } }
+              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifacts (relatório, HTML, health, diff, Playwright)>" } }
             ]
           }
           EOF

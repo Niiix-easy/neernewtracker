@@ -22,9 +22,10 @@ import { useRequireRole } from "@/lib/require-role";
 import {
   listAlertRules, upsertAlertRule, deleteAlertRule,
   fetchNotificationConfig, updateNotificationConfig,
-  runNotificationEvaluation, sendNotificationTest,
+  runNotificationEvaluation, sendNotificationTest, sendSlackUrlTest,
   type AlertRuleRow, type NotifyConfig,
 } from "@/lib/webhook-alerts.functions";
+
 
 const KINDS = ["hmac_invalid", "persist_error", "duplicate", "rate_limited"] as const;
 const SEVERITIES = ["info", "warning", "critical"] as const;

@@ -175,7 +175,7 @@ function AdminApisPage() {
     for (const c of initial) {
       const r = results[c.key];
       if (!r?.status || r.status === "checking") continue;
-      pushSample(c.key, { ts: now, status: r.status, latencyMs: r.latencyMs });
+      pushSample(c.key, { ts: now, status: r.status, latencyMs: r.latencyMs, detail: r.detail });
       const prev = prevStatus.current[c.key];
       if (prev && prev !== r.status) changes.push(`${c.name}: ${prev} → ${r.status}`);
       prevStatus.current[c.key] = r.status;

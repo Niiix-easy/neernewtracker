@@ -13,6 +13,7 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -58,6 +59,7 @@ function SiteHeader() {
           <a href="#pricing" className="hover:text-foreground">Planos</a>
         </nav>
         <div className="flex items-center gap-2">
+          <PwaInstallButton />
           <Button asChild variant="ghost" size="sm">
             <Link to="/auth">Entrar</Link>
           </Button>

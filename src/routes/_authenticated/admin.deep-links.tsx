@@ -105,7 +105,7 @@ export const Route = createFileRoute("/_authenticated/admin/deep-links")({
 function DeepLinksPage() {
   const { allowed, loading: checking } = useRequireRole("admin");
   const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/admin/deep-links" });
+  const navigate = Route.useNavigate();
 
   const provider = search.provider;
   const source = search.source as "all" | "deep_link" | "modal" | "admin_alert";

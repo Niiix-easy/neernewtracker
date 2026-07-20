@@ -22,9 +22,10 @@ import { useRequireRole } from "@/lib/require-role";
 import {
   listAlertRules, upsertAlertRule, deleteAlertRule,
   fetchNotificationConfig, updateNotificationConfig,
-  runNotificationEvaluation, sendNotificationTest,
+  runNotificationEvaluation, sendNotificationTest, sendSlackUrlTest,
   type AlertRuleRow, type NotifyConfig,
 } from "@/lib/webhook-alerts.functions";
+
 
 const KINDS = ["hmac_invalid", "persist_error", "duplicate", "rate_limited"] as const;
 const SEVERITIES = ["info", "warning", "critical"] as const;
@@ -61,6 +62,8 @@ function Page() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [running, setRunning] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [validatingSlack, setValidatingSlack] = useState(false);
+
   const [draft, setDraft] = useState<RuleDraft>(emptyDraft);
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -159,6 +162,20 @@ function Page() {
     } finally { setTesting(false); }
   };
 
+  const runSlackUrlTest = async () => {
+    const url = (config.slack_webhook_url || "").trim();
+    if (!url) { toast.error("Informe a URL do Slack primeiro"); return; }
+    setValidatingSlack(true);
+    try {
+      const r = await sendSlackUrlTest({ data: { url } });
+      if (r.ok) toast.success("Slack OK", { description: "Payload de amostra enviado com sucesso." });
+      else toast.error("Slack falhou", { description: r.error ?? "erro desconhecido" });
+    } catch (e) {
+      toast.error("Falha ao testar URL", { description: (e as Error).message });
+    } finally { setValidatingSlack(false); }
+  };
+
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -181,12 +198,18 @@ function Page() {
 
           <div className="space-y-1">
             <Label>Slack Webhook URL</Label>
-            <Input placeholder="https://hooks.slack.com/services/..." value={config.slack_webhook_url}
-              onChange={(e) => setConfig({ ...config, slack_webhook_url: e.target.value })} />
+            <div className="flex gap-2">
+              <Input placeholder="https://hooks.slack.com/services/..." value={config.slack_webhook_url}
+                onChange={(e) => setConfig({ ...config, slack_webhook_url: e.target.value })} />
+              <Button type="button" variant="outline" onClick={runSlackUrlTest} disabled={validatingSlack}>
+                <Send className="h-4 w-4 mr-1" />{validatingSlack ? "Testando…" : "Testar URL"}
+              </Button>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Crie em: Slack → Apps → Incoming Webhooks → Add to Workspace <ExternalLink className="inline h-3 w-3" />
+              Valida e envia payload de amostra para a URL informada (não precisa salvar antes). Slack → Apps → Incoming Webhooks <ExternalLink className="inline h-3 w-3" />
             </p>
           </div>
+
 
           <div className="space-y-1">
             <Label>Destinatários de email</Label>

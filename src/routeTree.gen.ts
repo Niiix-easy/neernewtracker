@@ -37,6 +37,7 @@ import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_
 import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
+import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
@@ -191,6 +192,12 @@ const AuthenticatedAdminUsuariosRoute =
     path: '/usuarios',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPlanosRoute =
+  AuthenticatedAdminPlanosRouteImport.update({
+    id: '/planos',
+    path: '/planos',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminDeepLinksRoute =
   AuthenticatedAdminDeepLinksRouteImport.update({
     id: '/deep-links',
@@ -237,6 +244,7 @@ export interface FileRoutesByFullPath {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -270,6 +278,7 @@ export interface FileRoutesByTo {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -305,6 +314,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -340,6 +350,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/auditoria'
     | '/admin/deep-links'
+    | '/admin/planos'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
     | '/admin/webhook-notifications'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/auditoria'
     | '/admin/deep-links'
+    | '/admin/planos'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
     | '/admin/webhook-notifications'
@@ -407,6 +419,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
+    | '/_authenticated/admin/planos'
     | '/_authenticated/admin/usuarios'
     | '/_authenticated/admin/webhook-alerts'
     | '/_authenticated/admin/webhook-notifications'
@@ -628,6 +641,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminUsuariosRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/planos': {
+      id: '/_authenticated/admin/planos'
+      path: '/planos'
+      fullPath: '/admin/planos'
+      preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/deep-links': {
       id: '/_authenticated/admin/deep-links'
       path: '/deep-links'
@@ -663,6 +683,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
+  AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
   AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -676,6 +697,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
+  AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
   AuthenticatedAdminWebhookNotificationsRoute:

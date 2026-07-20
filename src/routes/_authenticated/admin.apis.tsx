@@ -504,12 +504,13 @@ function IncidentsPanel({
   checks: Check[];
   period: PeriodKey;
   onRerun: () => Promise<void> | void;
-  onCancel: () => void;
+  onCancel: (source?: "global" | "incident", incident?: { key: string; name: string; startTs: number }) => void;
   running: boolean;
 }) {
   const [rerunKey, setRerunKey] = useState<string | null>(null);
   const [rerunOpen, setRerunOpen] = useState(false);
   const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error" | "canceled">("idle");
+  const activeIncidentRef = useRef<Incident | null>(null);
 
   const allIncidents = checks.flatMap((c) =>
     groupIncidents(c.key, c.name, getHistory(c.key, PERIODS[period])),

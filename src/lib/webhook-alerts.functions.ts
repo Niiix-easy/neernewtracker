@@ -115,8 +115,21 @@ export const deleteAlertRule = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => z.object({ id: z.string().uuid() }).parse(i))
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     await ensureAdmin(context as unknown as Ctx);
+    const { data: before } = await context.supabase.from("webhook_alert_rules")
+      .select("*").eq("id", data.id).maybeSingle();
     const { error } = await context.supabase.from("webhook_alert_rules").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+    await recordAlertConfigAudit({
+      action: "delete", entity: "alert_rule", entityId: data.id,
+      actorUserId: context.userId, actorEmail,
+      kind: (before?.kind as string) ?? null,
+      provider: (before?.provider as string) ?? null,
+      targetIp: (before?.ip as string) ?? null,
+      severity: (before?.severity as string) ?? null,
+      before, after: null,
+    });
     return { ok: true };
   });
 

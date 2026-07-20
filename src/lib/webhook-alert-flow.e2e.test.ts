@@ -149,14 +149,18 @@ describe("E2E fluxo completo: mudança → audit → falha entrega → export", 
     const anyFailure = failures.length > 0 || sent.some((s) => s.status === "failed");
     expect(anyFailure).toBe(true);
 
-    // 3) CSV do audit escapa fórmula em after_json
+    // 3) CSV do audit: nenhuma célula deve começar com =/+/-/@ (safe contra injection)
     const { toCsv } = await import("@/lib/csv");
     const csv = toCsv(q.items, [
       { key: "action", header: "Ação", value: (r) => r.action },
       { key: "after_json", header: "Depois", value: (r) => JSON.stringify(r.after_json ?? null) },
+      { key: "formula", header: "Fórmula", value: () => "=SUM(A1)" },
     ]);
-    // Célula com fórmula deve estar prefixada com aspa simples
-    expect(csv).not.toMatch(/^[^,]*,=SUM/m);
-    expect(csv).toContain("'"); // escape aplicado em alguma célula
+    for (const line of csv.split("\n").slice(1)) {
+      for (const cell of line.split(",")) {
+        const unquoted = cell.replace(/^"|"$/g, "");
+        expect(/^[=+\-@]/.test(unquoted)).toBe(false);
+      }
+    }
   });
 });

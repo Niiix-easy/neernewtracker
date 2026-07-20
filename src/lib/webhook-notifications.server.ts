@@ -394,3 +394,70 @@ export async function sendSlackTestToUrl(url: string): Promise<{ ok: boolean; er
   return r;
 }
 
+
+/**
+ * Retorna o cooldown ativo por (kind, provider, ip, channel) das regras
+ * habilitadas: quando expira e quantos ms restam. Usado pelo painel admin
+ * para mostrar o tempo restante sem recarregar (a UI calcula localmente).
+ */
+export type ActiveCooldown = {
+  ruleId: string;
+  kind: string;
+  provider: string | null;
+  ip: string | null;
+  channel: Channel;
+  lastSentAt: string;
+  expiresAt: string;
+  cooldownMin: number;
+};
+
+export async function getActiveCooldowns(): Promise<ActiveCooldown[]> {
+  const cfg = await loadConfig();
+  const rules = await loadRules();
+  const out: ActiveCooldown[] = [];
+  const now = Date.now();
+  const cooldownMs = cfg.cooldownMin * 60_000;
+  for (const rule of rules) {
+    for (const ch of ["slack", "email"] as Channel[]) {
+      if (ch === "slack" && !rule.notify_slack) continue;
+      if (ch === "email" && !rule.notify_email) continue;
+      const last = await lastNotificationAt(rule.kind, rule.provider, rule.ip, ch);
+      if (!last) continue;
+      const remaining = last + cooldownMs - now;
+      if (remaining <= 0) continue;
+      out.push({
+        ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip,
+        channel: ch, lastSentAt: new Date(last).toISOString(),
+        expiresAt: new Date(last + cooldownMs).toISOString(),
+        cooldownMin: cfg.cooldownMin,
+      });
+    }
+  }
+  return out;
+}
+
+export type DeliveryFailureRow = {
+  id: string;
+  rule_id: string | null;
+  kind: string;
+  provider: string | null;
+  ip: string | null;
+  channel: string;
+  attempts: number;
+  last_error: string | null;
+  first_failed_at: string;
+  last_failed_at: string;
+  resolved_at: string | null;
+};
+
+/** Lista falhas de entrega (opcionalmente apenas não resolvidas). */
+export async function listDeliveryFailures(opts: { onlyOpen?: boolean; limit?: number } = {}): Promise<DeliveryFailureRow[]> {
+  const db = await admin();
+  let q = db.from("webhook_notification_delivery_failures")
+    .select("id, rule_id, kind, provider, ip, channel, attempts, last_error, first_failed_at, last_failed_at, resolved_at")
+    .order("last_failed_at", { ascending: false })
+    .limit(Math.min(500, opts.limit ?? 100));
+  if (opts.onlyOpen) q = q.is("resolved_at", null);
+  const { data } = await q;
+  return (data ?? []) as DeliveryFailureRow[];
+}

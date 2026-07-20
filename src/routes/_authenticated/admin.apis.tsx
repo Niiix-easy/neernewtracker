@@ -31,6 +31,10 @@ import {
   pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
   type SampleStatus,
 } from "@/lib/api-status-history";
+import { groupIncidents, probableCause } from "@/lib/incident-grouping";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/admin/apis")({
   ssr: false,
@@ -337,6 +341,108 @@ function AdminApisPage() {
           </div>
         </CardContent>
       </Card>
+
+      <IncidentsPanel checks={checks} period={period} onRerun={runAll} running={running} />
     </div>
+  );
+}
+
+function IncidentsPanel({
+  checks, period, onRerun, running,
+}: {
+  checks: Check[];
+  period: PeriodKey;
+  onRerun: () => Promise<void> | void;
+  running: boolean;
+}) {
+  const [rerunKey, setRerunKey] = useState<string | null>(null);
+  const [rerunOpen, setRerunOpen] = useState(false);
+  const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+
+  const allIncidents = checks.flatMap((c) =>
+    groupIncidents(c.key, c.name, getHistory(c.key, PERIODS[period])),
+  ).sort((a, b) => b.startTs - a.startTs).slice(0, 20);
+
+  async function doRerun() {
+    setRerunStatus("running");
+    try {
+      await onRerun();
+      setRerunStatus("done");
+      toast.success("Reexecução concluída.");
+    } catch {
+      setRerunStatus("error");
+      toast.error("Falha na reexecução.");
+    }
+  }
+
+  return (
+    <Card className="mt-6">
+      <CardHeader>
+        <CardTitle>Timeline de incidentes</CardTitle>
+        <p className="text-xs text-muted-foreground mt-1">
+          Falhas repetidas agrupadas por janela de 10 min · período {period}.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {allIncidents.length === 0 && (
+          <p className="text-sm text-muted-foreground">Sem incidentes no período selecionado. ✅</p>
+        )}
+        {allIncidents.map((inc, i) => {
+          const duration = Math.max(1, Math.round((inc.endTs - inc.startTs) / 1000));
+          return (
+            <div key={i} className="rounded-md border p-3 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Badge className={inc.worst === "down"
+                    ? "bg-red-500/15 text-red-500 border-red-500/40"
+                    : "bg-amber-500/15 text-amber-500 border-amber-500/40"}>
+                    {inc.worst}
+                  </Badge>
+                  <span className="text-sm font-medium">{inc.name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(inc.startTs).toLocaleString("pt-BR")}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {inc.count} amostras · duração ~{duration}s · {probableCause(inc.worst)}
+                </div>
+              </div>
+              <Dialog open={rerunOpen && rerunKey === inc.key} onOpenChange={(o) => {
+                setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); }
+              }}>
+                <DialogTrigger asChild>
+                  <Button size="sm" variant="outline" onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
+                    Reexecutar
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Reexecutar checagem</DialogTitle>
+                    <DialogDescription>
+                      Executa novamente todos os checks e persiste uma nova amostra
+                      para <strong>{inc.name}</strong>. Não altera dados de negócio.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="text-sm">
+                    Status:{" "}
+                    {rerunStatus === "idle" && <Badge variant="outline">Aguardando</Badge>}
+                    {rerunStatus === "running" && <Badge className="bg-primary/15 text-primary"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Executando…</Badge>}
+                    {rerunStatus === "done" && <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/40">Concluído</Badge>}
+                    {rerunStatus === "error" && <Badge className="bg-red-500/15 text-red-500 border-red-500/40">Erro</Badge>}
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" onClick={() => setRerunOpen(false)}>Fechar</Button>
+                    <Button onClick={doRerun} disabled={running || rerunStatus === "running"}>
+                      {rerunStatus === "running" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
+                      Confirmar
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }

@@ -121,6 +121,24 @@ function AdminPage() {
           title="Deep links"
           desc="Auditoria de acessos por correlationId."
         />
+        <AdminNavCard
+          to="/admin/alert-destinations"
+          icon={<Bell className="h-5 w-5" />}
+          title="Destinos de alerta"
+          desc="Slack, e-mail, severidade e cooldown por integração."
+        />
+        <AdminNavCard
+          to="/admin/authz-events"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Eventos de autorização"
+          desc="Negações de RLS e falhas de policy."
+        />
+        <AdminNavCard
+          to="/admin/apis"
+          icon={<Webhook className="h-5 w-5" />}
+          title="APIs & Integrações"
+          desc="Status, incidentes e reexecução."
+        />
       </div>
 
       <AlertSettingsPanel />

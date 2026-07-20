@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as LgpdRouteImport } from './routes/lgpd'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
@@ -42,9 +43,11 @@ import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
+import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
 import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
+import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
@@ -52,6 +55,11 @@ import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/publi
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LgpdRoute = LgpdRouteImport.update({
+  id: '/lgpd',
+  path: '/lgpd',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -227,6 +235,12 @@ const AuthenticatedAdminDeepLinksRoute =
     path: '/deep-links',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAuthzEventsRoute =
+  AuthenticatedAdminAuthzEventsRouteImport.update({
+    id: '/authz-events',
+    path: '/authz-events',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAuditoriaRoute =
   AuthenticatedAdminAuditoriaRouteImport.update({
     id: '/auditoria',
@@ -244,6 +258,12 @@ const AuthenticatedAdminApisRoute = AuthenticatedAdminApisRouteImport.update({
   path: '/apis',
   getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
+const AuthenticatedAdminAlertDestinationsRoute =
+  AuthenticatedAdminAlertDestinationsRouteImport.update({
+    id: '/alert-destinations',
+    path: '/alert-destinations',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAlertAuditRoute =
   AuthenticatedAdminAlertAuditRouteImport.update({
     id: '/alert-audit',
@@ -266,6 +286,7 @@ const ApiPublicPaymentsWebhookRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
+  '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
@@ -283,9 +304,11 @@ export interface FileRoutesByFullPath {
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
+  '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -306,6 +329,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
+  '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
@@ -323,9 +347,11 @@ export interface FileRoutesByTo {
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
+  '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -348,6 +374,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
+  '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
@@ -365,9 +392,11 @@ export interface FileRoutesById {
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
+  '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -390,6 +419,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/lgpd'
     | '/sitemap.xml'
     | '/admin'
     | '/assinatura'
@@ -407,9 +437,11 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
+    | '/admin/alert-destinations'
     | '/admin/apis'
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
+    | '/admin/authz-events'
     | '/admin/deep-links'
     | '/admin/planos'
     | '/admin/subscription-events'
@@ -430,6 +462,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/lgpd'
     | '/sitemap.xml'
     | '/admin'
     | '/assinatura'
@@ -447,9 +480,11 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
+    | '/admin/alert-destinations'
     | '/admin/apis'
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
+    | '/admin/authz-events'
     | '/admin/deep-links'
     | '/admin/planos'
     | '/admin/subscription-events'
@@ -471,6 +506,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/lgpd'
     | '/sitemap.xml'
     | '/_authenticated/admin'
     | '/_authenticated/assinatura'
@@ -488,9 +524,11 @@ export interface FileRouteTypes {
     | '/_authenticated/webhooks'
     | '/auth/reset'
     | '/_authenticated/admin/alert-audit'
+    | '/_authenticated/admin/alert-destinations'
     | '/_authenticated/admin/apis'
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
+    | '/_authenticated/admin/authz-events'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/subscription-events'
@@ -513,6 +551,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
+  LgpdRoute: typeof LgpdRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
@@ -528,6 +567,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lgpd': {
+      id: '/lgpd'
+      path: '/lgpd'
+      fullPath: '/lgpd'
+      preLoaderRoute: typeof LgpdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -754,6 +800,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminDeepLinksRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/authz-events': {
+      id: '/_authenticated/admin/authz-events'
+      path: '/authz-events'
+      fullPath: '/admin/authz-events'
+      preLoaderRoute: typeof AuthenticatedAdminAuthzEventsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/auditoria': {
       id: '/_authenticated/admin/auditoria'
       path: '/auditoria'
@@ -773,6 +826,13 @@ declare module '@tanstack/react-router' {
       path: '/apis'
       fullPath: '/admin/apis'
       preLoaderRoute: typeof AuthenticatedAdminApisRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/alert-destinations': {
+      id: '/_authenticated/admin/alert-destinations'
+      path: '/alert-destinations'
+      fullPath: '/admin/alert-destinations'
+      preLoaderRoute: typeof AuthenticatedAdminAlertDestinationsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/alert-audit': {
@@ -801,9 +861,11 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
+  AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
   AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
+  AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -818,9 +880,12 @@ interface AuthenticatedAdminRouteChildren {
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
+  AuthenticatedAdminAlertDestinationsRoute:
+    AuthenticatedAdminAlertDestinationsRoute,
   AuthenticatedAdminApisRoute: AuthenticatedAdminApisRoute,
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
+  AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminSubscriptionEventsRoute:
@@ -904,6 +969,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
+  LgpdRoute: LgpdRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiAdminAuditRoute: ApiAdminAuditRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,

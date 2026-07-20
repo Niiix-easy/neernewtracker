@@ -22,7 +22,7 @@ jobs:
       - name: Audit (high+)
         run: bun audit --audit-level=high
   tests:
-    name: Unit tests (inclui guards admin e escape CSV)
+    name: Unit tests (inclui guards admin, escape CSV e snapshot de RLS)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +31,15 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run test
+
+  rls-snapshot:
+    name: RLS policies snapshot (bloqueia merge se policies obrigatórias sumirem)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Run RLS snapshot tests
+        run: bunx vitest run src/lib/rls-policies.test.ts

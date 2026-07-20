@@ -302,6 +302,45 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_webhook_deliveries: {
+        Row: {
+          correlation_id: string
+          created_at: string
+          duplicate: boolean
+          env: string
+          error: string | null
+          event_type: string | null
+          id: string
+          outcome: string
+          source: string
+          stripe_event_id: string | null
+        }
+        Insert: {
+          correlation_id: string
+          created_at?: string
+          duplicate?: boolean
+          env: string
+          error?: string | null
+          event_type?: string | null
+          id?: string
+          outcome: string
+          source: string
+          stripe_event_id?: string | null
+        }
+        Update: {
+          correlation_id?: string
+          created_at?: string
+          duplicate?: boolean
+          env?: string
+          error?: string | null
+          event_type?: string | null
+          id?: string
+          outcome?: string
+          source?: string
+          stripe_event_id?: string | null
+        }
+        Relationships: []
+      }
       subscription_events: {
         Row: {
           amount_cents: number | null

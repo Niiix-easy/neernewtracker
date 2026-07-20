@@ -81,7 +81,7 @@ export const reprocessWebhookEvent = createServerFn({ method: "POST" })
     const actorUserId = actorClaims?.user?.id ?? null;
 
     const started = Date.now();
-    let status: ReprocessStatus = "failed";
+    let status: ReprocessStatus | "not_found" = "failed";
     let httpStatus: number | undefined;
     let errorMsg: string | undefined;
 

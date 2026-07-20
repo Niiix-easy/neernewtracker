@@ -1,47 +1,64 @@
 /**
- * Telemetria server-side para falhas no pipeline de webhook Stripe. Envia
- * alerta ao Slack (quando `STRIPE_ALERTS_SLACK_WEBHOOK_URL` estiver
- * configurado) e loga estruturadamente para Sentry/Logtail via reencaminhador
- * genérico existente. Inclui link para o run do workflow quando executando
- * em CI (`GITHUB_RUN_ID` presente).
+ * Telemetria server-side para o pipeline de webhook Stripe. Envia alerta
+ * ao Slack e loga estruturadamente para Sentry/Logtail. Cada mensagem
+ * carrega um `correlationId` que também é propagado nos links de logs
+ * do backend (Supabase) e do run do workflow (GitHub Actions).
  */
 
-export type StripeWebhookFailure = {
+export type WebhookOutcome = "duplicate" | "processed" | "failed";
+
+export type StripeWebhookTelemetry = {
+  correlationId: string;
   eventId: string;
   eventType: string;
   env: "sandbox" | "live";
   source: "real" | "mock";
-  error: string;
+  outcome: WebhookOutcome;
+  error?: string;
 };
 
-function runContext(): { runUrl?: string; repo?: string } {
+export function newCorrelationId(prefix = "swh"): string {
+  const rand = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  return `${prefix}_${rand}`;
+}
+
+function runContext(correlationId: string): { runUrl?: string; logsUrl?: string; repo?: string } {
   const repo = process.env.GITHUB_REPOSITORY;
   const runId = process.env.GITHUB_RUN_ID;
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
-  if (repo && runId) return { runUrl: `${server}/${repo}/actions/runs/${runId}`, repo };
-  return {};
+  const supaProject = process.env.SUPABASE_URL?.match(/https:\/\/([^.]+)/)?.[1];
+  const out: { runUrl?: string; logsUrl?: string; repo?: string } = {};
+  if (repo && runId) {
+    // Anexa o correlationId como fragment — facilita achar a linha certa
+    // no step summary depois de clicar no link.
+    out.runUrl = `${server}/${repo}/actions/runs/${runId}#${correlationId}`;
+    out.repo = repo;
+  }
+  if (supaProject) {
+    const q = encodeURIComponent(correlationId);
+    out.logsUrl = `https://supabase.com/dashboard/project/${supaProject}/logs/edge-logs?s=${q}`;
+  }
+  return out;
 }
 
-async function notifySlack(failure: StripeWebhookFailure): Promise<void> {
+async function notifySlack(t: StripeWebhookTelemetry): Promise<void> {
   const url = process.env.STRIPE_ALERTS_SLACK_WEBHOOK_URL
     ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
   if (!url) return;
-  const { runUrl } = runContext();
-  const supaProject = process.env.SUPABASE_URL?.match(/https:\/\/([^.]+)/)?.[1];
-  const logsUrl = supaProject
-    ? `https://supabase.com/dashboard/project/${supaProject}/logs/edge-logs`
-    : undefined;
-
+  if (t.outcome === "processed") return; // só alerta em duplicate/failed
+  const { runUrl, logsUrl } = runContext(t.correlationId);
+  const emoji = t.outcome === "failed" ? "💳❌" : "♻️";
   const blocks: unknown[] = [
-    {
-      type: "header",
-      text: { type: "plain_text", text: `💳 Stripe webhook falhou (${failure.env}/${failure.source})` },
-    },
+    { type: "header", text: { type: "plain_text", text: `${emoji} Stripe webhook (${t.env}/${t.source}) — ${t.outcome}` } },
     {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `*Evento:* \`${failure.eventType}\`  •  \`${failure.eventId}\`\n*Erro:* \`${failure.error.slice(0, 400)}\``,
+        text: [
+          `*Correlation:* \`${t.correlationId}\``,
+          `*Evento:* \`${t.eventType}\`  •  \`${t.eventId}\``,
+          t.error ? `*Erro:* \`${t.error.slice(0, 400)}\`` : null,
+        ].filter(Boolean).join("\n"),
       },
     },
   ];
@@ -54,28 +71,43 @@ async function notifySlack(failure: StripeWebhookFailure): Promise<void> {
     await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: `Stripe webhook failed: ${failure.eventType}`, blocks }),
+      body: JSON.stringify({ text: `Stripe webhook ${t.outcome}: ${t.eventType} [${t.correlationId}]`, blocks }),
     });
   } catch (e) {
     console.error("[stripe-webhook-telemetry] slack error:", e);
   }
 }
 
-async function persistEvent(failure: StripeWebhookFailure): Promise<void> {
-  // Registro estruturado — coletores externos (Logtail, Sentry) capturam
-  // stdout do worker/edge. Mantemos estável para grep em runbooks.
-  console.error(
-    JSON.stringify({
-      level: "error",
-      channel: "stripe-webhook",
-      failure,
-      ...runContext(),
-      at: new Date().toISOString(),
-    }),
-  );
+function persistEvent(t: StripeWebhookTelemetry): void {
+  const level = t.outcome === "failed" ? "error" : "info";
+  const ctx = runContext(t.correlationId);
+  const log = JSON.stringify({
+    level,
+    channel: "stripe-webhook",
+    correlationId: t.correlationId,
+    telemetry: t,
+    ...ctx,
+    at: new Date().toISOString(),
+  });
+  if (level === "error") console.error(log); else console.log(log);
 }
 
-export async function reportStripeWebhookFailure(failure: StripeWebhookFailure): Promise<void> {
-  await persistEvent(failure);
-  await notifySlack(failure);
+export async function reportStripeWebhook(t: StripeWebhookTelemetry): Promise<void> {
+  persistEvent(t);
+  await notifySlack(t);
+}
+
+// Backwards-compat: mantém o nome antigo usado em código legado.
+export async function reportStripeWebhookFailure(f: {
+  eventId: string; eventType: string; env: "sandbox" | "live"; source: "real" | "mock"; error: string; correlationId?: string;
+}): Promise<void> {
+  await reportStripeWebhook({
+    correlationId: f.correlationId ?? newCorrelationId(),
+    eventId: f.eventId,
+    eventType: f.eventType,
+    env: f.env,
+    source: f.source,
+    outcome: "failed",
+    error: f.error,
+  });
 }

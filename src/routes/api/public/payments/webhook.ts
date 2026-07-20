@@ -2,7 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { verifyWebhook, type StripeEnv } from "@/lib/stripe.server";
 import { processStripeWebhookEvent } from "@/lib/stripe-webhook-handler";
-import { reportStripeWebhookFailure } from "@/lib/stripe-webhook-telemetry.server";
+import {
+  reportStripeWebhook,
+  newCorrelationId,
+} from "@/lib/stripe-webhook-telemetry.server";
 import {
   sendSubscriptionEmail,
   renderPlanChangedEmail,
@@ -20,14 +23,28 @@ function getSupabase() {
   return _supabase;
 }
 
+async function isDuplicate(supabase: ReturnType<typeof createClient>, eventId: string): Promise<boolean> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data } = await (supabase as any)
+    .from("subscription_events")
+    .select("stripe_event_id")
+    .eq("stripe_event_id", eventId)
+    .maybeSingle();
+  return Boolean(data);
+}
+
 export const Route = createFileRoute("/api/public/payments/webhook")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const correlationId = newCorrelationId("swh_real");
         const rawEnv = new URL(request.url).searchParams.get("env");
         if (rawEnv !== "sandbox" && rawEnv !== "live") {
-          console.error("[payments/webhook] invalid env:", rawEnv);
-          return Response.json({ received: true, ignored: "invalid env" });
+          console.error(JSON.stringify({ level: "error", channel: "stripe-webhook", correlationId, msg: "invalid env", env: rawEnv }));
+          return Response.json(
+            { received: true, ignored: "invalid env", correlationId },
+            { headers: { "x-correlation-id": correlationId } },
+          );
         }
         const env: StripeEnv = rawEnv;
         let currentEvent: { id?: string; type?: string } = {};
@@ -36,7 +53,23 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
           currentEvent = { id: event.id, type: event.type };
           const supabase = getSupabase();
 
-          // Notification helper: look up email + plan name and send.
+          // Idempotência: se já processamos esse event.id, ignora com 200
+          // e emite telemetria classificada como "duplicate".
+          if (await isDuplicate(supabase, event.id)) {
+            await reportStripeWebhook({
+              correlationId,
+              eventId: event.id,
+              eventType: event.type,
+              env,
+              source: "real",
+              outcome: "duplicate",
+            });
+            return Response.json(
+              { received: true, duplicate: true, correlationId },
+              { headers: { "x-correlation-id": correlationId } },
+            );
+          }
+
           const notify = async (opts: {
             userId: string;
             eventType: string;
@@ -65,24 +98,39 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
                   : renderPlanChangedEmail(planName, opts.status ?? "atualizado");
               await sendSubscriptionEmail({ to: email, subject: msg.subject, html: msg.html });
             } catch (e) {
-              console.error("[payments/webhook] notify error:", e);
+              console.error(JSON.stringify({ level: "error", channel: "stripe-webhook", correlationId, msg: "notify error", error: String(e) }));
             }
           };
 
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           await processStripeWebhookEvent(event, env, supabase as any, notify);
-          return Response.json({ received: true });
+          await reportStripeWebhook({
+            correlationId,
+            eventId: event.id,
+            eventType: event.type,
+            env,
+            source: "real",
+            outcome: "processed",
+          });
+          return Response.json(
+            { received: true, correlationId },
+            { headers: { "x-correlation-id": correlationId } },
+          );
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
-          console.error("[payments/webhook] error:", message);
-          await reportStripeWebhookFailure({
+          await reportStripeWebhook({
+            correlationId,
             eventId: currentEvent.id ?? "unknown",
             eventType: currentEvent.type ?? "unknown",
             env,
             source: "real",
+            outcome: "failed",
             error: message,
           });
-          return new Response("Webhook error", { status: 400 });
+          return new Response(
+            JSON.stringify({ error: "webhook_error", correlationId }),
+            { status: 400, headers: { "content-type": "application/json", "x-correlation-id": correlationId } },
+          );
         }
       },
     },

@@ -26,6 +26,10 @@ import {
   Receipt,
   Cable,
   Clock,
+  Activity as ActivityIcon,
+  Trash,
+  ShieldAlert,
+  PlayCircle,
 } from "lucide-react";
 import {
   Sidebar,
@@ -227,10 +231,42 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/webhook-events")}>
+                    <Link to="/admin/webhook-events" className="flex items-center gap-2">
+                      <PlayCircle className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Webhook Events</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/cron-health")}>
                     <Link to="/admin/cron-health" className="flex items-center gap-2">
                       <Clock className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Saúde dos Jobs</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/telemetry-health")}>
+                    <Link to="/admin/telemetry-health" className="flex items-center gap-2">
+                      <ActivityIcon className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Saúde Telemetria</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/lgpd-cleanup")}>
+                    <Link to="/admin/lgpd-cleanup" className="flex items-center gap-2">
+                      <Trash className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>LGPD Cleanup</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/audit-sensitive")}>
+                    <Link to="/admin/audit-sensitive" className="flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Auditoria sensível</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

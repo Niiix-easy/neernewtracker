@@ -1,10 +1,8 @@
 /**
  * Telemetry — encaminha eventos client-side (SSE reconnect, falhas de
- * backfill, etc.) para Sentry e/ou Logtail. Endpoint público mas
- * silenciosamente descartado quando os secrets não estão configurados.
- *
- * Reliability: cada destino tenta até 3× com backoff exponencial
- * (250ms, 750ms, 2250ms) para tolerar indisponibilidade transitória.
+ * backfill, etc.) para Sentry e/ou Logtail. Cada tentativa é registrada
+ * em `public.telemetry_delivery_log` (service_role) para alimentar o
+ * painel de saúde da telemetria em /admin/telemetry-health.
  */
 import { createServerFn } from "@tanstack/react-start";
 
@@ -35,17 +33,13 @@ async function sleep(ms: number) {
   return new Promise((res) => setTimeout(res, ms));
 }
 
-/**
- * Retry com backoff exponencial. Considera falha:
- * - throw (network/DNS/timeout)
- * - status 5xx ou 429
- * Retorna `true` se ao menos uma tentativa foi 2xx.
- */
+type DeliveryResult = { ok: boolean; attempts: number; lastStatus?: number; lastError?: string };
+
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
   { attempts = 3, baseDelayMs = 250 }: { attempts?: number; baseDelayMs?: number } = {},
-): Promise<{ ok: boolean; attempts: number; lastStatus?: number; lastError?: string }> {
+): Promise<DeliveryResult> {
   let lastError: string | undefined;
   let lastStatus: number | undefined;
   for (let i = 0; i < attempts; i++) {
@@ -53,7 +47,6 @@ async function fetchWithRetry(
       const res = await fetch(url, init);
       lastStatus = res.status;
       if (res.ok) return { ok: true, attempts: i + 1, lastStatus };
-      // Retriable statuses
       if (res.status < 500 && res.status !== 429) {
         return { ok: false, attempts: i + 1, lastStatus };
       }
@@ -65,9 +58,9 @@ async function fetchWithRetry(
   return { ok: false, attempts, lastStatus, lastError };
 }
 
-async function sendToSentry(dsn: string, payload: TelemetryEventInput) {
+async function sendToSentry(dsn: string, payload: TelemetryEventInput): Promise<DeliveryResult> {
   const parsed = parseDsn(dsn);
-  if (!parsed) return { ok: false, attempts: 0 };
+  if (!parsed) return { ok: false, attempts: 0, lastError: "invalid_dsn" };
   const body = {
     event_id: crypto.randomUUID().replace(/-/g, ""),
     timestamp: new Date().toISOString(),
@@ -87,7 +80,7 @@ async function sendToSentry(dsn: string, payload: TelemetryEventInput) {
   });
 }
 
-async function sendToLogtail(token: string, payload: TelemetryEventInput) {
+async function sendToLogtail(token: string, payload: TelemetryEventInput): Promise<DeliveryResult> {
   return fetchWithRetry("https://in.logs.betterstack.com", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -104,6 +97,26 @@ async function sendToLogtail(token: string, payload: TelemetryEventInput) {
   });
 }
 
+async function recordDelivery(
+  provider: "sentry" | "logtail",
+  eventName: string,
+  r: DeliveryResult,
+) {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("telemetry_delivery_log").insert({
+      provider,
+      ok: r.ok,
+      attempts: r.attempts,
+      last_status: r.lastStatus ?? null,
+      last_error: r.ok ? null : (r.lastError ?? (r.lastStatus ? `http_${r.lastStatus}` : "unknown")),
+      event_name: eventName,
+    });
+  } catch {
+    /* nunca deve interromper o fluxo do usuário */
+  }
+}
+
 export const reportTelemetryEvent = createServerFn({ method: "POST" })
   .inputValidator((data: TelemetryEventInput) => {
     if (!data || typeof data.event !== "string" || !data.event.length) {
@@ -114,10 +127,24 @@ export const reportTelemetryEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const dsn = process.env.SENTRY_DSN;
     const logtail = process.env.LOGTAIL_SOURCE_TOKEN;
-    const results: Record<string, { ok: boolean; attempts: number; lastStatus?: number; lastError?: string }> = {};
+    const results: Record<string, DeliveryResult> = {};
     const tasks: Array<Promise<unknown>> = [];
-    if (dsn) tasks.push(sendToSentry(dsn, data).then((r) => { results.sentry = r; }));
-    if (logtail) tasks.push(sendToLogtail(logtail, data).then((r) => { results.logtail = r; }));
+    if (dsn) {
+      tasks.push(
+        sendToSentry(dsn, data).then(async (r) => {
+          results.sentry = r;
+          await recordDelivery("sentry", data.event, r);
+        }),
+      );
+    }
+    if (logtail) {
+      tasks.push(
+        sendToLogtail(logtail, data).then(async (r) => {
+          results.logtail = r;
+          await recordDelivery("logtail", data.event, r);
+        }),
+      );
+    }
     if (!tasks.length) return { ok: true, dispatched: 0, results };
     await Promise.allSettled(tasks);
     return { ok: true, dispatched: tasks.length, results };

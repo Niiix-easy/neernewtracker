@@ -5,6 +5,7 @@
  * Grava em `webhook_alert_config_audit` (RLS: admins podem visualizar).
  */
 import { getRequest } from "@tanstack/react-start/server";
+import type { Json } from "@/integrations/supabase/types";
 
 type Action = "create" | "update" | "delete";
 type Entity = "alert_rule" | "notification_config";

@@ -122,9 +122,16 @@ function AdminApisPage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const runAll = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const signal = controller.signal;
+
     setRunning(true);
     setChecks((prev) => prev.map((c) => ({ ...c, status: "checking" as SampleStatus })));
     const results: Record<string, Partial<Check>> = {};
+
+    const aborted = () => signal.aborted;
 
     const [checkout, portal, webhook, generic] = await Promise.all([
       checkHttp("/api/public/payments/webhook?env=sandbox", "OPTIONS"),
@@ -132,6 +139,7 @@ function AdminApisPage() {
       checkHttp("/api/public/payments/webhook", "GET"),
       checkHttp("/api/public/webhooks/stripe", "GET"),
     ]);
+    if (aborted()) { setRunning(false); return; }
     results.stripe_checkout = { status: checkout.status, latencyMs: checkout.latency, detail: checkout.detail };
     results.stripe_portal = { status: portal.status, latencyMs: portal.latency, detail: portal.detail };
     results.stripe_webhook = { status: webhook.status, latencyMs: webhook.latency, detail: webhook.detail };
@@ -144,6 +152,7 @@ function AdminApisPage() {
     } catch (e) {
       results.cloud_plans = { status: "down", latencyMs: Math.round(performance.now() - t1), detail: String(e) };
     }
+    if (aborted()) { setRunning(false); return; }
     const t2 = performance.now();
     try {
       await fetchWebhookStorageSnapshot({ data: {} });
@@ -151,6 +160,7 @@ function AdminApisPage() {
     } catch (e) {
       results.cloud_storage = { status: "down", latencyMs: Math.round(performance.now() - t2), detail: String(e) };
     }
+    if (aborted()) { setRunning(false); return; }
 
     // Persistir histórico + detectar mudanças + alertar em falhas repetidas.
     const now = Date.now();
@@ -182,19 +192,74 @@ function AdminApisPage() {
     setRunning(false);
   }, [user]);
 
+  const cancelRun = useCallback(() => {
+    if (!abortRef.current || !running) return;
+    abortRef.current.abort();
+    abortRef.current = null;
+    setRunning(false);
+    setChecks((prev) => prev.map((c) =>
+      c.status === "checking" ? { ...c, status: "not_configured", detail: "cancelado" } : c,
+    ));
+    toast.info("Reexecução cancelada.");
+  }, [running]);
+
   useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
 
-  // Polling em tempo real
+  // SSE em tempo real com fallback para polling.
   useEffect(() => {
-    if (!allowed || !polling) return;
-    const id = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
-    return () => window.clearInterval(id);
+    if (!allowed || !polling) { setSseConnected(false); return; }
+    let es: EventSource | null = null;
+    let pollId: number | null = null;
+
+    const startPolling = () => {
+      if (pollId != null) return;
+      pollId = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
+    };
+    const stopPolling = () => {
+      if (pollId != null) { window.clearInterval(pollId); pollId = null; }
+    };
+
+    try {
+      es = new EventSource("/api/public/apis-stream");
+      es.addEventListener("hello", () => { setSseConnected(true); stopPolling(); });
+      es.addEventListener("tick", () => { void runAll(); });
+      es.onerror = () => {
+        setSseConnected(false);
+        try { es?.close(); } catch { /* noop */ }
+        startPolling();
+      };
+    } catch {
+      startPolling();
+    }
+
+    return () => {
+      setSseConnected(false);
+      try { es?.close(); } catch { /* noop */ }
+      stopPolling();
+    };
   }, [allowed, polling, intervalSec, runAll]);
 
   const filteredChecks = useMemo(
     () => checks.filter((c) => category === "all" || c.category === category),
     [checks, category],
   );
+
+  const handleExportPdf = useCallback(async () => {
+    setGeneratingPdf(true);
+    try {
+      const blob = generateUptimeReport({
+        integrations: initial.map(({ key, name, category }) => ({ key, name, category })),
+        periodMs: PERIODS[period],
+        periodLabel: period,
+      });
+      downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.pdf`);
+      toast.success("Relatório PDF gerado.");
+    } catch (e) {
+      toast.error(`Falha ao gerar PDF: ${String(e)}`);
+    } finally {
+      setGeneratingPdf(false);
+    }
+  }, [period]);
 
   // Dados para gráfico
   const chartData = useMemo(() => {

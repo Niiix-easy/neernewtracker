@@ -71,9 +71,20 @@ export function RecurringFailuresBanner({ onOpenTimeline }: {
                 {" "}· <strong>{f.attempts}</strong> tentativas
                 {f.last_error && <> · <span className="opacity-80">{f.last_error.slice(0, 80)}</span></>}
               </span>
-              <Button size="sm" variant="outline" onClick={() => onOpenTimeline(f.id)}>
-                Ver timeline
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={resending === f.id}
+                  onClick={() => void resend(f.id)}
+                >
+                  {resending === f.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Send className="mr-1 h-3 w-3" />}
+                  Reenviar
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => onOpenTimeline(f.id)}>
+                  Ver timeline
+                </Button>
+              </div>
             </li>
           ))}
           {data.items.length > 6 && (

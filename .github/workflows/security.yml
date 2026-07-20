@@ -388,12 +388,21 @@ jobs:
             SEV="medium"; ICON=":large_yellow_circle:"; HEAD="security-findings-regression falhou (severidade indeterminada)"
           fi
 
+          # Trecho global (fallback) + trecho por internal_id que falhou
           SNIPPET="$( [ -f "$LOG_FILE" ] && grep -E "FAIL|✕|Error|internal_id" "$LOG_FILE" | head -n 20 | sed 's/"/\\"/g' | awk '{printf "%s\\n", $0}' )"
           [ -z "$SNIPPET" ] && SNIPPET="(sem trecho relevante — ver artifact)"
 
+          per_id_blocks=""
+          all_failed=("${failed_critical[@]}" "${failed_high[@]}")
+          for id in "${all_failed[@]}"; do
+            [ -z "$id" ] && continue
+            id_snip="$(grep -n -C 2 "$id" "$LOG_FILE" 2>/dev/null | head -n 15 | sed 's/"/\\"/g' | awk '{printf "%s\\n", $0}')"
+            [ -z "$id_snip" ] && id_snip="(sem trecho para este id)"
+            per_id_blocks+=$'\n'"              ,{ \"type\": \"section\", \"text\": { \"type\": \"mrkdwn\", \"text\": \"*\`${id}\`*\\n\`\`\`${id_snip}\`\`\`\" } }"
+          done
+
           IDS_LIST="• *critical:* ${failed_critical[*]:-nenhum}\n• *high:* ${failed_high[*]:-nenhum}"
 
-          # Recorrência: conta falhas por internal_id nos últimos MAX_RUNS
           REC_TEXT="(sem histórico)"
           if [ -f "$REC_FILE" ] && command -v jq >/dev/null 2>&1; then
             REC_TEXT="$(jq -r '
@@ -403,6 +412,10 @@ jobs:
             [ -z "$REC_TEXT" ] && REC_TEXT="(sem falhas registradas no histórico)"
           fi
 
+          # Link direto pro HTML report (dentro do artifact zip)
+          HTML_LINK="${ARTIFACT_URL}"
+          [ -f artifacts/security-report.html ] && HTML_NOTE=" (contém *security-report.html*)" || HTML_NOTE=""
+
           payload=$(cat <<EOF
           {
             "text": "${ICON} *${HEAD}* (${ENVIRONMENT}) — severidade *${SEV}*",
@@ -411,8 +424,12 @@ jobs:
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Severidade:* ${SEV}\n*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Findings que falharam:*\n${IDS_LIST}" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Recorrência (últimos runs):*\n${REC_TEXT}" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho do relatório:*\n\`\`\`${SNIPPET}\`\`\`" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifacts (relatório, HTML, health, diff, Playwright)>" } }
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho consolidado:*\n\`\`\`${SNIPPET}\`\`\`" } }
+              ${per_id_blocks}
+              ,{ "type": "actions", "elements": [
+                { "type": "button", "text": { "type": "plain_text", "text": "Ver run" }, "url": "${RUN_URL}" },
+                { "type": "button", "text": { "type": "plain_text", "text": "Baixar artifacts${HTML_NOTE}" }, "url": "${ARTIFACT_URL}" }
+              ]}
             ]
           }
           EOF

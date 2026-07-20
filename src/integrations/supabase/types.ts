@@ -266,6 +266,42 @@ export type Database = {
         }
         Relationships: []
       }
+      pwa_settings: {
+        Row: {
+          background_color: string
+          description: string
+          icon_url: string
+          id: boolean
+          name: string
+          short_name: string
+          theme_color: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          background_color?: string
+          description?: string
+          icon_url?: string
+          id?: boolean
+          name?: string
+          short_name?: string
+          theme_color?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          background_color?: string
+          description?: string
+          icon_url?: string
+          id?: boolean
+          name?: string
+          short_name?: string
+          theme_color?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       subscription_events: {
         Row: {
           amount_cents: number | null

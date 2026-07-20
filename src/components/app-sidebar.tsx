@@ -270,6 +270,14 @@ export function AppSidebar() {
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/pwa-settings")}>
+                    <Link to="/admin/pwa-settings" className="flex items-center gap-2">
+                      <Sliders className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>PWA</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

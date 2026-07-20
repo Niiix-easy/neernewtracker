@@ -52,8 +52,8 @@ export async function recordAlertConfigAudit(input: AuditInput): Promise<void> {
       provider: input.provider ?? null,
       target_ip: input.targetIp ?? null,
       severity: input.severity ?? null,
-      before_json: input.before ?? null,
-      after_json: input.after ?? null,
+      before_json: (input.before ?? null) as never,
+      after_json: (input.after ?? null) as never,
     });
   } catch (e) {
     // Auditoria não deve derrubar a operação principal.

@@ -35,6 +35,60 @@ export type Database = {
         }
         Relationships: []
       }
+      webhook_alert_config_audit: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_ip: string | null
+          actor_user_agent: string | null
+          actor_user_id: string | null
+          after_json: Json | null
+          before_json: Json | null
+          created_at: string
+          entity: string
+          entity_id: string | null
+          id: string
+          kind: string | null
+          provider: string | null
+          severity: string | null
+          target_ip: string | null
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_ip?: string | null
+          actor_user_agent?: string | null
+          actor_user_id?: string | null
+          after_json?: Json | null
+          before_json?: Json | null
+          created_at?: string
+          entity: string
+          entity_id?: string | null
+          id?: string
+          kind?: string | null
+          provider?: string | null
+          severity?: string | null
+          target_ip?: string | null
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_ip?: string | null
+          actor_user_agent?: string | null
+          actor_user_id?: string | null
+          after_json?: Json | null
+          before_json?: Json | null
+          created_at?: string
+          entity?: string
+          entity_id?: string | null
+          id?: string
+          kind?: string | null
+          provider?: string | null
+          severity?: string | null
+          target_ip?: string | null
+        }
+        Relationships: []
+      }
       webhook_alert_rules: {
         Row: {
           created_at: string
@@ -134,6 +188,48 @@ export type Database = {
           idempotency_key?: string
           processed_at?: string
           provider?: string
+        }
+        Relationships: []
+      }
+      webhook_notification_delivery_failures: {
+        Row: {
+          attempts: number
+          channel: string
+          first_failed_at: string
+          id: string
+          ip: string | null
+          kind: string
+          last_error: string | null
+          last_failed_at: string
+          provider: string | null
+          resolved_at: string | null
+          rule_id: string | null
+        }
+        Insert: {
+          attempts?: number
+          channel: string
+          first_failed_at?: string
+          id?: string
+          ip?: string | null
+          kind: string
+          last_error?: string | null
+          last_failed_at?: string
+          provider?: string | null
+          resolved_at?: string | null
+          rule_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          channel?: string
+          first_failed_at?: string
+          id?: string
+          ip?: string | null
+          kind?: string
+          last_error?: string | null
+          last_failed_at?: string
+          provider?: string | null
+          resolved_at?: string | null
+          rule_id?: string | null
         }
         Relationships: []
       }

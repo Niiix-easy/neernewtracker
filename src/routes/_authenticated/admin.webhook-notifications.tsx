@@ -62,6 +62,8 @@ function Page() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [running, setRunning] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [validatingSlack, setValidatingSlack] = useState(false);
+
   const [draft, setDraft] = useState<RuleDraft>(emptyDraft);
   const [dialogOpen, setDialogOpen] = useState(false);
 

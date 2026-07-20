@@ -32,7 +32,8 @@ import {
   type SensitiveAuditEntry,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
-import { emitTelemetry } from "@/lib/telemetry";
+import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
+import { telemetryStatus } from "@/lib/telemetry.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -90,6 +91,8 @@ function Page() {
   const [sseLastEventAt, setSseLastEventAt] = useState<number | null>(null);
   const [sseLastError, setSseLastError] = useState<string | null>(null);
   const [sseNonce, setSseNonce] = useState(0);
+  const [providers, setProviders] = useState<{ sentry: boolean; logtail: boolean } | null>(null);
+  const [lastTel, setLastTel] = useState(() => getLastTelemetryEvent());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const reload = useCallback(async () => {

@@ -23,6 +23,7 @@ import {
   BellRing,
   History,
   Send,
+  Receipt,
 } from "lucide-react";
 import {
   Sidebar,

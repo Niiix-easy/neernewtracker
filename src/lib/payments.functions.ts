@@ -194,7 +194,9 @@ export const listAdminSubscriptionEvents = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
 
     // Enriquecer com emails
-    const ids = Array.from(new Set((rows ?? []).map((r) => r.user_id).filter(Boolean)));
+    const ids = Array.from(
+      new Set((rows ?? []).map((r) => r.user_id).filter((v): v is string => !!v)),
+    );
     const users: Record<string, { email: string | null }> = {};
     for (const id of ids) {
       try {

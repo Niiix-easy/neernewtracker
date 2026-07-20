@@ -99,4 +99,47 @@ test.describe("/admin/apis — timeline & reexecução", () => {
     ]);
     expect(download.suggestedFilename()).toMatch(/nertracker-uptime-.*\.pdf$/);
   });
+
+  test("exportação CSV é acionável sem erro", async ({ page }) => {
+    await loginAdmin(page);
+    await page.goto(`${BASE}/admin/apis`);
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 15_000 }),
+      page.getByTestId("apis-export-csv").click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/nertracker-uptime-.*\.csv$/);
+  });
+
+  test("cancelamento global grava registro no admin-audit com integração e usuário", async ({ page }) => {
+    await loginAdmin(page);
+    await page.goto(`${BASE}/admin/apis`);
+    await page.getByTestId("apis-refresh").click();
+    await page.getByTestId("apis-cancel").click({ timeout: 5_000 });
+
+    await page.goto(`${BASE}/admin/audit-sensitive`);
+    await page.getByTestId("audit-filter-integration").fill("all");
+    const row = page.getByTestId("audit-row").first();
+    await expect(row).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("audit-target").first()).toHaveText("all");
+    await expect(page.getByTestId("audit-details").first()).toContainText(/Cancelamento global/i);
+    await expect(page.getByTestId("audit-actor").first()).toContainText(ADMIN_EMAIL);
+  });
+
+  test("cancelamento por incidente grava integração, incidente e usuário no admin-audit", async ({ page }) => {
+    await loginAdmin(page);
+    await seedIncidentHistory(page);
+    await page.goto(`${BASE}/admin/apis`);
+    await page.getByTestId("incident-rerun-stripe_webhook").first().click();
+    await page.getByTestId("incident-rerun-confirm").click();
+    await page.getByTestId("incident-rerun-cancel").click({ timeout: 5_000 });
+
+    await page.goto(`${BASE}/admin/audit-sensitive`);
+    await page.getByTestId("audit-filter-integration").fill("stripe_webhook");
+    const row = page.getByTestId("audit-row").first();
+    await expect(row).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("audit-target").first()).toHaveText("stripe_webhook");
+    await expect(page.getByTestId("audit-details").first()).toContainText(/incidente/i);
+    await expect(page.getByTestId("audit-details").first()).toContainText(/Stripe Webhook/);
+    await expect(page.getByTestId("audit-actor").first()).toContainText(ADMIN_EMAIL);
+  });
 });

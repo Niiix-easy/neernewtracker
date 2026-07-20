@@ -28,6 +28,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getSubscriptionTimeline } from "@/lib/payments.functions";
 import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csv";
+import { logSensitiveAction } from "@/lib/admin-audit";
+import { useAuth } from "@/lib/mock-auth";
 
 type Search = {
   userId?: string;
@@ -230,8 +232,29 @@ function TimelinePage() {
     return `timeline_${who}_${ts}`;
   }, [meta]);
 
-  const exportCsv = () => downloadCsv(`${filenameBase}.csv`, toCsv(events, columns));
+  const auth = useAuth();
+  const actor = { id: auth.user?.id ?? null, email: auth.user?.email ?? null };
+
+  const exportCsv = () => {
+    logSensitiveAction({
+      action: "export_csv",
+      actorId: actor.id,
+      actorEmail: actor.email,
+      route: "/assinatura/timeline",
+      target: meta?.email ?? meta?.userId ?? null,
+      details: `rows=${events.length}`,
+    });
+    downloadCsv(`${filenameBase}.csv`, toCsv(events, columns));
+  };
   const exportJson = () => {
+    logSensitiveAction({
+      action: "export_json",
+      actorId: actor.id,
+      actorEmail: actor.email,
+      route: "/assinatura/timeline",
+      target: meta?.email ?? meta?.userId ?? null,
+      details: `rows=${events.length}`,
+    });
     const blob = new Blob([JSON.stringify({ meta, events }, null, 2)], {
       type: "application/json;charset=utf-8;",
     });
@@ -241,6 +264,21 @@ function TimelinePage() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  // Auditar acesso cross-user (?userId= ou ?email=) uma vez por combinação.
+  useEffect(() => {
+    if ((search.userId || search.email) && auth.user?.role === "admin") {
+      logSensitiveAction({
+        action: "cross_user_access",
+        actorId: actor.id,
+        actorEmail: actor.email,
+        route: "/assinatura/timeline",
+        target: search.userId ?? search.email ?? null,
+        details: `qs=${JSON.stringify({ userId: search.userId, email: search.email })}`,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.userId, search.email]);
 
   return (
     <div className="space-y-6">

@@ -122,7 +122,7 @@ function DeepLinksPage() {
     (patch: Partial<z.infer<typeof searchSchema>>) => {
       void navigate({
         to: ".",
-        search: (prev) => ({ ...prev, ...patch }),
+        search: (prev: z.infer<typeof searchSchema>) => ({ ...prev, ...patch }),
         replace: true,
       });
     },

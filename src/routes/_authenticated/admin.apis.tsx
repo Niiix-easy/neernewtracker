@@ -161,12 +161,11 @@ function AdminApisPage() {
     }
     const t2 = performance.now();
     try {
-      const s = await fetchWebhookStorageSnapshot({ data: {} });
-      const mode = (s as { mode?: string } | null)?.mode;
+      await fetchWebhookStorageSnapshot({ data: {} });
       results.cloud_storage = {
-        status: mode ? "ok" : "degraded",
+        status: "ok",
         latencyMs: Math.round(performance.now() - t2),
-        detail: mode ? `mode=${mode}` : undefined,
+        detail: "snapshot ok",
       };
     } catch (e) {
       results.cloud_storage = { status: "down", latencyMs: Math.round(performance.now() - t2), detail: String(e) };

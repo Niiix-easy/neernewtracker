@@ -198,12 +198,18 @@ function Page() {
 
           <div className="space-y-1">
             <Label>Slack Webhook URL</Label>
-            <Input placeholder="https://hooks.slack.com/services/..." value={config.slack_webhook_url}
-              onChange={(e) => setConfig({ ...config, slack_webhook_url: e.target.value })} />
+            <div className="flex gap-2">
+              <Input placeholder="https://hooks.slack.com/services/..." value={config.slack_webhook_url}
+                onChange={(e) => setConfig({ ...config, slack_webhook_url: e.target.value })} />
+              <Button type="button" variant="outline" onClick={runSlackUrlTest} disabled={validatingSlack}>
+                <Send className="h-4 w-4 mr-1" />{validatingSlack ? "Testando…" : "Testar URL"}
+              </Button>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Crie em: Slack → Apps → Incoming Webhooks → Add to Workspace <ExternalLink className="inline h-3 w-3" />
+              Valida e envia payload de amostra para a URL informada (não precisa salvar antes). Slack → Apps → Incoming Webhooks <ExternalLink className="inline h-3 w-3" />
             </p>
           </div>
+
 
           <div className="space-y-1">
             <Label>Destinatários de email</Label>

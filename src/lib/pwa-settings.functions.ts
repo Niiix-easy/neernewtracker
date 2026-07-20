@@ -77,7 +77,8 @@ const updateSchema = z.object({
   name: z.string().min(1).max(60),
   short_name: z.string().min(1).max(24),
   description: z.string().min(1).max(300),
-  icon_url: z.string().min(1).max(500),
+  // Accepts absolute URL, relative path or inline base64 data URL (uploaded ícone).
+  icon_url: z.string().min(1).max(1_500_000),
   theme_color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   background_color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });

@@ -357,6 +357,19 @@ function Page() {
 
       <Card className="mb-4">
         <CardContent className="grid gap-3 p-4 md:grid-cols-6">
+          <div className="md:col-span-6">
+            <Label className="text-xs">Busca livre (integração, incidente, alvo, detalhes, executor)</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Ex.: stripe_webhook cancel timeout"
+                className="pl-7"
+                data-testid="audit-filter-q"
+              />
+            </div>
+          </div>
           <div>
             <Label className="text-xs">Integração / alvo</Label>
             <Input

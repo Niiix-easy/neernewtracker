@@ -92,8 +92,28 @@ function persistEvent(t: StripeWebhookTelemetry): void {
   if (level === "error") console.error(log); else console.log(log);
 }
 
+async function recordDelivery(t: StripeWebhookTelemetry): Promise<void> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabaseAdmin as any).from("stripe_webhook_deliveries").insert({
+      correlation_id: t.correlationId,
+      stripe_event_id: t.eventId,
+      event_type: t.eventType,
+      env: t.env,
+      source: t.source,
+      outcome: t.outcome,
+      duplicate: t.outcome === "duplicate",
+      error: t.error ?? null,
+    });
+  } catch (e) {
+    console.error("[stripe-webhook-telemetry] persist error:", e);
+  }
+}
+
 export async function reportStripeWebhook(t: StripeWebhookTelemetry): Promise<void> {
   persistEvent(t);
+  await recordDelivery(t);
   await notifySlack(t);
 }
 

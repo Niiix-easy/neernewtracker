@@ -11,11 +11,12 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
+import { generateUptimeReport, downloadReport } from "@/lib/apis-report";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";

@@ -73,7 +73,7 @@ export const requestLgpdDelete = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId, supabase } = context;
-    const { data: req } = await supabase
+    const { data: req, error: reqErr } = await supabase
       .from("lgpd_requests")
       .insert({ user_id: userId, kind: "delete", status: "processing" })
       .select()

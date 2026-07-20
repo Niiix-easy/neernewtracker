@@ -406,6 +406,8 @@ function Page() {
                 </span>
               ) : null}
             </Badge>
+            <Button
+              variant="outline" size="sm"
               onClick={handleExportCsv}
               data-testid="audit-export-csv"
             >

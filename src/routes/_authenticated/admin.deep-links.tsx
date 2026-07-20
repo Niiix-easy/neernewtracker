@@ -105,7 +105,7 @@ export const Route = createFileRoute("/_authenticated/admin/deep-links")({
 function DeepLinksPage() {
   const { allowed, loading: checking } = useRequireRole("admin");
   const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/_authenticated/admin/deep-links" });
+  const navigate = useNavigate({ from: "/admin/deep-links" });
 
   const provider = search.provider;
   const source = search.source as "all" | "deep_link" | "modal" | "admin_alert";
@@ -121,7 +121,8 @@ function DeepLinksPage() {
   const setSearch = useCallback(
     (patch: Partial<z.infer<typeof searchSchema>>) => {
       void navigate({
-        search: (prev: z.infer<typeof searchSchema>) => ({ ...prev, ...patch }),
+        to: ".",
+        search: (prev) => ({ ...prev, ...patch }),
         replace: true,
       });
     },

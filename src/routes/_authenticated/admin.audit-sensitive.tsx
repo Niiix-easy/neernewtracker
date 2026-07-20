@@ -32,6 +32,7 @@ import {
   type SensitiveAuditEntry,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
+import { emitTelemetry } from "@/lib/telemetry";
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -108,7 +109,26 @@ function Page() {
   useEffect(() => {
     if (!allowed) return;
     // Backfill único do cache local -> Cloud, depois carrega do Cloud.
-    void backfillSensitiveAuditFromLocal().then(() => reload());
+    void backfillSensitiveAuditFromLocal()
+      .then((res) => {
+        if (res && !res.skipped) {
+          emitTelemetry({
+            event: "audit_backfill_success",
+            level: "info",
+            route: "/admin/audit-sensitive",
+            context: { inserted: res.inserted },
+          });
+        }
+        reload();
+      })
+      .catch((err) => {
+        emitTelemetry({
+          event: "audit_backfill_failure",
+          level: "error",
+          route: "/admin/audit-sensitive",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      });
   }, [allowed, reload]);
 
   // Sincroniza entre abas via storage event.
@@ -136,7 +156,17 @@ function Page() {
     try {
       es = new EventSource("/api/public/audit-stream");
       es.addEventListener("hello", () => {
-        setSseStatus("connected");
+        setSseStatus((prev) => {
+          if (prev === "reconnecting" || prev === "polling") {
+            emitTelemetry({
+              event: "audit_sse_reconnected",
+              level: "info",
+              route: "/admin/audit-sensitive",
+              context: { attempts: sseAttempts },
+            });
+          }
+          return "connected";
+        });
         setSseLastError(null);
         setSseLastEventAt(Date.now());
         stopPoll();
@@ -145,7 +175,17 @@ function Page() {
       es.addEventListener("heartbeat", () => setSseLastEventAt(Date.now()));
       es.onerror = () => {
         setSseStatus((prev) => {
-          setSseAttempts((n) => n + 1);
+          setSseAttempts((n) => {
+            const next = n + 1;
+            emitTelemetry({
+              event: "audit_sse_reconnect",
+              level: "warning",
+              route: "/admin/audit-sensitive",
+              message: "Conexão SSE interrompida",
+              context: { attempt: next, previous: prev },
+            });
+            return next;
+          });
           setSseLastError("Conexão SSE interrompida");
           if (prev === "connected") return "reconnecting";
           return "polling";
@@ -155,7 +195,14 @@ function Page() {
       };
     } catch (err) {
       setSseStatus("polling");
-      setSseLastError(err instanceof Error ? err.message : "Falha ao iniciar SSE");
+      const msg = err instanceof Error ? err.message : "Falha ao iniciar SSE";
+      setSseLastError(msg);
+      emitTelemetry({
+        event: "audit_sse_init_failure",
+        level: "error",
+        route: "/admin/audit-sensitive",
+        message: msg,
+      });
       startPoll();
     }
     return () => {

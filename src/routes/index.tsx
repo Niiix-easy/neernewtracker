@@ -153,7 +153,7 @@ function Hero() {
               <LiveStat label="Receita hoje" value={41230} prefix="R$ " />
               <LiveStat label="Gasto hoje" value={8570} prefix="R$ " />
               <LiveStat label="Conversões" value={312} />
-              <LiveStat label="ROAS" value={48} suffix="/10x" />
+              <LiveStat label="ROAS" value={5} suffix="x" />
             </div>
           </div>
         </div>

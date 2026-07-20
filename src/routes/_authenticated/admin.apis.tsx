@@ -105,6 +105,8 @@ type PeriodKey = keyof typeof PERIODS;
 const CATEGORIES = ["Stripe", "Webhooks", "Cloud"] as const;
 type CategoryFilter = "all" | typeof CATEGORIES[number];
 
+const EVENT_KINDS: EventKind[] = ["error", "denied", "timeout"];
+
 function AdminApisPage() {
   const { allowed, loading } = useRequireRole("admin");
   const { user } = useAuth();
@@ -118,7 +120,11 @@ function AdminApisPage() {
   const [historyKey, setHistoryKey] = useState<string>("stripe_webhook");
   const [tick, setTick] = useState(0); // força re-render p/ ler histórico
   const [sseConnected, setSseConnected] = useState(false);
+  const [sseFailed, setSseFailed] = useState(false);
+  const [sseReconnectNonce, setSseReconnectNonce] = useState(0);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [pdfProvider, setPdfProvider] = useState<string>("all");
+  const [pdfEvent, setPdfEvent] = useState<EventKind | "all">("all");
   const prevStatus = useRef<Record<string, SampleStatus>>({});
   const abortRef = useRef<AbortController | null>(null);
 

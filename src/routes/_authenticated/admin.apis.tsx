@@ -2,19 +2,35 @@
  * /admin/apis — Dashboard consolidado de status/saúde das integrações
  * de terceiros: Stripe (checkout/portal/webhook) e webhooks genéricos.
  *
- * Cada card checa um endpoint interno (server function) que sabe se a
- * integração está configurada e retorna latência do último check.
+ * Recursos:
+ * - Checagem paralela com latência por integração
+ * - Polling em tempo real com destaque de mudança de status
+ * - Média de latência das últimas execuções (janela deslizante)
+ * - Painel de histórico com filtro de período (1h / 24h / 7d)
+ * - Alerta automático + auditoria quando há falhas consecutivas
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play } from "lucide-react";
+import { toast } from "sonner";
+import {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
+} from "recharts";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
+import { useAuth } from "@/lib/mock-auth";
 import { fetchWebhookStorageSnapshot } from "@/lib/webhook-storage.functions";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
+import {
+  pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
+  type SampleStatus,
+} from "@/lib/api-status-history";
 
 export const Route = createFileRoute("/_authenticated/admin/apis")({
   ssr: false,
@@ -27,92 +43,38 @@ export const Route = createFileRoute("/_authenticated/admin/apis")({
   component: AdminApisPage,
 });
 
-type Status = "ok" | "degraded" | "down" | "not_configured" | "checking";
-
 type Check = {
   key: string;
   name: string;
   category: "Stripe" | "Webhooks" | "Cloud";
   description: string;
-  status: Status;
+  status: SampleStatus;
   latencyMs?: number;
   detail?: string;
 };
 
 const initial: Check[] = [
-  {
-    key: "stripe_checkout",
-    name: "Stripe Checkout",
-    category: "Stripe",
-    description: "Endpoint de criação de sessão de checkout.",
-    status: "checking",
-  },
-  {
-    key: "stripe_portal",
-    name: "Stripe Customer Portal",
-    category: "Stripe",
-    description: "Endpoint de acesso ao portal do cliente.",
-    status: "checking",
-  },
-  {
-    key: "stripe_webhook",
-    name: "Stripe Webhook",
-    category: "Stripe",
-    description: "Recebimento e verificação de eventos do Stripe.",
-    status: "checking",
-  },
-  {
-    key: "webhooks_generic",
-    name: "Webhooks Genéricos",
-    category: "Webhooks",
-    description: "Hotmart, Kiwify, Mercado Pago, Generic.",
-    status: "checking",
-  },
-  {
-    key: "cloud_plans",
-    name: "Planos (Cloud)",
-    category: "Cloud",
-    description: "Leitura de subscription_plans no banco.",
-    status: "checking",
-  },
-  {
-    key: "cloud_storage",
-    name: "Webhook Storage (Cloud)",
-    category: "Cloud",
-    description: "Persistência de rate-limit e idempotência.",
-    status: "checking",
-  },
+  { key: "stripe_checkout", name: "Stripe Checkout", category: "Stripe", description: "Endpoint de criação de sessão de checkout.", status: "checking" },
+  { key: "stripe_portal", name: "Stripe Customer Portal", category: "Stripe", description: "Endpoint de acesso ao portal do cliente.", status: "checking" },
+  { key: "stripe_webhook", name: "Stripe Webhook", category: "Stripe", description: "Recebimento e verificação de eventos do Stripe.", status: "checking" },
+  { key: "webhooks_generic", name: "Webhooks Genéricos", category: "Webhooks", description: "Hotmart, Kiwify, Mercado Pago, Generic.", status: "checking" },
+  { key: "cloud_plans", name: "Planos (Cloud)", category: "Cloud", description: "Leitura de subscription_plans no banco.", status: "checking" },
+  { key: "cloud_storage", name: "Webhook Storage (Cloud)", category: "Cloud", description: "Persistência de rate-limit e idempotência.", status: "checking" },
 ];
 
-function statusBadge(s: Status) {
+function statusBadge(s: SampleStatus, changed = false) {
+  const ring = changed ? "ring-2 ring-primary/60 animate-pulse" : "";
   if (s === "ok")
-    return (
-      <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/40">
-        <CheckCircle2 className="h-3 w-3 mr-1" /> Operacional
-      </Badge>
-    );
+    return <Badge className={`bg-emerald-500/15 text-emerald-500 border-emerald-500/40 ${ring}`}><CheckCircle2 className="h-3 w-3 mr-1" /> Operacional</Badge>;
   if (s === "degraded")
-    return (
-      <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/40">
-        <AlertTriangle className="h-3 w-3 mr-1" /> Degradado
-      </Badge>
-    );
+    return <Badge className={`bg-amber-500/15 text-amber-500 border-amber-500/40 ${ring}`}><AlertTriangle className="h-3 w-3 mr-1" /> Degradado</Badge>;
   if (s === "down")
-    return (
-      <Badge className="bg-red-500/15 text-red-500 border-red-500/40">
-        <XCircle className="h-3 w-3 mr-1" /> Fora do ar
-      </Badge>
-    );
-  if (s === "not_configured")
-    return <Badge variant="outline">Não configurado</Badge>;
-  return (
-    <Badge variant="outline">
-      <Loader2 className="h-3 w-3 mr-1 animate-spin" /> Checando…
-    </Badge>
-  );
+    return <Badge className={`bg-red-500/15 text-red-500 border-red-500/40 ${ring}`}><XCircle className="h-3 w-3 mr-1" /> Fora do ar</Badge>;
+  if (s === "not_configured") return <Badge variant="outline" className={ring}>Não configurado</Badge>;
+  return <Badge variant="outline"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Checando…</Badge>;
 }
 
-async function checkHttp(url: string, method: "GET" | "OPTIONS" = "GET"): Promise<{ status: Status; latency: number; detail?: string }> {
+async function checkHttp(url: string, method: "GET" | "OPTIONS" = "GET"): Promise<{ status: SampleStatus; latency: number; detail?: string }> {
   const t = performance.now();
   try {
     const res = await fetch(url, { method });
@@ -127,22 +89,38 @@ async function checkHttp(url: string, method: "GET" | "OPTIONS" = "GET"): Promis
   }
 }
 
+const PERIODS = {
+  "1h": 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+} as const;
+type PeriodKey = keyof typeof PERIODS;
+
+const CATEGORIES = ["Stripe", "Webhooks", "Cloud"] as const;
+type CategoryFilter = "all" | typeof CATEGORIES[number];
+
 function AdminApisPage() {
   const { allowed, loading } = useRequireRole("admin");
+  const { user } = useAuth();
   const [checks, setChecks] = useState<Check[]>(initial);
   const [running, setRunning] = useState(false);
   const [lastRun, setLastRun] = useState<string | null>(null);
+  const [polling, setPolling] = useState(true);
+  const [intervalSec, setIntervalSec] = useState(30);
+  const [period, setPeriod] = useState<PeriodKey>("1h");
+  const [category, setCategory] = useState<CategoryFilter>("all");
+  const [historyKey, setHistoryKey] = useState<string>("stripe_webhook");
+  const [tick, setTick] = useState(0); // força re-render p/ ler histórico
+  const prevStatus = useRef<Record<string, SampleStatus>>({});
 
   const runAll = useCallback(async () => {
     setRunning(true);
-    setChecks((prev) => prev.map((c) => ({ ...c, status: "checking" as Status })));
+    setChecks((prev) => prev.map((c) => ({ ...c, status: "checking" as SampleStatus })));
     const results: Record<string, Partial<Check>> = {};
 
-    // Stripe endpoints (HEAD/OPTIONS pings)
     const [checkout, portal, webhook, generic] = await Promise.all([
       checkHttp("/api/public/payments/webhook?env=sandbox", "OPTIONS"),
       checkHttp("/api/public/payments/webhook?env=sandbox", "OPTIONS"),
-      // POST sem body deve retornar 400 (env inválido / body ausente) — endpoint operacional
       checkHttp("/api/public/payments/webhook", "GET"),
       checkHttp("/api/public/webhooks/stripe", "GET"),
     ]);
@@ -151,7 +129,6 @@ function AdminApisPage() {
     results.stripe_webhook = { status: webhook.status, latencyMs: webhook.latency, detail: webhook.detail };
     results.webhooks_generic = { status: generic.status, latencyMs: generic.latency, detail: generic.detail };
 
-    // Cloud checks — chamadas reais
     const t1 = performance.now();
     try {
       await listPublicPlans();
@@ -162,80 +139,204 @@ function AdminApisPage() {
     const t2 = performance.now();
     try {
       await fetchWebhookStorageSnapshot({ data: {} });
-      results.cloud_storage = {
-        status: "ok",
-        latencyMs: Math.round(performance.now() - t2),
-        detail: "snapshot ok",
-      };
+      results.cloud_storage = { status: "ok", latencyMs: Math.round(performance.now() - t2), detail: "snapshot ok" };
     } catch (e) {
       results.cloud_storage = { status: "down", latencyMs: Math.round(performance.now() - t2), detail: String(e) };
     }
 
+    // Persistir histórico + detectar mudanças + alertar em falhas repetidas.
+    const now = Date.now();
+    const changes: string[] = [];
+    for (const c of initial) {
+      const r = results[c.key];
+      if (!r?.status || r.status === "checking") continue;
+      pushSample(c.key, { ts: now, status: r.status, latencyMs: r.latencyMs });
+      const prev = prevStatus.current[c.key];
+      if (prev && prev !== r.status) changes.push(`${c.name}: ${prev} → ${r.status}`);
+      prevStatus.current[c.key] = r.status;
+      if (r.status === "down") {
+        void maybeAlertRepeatedFailures({
+          key: c.key, name: c.name, threshold: 3,
+          actorId: user?.id ?? null, actorEmail: user?.email ?? null,
+          route: "/admin/apis",
+        }).then((res) => {
+          if (res.alerted) toast.error(`Alerta enviado: ${c.name} com ${res.count} falhas consecutivas.`);
+        });
+      }
+    }
+    if (changes.length) {
+      toast.info(`Mudança de status: ${changes.join(" · ")}`);
+    }
+
     setChecks((prev) => prev.map((c) => ({ ...c, ...(results[c.key] ?? {}) })));
     setLastRun(new Date().toLocaleString("pt-BR"));
+    setTick((n) => n + 1);
     setRunning(false);
-  }, []);
+  }, [user]);
 
+  useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
+
+  // Polling em tempo real
   useEffect(() => {
-    if (allowed) void runAll();
-  }, [allowed, runAll]);
+    if (!allowed || !polling) return;
+    const id = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
+    return () => window.clearInterval(id);
+  }, [allowed, polling, intervalSec, runAll]);
+
+  const filteredChecks = useMemo(
+    () => checks.filter((c) => category === "all" || c.category === category),
+    [checks, category],
+  );
+
+  // Dados para gráfico
+  const chartData = useMemo(() => {
+    void tick; // depende de tick para reagir
+    const samples = getHistory(historyKey, PERIODS[period]);
+    return samples.map((s) => ({
+      t: new Date(s.ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      latencyMs: s.latencyMs ?? null,
+      up: s.status === "ok" ? 1 : 0,
+    }));
+  }, [historyKey, period, tick]);
 
   if (loading || !allowed) return null;
 
-  const categories = ["Stripe", "Webhooks", "Cloud"] as const;
-  const okCount = checks.filter((c) => c.status === "ok").length;
-  const downCount = checks.filter((c) => c.status === "down").length;
+  const okCount = filteredChecks.filter((c) => c.status === "ok").length;
+  const downCount = filteredChecks.filter((c) => c.status === "down").length;
 
   return (
     <div>
       <PageHeader
         title="APIs & Integrações"
-        description="Status consolidado de integrações de terceiros do NerTracker."
+        description="Status consolidado, histórico e alertas das integrações do NerTracker."
         actions={
-          <Button onClick={runAll} disabled={running} size="sm">
-            <RefreshCw className={`h-4 w-4 mr-2 ${running ? "animate-spin" : ""}`} />
-            Reexecutar checagem
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={category} onValueChange={(v) => setCategory(v as CategoryFilter)}>
+              <SelectTrigger className="w-[140px] h-9" data-testid="apis-filter-category">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos provedores</SelectItem>
+                {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={String(intervalSec)} onValueChange={(v) => setIntervalSec(Number(v))}>
+              <SelectTrigger className="w-[130px] h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10s polling</SelectItem>
+                <SelectItem value="30">30s polling</SelectItem>
+                <SelectItem value="60">60s polling</SelectItem>
+                <SelectItem value="300">5min polling</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm" variant={polling ? "default" : "outline"}
+              onClick={() => setPolling((p) => !p)}
+              data-testid="apis-toggle-polling"
+            >
+              {polling ? <><Pause className="h-4 w-4 mr-2" /> Pausar</> : <><Play className="h-4 w-4 mr-2" /> Retomar</>}
+            </Button>
+            <Button onClick={runAll} disabled={running} size="sm" data-testid="apis-refresh">
+              <RefreshCw className={`h-4 w-4 mr-2 ${running ? "animate-spin" : ""}`} />
+              Reexecutar
+            </Button>
+          </div>
         }
       />
 
-      <div className="mb-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Operacionais</CardTitle></CardHeader>
-          <CardContent><div className="text-2xl font-semibold text-emerald-500">{okCount}/{checks.length}</div></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Fora do ar</CardTitle></CardHeader>
-          <CardContent><div className="text-2xl font-semibold text-red-500">{downCount}</div></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Última checagem</CardTitle></CardHeader>
-          <CardContent><div className="text-sm text-muted-foreground">{lastRun ?? "—"}</div></CardContent>
-        </Card>
+      <div className="mb-6 grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Operacionais</CardTitle></CardHeader>
+          <CardContent><div className="text-2xl font-semibold text-emerald-500" data-testid="apis-ok-count">{okCount}/{filteredChecks.length}</div></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Fora do ar</CardTitle></CardHeader>
+          <CardContent><div className="text-2xl font-semibold text-red-500" data-testid="apis-down-count">{downCount}</div></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Polling</CardTitle></CardHeader>
+          <CardContent><div className="text-sm text-muted-foreground">{polling ? `A cada ${intervalSec}s` : "Pausado"}</div></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Última checagem</CardTitle></CardHeader>
+          <CardContent><div className="text-sm text-muted-foreground">{lastRun ?? "—"}</div></CardContent></Card>
       </div>
 
-      {categories.map((cat) => (
-        <div key={cat} className="mb-6">
-          <h2 className="text-lg font-semibold mb-3">{cat}</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {checks.filter((c) => c.category === cat).map((c) => (
-              <Card key={c.key}>
-                <CardHeader className="pb-2 flex-row items-start justify-between">
-                  <div>
-                    <CardTitle className="text-base">{c.name}</CardTitle>
-                    <p className="text-xs text-muted-foreground mt-1">{c.description}</p>
-                  </div>
-                  {statusBadge(c.status)}
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground flex justify-between">
-                  <span>{c.detail ?? "—"}</span>
-                  <span>{c.latencyMs != null ? `${c.latencyMs} ms` : ""}</span>
-                </CardContent>
-              </Card>
-            ))}
+      {CATEGORIES.map((cat) => {
+        const items = filteredChecks.filter((c) => c.category === cat);
+        if (!items.length) return null;
+        return (
+          <div key={cat} className="mb-6">
+            <h2 className="text-lg font-semibold mb-3">{cat}</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {items.map((c) => {
+                const samples = getHistory(c.key, PERIODS[period]);
+                const avg = avgLatency(samples, 10);
+                const changed = prevStatus.current[c.key] === c.status && samples.length >= 2 &&
+                  samples[samples.length - 2]?.status !== c.status;
+                return (
+                  <Card key={c.key} data-testid={`apis-card-${c.key}`}>
+                    <CardHeader className="pb-2 flex-row items-start justify-between">
+                      <div>
+                        <CardTitle className="text-base">{c.name}</CardTitle>
+                        <p className="text-xs text-muted-foreground mt-1">{c.description}</p>
+                      </div>
+                      <div data-testid={`apis-badge-${c.key}`}>{statusBadge(c.status, changed)}</div>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground flex justify-between gap-3">
+                      <span className="truncate">{c.detail ?? "—"}</span>
+                      <span className="whitespace-nowrap">
+                        {c.latencyMs != null ? `${c.latencyMs} ms` : ""}
+                        {avg != null && <span className="ml-2 opacity-70">média {avg}ms</span>}
+                      </span>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <div>
+            <CardTitle>Histórico de latência</CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">Evolução por integração — persistido localmente.</p>
+          </div>
+          <div className="flex gap-2">
+            <Select value={historyKey} onValueChange={setHistoryKey}>
+              <SelectTrigger className="w-[220px] h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {initial.map((c) => <SelectItem key={c.key} value={c.key}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={period} onValueChange={(v) => setPeriod(v as PeriodKey)}>
+              <SelectTrigger className="w-[110px] h-9" data-testid="apis-history-period"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1h">1 hora</SelectItem>
+                <SelectItem value="24h">24 horas</SelectItem>
+                <SelectItem value="7d">7 dias</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="h-64">
+            {chartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                Ainda sem amostras neste período. Aguarde o polling coletar dados.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+                  <XAxis dataKey="t" fontSize={11} />
+                  <YAxis yAxisId="l" fontSize={11} />
+                  <YAxis yAxisId="r" orientation="right" domain={[0, 1]} hide />
+                  <Tooltip />
+                  <Legend />
+                  <Line yAxisId="l" type="monotone" dataKey="latencyMs" name="Latência (ms)" stroke="hsl(var(--primary))" dot={false} />
+                  <Line yAxisId="r" type="stepAfter" dataKey="up" name="Up (1) / Down (0)" stroke="#10b981" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

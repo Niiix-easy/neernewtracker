@@ -12,7 +12,8 @@ import { describe, it, expect } from "vitest";
 const HAS_DB = !!process.env.PGHOST && !!process.env.PGUSER;
 
 function q(sql: string): string {
-  return execSync(`psql -tAX -c ${JSON.stringify(sql)}`, { encoding: "utf8" }).trim();
+  const flat = sql.replace(/\s+/g, " ").trim();
+  return execSync(`psql -tAX -c ${JSON.stringify(flat)}`, { encoding: "utf8" }).trim();
 }
 
 describe.skipIf(!HAS_DB)("security findings regression", () => {

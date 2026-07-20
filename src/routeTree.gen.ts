@@ -59,6 +59,7 @@ import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
+import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 
@@ -337,6 +338,12 @@ const ApiPublicWebhooksProviderRoute =
     path: '/api/public/webhooks/$provider',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicPaymentsWebhookMockRoute =
+  ApiPublicPaymentsWebhookMockRouteImport.update({
+    id: '/api/public/payments/webhook-mock',
+    path: '/api/public/payments/webhook-mock',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicPaymentsWebhookRoute =
   ApiPublicPaymentsWebhookRouteImport.update({
     id: '/api/public/payments/webhook',
@@ -401,6 +408,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
+  '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRoutesByTo {
@@ -454,6 +462,7 @@ export interface FileRoutesByTo {
   '/api/admin': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
+  '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRoutesById {
@@ -509,6 +518,7 @@ export interface FileRoutesById {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
+  '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
 export interface FileRouteTypes {
@@ -564,6 +574,7 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
+    | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -617,6 +628,7 @@ export interface FileRouteTypes {
     | '/api/admin'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
+    | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
   id:
     | '__root__'
@@ -671,6 +683,7 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
+    | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
   fileRoutesById: FileRoutesById
 }
@@ -688,6 +701,7 @@ export interface RootRouteChildren {
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
+  ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
 }
 
@@ -1043,6 +1057,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksProviderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/payments/webhook-mock': {
+      id: '/api/public/payments/webhook-mock'
+      path: '/api/public/payments/webhook-mock'
+      fullPath: '/api/public/payments/webhook-mock'
+      preLoaderRoute: typeof ApiPublicPaymentsWebhookMockRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/payments/webhook': {
       id: '/api/public/payments/webhook'
       path: '/api/public/payments/webhook'
@@ -1193,6 +1214,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
+  ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
 }
 export const routeTree = rootRouteImport

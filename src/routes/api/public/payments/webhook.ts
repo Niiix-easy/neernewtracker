@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { verifyWebhook, type StripeEnv } from "@/lib/stripe.server";
 import { processStripeWebhookEvent } from "@/lib/stripe-webhook-handler";
+import { reportStripeWebhookFailure } from "@/lib/stripe-webhook-telemetry.server";
 import {
   sendSubscriptionEmail,
   renderPlanChangedEmail,
@@ -29,8 +30,10 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
           return Response.json({ received: true, ignored: "invalid env" });
         }
         const env: StripeEnv = rawEnv;
+        let currentEvent: { id?: string; type?: string } = {};
         try {
           const event = await verifyWebhook(request, env);
+          currentEvent = { id: event.id, type: event.type };
           const supabase = getSupabase();
 
           // Notification helper: look up email + plan name and send.
@@ -70,7 +73,15 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
           await processStripeWebhookEvent(event, env, supabase as any, notify);
           return Response.json({ received: true });
         } catch (e) {
-          console.error("[payments/webhook] error:", e);
+          const message = e instanceof Error ? e.message : String(e);
+          console.error("[payments/webhook] error:", message);
+          await reportStripeWebhookFailure({
+            eventId: currentEvent.id ?? "unknown",
+            eventType: currentEvent.type ?? "unknown",
+            env,
+            source: "real",
+            error: message,
+          });
           return new Response("Webhook error", { status: 400 });
         }
       },

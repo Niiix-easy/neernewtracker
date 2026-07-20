@@ -31,6 +31,7 @@ import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
+import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
@@ -46,6 +47,7 @@ import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
+import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
@@ -173,6 +175,11 @@ const ApiAdminIndexRoute = ApiAdminIndexRouteImport.update({
   path: '/api/admin/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicPwaManifestRoute = ApiPublicPwaManifestRouteImport.update({
+  id: '/api/public/pwa-manifest',
+  path: '/api/public/pwa-manifest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
   id: '/api/public/audit-stream',
   path: '/api/public/audit-stream',
@@ -257,6 +264,12 @@ const AuthenticatedAdminSubscriptionEventsRoute =
   AuthenticatedAdminSubscriptionEventsRouteImport.update({
     id: '/subscription-events',
     path: '/subscription-events',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminPwaSettingsRoute =
+  AuthenticatedAdminPwaSettingsRouteImport.update({
+    id: '/pwa-settings',
+    path: '/pwa-settings',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminPlanosRoute =
@@ -368,6 +381,7 @@ export interface FileRoutesByFullPath {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -383,6 +397,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -419,6 +434,7 @@ export interface FileRoutesByTo {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -434,6 +450,7 @@ export interface FileRoutesByTo {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -472,6 +489,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -487,6 +505,7 @@ export interface FileRoutesById {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -525,6 +544,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
+    | '/admin/pwa-settings'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
@@ -540,6 +560,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
@@ -576,6 +597,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
+    | '/admin/pwa-settings'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
@@ -591,6 +613,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
@@ -628,6 +651,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/planos'
+    | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
@@ -643,6 +667,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
@@ -659,6 +684,7 @@ export interface RootRouteChildren {
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
+  ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
@@ -821,6 +847,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/pwa-manifest': {
+      id: '/api/public/pwa-manifest'
+      path: '/api/public/pwa-manifest'
+      fullPath: '/api/public/pwa-manifest'
+      preLoaderRoute: typeof ApiPublicPwaManifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/audit-stream': {
       id: '/api/public/audit-stream'
       path: '/api/public/audit-stream'
@@ -924,6 +957,13 @@ declare module '@tanstack/react-router' {
       path: '/subscription-events'
       fullPath: '/admin/subscription-events'
       preLoaderRoute: typeof AuthenticatedAdminSubscriptionEventsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/pwa-settings': {
+      id: '/_authenticated/admin/pwa-settings'
+      path: '/pwa-settings'
+      fullPath: '/admin/pwa-settings'
+      preLoaderRoute: typeof AuthenticatedAdminPwaSettingsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/planos': {
@@ -1031,6 +1071,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
+  AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
@@ -1055,6 +1096,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
+  AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminSubscriptionEventsRoute:
     AuthenticatedAdminSubscriptionEventsRoute,
   AuthenticatedAdminTelemetryHealthRoute:
@@ -1147,6 +1189,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
+  ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
@@ -1155,13 +1198,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

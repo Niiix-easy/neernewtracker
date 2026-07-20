@@ -111,12 +111,23 @@ jobs:
           cp artifacts/policies-current.txt artifacts/policies-baseline.txt
 
       # ── Vitest: asserções de segurança (falha imediata, sem retry) ─
+      # Aceita filtro opcional via workflow_dispatch.inputs.internal_ids
+      # (comma-separated). Sem filtro roda a suíte completa.
       - name: Run security-findings regression
         id: regression
+        env:
+          FILTER_IDS: ${{ github.event.inputs.internal_ids }}
         run: |
           set -o pipefail
+          GREP_ARGS=()
+          if [ -n "${FILTER_IDS:-}" ]; then
+            # Converte "a,b,c" em regex "a|b|c" para -t (test name)
+            PATTERN="$(echo "$FILTER_IDS" | sed 's/[[:space:]]//g; s/,/|/g')"
+            echo "🔎 Filtrando regressão para: $PATTERN"
+            GREP_ARGS=(-t "$PATTERN")
+          fi
           bunx vitest run src/lib/security-regression.test.ts \
-            --reporter=verbose 2>&1 | tee artifacts/regression.log
+            "${GREP_ARGS[@]}" --reporter=verbose 2>&1 | tee artifacts/regression.log
 
       # ── Health-check de endpoints críticos pós-scanner ─────────────
       - name: Backend health check (RLS, storage LGPD, PWA manifest)

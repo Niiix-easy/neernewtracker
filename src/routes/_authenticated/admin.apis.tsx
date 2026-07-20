@@ -258,40 +258,6 @@ function AdminApisPage() {
     };
   }, [allowed, polling, intervalSec, runAll, sseReconnectNonce]);
 
-  // SSE em tempo real com fallback para polling.
-  useEffect(() => {
-    if (!allowed || !polling) { setSseConnected(false); return; }
-    let es: EventSource | null = null;
-    let pollId: number | null = null;
-
-    const startPolling = () => {
-      if (pollId != null) return;
-      pollId = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
-    };
-    const stopPolling = () => {
-      if (pollId != null) { window.clearInterval(pollId); pollId = null; }
-    };
-
-    try {
-      es = new EventSource("/api/public/apis-stream");
-      es.addEventListener("hello", () => { setSseConnected(true); stopPolling(); });
-      es.addEventListener("tick", () => { void runAll(); });
-      es.onerror = () => {
-        setSseConnected(false);
-        try { es?.close(); } catch { /* noop */ }
-        startPolling();
-      };
-    } catch {
-      startPolling();
-    }
-
-    return () => {
-      setSseConnected(false);
-      try { es?.close(); } catch { /* noop */ }
-      stopPolling();
-    };
-  }, [allowed, polling, intervalSec, runAll]);
-
   const filteredChecks = useMemo(
     () => checks.filter((c) => category === "all" || c.category === category),
     [checks, category],
@@ -300,10 +266,16 @@ function AdminApisPage() {
   const handleExportPdf = useCallback(async () => {
     setGeneratingPdf(true);
     try {
+      const providerFilter = pdfProvider === "all" ? undefined : [pdfProvider];
+      const eventTypeFilter = pdfEvent === "all" ? undefined : [pdfEvent];
       const blob = generateUptimeReport({
-        integrations: initial.map(({ key, name, category }) => ({ key, name, category })),
+        integrations: initial
+          .filter((it) => category === "all" || it.category === category)
+          .map(({ key, name, category }) => ({ key, name, category })),
         periodMs: PERIODS[period],
         periodLabel: period,
+        providerFilter,
+        eventTypeFilter,
       });
       downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.pdf`);
       toast.success("Relatório PDF gerado.");
@@ -312,7 +284,7 @@ function AdminApisPage() {
     } finally {
       setGeneratingPdf(false);
     }
-  }, [period]);
+  }, [period, category, pdfProvider, pdfEvent]);
 
   // Dados para gráfico
   const chartData = useMemo(() => {

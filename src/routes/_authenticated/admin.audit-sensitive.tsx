@@ -32,7 +32,8 @@ import {
   type SensitiveAuditEntry,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
-import { emitTelemetry } from "@/lib/telemetry";
+import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
+import { telemetryStatus } from "@/lib/telemetry.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -90,6 +91,8 @@ function Page() {
   const [sseLastEventAt, setSseLastEventAt] = useState<number | null>(null);
   const [sseLastError, setSseLastError] = useState<string | null>(null);
   const [sseNonce, setSseNonce] = useState(0);
+  const [providers, setProviders] = useState<{ sentry: boolean; logtail: boolean } | null>(null);
+  const [lastTel, setLastTel] = useState(() => getLastTelemetryEvent());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const reload = useCallback(async () => {
@@ -130,6 +133,14 @@ function Page() {
         });
       });
   }, [allowed, reload]);
+
+  // Status dos providers de telemetria + assinatura do buffer.
+  useEffect(() => {
+    if (!allowed) return;
+    void telemetryStatus().then(setProviders).catch(() => setProviders({ sentry: false, logtail: false }));
+    const unsub = subscribeTelemetry((e) => setLastTel(e));
+    return unsub;
+  }, [allowed]);
 
   // Sincroniza entre abas via storage event.
   useEffect(() => {
@@ -358,6 +369,42 @@ function Page() {
                   ? <RefreshCw className="h-3 w-3 mr-1 animate-spin" />
                   : <WifiOff className="h-3 w-3 mr-1" />}
               {sseLabel}
+            </Badge>
+            <Badge
+              variant="outline"
+              data-testid="telemetry-status-badge"
+              data-sentry={providers?.sentry ? "on" : "off"}
+              data-logtail={providers?.logtail ? "on" : "off"}
+              className={
+                providers && (providers.sentry || providers.logtail)
+                  ? "border-sky-500/40 text-sky-500"
+                  : "border-muted-foreground/40 text-muted-foreground"
+              }
+              title={
+                lastTel
+                  ? `Último evento: ${lastTel.event} @ ${new Date(lastTel.at).toLocaleTimeString("pt-BR")}`
+                  : "Nenhum evento emitido nesta sessão"
+              }
+            >
+              <Radio className="h-3 w-3 mr-1" />
+              Telemetria:{" "}
+              <span data-testid="telemetry-sentry" className="ml-1">
+                Sentry {providers?.sentry ? "on" : "off"}
+              </span>
+              <span className="mx-1 opacity-40">·</span>
+              <span data-testid="telemetry-logtail">
+                Logtail {providers?.logtail ? "on" : "off"}
+              </span>
+              {lastTel ? (
+                <span
+                  data-testid="telemetry-last-event"
+                  data-event={lastTel.event}
+                  data-at={lastTel.at}
+                  className="ml-2 opacity-80"
+                >
+                  · {lastTel.event} {new Date(lastTel.at).toLocaleTimeString("pt-BR")}
+                </span>
+              ) : null}
             </Badge>
             <Button
               variant="outline" size="sm"

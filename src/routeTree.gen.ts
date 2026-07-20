@@ -55,6 +55,7 @@ import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './route
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
+import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -308,6 +309,12 @@ const ApiPublicPaymentsWebhookRoute =
     path: '/api/public/payments/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksLgpdCleanupRoute =
+  ApiPublicHooksLgpdCleanupRouteImport.update({
+    id: '/api/public/hooks/lgpd-cleanup',
+    path: '/api/public/hooks/lgpd-cleanup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -353,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin/': typeof ApiAdminIndexRoute
+  '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
@@ -400,6 +408,7 @@ export interface FileRoutesByTo {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin': typeof ApiAdminIndexRoute
+  '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
@@ -449,6 +458,7 @@ export interface FileRoutesById {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin/': typeof ApiAdminIndexRoute
+  '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
 }
@@ -498,6 +508,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/admin/'
+    | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
   fileRoutesByTo: FileRoutesByTo
@@ -545,6 +556,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/admin'
+    | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
   id:
@@ -593,6 +605,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/admin/'
+    | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
   fileRoutesById: FileRoutesById
@@ -608,6 +621,7 @@ export interface RootRouteChildren {
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
+  ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
 }
@@ -936,6 +950,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPaymentsWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/lgpd-cleanup': {
+      id: '/api/public/hooks/lgpd-cleanup'
+      path: '/api/public/hooks/lgpd-cleanup'
+      fullPath: '/api/public/hooks/lgpd-cleanup'
+      preLoaderRoute: typeof ApiPublicHooksLgpdCleanupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1060,6 +1081,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
+  ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
 }

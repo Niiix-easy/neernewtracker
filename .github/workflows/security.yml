@@ -200,12 +200,6 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # ── Relatório HTML (schedule): severity + diff + trecho vitest ─
-      - name: Gera relatório HTML (schedule)
-        if: always() && github.event_name == 'schedule'
-        continue-on-error: true
-        run: bash scripts/security-html-report.sh artifacts
-
       # ── Recorrência: registra falhas por internal_id nos últimos runs
       - name: Restore recurrence history
         if: always()
@@ -224,6 +218,20 @@ jobs:
           MAX_RUNS: "20"
         run: bash scripts/security-recurrence.sh artifacts/regression.log artifacts/recurrence.json "$GITHUB_RUN_ID"
 
+      # ── Detecção de mudança de severidade em policies ──────────────
+      - name: Detecta mudança de severidade nas policies
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        run: bash scripts/security-severity-diff.sh artifacts/policies-baseline.txt artifacts/policies-current.txt artifacts/policies-severity-changes.md
+
+      # ── Relatório HTML: sempre gerado, com destaque quando há filtro
+      - name: Gera relatório HTML
+        if: always()
+        continue-on-error: true
+        env:
+          FILTER_IDS: ${{ github.event.inputs.internal_ids }}
+        run: bash scripts/security-html-report.sh artifacts
+
       - name: Upload scanner artifacts
         if: always()
         id: upload
@@ -232,6 +240,86 @@ jobs:
           name: security-scanner-${{ github.run_id }}
           path: artifacts/
           retention-days: 30
+
+      # ── Tabela de status/severidade/recorrência no step summary ────
+      - name: Tabela de status no Step Summary
+        if: always()
+        continue-on-error: true
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          bash scripts/security-summary-table.sh artifacts/regression.log artifacts/recurrence.json "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f artifacts/policies-severity-changes.md ]; then
+            echo >> "$GITHUB_STEP_SUMMARY"
+            cat artifacts/policies-severity-changes.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # ── Auto-issue: internal_id crítico falhando acima do limite ───
+      - name: Abre issue no GitHub se algum critical ultrapassar o limite
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          FAIL_THRESHOLD: "3"
+          MAX_RUNS: "20"
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        with:
+          script: |
+            const fs = require('fs');
+            const threshold = parseInt(process.env.FAIL_THRESHOLD, 10);
+            const maxRuns = process.env.MAX_RUNS;
+            const critical = ['SUPA_authenticated_security_definer_function_executable','lgpd_exports_bucket_incomplete_policies'];
+            let counts = {};
+            try { counts = (JSON.parse(fs.readFileSync('artifacts/recurrence.json','utf8')).counts) || {}; } catch {}
+            const offenders = critical.filter(id => (counts[id] || 0) >= threshold);
+            if (offenders.length === 0) { core.info('Nenhum internal_id crítico acima do limite.'); return; }
+
+            let logSnippet = '(sem log)';
+            try {
+              const log = fs.readFileSync('artifacts/regression.log','utf8').split('\n');
+              logSnippet = log.filter(l => offenders.some(id => l.includes(id))).slice(0, 40).join('\n') || '(sem trecho para os IDs)';
+            } catch {}
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = `[security-regression] internal_ids críticos recorrentes: ${offenders.join(', ')}`;
+            const body = [
+              `## Contexto`,
+              `Um ou mais internal_ids **críticos** falharam **≥ ${threshold}** vezes nos últimos **${maxRuns}** runs.`,
+              ``,
+              `**Offenders:** ${offenders.map(o => `\`${o}\``).join(', ')}`,
+              ``,
+              `**Contagens registradas:** \`\`\`json`,
+              JSON.stringify(counts, null, 2),
+              `\`\`\``,
+              ``,
+              `- Run: ${runUrl}`,
+              `- Artifacts: ${process.env.ARTIFACT_URL || '(baixe security-scanner-<run>)'}`,
+              ``,
+              `<details><summary>Trecho de regression.log</summary>`,
+              ``,
+              '```',
+              logSnippet,
+              '```',
+              `</details>`,
+            ].join('\n');
+
+            // Deduplica: procura issue aberta com o mesmo título por offenders
+            const marker = `[security-regression] internal_ids críticos recorrentes:`;
+            const { data: existing } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', labels: 'security-regression', per_page: 50,
+            });
+            const dup = existing.find(i => i.title.startsWith(marker) && offenders.every(o => i.title.includes(o)));
+            if (dup) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: dup.number, body: `♻️ Novo run confirmou recorrência.\n\n${body}` });
+              core.info(`Comentado em issue existente #${dup.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo, title, body,
+                labels: ['security-regression','critical'],
+              });
+              core.info(`Issue criada #${created.data.number}`);
+            }
+
+
 
       # ── PR comment: link do playwright-report + trecho da regressão ─
       - name: Comment PR with playwright-report link and regression snippet
@@ -300,12 +388,21 @@ jobs:
             SEV="medium"; ICON=":large_yellow_circle:"; HEAD="security-findings-regression falhou (severidade indeterminada)"
           fi
 
+          # Trecho global (fallback) + trecho por internal_id que falhou
           SNIPPET="$( [ -f "$LOG_FILE" ] && grep -E "FAIL|✕|Error|internal_id" "$LOG_FILE" | head -n 20 | sed 's/"/\\"/g' | awk '{printf "%s\\n", $0}' )"
           [ -z "$SNIPPET" ] && SNIPPET="(sem trecho relevante — ver artifact)"
 
+          per_id_blocks=""
+          all_failed=("${failed_critical[@]}" "${failed_high[@]}")
+          for id in "${all_failed[@]}"; do
+            [ -z "$id" ] && continue
+            id_snip="$(grep -n -C 2 "$id" "$LOG_FILE" 2>/dev/null | head -n 15 | sed 's/"/\\"/g' | awk '{printf "%s\\n", $0}')"
+            [ -z "$id_snip" ] && id_snip="(sem trecho para este id)"
+            per_id_blocks+=$'\n'"              ,{ \"type\": \"section\", \"text\": { \"type\": \"mrkdwn\", \"text\": \"*\`${id}\`*\\n\`\`\`${id_snip}\`\`\`\" } }"
+          done
+
           IDS_LIST="• *critical:* ${failed_critical[*]:-nenhum}\n• *high:* ${failed_high[*]:-nenhum}"
 
-          # Recorrência: conta falhas por internal_id nos últimos MAX_RUNS
           REC_TEXT="(sem histórico)"
           if [ -f "$REC_FILE" ] && command -v jq >/dev/null 2>&1; then
             REC_TEXT="$(jq -r '
@@ -315,6 +412,10 @@ jobs:
             [ -z "$REC_TEXT" ] && REC_TEXT="(sem falhas registradas no histórico)"
           fi
 
+          # Link direto pro HTML report (dentro do artifact zip)
+          HTML_LINK="${ARTIFACT_URL}"
+          [ -f artifacts/security-report.html ] && HTML_NOTE=" (contém *security-report.html*)" || HTML_NOTE=""
+
           payload=$(cat <<EOF
           {
             "text": "${ICON} *${HEAD}* (${ENVIRONMENT}) — severidade *${SEV}*",
@@ -323,8 +424,12 @@ jobs:
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Severidade:* ${SEV}\n*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Findings que falharam:*\n${IDS_LIST}" } },
               { "type": "section", "text": { "type": "mrkdwn", "text": "*Recorrência (últimos runs):*\n${REC_TEXT}" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho do relatório:*\n\`\`\`${SNIPPET}\`\`\`" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifacts (relatório, HTML, health, diff, Playwright)>" } }
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho consolidado:*\n\`\`\`${SNIPPET}\`\`\`" } }
+              ${per_id_blocks}
+              ,{ "type": "actions", "elements": [
+                { "type": "button", "text": { "type": "plain_text", "text": "Ver run" }, "url": "${RUN_URL}" },
+                { "type": "button", "text": { "type": "plain_text", "text": "Baixar artifacts${HTML_NOTE}" }, "url": "${ARTIFACT_URL}" }
+              ]}
             ]
           }
           EOF

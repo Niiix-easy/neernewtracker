@@ -22,6 +22,7 @@ type Row = {
   actor_user_id: string | null;
   actor_ip: string | null;
   actor_user_agent: string | null;
+  operation_id?: string | null;
   created_at: string;
   before_json: Json | null;
   after_json: Json | null;

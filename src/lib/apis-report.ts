@@ -1,17 +1,29 @@
 /**
- * Gera relatório PDF de uptime e latência por provedor, incluindo
- * resumo de mudanças de status e anomalias, a partir do histórico
- * local persistido em `api-status-history`.
+ * Gera relatório PDF de uptime e latência por provedor.
+ *
+ * Recursos:
+ *  - Resumo agregado por provedor (uptime, média, p95, incidentes).
+ *  - Detalhamento de incidentes.
+ *  - Filtros por provedor e por tipo de evento (error/denied/timeout).
+ *  - Rodapé em todas as páginas com intervalo de datas e timestamp
+ *    de geração.
  */
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { getHistory, avgLatency, type Sample } from "@/lib/api-status-history";
+import {
+  getHistory, avgLatency, classifyEvent,
+  type Sample, type EventKind,
+} from "@/lib/api-status-history";
 import { groupIncidents } from "@/lib/incident-grouping";
 
 export type ReportInput = {
   integrations: { key: string; name: string; category: string }[];
   periodMs: number;
   periodLabel: string;
+  /** Filtra provedores (por key). Vazio/undefined = todos. */
+  providerFilter?: string[];
+  /** Filtra tipos de evento a considerar (down/degraded). Vazio = todos. */
+  eventTypeFilter?: EventKind[];
 };
 
 function uptimePct(samples: Sample[]): number {
@@ -38,9 +50,57 @@ function detectAnomalies(samples: Sample[]): number {
   return lat.filter((x) => x > threshold).length;
 }
 
+export function percentile(values: number[], p: number): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  return Math.round(sorted[Math.max(0, idx)]);
+}
+
+function filterByEvent(samples: Sample[], allow: EventKind[] | undefined): Sample[] {
+  if (!allow || !allow.length) return samples;
+  return samples.filter((s) => {
+    if (s.status === "ok" || s.status === "checking") return true;
+    return allow.includes(classifyEvent(s));
+  });
+}
+
+function drawFooter(doc: jsPDF, opts: {
+  periodLabel: string;
+  rangeStart: Date;
+  rangeEnd: Date;
+  generatedAt: Date;
+  providerFilter?: string[];
+  eventTypeFilter?: EventKind[];
+}) {
+  const pageCount = doc.getNumberOfPages();
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+  const providers = opts.providerFilter?.length ? opts.providerFilter.join(", ") : "todos";
+  const events = opts.eventTypeFilter?.length ? opts.eventTypeFilter.join(", ") : "todos";
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.setFontSize(8);
+    doc.setTextColor(120);
+    const line1 = `Intervalo: ${opts.rangeStart.toLocaleString("pt-BR")} → ${opts.rangeEnd.toLocaleString("pt-BR")} (${opts.periodLabel})`;
+    const line2 = `Gerado em ${opts.generatedAt.toLocaleString("pt-BR")}  ·  Provedores: ${providers}  ·  Eventos: ${events}`;
+    const line3 = `Página ${i} de ${pageCount}`;
+    doc.text(line1, 40, h - 32);
+    doc.text(line2, 40, h - 20);
+    doc.text(line3, w - 40, h - 20, { align: "right" });
+    doc.setTextColor(0);
+  }
+}
+
 export function generateUptimeReport(input: ReportInput): Blob {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const now = new Date();
+  const rangeStart = new Date(Date.now() - input.periodMs);
+
+  const providerSet = new Set(input.providerFilter ?? []);
+  const integrations = input.integrations.filter(
+    (i) => providerSet.size === 0 || providerSet.has(i.key),
+  );
 
   doc.setFontSize(18);
   doc.text("NerTracker — Relatório de Uptime & Latência", 40, 50);
@@ -53,11 +113,13 @@ export function generateUptimeReport(input: ReportInput): Blob {
   );
   doc.setTextColor(0);
 
-  const rows = input.integrations.map((it) => {
-    const samples = getHistory(it.key, input.periodMs);
+  // Resumo agregado por provedor (uptime, média, p95, incidentes).
+  const summaryRows = integrations.map((it) => {
+    const raw = getHistory(it.key, input.periodMs);
+    const samples = filterByEvent(raw, input.eventTypeFilter);
+    const lat = samples.map((s) => s.latencyMs).filter((x): x is number => typeof x === "number");
     const avg = avgLatency(samples, samples.length) ?? 0;
-    const changes = countStatusChanges(samples);
-    const anomalies = detectAnomalies(samples);
+    const p95 = percentile(lat, 95);
     const incidents = groupIncidents(it.key, it.name, samples).length;
     return [
       it.name,
@@ -65,8 +127,7 @@ export function generateUptimeReport(input: ReportInput): Blob {
       `${uptimePct(samples).toFixed(2)}%`,
       String(samples.length),
       `${avg} ms`,
-      String(changes),
-      String(anomalies),
+      `${p95} ms`,
       String(incidents),
     ];
   });
@@ -75,23 +136,44 @@ export function generateUptimeReport(input: ReportInput): Blob {
     startY: 90,
     head: [[
       "Provedor", "Categoria", "Uptime", "Amostras",
-      "Latência média", "Mudanças de status", "Anomalias (>μ+2σ)", "Incidentes",
+      "Latência média", "Latência p95", "Incidentes",
     ]],
-    body: rows,
+    body: summaryRows,
     styles: { fontSize: 9 },
     headStyles: { fillColor: [30, 41, 59] },
     theme: "grid",
   });
 
-  // Detalhamento de incidentes por integração.
+  // Detalhes adicionais (mudanças de status + anomalias) na tabela extra.
+  const detailRows = integrations.map((it) => {
+    const raw = getHistory(it.key, input.periodMs);
+    const samples = filterByEvent(raw, input.eventTypeFilter);
+    return [
+      it.name,
+      String(countStatusChanges(samples)),
+      String(detectAnomalies(samples)),
+    ];
+  });
   let y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 200;
+  autoTable(doc, {
+    startY: y + 20,
+    head: [["Provedor", "Mudanças de status", "Anomalias (>μ+2σ)"]],
+    body: detailRows,
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [51, 65, 85] },
+    theme: "striped",
+  });
+  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 60;
+
+  // Detalhamento de incidentes por integração.
   y += 30;
   doc.setFontSize(13);
   doc.text("Incidentes detalhados", 40, y);
   y += 10;
 
-  for (const it of input.integrations) {
-    const samples = getHistory(it.key, input.periodMs);
+  for (const it of integrations) {
+    const raw = getHistory(it.key, input.periodMs);
+    const samples = filterByEvent(raw, input.eventTypeFilter);
     const incidents = groupIncidents(it.key, it.name, samples);
     if (!incidents.length) continue;
     const body = incidents.map((inc) => [
@@ -110,6 +192,15 @@ export function generateUptimeReport(input: ReportInput): Blob {
     });
     y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 60;
   }
+
+  drawFooter(doc, {
+    periodLabel: input.periodLabel,
+    rangeStart,
+    rangeEnd: now,
+    generatedAt: now,
+    providerFilter: input.providerFilter,
+    eventTypeFilter: input.eventTypeFilter,
+  });
 
   return doc.output("blob");
 }

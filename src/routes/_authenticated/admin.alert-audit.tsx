@@ -250,6 +250,8 @@ function Page() {
         </CardContent>
       </Card>
 
+      <CooldownLivePanel />
+
       <Card>
         <CardHeader>
           <CardTitle>Falhas de entrega (Slack/Email)</CardTitle>
@@ -266,11 +268,12 @@ function Page() {
                 <TableHead>Último erro</TableHead>
                 <TableHead>Última falha</TableHead>
                 <TableHead>Resolvida</TableHead>
+                <TableHead className="text-right">Timeline</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {failures.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Nenhuma falha registrada.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">Nenhuma falha registrada.</TableCell></TableRow>
               ) : failures.map((f) => (
                 <TableRow key={f.id}>
                   <TableCell><Badge variant="outline">{f.channel}</Badge></TableCell>
@@ -283,12 +286,22 @@ function Page() {
                   <TableCell className="text-xs">
                     {f.resolved_at ? <Badge className="bg-emerald-600">sim</Badge> : <Badge variant="destructive">aberta</Badge>}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setTimelineId(f.id)}>Ver</Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <AuditDiffDialog row={diffRow} open={!!diffRow} onOpenChange={(o) => !o && setDiffRow(null)} />
+      <DeliveryTimelineDialog
+        failureId={timelineId}
+        open={!!timelineId}
+        onOpenChange={(o) => !o && setTimelineId(null)}
+      />
     </div>
   );
 }

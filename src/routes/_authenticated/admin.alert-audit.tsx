@@ -72,6 +72,8 @@ function Page() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof queryConfigAuditFn>> | null>(null);
   const [exporting, setExporting] = useState(false);
   const [failures, setFailures] = useState<FailureItem[]>([]);
+  const [diffRow, setDiffRow] = useState<AuditItem | null>(null);
+  const [timelineId, setTimelineId] = useState<string | null>(null);
 
   const params = useCallback(() => ({
     entity: entity as "alert_rule" | "notification_config" | undefined || undefined,

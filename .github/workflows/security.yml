@@ -123,8 +123,32 @@ jobs:
 
       - name: Upload scanner artifacts
         if: always()
+        id: upload
         uses: actions/upload-artifact@v4
         with:
           name: security-scanner-${{ github.run_id }}
           path: artifacts/
           retention-days: 30
+
+      - name: Notify Slack on failure
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          ENVIRONMENT: ${{ github.event.inputs.environment || 'scheduled/ci' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          payload=$(cat <<EOF
+          {
+            "text": ":rotating_light: *security-findings-regression FALHOU* (${ENVIRONMENT})",
+            "blocks": [
+              { "type": "header", "text": { "type": "plain_text", "text": "🚨 Security findings regression falhou" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*internal_ids revalidados:*\n• \`SUPA_authenticated_security_definer_function_executable\`\n• \`pwa_settings_public_select\`\n• \`lgpd_requests_no_update_delete\`\n• \`lgpd_exports_bucket_incomplete_policies\`" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifact do relatório>" } }
+            ]
+          }
+          EOF
+          )
+          curl -sSf -X POST -H 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
+

@@ -434,22 +434,23 @@ function AdminApisPage() {
         </CardContent>
       </Card>
 
-      <IncidentsPanel checks={checks} period={period} onRerun={runAll} running={running} />
+      <IncidentsPanel checks={checks} period={period} onRerun={runAll} onCancel={cancelRun} running={running} />
     </div>
   );
 }
 
 function IncidentsPanel({
-  checks, period, onRerun, running,
+  checks, period, onRerun, onCancel, running,
 }: {
   checks: Check[];
   period: PeriodKey;
   onRerun: () => Promise<void> | void;
+  onCancel: () => void;
   running: boolean;
 }) {
   const [rerunKey, setRerunKey] = useState<string | null>(null);
   const [rerunOpen, setRerunOpen] = useState(false);
-  const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error" | "canceled">("idle");
 
   const allIncidents = checks.flatMap((c) =>
     groupIncidents(c.key, c.name, getHistory(c.key, PERIODS[period])),

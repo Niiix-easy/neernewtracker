@@ -111,8 +111,7 @@ function Hero() {
             </Button>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            Demo: <code className="rounded bg-muted px-1.5 py-0.5">demo@neertracker.local</code>{" "}
-            / <code className="rounded bg-muted px-1.5 py-0.5">demo1234</code>
+            Sem cartão. Cancele quando quiser.
           </p>
         </div>
 

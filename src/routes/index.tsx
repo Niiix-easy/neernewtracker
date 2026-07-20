@@ -59,6 +59,7 @@ function SiteHeader() {
           <a href="#pricing" className="hover:text-foreground">Planos</a>
         </nav>
         <div className="flex items-center gap-2">
+          <PwaInstallButton />
           <Button asChild variant="ghost" size="sm">
             <Link to="/auth">Entrar</Link>
           </Button>

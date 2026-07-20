@@ -326,6 +326,9 @@ const ConfigAuditQuerySchema = z.object({
   to: z.string().optional(),
   page: z.number().int().min(1).optional(),
   pageSize: z.number().int().min(1).max(200).optional(),
+  q: z.string().max(200).optional(),
+  qMode: z.enum(["and", "or"]).optional(),
+  operationId: z.string().uuid().optional(),
 });
 
 export const queryConfigAuditFn = createServerFn({ method: "POST" })
@@ -343,8 +346,6 @@ export const fetchAllConfigAuditFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context as unknown as Ctx);
     const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
-    const { ConfigAuditRow: _T } = {} as { ConfigAuditRow: unknown };
-    void _T;
     const all: Awaited<ReturnType<typeof queryConfigAudit>>["items"] = [];
     for (let p = 1; p < 100; p++) {
       const r = await queryConfigAudit({ ...data, page: p, pageSize: 200 });
@@ -353,3 +354,31 @@ export const fetchAllConfigAuditFn = createServerFn({ method: "POST" })
     }
     return all;
   });
+
+export const listRecurringFailuresFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({
+    threshold: z.number().int().min(1).max(1000).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { listRecurringFailures } = await import("@/lib/webhook-notifications.server");
+    return listRecurringFailures(data);
+  });
+
+export const listActorTrailFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({
+    actor: z.string().max(200).optional(),
+    operationId: z.string().uuid().optional(),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    limit: z.number().int().min(1).max(1000).optional(),
+  }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { listActorTrail } = await import("@/lib/webhook-audit-config.server");
+    return listActorTrail(data);
+  });
+

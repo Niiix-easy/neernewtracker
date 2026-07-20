@@ -1,22 +1,36 @@
 /**
- * /admin/audit-sensitive — auditoria de ações sensíveis com filtros
- * por integração, incidente, usuário e intervalo de datas.
+ * /admin/audit-sensitive — auditoria de ações sensíveis.
  *
- * Persistido em localStorage por logSensitiveAction() enquanto
- * uma tabela dedicada não é criada no Cloud.
+ * Recursos:
+ *  - Filtros por integração, incidente, usuário e intervalo de datas.
+ *  - Ordenação por coluna (quando, ação, executor, alvo).
+ *  - Paginação client-side com tamanho configurável.
+ *  - Export CSV (anti-fórmula CWE-1236) com link de auditoria por linha.
+ *  - Painel de detalhes com payload JSON completo, causa provável e ações.
+ *  - Atualização em tempo real via SSE (/api/public/audit-stream) com
+ *    fallback automático para polling e sincronização entre abas via
+ *    evento `storage`.
  */
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { Trash2, Search, X } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { Trash2, Search, X, FileDown, Radio, WifiOff, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { useRequireRole } from "@/lib/require-role";
-import { listSensitiveAudit, clearSensitiveAudit, type SensitiveAuditEntry } from "@/lib/admin-audit";
+import {
+  listSensitiveAudit, clearSensitiveAudit, type SensitiveAuditEntry,
+} from "@/lib/admin-audit";
+import { downloadCsv } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -29,6 +43,29 @@ export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   component: Page,
 });
 
+type SortKey = "createdAt" | "action" | "actorEmail" | "target";
+type SortDir = "asc" | "desc";
+
+const AUDIT_KEY = "neertracker.admin.sensitive.log";
+
+function esc(v: unknown): string {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function auditLink(e: SensitiveAuditEntry): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const params = new URLSearchParams();
+  if (e.target) params.set("integration", e.target);
+  if (e.actorEmail) params.set("user", e.actorEmail);
+  const iso = e.createdAt.slice(0, 10);
+  params.set("from", iso);
+  params.set("to", iso);
+  return `${origin}/admin/audit-sensitive?${params.toString()}`;
+}
+
 function Page() {
   const { allowed, loading } = useRequireRole("admin");
   const [entries, setEntries] = useState<SensitiveAuditEntry[]>([]);
@@ -37,10 +74,76 @@ function Page() {
   const [userQ, setUserQ] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
+
+  // Live update state
+  const [sseConnected, setSseConnected] = useState(false);
+  const [sseFailed, setSseFailed] = useState(false);
+  const [sseNonce, setSseNonce] = useState(0);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const reload = useCallback(() => {
+    setEntries((prev) => {
+      const next = listSensitiveAudit();
+      if (next.length !== prev.length) {
+        if (prev.length > 0 && next.length > prev.length) {
+          toast.info(`Novo registro de auditoria (${next.length - prev.length}).`);
+        }
+        return next;
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    if (allowed) setEntries(listSensitiveAudit());
-  }, [allowed]);
+    if (allowed) reload();
+  }, [allowed, reload]);
+
+  // Sincroniza entre abas via storage event.
+  useEffect(() => {
+    if (!allowed) return;
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === AUDIT_KEY) reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [allowed, reload]);
+
+  // SSE com fallback para polling.
+  useEffect(() => {
+    if (!allowed) return;
+    let es: EventSource | null = null;
+    const stopPoll = () => {
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    };
+    const startPoll = () => {
+      if (pollRef.current) return;
+      pollRef.current = setInterval(reload, 5_000);
+    };
+    try {
+      es = new EventSource("/api/public/audit-stream");
+      es.addEventListener("hello", () => { setSseConnected(true); setSseFailed(false); stopPoll(); });
+      es.addEventListener("tick", () => reload());
+      es.onerror = () => {
+        setSseConnected(false);
+        setSseFailed(true);
+        try { es?.close(); } catch { /* noop */ }
+        startPoll();
+      };
+    } catch {
+      setSseFailed(true);
+      startPoll();
+    }
+    return () => {
+      setSseConnected(false);
+      try { es?.close(); } catch { /* noop */ }
+      stopPoll();
+    };
+  }, [allowed, sseNonce, reload]);
 
   const filtered = useMemo(() => {
     const fromTs = from ? new Date(`${from}T00:00:00`).getTime() : null;
@@ -62,6 +165,34 @@ function Page() {
     });
   }, [entries, integration, incident, userQ, from, to]);
 
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    arr.sort((a, b) => {
+      let av: string | number = "";
+      let bv: string | number = "";
+      if (sortKey === "createdAt") {
+        av = new Date(a.createdAt).getTime();
+        bv = new Date(b.createdAt).getTime();
+      } else {
+        av = (a[sortKey] ?? "") as string;
+        bv = (b[sortKey] ?? "") as string;
+      }
+      if (av < bv) return sortDir === "asc" ? -1 : 1;
+      if (av > bv) return sortDir === "asc" ? 1 : -1;
+      return 0;
+    });
+    return arr;
+  }, [filtered, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [sorted, currentPage, pageSize],
+  );
+
+  useEffect(() => { setPage(1); }, [integration, incident, userQ, from, to, pageSize]);
+
   const integrations = useMemo(
     () => Array.from(new Set(entries.map((e) => e.target).filter(Boolean))) as string[],
     [entries],
@@ -71,26 +202,94 @@ function Page() {
     setIntegration(""); setIncident(""); setUserQ(""); setFrom(""); setTo("");
   }
 
+  function toggleSort(k: SortKey) {
+    if (sortKey === k) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else { setSortKey(k); setSortDir("desc"); }
+  }
+
+  function sortIcon(k: SortKey) {
+    if (sortKey !== k) return <ArrowUpDown className="h-3 w-3 inline ml-1 opacity-50" />;
+    return sortDir === "asc"
+      ? <ArrowUp className="h-3 w-3 inline ml-1" />
+      : <ArrowDown className="h-3 w-3 inline ml-1" />;
+  }
+
+  const handleExportCsv = useCallback(() => {
+    const header = [
+      "timestamp", "integracao", "incidente", "usuario",
+      "alvo", "detalhes", "acao", "rota", "audit_link",
+    ].map(esc).join(",");
+    const lines = sorted.map((e) => [
+      esc(e.createdAt),
+      esc(e.target ?? ""),
+      esc(e.details ?? ""),
+      esc(e.actorEmail ?? e.actorId ?? ""),
+      esc(e.target ?? ""),
+      esc(e.details ?? ""),
+      esc(e.action),
+      esc(e.route),
+      esc(auditLink(e)),
+    ].join(","));
+    const csv = [header, ...lines].join("\n") + "\n";
+    downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
+    toast.success(`CSV exportado (${sorted.length} registro(s)).`);
+  }, [sorted]);
+
   if (loading || !allowed) return null;
 
   return (
     <div>
       <PageHeader
         title="Auditoria de ações sensíveis"
-        description="Cancelamentos, reenvios, exports (CSV/JSON) e acessos cross-user. Filtre por integração, incidente, usuário e período."
+        description="Cancelamentos, reenvios, exports (CSV/JSON) e acessos cross-user. Filtre, ordene e exporte."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => { clearSensitiveAudit(); setEntries([]); }}
-          >
-            <Trash2 className="h-4 w-4 mr-2" /> Limpar tudo
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className={sseConnected ? "border-emerald-500/40 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground"}
+              data-testid="audit-sse-badge"
+            >
+              <Radio className={`h-3 w-3 mr-1 ${sseConnected ? "animate-pulse" : ""}`} />
+              {sseConnected ? "Tempo real (SSE)" : "Polling"}
+            </Badge>
+            <Button
+              variant="outline" size="sm"
+              onClick={handleExportCsv}
+              data-testid="audit-export-csv"
+            >
+              <FileDown className="h-4 w-4 mr-2" /> CSV
+            </Button>
+            <Button
+              variant="outline" size="sm"
+              onClick={() => { clearSensitiveAudit(); setEntries([]); }}
+            >
+              <Trash2 className="h-4 w-4 mr-2" /> Limpar tudo
+            </Button>
+          </div>
         }
       />
 
+      {!sseConnected && sseFailed && (
+        <div
+          data-testid="audit-sse-fallback-banner"
+          className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
+        >
+          <WifiOff className="h-4 w-4 text-amber-500" />
+          <div className="text-sm text-amber-600 dark:text-amber-400 flex-1 min-w-0">
+            Conexão SSE perdida. Atualizando via polling a cada 5s.
+          </div>
+          <Button
+            size="sm" variant="outline"
+            onClick={() => setSseNonce((n) => n + 1)}
+            data-testid="audit-sse-reconnect"
+          >
+            Reconectar
+          </Button>
+        </div>
+      )}
+
       <Card className="mb-4">
-        <CardContent className="grid gap-3 p-4 md:grid-cols-5">
+        <CardContent className="grid gap-3 p-4 md:grid-cols-6">
           <div>
             <Label className="text-xs">Integração / alvo</Label>
             <Input
@@ -109,7 +308,7 @@ function Page() {
             <Input
               value={incident}
               onChange={(e) => setIncident(e.target.value)}
-              placeholder="ex: início 2026-..., Stripe Webhook"
+              placeholder="Stripe Webhook, início …"
               data-testid="audit-filter-incident"
             />
           </div>
@@ -130,10 +329,22 @@ function Page() {
             <Label className="text-xs">Até</Label>
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} data-testid="audit-filter-to" />
           </div>
-          <div className="md:col-span-5 flex items-center justify-between">
+          <div>
+            <Label className="text-xs">Por página</Label>
+            <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+              <SelectTrigger data-testid="audit-page-size"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="25">25</SelectItem>
+                <SelectItem value="50">50</SelectItem>
+                <SelectItem value="100">100</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="md:col-span-6 flex items-center justify-between">
             <div className="text-xs text-muted-foreground flex items-center gap-2">
               <Search className="h-3 w-3" />
-              {filtered.length} de {entries.length} registro(s)
+              {sorted.length} de {entries.length} registro(s) · página {currentPage}/{totalPages}
             </div>
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               <X className="h-4 w-4 mr-1" /> Limpar filtros
@@ -147,19 +358,40 @@ function Page() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Quando</TableHead>
-                <TableHead>Ação</TableHead>
-                <TableHead>Executor</TableHead>
+                <TableHead>
+                  <button className="text-left" onClick={() => toggleSort("createdAt")} data-testid="audit-sort-createdAt">
+                    Quando{sortIcon("createdAt")}
+                  </button>
+                </TableHead>
+                <TableHead>
+                  <button className="text-left" onClick={() => toggleSort("action")} data-testid="audit-sort-action">
+                    Ação{sortIcon("action")}
+                  </button>
+                </TableHead>
+                <TableHead>
+                  <button className="text-left" onClick={() => toggleSort("actorEmail")} data-testid="audit-sort-actor">
+                    Executor{sortIcon("actorEmail")}
+                  </button>
+                </TableHead>
                 <TableHead>Rota</TableHead>
-                <TableHead>Integração / Alvo</TableHead>
+                <TableHead>
+                  <button className="text-left" onClick={() => toggleSort("target")} data-testid="audit-sort-target">
+                    Integração / Alvo{sortIcon("target")}
+                  </button>
+                </TableHead>
                 <TableHead>Detalhes (incidente)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.length === 0 ? (
+              {paged.length === 0 ? (
                 <TableRow><TableCell colSpan={6} className="text-center py-6 text-sm text-muted-foreground">Sem eventos registrados.</TableCell></TableRow>
-              ) : filtered.map((e) => (
-                <TableRow key={e.id} data-testid="audit-row">
+              ) : paged.map((e) => (
+                <TableRow
+                  key={e.id}
+                  data-testid="audit-row"
+                  className="cursor-pointer hover:bg-muted/40"
+                  onClick={() => setSelected(e)}
+                >
                   <TableCell className="whitespace-nowrap text-xs">{new Date(e.createdAt).toLocaleString("pt-BR")}</TableCell>
                   <TableCell><Badge variant="outline">{e.action}</Badge></TableCell>
                   <TableCell className="text-xs" data-testid="audit-actor">{e.actorEmail ?? e.actorId ?? "—"}</TableCell>
@@ -172,6 +404,107 @@ function Page() {
           </Table>
         </CardContent>
       </Card>
+
+      <div className="mt-3 flex items-center justify-end gap-2">
+        <Button
+          size="sm" variant="outline"
+          disabled={currentPage <= 1}
+          onClick={() => setPage((p) => Math.max(1, p - 1))}
+          data-testid="audit-page-prev"
+        >
+          Anterior
+        </Button>
+        <span className="text-xs text-muted-foreground" data-testid="audit-page-indicator">
+          {currentPage} / {totalPages}
+        </span>
+        <Button
+          size="sm" variant="outline"
+          disabled={currentPage >= totalPages}
+          onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          data-testid="audit-page-next"
+        >
+          Próxima
+        </Button>
+      </div>
+
+      <DetailsDialog entry={selected} onClose={() => setSelected(null)} />
     </div>
+  );
+}
+
+function probableCause(e: SensitiveAuditEntry): string {
+  const d = (e.details ?? "").toLowerCase();
+  if (d.includes("cancel")) return "Ação de cancelamento (manual pelo operador).";
+  if (d.includes("export") || e.action === "export_csv" || e.action === "export_json")
+    return "Exportação de dados sensíveis para arquivo local.";
+  if (e.action === "resend_notification") return "Reenvio manual de notificação.";
+  if (e.action === "manual_replay") return "Reexecução manual de webhook.";
+  if (e.action === "cross_user_access") return "Acesso a dados de outro usuário via query string.";
+  if (e.action === "plan_change") return "Alteração de plano de assinatura.";
+  return "Não classificada.";
+}
+
+function DetailsDialog({ entry, onClose }: { entry: SensitiveAuditEntry | null; onClose: () => void }) {
+  const open = !!entry;
+  const payload = useMemo(() => entry ? JSON.stringify(entry, null, 2) : "", [entry]);
+  const link = entry ? auditLink(entry) : "";
+
+  const copy = (text: string, label: string) => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(text).then(() => toast.success(`${label} copiado.`));
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-2xl" data-testid="audit-details-dialog">
+        <DialogHeader>
+          <DialogTitle>Registro de auditoria</DialogTitle>
+          <DialogDescription>
+            Payload completo, alvo, causa provável e ações disponíveis.
+          </DialogDescription>
+        </DialogHeader>
+        {entry && (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-2">
+              <div><span className="text-muted-foreground">Ação:</span> <Badge variant="outline">{entry.action}</Badge></div>
+              <div><span className="text-muted-foreground">Quando:</span> {new Date(entry.createdAt).toLocaleString("pt-BR")}</div>
+              <div><span className="text-muted-foreground">Executor:</span> {entry.actorEmail ?? entry.actorId ?? "—"}</div>
+              <div><span className="text-muted-foreground">Rota:</span> <code className="text-xs">{entry.route}</code></div>
+              <div data-testid="audit-details-target">
+                <span className="text-muted-foreground">Alvo:</span> {entry.target ?? "—"}
+              </div>
+              <div data-testid="audit-details-cause">
+                <span className="text-muted-foreground">Causa provável:</span> {probableCause(entry)}
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs">Payload completo</Label>
+              <pre
+                data-testid="audit-details-payload"
+                className="mt-1 max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs"
+              >{payload}</pre>
+            </div>
+            <div>
+              <Label className="text-xs">Link de auditoria</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <Input readOnly value={link} data-testid="audit-details-link" />
+                <Button size="sm" variant="outline" onClick={() => copy(link, "Link")}><Copy className="h-4 w-4" /></Button>
+              </div>
+            </div>
+          </div>
+        )}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => copy(payload, "Payload")} data-testid="audit-details-copy-payload">
+            <Copy className="h-4 w-4 mr-2" /> Copiar JSON
+          </Button>
+          {entry?.target && entry.target !== "all" && (
+            <Button asChild variant="outline" size="sm" data-testid="audit-details-open-integration">
+              <Link to="/admin/apis"><ExternalLink className="h-4 w-4 mr-2" /> Abrir integração</Link>
+            </Button>
+          )}
+          <Button size="sm" onClick={onClose}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

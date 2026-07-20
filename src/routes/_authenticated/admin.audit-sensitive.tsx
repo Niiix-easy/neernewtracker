@@ -370,8 +370,42 @@ function Page() {
                   : <WifiOff className="h-3 w-3 mr-1" />}
               {sseLabel}
             </Badge>
-            <Button
-              variant="outline" size="sm"
+            <Badge
+              variant="outline"
+              data-testid="telemetry-status-badge"
+              data-sentry={providers?.sentry ? "on" : "off"}
+              data-logtail={providers?.logtail ? "on" : "off"}
+              className={
+                providers && (providers.sentry || providers.logtail)
+                  ? "border-sky-500/40 text-sky-500"
+                  : "border-muted-foreground/40 text-muted-foreground"
+              }
+              title={
+                lastTel
+                  ? `Último evento: ${lastTel.event} @ ${new Date(lastTel.at).toLocaleTimeString("pt-BR")}`
+                  : "Nenhum evento emitido nesta sessão"
+              }
+            >
+              <Radio className="h-3 w-3 mr-1" />
+              Telemetria:{" "}
+              <span data-testid="telemetry-sentry" className="ml-1">
+                Sentry {providers?.sentry ? "on" : "off"}
+              </span>
+              <span className="mx-1 opacity-40">·</span>
+              <span data-testid="telemetry-logtail">
+                Logtail {providers?.logtail ? "on" : "off"}
+              </span>
+              {lastTel ? (
+                <span
+                  data-testid="telemetry-last-event"
+                  data-event={lastTel.event}
+                  data-at={lastTel.at}
+                  className="ml-2 opacity-80"
+                >
+                  · {lastTel.event} {new Date(lastTel.at).toLocaleTimeString("pt-BR")}
+                </span>
+              ) : null}
+            </Badge>
               onClick={handleExportCsv}
               data-testid="audit-export-csv"
             >

@@ -302,6 +302,14 @@ function AdminApisPage() {
                 <SelectItem value="300">5min polling</SelectItem>
               </SelectContent>
             </Select>
+            <Badge
+              variant="outline"
+              className={sseConnected ? "border-emerald-500/40 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground"}
+              data-testid="apis-sse-badge"
+            >
+              <Radio className={`h-3 w-3 mr-1 ${sseConnected ? "animate-pulse" : ""}`} />
+              {sseConnected ? "Tempo real (SSE)" : "Polling"}
+            </Badge>
             <Button
               size="sm" variant={polling ? "default" : "outline"}
               onClick={() => setPolling((p) => !p)}
@@ -312,6 +320,21 @@ function AdminApisPage() {
             <Button onClick={runAll} disabled={running} size="sm" data-testid="apis-refresh">
               <RefreshCw className={`h-4 w-4 mr-2 ${running ? "animate-spin" : ""}`} />
               Reexecutar
+            </Button>
+            {running && (
+              <Button onClick={cancelRun} size="sm" variant="destructive" data-testid="apis-cancel">
+                <X className="h-4 w-4 mr-2" /> Cancelar
+              </Button>
+            )}
+            <Button
+              onClick={handleExportPdf}
+              disabled={generatingPdf}
+              size="sm"
+              variant="outline"
+              data-testid="apis-export-pdf"
+            >
+              {generatingPdf ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileDown className="h-4 w-4 mr-2" />}
+              PDF
             </Button>
           </div>
         }

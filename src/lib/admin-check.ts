@@ -11,7 +11,7 @@
 export type SupabaseRoleClient = {
   rpc: (
     fn: "has_role",
-    args: { _user_id: string; _role: "admin" | "moderator" | "user" },
+    args: { _user_id: string; _role: "admin" | "user" },
   ) => Promise<{ data: boolean | null; error: { message: string } | null }>;
 };
 

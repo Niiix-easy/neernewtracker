@@ -72,6 +72,7 @@ function Page() {
   const [integration, setIntegration] = useState("");
   const [incident, setIncident] = useState("");
   const [userQ, setUserQ] = useState("");
+  const [q, setQ] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
@@ -81,8 +82,11 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
 
   // Live update state
-  const [sseConnected, setSseConnected] = useState(false);
-  const [sseFailed, setSseFailed] = useState(false);
+  type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";
+  const [sseStatus, setSseStatus] = useState<SseStatus>("connecting");
+  const [sseAttempts, setSseAttempts] = useState(0);
+  const [sseLastEventAt, setSseLastEventAt] = useState<number | null>(null);
+  const [sseLastError, setSseLastError] = useState<string | null>(null);
   const [sseNonce, setSseNonce] = useState(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 

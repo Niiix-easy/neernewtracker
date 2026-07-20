@@ -147,46 +147,119 @@ function buildMessage(rule: Rule, count: number): string {
     `Alvo: ${target}\nSeveridade: ${rule.severity.toUpperCase()}`;
 }
 
-async function sendSlack(url: string, text: string): Promise<{ ok: boolean; error?: string }> {
+async function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
+
+/**
+ * Envio Slack com retentativas exponenciais (300ms → 900ms → 2.7s).
+ * Retentativa apenas em 5xx, 429 ou erro de rede.
+ */
+async function sendSlack(url: string, text: string): Promise<{ ok: boolean; error?: string; attempts: number }> {
+  let lastError = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (res.ok) return { ok: true, attempts: attempt };
+      lastError = `slack_http_${res.status}`;
+      // Só faz sentido tentar de novo em 429/5xx
+      if (res.status !== 429 && res.status < 500) return { ok: false, error: lastError, attempts: attempt };
+    } catch (e) {
+      lastError = (e as Error).message;
+    }
+    if (attempt < 3) await sleep(300 * Math.pow(3, attempt - 1));
+  }
+  return { ok: false, error: lastError, attempts: 3 };
+}
+
+async function sendEmailOnce(to: string, subject: string, text: string, apiKey: string): Promise<{ ok: boolean; status?: number; error?: string }> {
   try {
-    const res = await fetch(url, {
+    const r = await fetch("https://email.lovable.app/api/v1/send", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        to, subject, text,
+        html: `<pre style="font-family:ui-monospace,monospace;background:#f6f8fa;padding:12px;border-radius:6px">${text.replace(/</g, "&lt;")}</pre>`,
+      }),
     });
-    if (!res.ok) return { ok: false, error: `slack_http_${res.status}` };
-    return { ok: true };
+    return { ok: r.ok, status: r.status };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
 }
 
-async function sendEmails(recipients: string[], subject: string, text: string): Promise<{ ok: boolean; error?: string }> {
+async function sendEmails(recipients: string[], subject: string, text: string): Promise<{ ok: boolean; error?: string; attempts: number }> {
   const apiKey = process.env.LOVABLE_API_KEY;
-  if (!apiKey) return { ok: false, error: "no_lovable_api_key" };
+  if (!apiKey) return { ok: false, error: "no_lovable_api_key", attempts: 0 };
+  let attempts = 0;
+  const results: Array<{ ok: boolean; error?: string }> = [];
+  for (const to of recipients) {
+    let ok = false;
+    let err = "";
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      attempts++;
+      const r = await sendEmailOnce(to, subject, text, apiKey);
+      if (r.ok) { ok = true; break; }
+      err = r.error ?? `http_${r.status}`;
+      if (r.status && r.status !== 429 && r.status < 500) break;
+      if (attempt < 3) await sleep(300 * Math.pow(3, attempt - 1));
+    }
+    results.push({ ok, error: ok ? undefined : err });
+  }
+  const failed = results.filter((r) => !r.ok);
+  if (failed.length === recipients.length) return { ok: false, error: failed[0]?.error ?? "all_recipients_failed", attempts };
+  if (failed.length > 0) return { ok: true, error: `partial_${failed.length}_of_${recipients.length}`, attempts };
+  return { ok: true, attempts };
+}
+
+/** Registra ou atualiza contagem de falhas para o painel de auditoria. */
+async function recordDeliveryFailure(input: {
+  ruleId: string | null; kind: string; provider: string | null; ip: string | null;
+  channel: Channel; error: string;
+}): Promise<void> {
   try {
-    const results = await Promise.allSettled(recipients.map((to) =>
-      fetch("https://email.lovable.app/api/v1/send", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          to, subject,
-          text,
-          html: `<pre style="font-family:ui-monospace,monospace;background:#f6f8fa;padding:12px;border-radius:6px">${text.replace(/</g, "&lt;")}</pre>`,
-        }),
-      }).then((r) => ({ ok: r.ok, status: r.status }))
-    ));
-    const failed = results.filter((r) => r.status === "rejected" || (r.status === "fulfilled" && !r.value.ok));
-    if (failed.length === recipients.length) return { ok: false, error: "all_recipients_failed" };
-    if (failed.length > 0) return { ok: true, error: `partial_${failed.length}_of_${recipients.length}` };
-    return { ok: true };
+    const db = await admin();
+    // Busca falha aberta (não-resolvida) para incrementar tentativas.
+    const openQ = db.from("webhook_notification_delivery_failures")
+      .select("id, attempts")
+      .eq("kind", input.kind).eq("channel", input.channel)
+      .is("resolved_at", null).order("last_failed_at", { ascending: false }).limit(1);
+    const openWithProv = input.provider ? openQ.eq("provider", input.provider) : openQ.is("provider", null);
+    const { data: open } = await (input.ip ? openWithProv.eq("ip", input.ip) : openWithProv.is("ip", null));
+    if (open && open[0]) {
+      await db.from("webhook_notification_delivery_failures").update({
+        attempts: (open[0].attempts as number) + 1,
+        last_error: input.error.slice(0, 500),
+        last_failed_at: new Date().toISOString(),
+      }).eq("id", open[0].id as string);
+    } else {
+      await db.from("webhook_notification_delivery_failures").insert({
+        rule_id: input.ruleId, kind: input.kind, provider: input.provider, ip: input.ip,
+        channel: input.channel, attempts: 1, last_error: input.error.slice(0, 500),
+      });
+    }
   } catch (e) {
-    return { ok: false, error: (e as Error).message };
+    console.warn("recordDeliveryFailure failed:", (e as Error).message);
   }
 }
+
+async function markDeliveryResolved(input: {
+  kind: string; provider: string | null; ip: string | null; channel: Channel;
+}): Promise<void> {
+  try {
+    const db = await admin();
+    let q = db.from("webhook_notification_delivery_failures")
+      .update({ resolved_at: new Date().toISOString() })
+      .eq("kind", input.kind).eq("channel", input.channel).is("resolved_at", null);
+    q = input.provider ? q.eq("provider", input.provider) : q.is("provider", null);
+    q = input.ip ? q.eq("ip", input.ip) : q.is("ip", null);
+    await q;
+  } catch { /* silencioso */ }
+}
+
+
 
 export type EvaluationResult = {
   triggered: number;

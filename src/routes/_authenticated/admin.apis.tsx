@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
-import { generateUptimeReport, downloadReport } from "@/lib/apis-report";
+import { generateUptimeReport, generateUptimeCsv, downloadReport } from "@/lib/apis-report";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -123,6 +123,7 @@ function AdminApisPage() {
   const [sseFailed, setSseFailed] = useState(false);
   const [sseReconnectNonce, setSseReconnectNonce] = useState(0);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [generatingCsv, setGeneratingCsv] = useState(false);
   const [pdfProvider, setPdfProvider] = useState<string>("all");
   const [pdfEvent, setPdfEvent] = useState<EventKind | "all">("all");
   const prevStatus = useRef<Record<string, SampleStatus>>({});
@@ -263,20 +264,24 @@ function AdminApisPage() {
     [checks, category],
   );
 
+  const buildReportInput = useCallback(() => {
+    const providerFilter = pdfProvider === "all" ? undefined : [pdfProvider];
+    const eventTypeFilter = pdfEvent === "all" ? undefined : [pdfEvent];
+    return {
+      integrations: initial
+        .filter((it) => category === "all" || it.category === category)
+        .map(({ key, name, category }) => ({ key, name, category })),
+      periodMs: PERIODS[period],
+      periodLabel: period,
+      providerFilter,
+      eventTypeFilter,
+    };
+  }, [period, category, pdfProvider, pdfEvent]);
+
   const handleExportPdf = useCallback(async () => {
     setGeneratingPdf(true);
     try {
-      const providerFilter = pdfProvider === "all" ? undefined : [pdfProvider];
-      const eventTypeFilter = pdfEvent === "all" ? undefined : [pdfEvent];
-      const blob = generateUptimeReport({
-        integrations: initial
-          .filter((it) => category === "all" || it.category === category)
-          .map(({ key, name, category }) => ({ key, name, category })),
-        periodMs: PERIODS[period],
-        periodLabel: period,
-        providerFilter,
-        eventTypeFilter,
-      });
+      const blob = generateUptimeReport(buildReportInput());
       downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.pdf`);
       toast.success("Relatório PDF gerado.");
     } catch (e) {
@@ -284,7 +289,20 @@ function AdminApisPage() {
     } finally {
       setGeneratingPdf(false);
     }
-  }, [period, category, pdfProvider, pdfEvent]);
+  }, [buildReportInput, period]);
+
+  const handleExportCsv = useCallback(async () => {
+    setGeneratingCsv(true);
+    try {
+      const blob = generateUptimeCsv(buildReportInput());
+      downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.csv`);
+      toast.success("Relatório CSV gerado.");
+    } catch (e) {
+      toast.error(`Falha ao gerar CSV: ${String(e)}`);
+    } finally {
+      setGeneratingCsv(false);
+    }
+  }, [buildReportInput, period]);
 
   // Dados para gráfico
   const chartData = useMemo(() => {
@@ -374,6 +392,16 @@ function AdminApisPage() {
             >
               {generatingPdf ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileDown className="h-4 w-4 mr-2" />}
               PDF
+            </Button>
+            <Button
+              onClick={handleExportCsv}
+              disabled={generatingCsv}
+              size="sm"
+              variant="outline"
+              data-testid="apis-export-csv"
+            >
+              {generatingCsv ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileDown className="h-4 w-4 mr-2" />}
+              CSV
             </Button>
           </div>
         }

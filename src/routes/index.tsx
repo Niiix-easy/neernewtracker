@@ -150,17 +150,10 @@ function Hero() {
         <div className="mt-16 rounded-2xl border border-border/60 bg-card/40 p-2 shadow-2xl backdrop-blur">
           <div className="rounded-xl bg-background/60 p-6">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              {[
-                { label: "Receita hoje", value: "R$ 41.230" },
-                { label: "Gasto hoje", value: "R$ 8.570" },
-                { label: "ROAS", value: "4,8x" },
-                { label: "Conversões", value: "312" },
-              ].map((s) => (
-                <div key={s.label} className="rounded-lg border border-border/60 bg-card p-4">
-                  <div className="text-xs text-muted-foreground">{s.label}</div>
-                  <div className="mt-1 text-2xl font-semibold">{s.value}</div>
-                </div>
-              ))}
+              <LiveStat label="Receita hoje" value={41230} prefix="R$ " />
+              <LiveStat label="Gasto hoje" value={8570} prefix="R$ " />
+              <LiveStat label="Conversões" value={312} />
+              <LiveStat label="ROAS" value={48} suffix="/10x" />
             </div>
           </div>
         </div>

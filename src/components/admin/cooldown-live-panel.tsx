@@ -1,6 +1,8 @@
 /**
- * Painel de cooldowns ativos com polling leve (refetch a cada 30s)
- * e tick local a cada 1s para atualizar o "tempo restante" sem recarregar.
+ * Painel de cooldowns ativos com atualização em tempo real via
+ * Supabase Realtime (`webhook_notifications_sent` INSERT) e polling
+ * leve como fallback (60s). Tick local a cada 1s atualiza o contador
+ * de "tempo restante" sem re-consulta.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -9,8 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { RefreshCw, Timer } from "lucide-react";
+import { RefreshCw, Radio, Timer } from "lucide-react";
 import { getActiveCooldownsFn } from "@/lib/webhook-alerts.functions";
+import { supabase } from "@/integrations/supabase/client";
 
 type Cooldown = Awaited<ReturnType<typeof getActiveCooldownsFn>>[number];
 

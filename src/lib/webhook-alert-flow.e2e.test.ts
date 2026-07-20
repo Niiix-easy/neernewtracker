@@ -123,7 +123,7 @@ describe("E2E fluxo completo: mudança → audit → falha entrega → export", 
 
     // 2) Provoca falha de Slack (fetch retorna 500) → deve gravar delivery_failures
     tables.webhook_settings = [{
-      id: "cfg-1", notifications_enabled: true,
+      id: "00000000-0000-0000-0000-000000000001", notifications_enabled: true,
       slack_webhook_url: "https://hooks.slack.com/services/T/B/X",
       email_recipients: [],
       min_severity: "warning",

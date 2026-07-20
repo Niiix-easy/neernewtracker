@@ -162,6 +162,20 @@ function Page() {
     } finally { setTesting(false); }
   };
 
+  const runSlackUrlTest = async () => {
+    const url = (config.slack_webhook_url || "").trim();
+    if (!url) { toast.error("Informe a URL do Slack primeiro"); return; }
+    setValidatingSlack(true);
+    try {
+      const r = await sendSlackUrlTest({ data: { url } });
+      if (r.ok) toast.success("Slack OK", { description: "Payload de amostra enviado com sucesso." });
+      else toast.error("Slack falhou", { description: r.error ?? "erro desconhecido" });
+    } catch (e) {
+      toast.error("Falha ao testar URL", { description: (e as Error).message });
+    } finally { setValidatingSlack(false); }
+  };
+
+
   return (
     <div className="space-y-6">
       <PageHeader

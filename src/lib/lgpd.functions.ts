@@ -79,6 +79,7 @@ export const requestLgpdDelete = createServerFn({ method: "POST" })
       .select()
       .single();
 
+    if (reqErr || !req) throw new Error(reqErr?.message ?? "Falha ao registrar solicitação");
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       // Anonymise instead of hard-delete where audit is required

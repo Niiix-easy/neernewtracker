@@ -609,6 +609,8 @@ function Page() {
         </Button>
       </div>
 
+      <BackfillHistorySection />
+
       <DetailsDialog entry={selected} onClose={() => setSelected(null)} />
     </div>
   );

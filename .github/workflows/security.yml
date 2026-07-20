@@ -43,3 +43,26 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Run RLS snapshot tests
         run: bunx vitest run src/lib/rls-policies.test.ts
+
+  security-findings-regression:
+    name: Regressão de findings de segurança (falha se um finding corrigido reaparecer)
+    runs-on: ubuntu-latest
+    if: ${{ secrets.SUPABASE_DB_HOST != '' }}
+    env:
+      PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+      PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+      PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+      PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+      PGSSLMODE: require
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Run security-findings regression
+        run: bunx vitest run src/lib/security-regression.test.ts
+

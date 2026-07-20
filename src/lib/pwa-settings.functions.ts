@@ -1,14 +1,12 @@
 /**
  * Server functions para configurações do PWA (nome, ícone, cores).
- * Leitura pública (usada pelo botão de instalar e pelo manifesto dinâmico).
- * Escrita apenas para admins.
+ * Leitura via service_role no servidor (nunca expõe SELECT público no banco);
+ * o cliente só recebe o resultado da server function. Escrita apenas admins.
  */
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin } from "@/lib/admin-check";
-import type { Database } from "@/integrations/supabase/types";
 
 export type PwaSettings = {
   name: string;
@@ -31,27 +29,11 @@ const DEFAULTS: PwaSettings = {
   updated_at: new Date(0).toISOString(),
 };
 
-function publicClient() {
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
-  return createClient<Database>(process.env.SUPABASE_URL!, key, {
-    auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) {
-          h.delete("Authorization");
-        }
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-}
-
 export const getPwaSettings = createServerFn({ method: "GET" }).handler(
   async (): Promise<PwaSettings> => {
     try {
-      const supa = publicClient() as unknown as {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const admin = supabaseAdmin as unknown as {
         from: (t: string) => {
           select: (c: string) => {
             eq: (col: string, val: unknown) => {
@@ -60,7 +42,7 @@ export const getPwaSettings = createServerFn({ method: "GET" }).handler(
           };
         };
       };
-      const { data } = await supa
+      const { data } = await admin
         .from("pwa_settings")
         .select("*")
         .eq("id", true)

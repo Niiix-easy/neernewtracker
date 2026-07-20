@@ -121,6 +121,7 @@ jobs:
     # roda direto após o preflight (que já validou os secrets).
     needs: [preflight, manual-approval]
     if: ${{ always() && secrets.SUPABASE_DB_HOST != '' && (needs.manual-approval.result == 'success' || needs.manual-approval.result == 'skipped') }}
+    runs-on: ubuntu-latest
     env:
       PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
       PGPORT: ${{ secrets.SUPABASE_DB_PORT }}

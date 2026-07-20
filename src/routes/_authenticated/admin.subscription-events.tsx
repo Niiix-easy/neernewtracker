@@ -174,7 +174,7 @@ function SubscriptionEventsAdminPage() {
                     {new Date(r.created_at).toLocaleString("pt-BR")}
                   </TableCell>
                   <TableCell className="text-xs">
-                    <div className="font-mono">{users[r.user_id]?.email ?? r.user_id.slice(0, 8)}</div>
+                    <div className="font-mono">{(r.user_id && users[r.user_id]?.email) ?? (r.user_id ?? "").slice(0, 8)}</div>
                   </TableCell>
                   <TableCell><Badge variant="outline">{r.event_type}</Badge></TableCell>
                   <TableCell className="text-xs">{r.status ?? "—"}</TableCell>

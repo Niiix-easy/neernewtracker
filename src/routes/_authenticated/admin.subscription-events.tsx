@@ -4,7 +4,7 @@
  * "Ver na assinatura do usuário" abre link direto para timeline (a página
  * /assinatura mostra o histórico do próprio usuário; aqui é filtrado pelo admin).
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -158,12 +158,13 @@ function SubscriptionEventsAdminPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Plano</TableHead>
                 <TableHead>Motivo</TableHead>
+                <TableHead className="w-[110px]">Timeline</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
                     {loading ? "Carregando..." : "Nenhum evento encontrado com os filtros atuais."}
                   </TableCell>
                 </TableRow>
@@ -181,6 +182,19 @@ function SubscriptionEventsAdminPage() {
                   <TableCell className="text-xs">{r.plan_slug ?? "—"}</TableCell>
                   <TableCell className="max-w-[420px] truncate text-xs" title={r.reason ?? ""}>
                     {r.reason ?? "—"}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {r.user_id ? (
+                      <Link
+                        to="/assinatura/timeline"
+                        search={{ userId: r.user_id }}
+                        className="text-primary underline-offset-2 hover:underline"
+                      >
+                        Ver timeline
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

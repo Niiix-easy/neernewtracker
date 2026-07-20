@@ -347,10 +347,24 @@ function AdminApisPage() {
               Reexecutar
             </Button>
             {running && (
-              <Button onClick={cancelRun} size="sm" variant="destructive" data-testid="apis-cancel">
+              <Button onClick={() => cancelRun("global")} size="sm" variant="destructive" data-testid="apis-cancel">
                 <X className="h-4 w-4 mr-2" /> Cancelar
               </Button>
             )}
+            <Select value={pdfProvider} onValueChange={setPdfProvider}>
+              <SelectTrigger className="w-[170px] h-9" data-testid="apis-pdf-provider"><SelectValue placeholder="Provedor PDF" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">PDF · todos provedores</SelectItem>
+                {initial.map((c) => <SelectItem key={c.key} value={c.key}>PDF · {c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={pdfEvent} onValueChange={(v) => setPdfEvent(v as EventKind | "all")}>
+              <SelectTrigger className="w-[150px] h-9" data-testid="apis-pdf-event"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">PDF · todos eventos</SelectItem>
+                {EVENT_KINDS.map((e) => <SelectItem key={e} value={e}>PDF · {e}</SelectItem>)}
+              </SelectContent>
+            </Select>
             <Button
               onClick={handleExportPdf}
               disabled={generatingPdf}
@@ -364,6 +378,26 @@ function AdminApisPage() {
           </div>
         }
       />
+
+      {polling && !sseConnected && sseFailed && (
+        <div
+          data-testid="apis-sse-fallback-banner"
+          className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
+        >
+          <WifiOff className="h-4 w-4 text-amber-500" />
+          <div className="text-sm text-amber-600 dark:text-amber-400 flex-1 min-w-0">
+            Conexão SSE perdida. Usando fallback de polling a cada {intervalSec}s.
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="apis-sse-reconnect"
+            onClick={() => { setSseFailed(false); setSseReconnectNonce((n) => n + 1); toast.info("Tentando reconectar SSE…"); }}
+          >
+            <RefreshCw className="h-4 w-4 mr-2" /> Reconectar
+          </Button>
+        </div>
+      )}
 
       <div className="mb-6 grid grid-cols-1 sm:grid-cols-4 gap-3">
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Operacionais</CardTitle></CardHeader>

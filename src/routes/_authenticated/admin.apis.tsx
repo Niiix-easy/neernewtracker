@@ -116,7 +116,10 @@ function AdminApisPage() {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [historyKey, setHistoryKey] = useState<string>("stripe_webhook");
   const [tick, setTick] = useState(0); // força re-render p/ ler histórico
+  const [sseConnected, setSseConnected] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const prevStatus = useRef<Record<string, SampleStatus>>({});
+  const abortRef = useRef<AbortController | null>(null);
 
   const runAll = useCallback(async () => {
     setRunning(true);

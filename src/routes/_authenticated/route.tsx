@@ -4,6 +4,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { useAuth } from "@/lib/mock-auth";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({

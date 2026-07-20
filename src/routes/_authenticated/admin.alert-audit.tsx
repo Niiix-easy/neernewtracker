@@ -211,11 +211,12 @@ function Page() {
                 <TableHead>Sev.</TableHead>
                 <TableHead>Ator</TableHead>
                 <TableHead>IP</TableHead>
+                <TableHead className="text-right">Diff</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
               ) : items.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="text-xs">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
@@ -229,6 +230,9 @@ function Page() {
                   <TableCell className="text-xs">{r.severity ?? "—"}</TableCell>
                   <TableCell className="text-xs">{r.actor_email ?? r.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
                   <TableCell className="font-mono text-xs">{r.actor_ip ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setDiffRow(r)}>Ver diff</Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

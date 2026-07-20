@@ -13,7 +13,7 @@
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, Radio, WifiOff, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";

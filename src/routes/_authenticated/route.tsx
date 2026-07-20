@@ -11,6 +11,12 @@ export const Route = createFileRoute("/_authenticated")({
   // ssr:false porque a sessão mock vive em localStorage (não existe no server).
   // Quando o Cloud for ativado, essa flag continua correta pra Supabase Auth.
   ssr: false,
+  head: () => ({
+    meta: [
+      // Nenhuma rota autenticada deve ser indexada por buscadores.
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: AuthenticatedLayout,
 });
 

@@ -49,8 +49,9 @@ jobs:
             exit 0
           fi
           bash scripts/security-preflight.sh regression
-      - name: Relatório de prontidão para teste público
+      - name: Relatório de prontidão para teste público (step summary)
         if: always()
+        id: readiness_md
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -62,6 +63,59 @@ jobs:
           SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: bash scripts/public-readiness-report.sh "$GITHUB_STEP_SUMMARY"
+
+      - name: Relatório de prontidão (HTML artifact)
+        if: always()
+        id: readiness_html
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          STRIPE_LIVE_API_KEY: ${{ secrets.STRIPE_LIVE_API_KEY }}
+          PAYMENTS_LIVE_WEBHOOK_SECRET: ${{ secrets.PAYMENTS_LIVE_WEBHOOK_SECRET }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          LOGTAIL_SOURCE_TOKEN: ${{ secrets.LOGTAIL_SOURCE_TOKEN }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: bash scripts/public-readiness-html.sh artifacts/public-readiness.html
+
+      - name: Upload readiness artifact
+        if: always()
+        id: readiness_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-readiness-${{ github.run_id }}
+          path: artifacts/public-readiness.html
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Notifica Slack com readiness report
+        if: always() && env.SLACK_URL != ''
+        env:
+          SLACK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          READINESS_PCT: ${{ steps.readiness_html.outputs.readiness_pct }}
+          READINESS_SCORE: ${{ steps.readiness_html.outputs.readiness_score }}
+          READINESS_TOTAL: ${{ steps.readiness_html.outputs.readiness_total }}
+          ARTIFACT_URL: ${{ steps.readiness_upload.outputs.artifact-url }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          SUMMARY_URL="${RUN_URL}#step-summary"
+          PCT="${READINESS_PCT:-0}"
+          EMOJI="🟡"; [ "$PCT" -ge 90 ] && EMOJI="🟢"; [ "$PCT" -lt 60 ] && EMOJI="🔴"
+          payload=$(cat <<JSON
+          {"text":"${EMOJI} Readiness NerTracker: ${PCT}% (${READINESS_SCORE:-?}/${READINESS_TOTAL:-?})",
+           "blocks":[
+            {"type":"header","text":{"type":"plain_text","text":"${EMOJI} Readiness NerTracker — ${PCT}%"}},
+            {"type":"section","text":{"type":"mrkdwn","text":"*Score:* ${READINESS_SCORE:-?}/${READINESS_TOTAL:-?}\n*Run:* ${GITHUB_RUN_ID}\n*Evento:* ${GITHUB_EVENT_NAME}"}},
+            {"type":"actions","elements":[
+              {"type":"button","text":{"type":"plain_text","text":"Step summary"},"url":"${SUMMARY_URL}"},
+              {"type":"button","text":{"type":"plain_text","text":"HTML artifact"},"url":"${ARTIFACT_URL:-${RUN_URL}}"}
+            ]}
+           ]}
+          JSON
+          )
+          curl -sS -X POST -H 'content-type: application/json' --data "$payload" "$SLACK_URL" || true
+
 
   manual-approval:
     name: Gate manual — exige aprovação para rodar em staging/production com credenciais

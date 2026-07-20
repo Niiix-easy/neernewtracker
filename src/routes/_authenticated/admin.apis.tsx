@@ -31,6 +31,7 @@ import { fetchWebhookStorageSnapshot } from "@/lib/webhook-storage.functions";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
 import {
   pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
+  loadApiHistory, backfillApiHistoryFromLocal,
   type SampleStatus, type EventKind,
 } from "@/lib/api-status-history";
 import { groupIncidents, probableCause, type Incident } from "@/lib/incident-grouping";
@@ -222,6 +223,14 @@ function AdminApisPage() {
   }, [running, user]);
 
   useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
+
+  // Backfill único + carga inicial do histórico do Cloud (RLS admin-only).
+  useEffect(() => {
+    if (!allowed) return;
+    void backfillApiHistoryFromLocal().then(() =>
+      loadApiHistory(7 * 24 * 60 * 60 * 1000).then(() => setTick((n) => n + 1)),
+    );
+  }, [allowed]);
 
   // SSE em tempo real com fallback para polling.
   useEffect(() => {

@@ -28,7 +28,8 @@ import {
 } from "@/components/ui/dialog";
 import { useRequireRole } from "@/lib/require-role";
 import {
-  listSensitiveAudit, clearSensitiveAudit, type SensitiveAuditEntry,
+  loadSensitiveAudit, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
+  type SensitiveAuditEntry,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
 
@@ -90,21 +91,24 @@ function Page() {
   const [sseNonce, setSseNonce] = useState(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const reload = useCallback(() => {
-    setEntries((prev) => {
-      const next = listSensitiveAudit();
-      if (next.length !== prev.length) {
+  const reload = useCallback(async () => {
+    try {
+      const next = await loadSensitiveAudit(1000);
+      setEntries((prev) => {
         if (prev.length > 0 && next.length > prev.length) {
           toast.info(`Novo registro de auditoria (${next.length - prev.length}).`);
         }
         return next;
-      }
-      return next;
-    });
+      });
+    } catch {
+      /* silencioso: RLS ou offline */
+    }
   }, []);
 
   useEffect(() => {
-    if (allowed) reload();
+    if (!allowed) return;
+    // Backfill único do cache local -> Cloud, depois carrega do Cloud.
+    void backfillSensitiveAuditFromLocal().then(() => reload());
   }, [allowed, reload]);
 
   // Sincroniza entre abas via storage event.
@@ -324,7 +328,11 @@ function Page() {
             </Button>
             <Button
               variant="outline" size="sm"
-              onClick={() => { clearSensitiveAudit(); setEntries([]); }}
+              onClick={async () => {
+                await clearSensitiveAudit();
+                setEntries([]);
+                toast.success("Auditoria sensível limpa.");
+              }}
             >
               <Trash2 className="h-4 w-4 mr-2" /> Limpar tudo
             </Button>

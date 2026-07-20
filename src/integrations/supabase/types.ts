@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_sensitive_audit: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          created_at: string
+          details: string | null
+          id: string
+          payload: Json | null
+          route: string
+          target: string | null
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          payload?: Json | null
+          route?: string
+          target?: string | null
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          payload?: Json | null
+          route?: string
+          target?: string | null
+        }
+        Relationships: []
+      }
       alert_destinations: {
         Row: {
           cooldown_minutes: number
@@ -47,6 +83,33 @@ export type Database = {
           slack_webhook_url?: string | null
           updated_at?: string
           updated_by?: string | null
+        }
+        Relationships: []
+      }
+      api_status_history: {
+        Row: {
+          detail: string | null
+          id: number
+          integration_key: string
+          latency_ms: number | null
+          status: string
+          ts: string
+        }
+        Insert: {
+          detail?: string | null
+          id?: number
+          integration_key: string
+          latency_ms?: number | null
+          status: string
+          ts?: string
+        }
+        Update: {
+          detail?: string | null
+          id?: number
+          integration_key?: string
+          latency_ms?: number | null
+          status?: string
+          ts?: string
         }
         Relationships: []
       }

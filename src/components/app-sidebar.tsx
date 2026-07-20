@@ -61,6 +61,7 @@ const configItems = [
   { title: "Webhooks", url: "/webhooks", icon: Webhook },
   { title: "Assistente IA", url: "/assistente", icon: Bot },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
+  { title: "Privacidade & LGPD", url: "/privacidade", icon: Settings },
 ];
 
 export function AppSidebar() {

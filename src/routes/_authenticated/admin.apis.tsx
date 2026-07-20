@@ -538,7 +538,7 @@ function IncidentsPanel({
                       <Button
                         data-testid="incident-rerun-confirm"
                         onClick={doRerun}
-                        disabled={running || rerunStatus === "running"}
+                        disabled={running}
                       >
                         <RefreshCw className="h-4 w-4 mr-2" />
                         Confirmar

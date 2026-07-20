@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /_authenticated
+Disallow: /api/
+Disallow: /assinatura
+Disallow: /auth
+
+Sitemap: https://nertracker.lovable.app/sitemap.xml

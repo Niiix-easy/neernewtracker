@@ -24,6 +24,7 @@ import {
   History,
   Send,
   Receipt,
+  Cable,
 } from "lucide-react";
 import {
   Sidebar,
@@ -212,6 +213,14 @@ export function AppSidebar() {
                     <Link to="/admin/subscription-events" className="flex items-center gap-2">
                       <Receipt className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Eventos de assinatura</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/apis")}>
+                    <Link to="/admin/apis" className="flex items-center gap-2">
+                      <Cable className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>APIs & Integrações</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

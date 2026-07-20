@@ -17,6 +17,22 @@ export function RecurringFailuresBanner({ onOpenTimeline }: {
   onOpenTimeline: (failureId: string) => void;
 }) {
   const [data, setData] = useState<Data | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
+
+  const resend = useCallback(async (failureId: string) => {
+    setResending(failureId);
+    try {
+      const r = await resendRecurringFailureFn({ data: { failureId } });
+      if (r.ok) toast.success("Notificação reenviada", { description: `Falha ${failureId.slice(0, 8)} · registrada em subscription_events` });
+      else toast.error("Falha ao reenviar", { description: r.slack?.error ?? r.email?.error ?? "erro desconhecido" });
+      await load();
+    } catch (e) {
+      toast.error("Erro no reenvio", { description: (e as Error).message });
+    } finally {
+      setResending(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = useCallback(async () => {
     try {

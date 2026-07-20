@@ -174,21 +174,32 @@ export const updateNotificationConfig = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     await ensureAdmin(context as unknown as Ctx);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: before } = await supabaseAdmin
+      .from("webhook_settings")
+      .select("notifications_enabled, slack_webhook_url, email_recipients, min_severity, notification_cooldown_min")
+      .eq("id", "00000000-0000-0000-0000-000000000001").maybeSingle();
+    const after = {
+      notifications_enabled: data.notifications_enabled,
+      slack_webhook_url: data.slack_webhook_url,
+      email_recipients: data.email_recipients,
+      min_severity: data.min_severity,
+      notification_cooldown_min: data.notification_cooldown_min,
+    };
     const { error } = await supabaseAdmin
       .from("webhook_settings")
-      .update({
-        notifications_enabled: data.notifications_enabled,
-        slack_webhook_url: data.slack_webhook_url,
-        email_recipients: data.email_recipients,
-        min_severity: data.min_severity,
-        notification_cooldown_min: data.notification_cooldown_min,
-        updated_by: context.userId,
-        updated_at: new Date().toISOString(),
-      })
+      .update({ ...after, updated_by: context.userId, updated_at: new Date().toISOString() })
       .eq("id", "00000000-0000-0000-0000-000000000001");
     if (error) throw new Error(error.message);
     const { invalidateSettingsCache } = await import("@/lib/webhook-persistence.server");
     invalidateSettingsCache();
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+    await recordAlertConfigAudit({
+      action: "update", entity: "notification_config",
+      actorUserId: context.userId, actorEmail,
+      severity: data.min_severity,
+      before, after,
+    });
     return { ok: true };
   });
 

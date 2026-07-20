@@ -590,7 +590,7 @@ function IncidentsPanel({
                       <Button
                         variant="destructive"
                         data-testid="incident-rerun-cancel"
-                        onClick={() => { onCancel(); setRerunStatus("canceled"); toast.info("Reexecução cancelada."); }}
+                        onClick={() => { onCancel("incident", activeIncidentRef.current ? { key: activeIncidentRef.current.key, name: activeIncidentRef.current.name, startTs: activeIncidentRef.current.startTs } : undefined); setRerunStatus("canceled"); }}
                       >
                         <X className="h-4 w-4 mr-2" /> Cancelar
                       </Button>

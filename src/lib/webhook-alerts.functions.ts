@@ -85,6 +85,7 @@ export const upsertAlertRule = createServerFn({ method: "POST" })
     };
     const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
     const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+    const operationId = crypto.randomUUID();
 
     if (data.id) {
       const { data: before } = await context.supabase.from("webhook_alert_rules")
@@ -95,7 +96,7 @@ export const upsertAlertRule = createServerFn({ method: "POST" })
         action: "update", entity: "alert_rule", entityId: data.id,
         actorUserId: context.userId, actorEmail,
         kind: data.kind, provider, targetIp: ip, severity: data.severity,
-        before, after: payload,
+        before, after: payload, operationId,
       });
       return { ok: true, id: data.id };
     }
@@ -105,7 +106,7 @@ export const upsertAlertRule = createServerFn({ method: "POST" })
       action: "create", entity: "alert_rule", entityId: row.id,
       actorUserId: context.userId, actorEmail,
       kind: data.kind, provider, targetIp: ip, severity: data.severity,
-      before: null, after: payload,
+      before: null, after: payload, operationId,
     });
     return { ok: true, id: row.id };
   });

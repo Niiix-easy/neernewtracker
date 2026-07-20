@@ -305,6 +305,15 @@ export const listDeliveryFailuresFn = createServerFn({ method: "POST" })
     return listDeliveryFailures(data);
   });
 
+export const getDeliveryTimelineFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({ failureId: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { getDeliveryTimeline } = await import("@/lib/webhook-notifications.server");
+    return getDeliveryTimeline(data.failureId);
+  });
+
 const ConfigAuditQuerySchema = z.object({
   entity: z.enum(["alert_rule", "notification_config"]).optional(),
   action: z.enum(["create", "update", "delete"]).optional(),

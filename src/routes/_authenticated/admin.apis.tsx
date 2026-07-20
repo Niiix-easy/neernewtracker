@@ -31,6 +31,10 @@ import {
   pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
   type SampleStatus,
 } from "@/lib/api-status-history";
+import { groupIncidents, probableCause } from "@/lib/incident-grouping";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/admin/apis")({
   ssr: false,

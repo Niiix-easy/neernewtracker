@@ -331,7 +331,9 @@ export const fetchAllConfigAuditFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context as unknown as Ctx);
     const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
-    const all: unknown[] = [];
+    const { ConfigAuditRow: _T } = {} as { ConfigAuditRow: unknown };
+    void _T;
+    const all: Awaited<ReturnType<typeof queryConfigAudit>>["items"] = [];
     for (let p = 1; p < 100; p++) {
       const r = await queryConfigAudit({ ...data, page: p, pageSize: 200 });
       all.push(...r.items);

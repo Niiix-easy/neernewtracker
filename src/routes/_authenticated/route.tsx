@@ -4,6 +4,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { useAuth } from "@/lib/mock-auth";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -38,6 +39,7 @@ function AuthenticatedLayout() {
             <SidebarTrigger />
             <div className="flex-1" />
             <div className="flex items-center gap-3 text-sm">
+              <PwaInstallButton />
               <NotificationsBell />
               <div className="text-right leading-tight">
                 <div className="font-medium">{user.name}</div>

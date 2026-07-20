@@ -4,11 +4,12 @@
  * Cada item leva ao timeline dessa falha (usa DeliveryTimelineDialog).
  */
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2, Send } from "lucide-react";
+import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { listRecurringFailuresFn } from "@/lib/webhook-alerts.functions";
+import { listRecurringFailuresFn, resendRecurringFailureFn } from "@/lib/webhook-alerts.functions";
 
 type Data = Awaited<ReturnType<typeof listRecurringFailuresFn>>;
 
@@ -16,6 +17,22 @@ export function RecurringFailuresBanner({ onOpenTimeline }: {
   onOpenTimeline: (failureId: string) => void;
 }) {
   const [data, setData] = useState<Data | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
+
+  const resend = useCallback(async (failureId: string) => {
+    setResending(failureId);
+    try {
+      const r = await resendRecurringFailureFn({ data: { failureId } });
+      if (r.ok) toast.success("Notificação reenviada", { description: `Falha ${failureId.slice(0, 8)} · registrada em subscription_events` });
+      else toast.error("Falha ao reenviar", { description: r.slack?.error ?? r.email?.error ?? "erro desconhecido" });
+      await load();
+    } catch (e) {
+      toast.error("Erro no reenvio", { description: (e as Error).message });
+    } finally {
+      setResending(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -54,9 +71,20 @@ export function RecurringFailuresBanner({ onOpenTimeline }: {
                 {" "}· <strong>{f.attempts}</strong> tentativas
                 {f.last_error && <> · <span className="opacity-80">{f.last_error.slice(0, 80)}</span></>}
               </span>
-              <Button size="sm" variant="outline" onClick={() => onOpenTimeline(f.id)}>
-                Ver timeline
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={resending === f.id}
+                  onClick={() => void resend(f.id)}
+                >
+                  {resending === f.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Send className="mr-1 h-3 w-3" />}
+                  Reenviar
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => onOpenTimeline(f.id)}>
+                  Ver timeline
+                </Button>
+              </div>
             </li>
           ))}
           {data.items.length > 6 && (

@@ -23,6 +23,7 @@ import {
   BellRing,
   History,
   Send,
+  Receipt,
 } from "lucide-react";
 import {
   Sidebar,
@@ -203,6 +204,14 @@ export function AppSidebar() {
                     <Link to="/admin/webhook-settings" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />
                       {!collapsed && <span>Webhook Settings</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/subscription-events")}>
+                    <Link to="/admin/subscription-events" className="flex items-center gap-2">
+                      <Receipt className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Eventos de assinatura</span>}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

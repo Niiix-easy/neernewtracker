@@ -541,3 +541,72 @@ export async function getDeliveryTimeline(failureId: string): Promise<{
   });
   return { failure, entries };
 }
+
+/**
+ * Reenviar notificação para uma falha recorrente (por failureId).
+ * Ignora cooldown (é ação manual do admin) e usa a config atual
+ * (slack_url / email_recipients). Registra `webhook_notifications_sent`
+ * e resolve/atualiza a falha conforme o resultado.
+ */
+export async function resendRecurringFailure(failureId: string): Promise<{
+  ok: boolean;
+  slack: { ok: boolean; error?: string; attempts?: number } | null;
+  email: { ok: boolean; error?: string; attempts?: number } | null;
+  failure: DeliveryFailureRow | null;
+}> {
+  const db = await admin();
+  const { data: f } = await db
+    .from("webhook_notification_delivery_failures")
+    .select("id, rule_id, kind, provider, ip, channel, attempts, last_error, first_failed_at, last_failed_at, resolved_at")
+    .eq("id", failureId)
+    .maybeSingle();
+  if (!f) return { ok: false, slack: null, email: null, failure: null };
+  const failure = f as DeliveryFailureRow;
+  const cfg = await loadConfig();
+  const severity: Severity = "warning";
+  const text =
+    `${severityEmoji(severity)} NerTracker · Reenvio manual · ${failure.kind.toUpperCase()}\n` +
+    `Falha #${failure.id.slice(0, 8)} · ${failure.attempts} tentativas anteriores\n` +
+    `Alvo: ${[failure.provider ? `provider=${failure.provider}` : "todos providers", failure.ip ? `ip=${failure.ip}` : null].filter(Boolean).join(" · ")}\n` +
+    `Último erro: ${failure.last_error ?? "—"}`;
+  const subject = `[NerTracker] REENVIO · Webhook ${failure.kind}`;
+
+  const base = {
+    ruleId: failure.rule_id, kind: failure.kind, provider: failure.provider, ip: failure.ip,
+    severity, countInWindow: failure.attempts,
+  };
+
+  let slack: { ok: boolean; error?: string; attempts?: number } | null = null;
+  let email: { ok: boolean; error?: string; attempts?: number } | null = null;
+
+  if (failure.channel === "slack") {
+    if (!cfg.slackUrl) {
+      slack = { ok: false, error: "no_slack_url" };
+      await recordSent({ ...base, channel: "slack", status: "skipped_disabled", message: text });
+    } else {
+      const r = await sendSlack(cfg.slackUrl, text);
+      slack = r;
+      const msg = r.ok ? `${text}\nattempts=${r.attempts} (manual_resend)` : `${text}\nerror=${r.error}\nattempts=${r.attempts} (manual_resend)`;
+      await recordSent({ ...base, channel: "slack", status: r.ok ? "sent" : "failed", message: msg });
+      if (r.ok) await markDeliveryResolved({ kind: failure.kind, provider: failure.provider, ip: failure.ip, channel: "slack" });
+      else await recordDeliveryFailure({ ruleId: failure.rule_id, kind: failure.kind, provider: failure.provider, ip: failure.ip, channel: "slack", error: r.error ?? "unknown" });
+    }
+  }
+
+  if (failure.channel === "email") {
+    if (cfg.emailRecipients.length === 0) {
+      email = { ok: false, error: "no_email_recipients" };
+      await recordSent({ ...base, channel: "email", status: "skipped_disabled", message: text });
+    } else {
+      const r = await sendEmails(cfg.emailRecipients, subject, text);
+      email = r;
+      const msg = r.ok ? `${text}\nattempts=${r.attempts} (manual_resend)` : `${text}\nerror=${r.error}\nattempts=${r.attempts} (manual_resend)`;
+      await recordSent({ ...base, channel: "email", status: r.ok ? "sent" : "failed", message: msg });
+      if (r.ok) await markDeliveryResolved({ kind: failure.kind, provider: failure.provider, ip: failure.ip, channel: "email" });
+      else await recordDeliveryFailure({ ruleId: failure.rule_id, kind: failure.kind, provider: failure.provider, ip: failure.ip, channel: "email", error: r.error ?? "unknown" });
+    }
+  }
+
+  const ok = !!(slack?.ok || email?.ok);
+  return { ok, slack, email, failure };
+}

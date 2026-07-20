@@ -37,6 +37,7 @@ import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_
 import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
+import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
@@ -193,6 +194,12 @@ const AuthenticatedAdminUsuariosRoute =
     path: '/usuarios',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminSubscriptionEventsRoute =
+  AuthenticatedAdminSubscriptionEventsRouteImport.update({
+    id: '/subscription-events',
+    path: '/subscription-events',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
@@ -252,6 +259,7 @@ export interface FileRoutesByFullPath {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -287,6 +295,7 @@ export interface FileRoutesByTo {
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -324,6 +333,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -361,6 +371,7 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/planos'
+    | '/admin/subscription-events'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
     | '/admin/webhook-notifications'
@@ -396,6 +407,7 @@ export interface FileRouteTypes {
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/planos'
+    | '/admin/subscription-events'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
     | '/admin/webhook-notifications'
@@ -432,6 +444,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/planos'
+    | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/usuarios'
     | '/_authenticated/admin/webhook-alerts'
     | '/_authenticated/admin/webhook-notifications'
@@ -655,6 +668,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminUsuariosRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/subscription-events': {
+      id: '/_authenticated/admin/subscription-events'
+      path: '/subscription-events'
+      fullPath: '/admin/subscription-events'
+      preLoaderRoute: typeof AuthenticatedAdminSubscriptionEventsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/planos': {
       id: '/_authenticated/admin/planos'
       path: '/planos'
@@ -705,6 +725,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
+  AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
   AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -719,6 +740,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
+  AuthenticatedAdminSubscriptionEventsRoute:
+    AuthenticatedAdminSubscriptionEventsRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
   AuthenticatedAdminWebhookNotificationsRoute:
@@ -793,13 +816,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

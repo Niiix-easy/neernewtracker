@@ -382,3 +382,43 @@ export const listActorTrailFn = createServerFn({ method: "POST" })
     return listActorTrail(data);
   });
 
+/**
+ * Reenvia manualmente a notificação de uma falha recorrente e registra
+ * a tentativa como um subscription_event do admin executor
+ * (event_type='notification_retry', reason=resultado detalhado).
+ */
+export const resendRecurringFailureFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({ failureId: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { resendRecurringFailure } = await import("@/lib/webhook-notifications.server");
+    const result = await resendRecurringFailure(data.failureId);
+
+    // Registrar tentativa em subscription_events (auditoria cross-módulo).
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const outcome = result.ok ? "sent" : "failed";
+      const detail = result.slack
+        ? `slack:${result.slack.ok ? "ok" : `err:${result.slack.error ?? "?"}`}`
+        : result.email
+          ? `email:${result.email.ok ? "ok" : `err:${result.email.error ?? "?"}`}`
+          : "no_channel";
+      const eventId = `notif_retry_${data.failureId}_${Date.now()}`;
+      await supabaseAdmin.from("subscription_events").insert({
+        user_id: (context as unknown as Ctx).userId,
+        stripe_event_id: eventId,
+        stripe_subscription_id: "system",
+        stripe_customer_id: "system",
+        event_type: "notification_retry",
+        status: outcome,
+        reason: `failure=${data.failureId} kind=${result.failure?.kind ?? "?"} channel=${result.failure?.channel ?? "?"} ${detail}`,
+        raw: JSON.parse(JSON.stringify(result)) as Json,
+      });
+    } catch (e) {
+      console.warn("subscription_events insert (notification_retry) failed:", (e as Error).message);
+    }
+
+    return result;
+  });
+

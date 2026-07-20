@@ -146,3 +146,65 @@ export const getMySubscriptionEvents = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return rows ?? [];
   });
+
+/**
+ * Admin: lista subscription_events por usuário / tipo / período.
+ * Também retorna email do usuário via auth.admin.getUserById para exibição.
+ */
+const adminEventsSchema = z.object({
+  userId: z.string().uuid().optional(),
+  email: z.string().max(200).optional(),
+  eventType: z.string().max(64).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  limit: z.number().int().min(1).max(500).default(100),
+});
+
+export const listAdminSubscriptionEvents = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => adminEventsSchema.parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+    if (!isAdmin) throw new Error("Forbidden");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Resolve email -> userId se necessário
+    let userIdFilter = data.userId ?? null;
+    if (!userIdFilter && data.email) {
+      const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const match = usersData?.users?.find((u) => u.email?.toLowerCase() === data.email!.toLowerCase());
+      if (match) userIdFilter = match.id;
+      else return { items: [], users: {} as Record<string, { email: string | null }> };
+    }
+
+    let q = supabaseAdmin
+      .from("subscription_events")
+      .select("id, user_id, stripe_event_id, stripe_subscription_id, event_type, status, plan_slug, amount_cents, currency, reason, created_at")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (userIdFilter) q = q.eq("user_id", userIdFilter);
+    if (data.eventType) q = q.eq("event_type", data.eventType);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    // Enriquecer com emails
+    const ids = Array.from(
+      new Set((rows ?? []).map((r) => r.user_id).filter((v): v is string => !!v)),
+    );
+    const users: Record<string, { email: string | null }> = {};
+    for (const id of ids) {
+      try {
+        const { data: u } = await supabaseAdmin.auth.admin.getUserById(id);
+        users[id] = { email: u?.user?.email ?? null };
+      } catch {
+        users[id] = { email: null };
+      }
+    }
+    return { items: rows ?? [], users };
+  });

@@ -504,7 +504,7 @@ function IncidentsPanel({
                 setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); }
               }}>
                 <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
+                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
                     Reexecutar
                   </Button>
                 </DialogTrigger>
@@ -516,19 +516,34 @@ function IncidentsPanel({
                       para <strong>{inc.name}</strong>. Não altera dados de negócio.
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="text-sm">
+                  <div className="text-sm" data-testid="incident-rerun-status">
                     Status:{" "}
                     {rerunStatus === "idle" && <Badge variant="outline">Aguardando</Badge>}
                     {rerunStatus === "running" && <Badge className="bg-primary/15 text-primary"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Executando…</Badge>}
                     {rerunStatus === "done" && <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/40">Concluído</Badge>}
                     {rerunStatus === "error" && <Badge className="bg-red-500/15 text-red-500 border-red-500/40">Erro</Badge>}
+                    {rerunStatus === "canceled" && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/40">Cancelado</Badge>}
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setRerunOpen(false)}>Fechar</Button>
-                    <Button onClick={doRerun} disabled={running || rerunStatus === "running"}>
-                      {rerunStatus === "running" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-                      Confirmar
-                    </Button>
+                    {rerunStatus === "running" ? (
+                      <Button
+                        variant="destructive"
+                        data-testid="incident-rerun-cancel"
+                        onClick={() => { onCancel(); setRerunStatus("canceled"); toast.info("Reexecução cancelada."); }}
+                      >
+                        <X className="h-4 w-4 mr-2" /> Cancelar
+                      </Button>
+                    ) : (
+                      <Button
+                        data-testid="incident-rerun-confirm"
+                        onClick={doRerun}
+                        disabled={running || rerunStatus === "running"}
+                      >
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Confirmar
+                      </Button>
+                    )}
                   </DialogFooter>
                 </DialogContent>
               </Dialog>

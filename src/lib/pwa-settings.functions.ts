@@ -51,15 +51,22 @@ function publicClient() {
 export const getPwaSettings = createServerFn({ method: "GET" }).handler(
   async (): Promise<PwaSettings> => {
     try {
-      const supa = publicClient();
+      const supa = publicClient() as unknown as {
+        from: (t: string) => {
+          select: (c: string) => {
+            eq: (col: string, val: unknown) => {
+              maybeSingle: () => Promise<{ data: Partial<PwaSettings> | null }>;
+            };
+          };
+        };
+      };
       const { data } = await supa
-        // @ts-expect-error table exists in migration, may not be in generated types yet
         .from("pwa_settings")
         .select("*")
         .eq("id", true)
         .maybeSingle();
       if (!data) return DEFAULTS;
-      return { ...DEFAULTS, ...(data as Partial<PwaSettings>) };
+      return { ...DEFAULTS, ...data };
     } catch {
       return DEFAULTS;
     }

@@ -201,6 +201,7 @@ export const updateNotificationConfig = createServerFn({ method: "POST" })
       actorUserId: context.userId, actorEmail,
       severity: data.min_severity,
       before, after,
+      operationId: crypto.randomUUID(),
     });
     return { ok: true };
   });

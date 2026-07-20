@@ -462,6 +462,34 @@ export async function listDeliveryFailures(opts: { onlyOpen?: boolean; limit?: n
   return (data ?? []) as DeliveryFailureRow[];
 }
 
+/**
+ * Falhas recorrentes: falhas abertas cujo `attempts >= threshold`.
+ * Threshold vem de `webhook_settings.recurring_failure_threshold` (default 3),
+ * ou pode ser passado explicitamente para preview no admin.
+ */
+export async function listRecurringFailures(
+  opts: { threshold?: number; limit?: number } = {},
+): Promise<{ threshold: number; items: DeliveryFailureRow[] }> {
+  const db = await admin();
+  let threshold = opts.threshold ?? null;
+  if (threshold == null) {
+    const { data } = await db.from("webhook_settings")
+      .select("recurring_failure_threshold")
+      .eq("id", "00000000-0000-0000-0000-000000000001").maybeSingle();
+    threshold = (data as { recurring_failure_threshold?: number } | null)?.recurring_failure_threshold ?? 3;
+  }
+  const t = Math.max(1, Math.min(1000, threshold));
+  const { data } = await db.from("webhook_notification_delivery_failures")
+    .select("id, rule_id, kind, provider, ip, channel, attempts, last_error, first_failed_at, last_failed_at, resolved_at")
+    .is("resolved_at", null)
+    .gte("attempts", t)
+    .order("attempts", { ascending: false })
+    .order("last_failed_at", { ascending: false })
+    .limit(Math.min(200, opts.limit ?? 50));
+  return { threshold: t, items: (data ?? []) as DeliveryFailureRow[] };
+}
+
+
 export type DeliveryTimelineEntry = {
   attempt: number;
   sent_at: string;

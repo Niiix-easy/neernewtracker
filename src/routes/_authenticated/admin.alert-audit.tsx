@@ -1,19 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, RefreshCw } from "lucide-react";
+import { Copy, Download, RefreshCw, Users } from "lucide-react";
 import { PageHeader, MetricCard } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  ToggleGroup, ToggleGroupItem,
+} from "@/components/ui/toggle-group";
 import { useRequireRole } from "@/lib/require-role";
 import { toCsv, downloadCsv, type CsvColumn } from "@/lib/csv";
 import {
@@ -23,6 +27,8 @@ import {
 import { AuditDiffDialog } from "@/components/admin/audit-diff-dialog";
 import { CooldownLivePanel } from "@/components/admin/cooldown-live-panel";
 import { DeliveryTimelineDialog } from "@/components/admin/delivery-timeline-dialog";
+import { RecurringFailuresBanner } from "@/components/admin/recurring-failures-banner";
+import { ActorTrailDialog } from "@/components/admin/actor-trail-dialog";
 
 type AuditItem = Awaited<ReturnType<typeof queryConfigAuditFn>>["items"][number];
 type FailureItem = Awaited<ReturnType<typeof listDeliveryFailuresFn>>[number];
@@ -32,7 +38,7 @@ export const Route = createFileRoute("/_authenticated/admin/alert-audit")({
   head: () => ({
     meta: [
       { title: "Auditoria de alertas · Admin · NerTracker" },
-      { name: "description", content: "Histórico de alterações de regras/config de alertas e falhas de entrega Slack/Email." },
+      { name: "description", content: "Histórico de alterações de regras/config de alertas, trilha por ator, cooldowns em tempo real e falhas de entrega Slack/Email." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -57,6 +63,22 @@ function downloadJson(filename: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Renderiza texto com destaque case-insensitive dos termos de busca. */
+function Highlight({ text, terms }: { text: string | null | undefined; terms: string[] }) {
+  const t = text ?? "";
+  if (!t || terms.length === 0) return <>{t || "—"}</>;
+  const escaped = terms.filter((x) => x.length > 0).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (escaped.length === 0) return <>{t}</>;
+  const re = new RegExp(`(${escaped.join("|")})`, "gi");
+  const parts = t.split(re);
+  return (
+    <>{parts.map((p, i) => re.test(p)
+      ? <mark key={i} className="bg-yellow-500/30 text-foreground rounded px-0.5">{p}</mark>
+      : <span key={i}>{p}</span>)}
+    </>
+  );
+}
+
 function Page() {
   const allowed = useRequireRole("admin");
   const now = new Date();
@@ -66,6 +88,8 @@ function Page() {
   const [action, setAction] = useState("");
   const [provider, setProvider] = useState("");
   const [actor, setActor] = useState("");
+  const [q, setQ] = useState("");
+  const [qMode, setQMode] = useState<"and" | "or">("and");
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [loading, setLoading] = useState(false);
@@ -74,6 +98,10 @@ function Page() {
   const [failures, setFailures] = useState<FailureItem[]>([]);
   const [diffRow, setDiffRow] = useState<AuditItem | null>(null);
   const [timelineId, setTimelineId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [trailOpen, setTrailOpen] = useState(false);
+  const [trailActor, setTrailActor] = useState<string | null>(null);
+  const [trailOp, setTrailOp] = useState<string | null>(null);
 
   const params = useCallback(() => ({
     entity: entity as "alert_rule" | "notification_config" | undefined || undefined,
@@ -82,7 +110,9 @@ function Page() {
     actor: actor.trim() || undefined,
     from: from ? new Date(from).toISOString() : undefined,
     to: to ? new Date(to).toISOString() : undefined,
-  }), [entity, action, provider, actor, from, to]);
+    q: q.trim() || undefined,
+    qMode,
+  }), [entity, action, provider, actor, from, to, q, qMode]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,6 +123,12 @@ function Page() {
       ]);
       setResult(r);
       setFailures(f);
+      setSelected((prev) => {
+        const visible = new Set(r.items.map((i) => i.id));
+        const next = new Set<string>();
+        prev.forEach((id) => { if (visible.has(id)) next.add(id); });
+        return next;
+      });
     } catch (e) {
       toast.error("Falha ao carregar", { description: (e as Error).message });
     } finally { setLoading(false); }
@@ -100,10 +136,14 @@ function Page() {
 
   useEffect(() => { if (allowed) void load(); }, [allowed, load]);
 
-  if (!allowed) return null;
+  const terms = useMemo(
+    () => q.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 0),
+    [q],
+  );
 
   const cols: CsvColumn<AuditItem>[] = [
     { key: "created_at", header: "Quando", value: (r) => r.created_at },
+    { key: "operation_id", header: "Operação", value: (r) => r.operation_id ?? "" },
     { key: "action", header: "Ação", value: (r) => r.action },
     { key: "entity", header: "Entidade", value: (r) => r.entity },
     { key: "kind", header: "Tipo", value: (r) => r.kind ?? "" },
@@ -116,6 +156,11 @@ function Page() {
     { key: "actor_user_agent", header: "User-Agent", value: (r) => r.actor_user_agent ?? "" },
     { key: "before_json", header: "Antes", value: (r) => JSON.stringify(r.before_json ?? null) },
     { key: "after_json", header: "Depois", value: (r) => JSON.stringify(r.after_json ?? null) },
+    { key: "reason", header: "Motivo/erro (último)", value: (r) => {
+      const after = r.after_json as Record<string, unknown> | null;
+      const before = r.before_json as Record<string, unknown> | null;
+      return String((after?.last_error ?? before?.last_error ?? "")).slice(0, 500);
+    } },
   ];
 
   const exportAll = async (format: "csv" | "json") => {
@@ -131,19 +176,55 @@ function Page() {
     } finally { setExporting(false); }
   };
 
+  const exportSelected = (format: "csv" | "json") => {
+    const items = (result?.items ?? []).filter((r) => selected.has(r.id));
+    if (items.length === 0) { toast.error("Nenhuma linha selecionada."); return; }
+    const filename = `alert-config-audit-selecionado-${items.length}.${format}`;
+    if (format === "csv") downloadCsv(filename, toCsv(items, cols));
+    else downloadJson(filename, { params: params(), rows: items });
+    toast.success(`Exportado (${items.length} linhas selecionadas)`);
+  };
+
+  const openActorTrail = (row: AuditItem) => {
+    setTrailActor(row.actor_email ?? row.actor_user_id ?? null);
+    setTrailOp(null);
+    setTrailOpen(true);
+  };
+
+  const openOperationTrail = (opId: string) => {
+    setTrailOp(opId);
+    setTrailActor(null);
+    setTrailOpen(true);
+  };
+
+  const copyOp = async (opId: string) => {
+    try {
+      await navigator.clipboard.writeText(opId);
+      toast.success("operation_id copiado");
+    } catch {
+      toast.error("Falha ao copiar");
+    }
+  };
+
+  if (!allowed) return null;
+
   const items = result?.items ?? [];
   const openFailures = failures.filter((f) => !f.resolved_at).length;
+  const allChecked = items.length > 0 && items.every((r) => selected.has(r.id));
+  const someChecked = items.some((r) => selected.has(r.id));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Auditoria de alertas"
-        description="Alterações em regras/config de notificação e histórico de falhas de entrega (Slack/Email)."
+        description="Alterações em regras/config de notificação, trilha por ator/operação, cooldowns em tempo real e falhas de entrega (Slack/Email)."
       />
+
+      <RecurringFailuresBanner onOpenTimeline={(id) => setTimelineId(id)} />
 
       <div className="grid gap-4 md:grid-cols-4">
         <MetricCard label="Registros (filtro)" value={String(result?.total ?? 0)} />
-        <MetricCard label="Página atual" value={String(items.length)} />
+        <MetricCard label="Selecionados" value={String(selected.size)} />
         <MetricCard label="Falhas abertas" value={String(openFailures)} />
         <MetricCard label="Falhas (últimas 50)" value={String(failures.length)} />
       </div>
@@ -184,15 +265,32 @@ function Page() {
           <div className="space-y-1 md:col-span-2"><Label>Ator (email contém)</Label>
             <Input value={actor} onChange={(e) => { setActor(e.target.value); setPage(1); }} placeholder="admin@..." />
           </div>
+          <div className="space-y-1">
+            <Label>Modo</Label>
+            <ToggleGroup type="single" value={qMode} onValueChange={(v) => v && setQMode(v as "and" | "or")}>
+              <ToggleGroupItem value="and">AND</ToggleGroupItem>
+              <ToggleGroupItem value="or">OR</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <div className="space-y-1 md:col-span-4">
+            <Label>Busca avançada (termos separados por espaço; aplica em tipo/provider/ip/ator/operação/severidade)</Label>
+            <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder='ex.: stripe critical  ·  hmac 200.10.5  ·  op:abcdef' />
+          </div>
           <div className="md:col-span-4 flex flex-wrap gap-2 pt-2">
             <Button onClick={() => { setPage(1); void load(); }} disabled={loading}>
               <RefreshCw className="h-4 w-4 mr-1" />{loading ? "Carregando…" : "Aplicar"}
             </Button>
             <Button variant="outline" onClick={() => exportAll("csv")} disabled={exporting}>
-              <Download className="h-4 w-4 mr-1" />CSV
+              <Download className="h-4 w-4 mr-1" />CSV (todos)
             </Button>
             <Button variant="outline" onClick={() => exportAll("json")} disabled={exporting}>
-              <Download className="h-4 w-4 mr-1" />JSON
+              <Download className="h-4 w-4 mr-1" />JSON (todos)
+            </Button>
+            <Button variant="outline" onClick={() => exportSelected("csv")} disabled={selected.size === 0}>
+              <Download className="h-4 w-4 mr-1" />CSV (selecionados: {selected.size})
+            </Button>
+            <Button variant="outline" onClick={() => exportSelected("json")} disabled={selected.size === 0}>
+              <Download className="h-4 w-4 mr-1" />JSON (selecionados)
             </Button>
           </div>
         </CardContent>
@@ -204,34 +302,83 @@ function Page() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                    onCheckedChange={(v) => {
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (v) items.forEach((r) => next.add(r.id));
+                        else items.forEach((r) => next.delete(r.id));
+                        return next;
+                      });
+                    }}
+                    aria-label="Selecionar todos"
+                  />
+                </TableHead>
                 <TableHead>Quando</TableHead>
                 <TableHead>Ação</TableHead>
                 <TableHead>Entidade</TableHead>
                 <TableHead>Alvo</TableHead>
                 <TableHead>Sev.</TableHead>
                 <TableHead>Ator</TableHead>
-                <TableHead>IP</TableHead>
-                <TableHead className="text-right">Diff</TableHead>
+                <TableHead>Op</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
               ) : items.map((r) => (
-                <TableRow key={r.id}>
+                <TableRow key={r.id} data-state={selected.has(r.id) ? "selected" : undefined}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(r.id)}
+                      onCheckedChange={(v) => setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (v) next.add(r.id); else next.delete(r.id);
+                        return next;
+                      })}
+                      aria-label={`Selecionar ${r.id}`}
+                    />
+                  </TableCell>
                   <TableCell className="text-xs">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell>{actionBadge(r.action)}</TableCell>
                   <TableCell className="text-xs">{r.entity}</TableCell>
                   <TableCell className="text-xs">
-                    {r.kind ? <span className="font-mono">{r.kind}</span> : "—"}
-                    {r.provider && <> · {r.provider}</>}
-                    {r.target_ip && <> · <span className="font-mono">{r.target_ip}</span></>}
+                    {r.kind ? <span className="font-mono"><Highlight text={r.kind} terms={terms} /></span> : "—"}
+                    {r.provider && <> · <Highlight text={r.provider} terms={terms} /></>}
+                    {r.target_ip && <> · <span className="font-mono"><Highlight text={r.target_ip} terms={terms} /></span></>}
                   </TableCell>
-                  <TableCell className="text-xs">{r.severity ?? "—"}</TableCell>
-                  <TableCell className="text-xs">{r.actor_email ?? r.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
-                  <TableCell className="font-mono text-xs">{r.actor_ip ?? "—"}</TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" onClick={() => setDiffRow(r)}>Ver diff</Button>
+                  <TableCell className="text-xs"><Highlight text={r.severity} terms={terms} /></TableCell>
+                  <TableCell className="text-xs">
+                    <button
+                      className="hover:underline text-left"
+                      onClick={() => openActorTrail(r)}
+                      title="Ver trilha deste ator"
+                    >
+                      <Highlight text={r.actor_email ?? r.actor_user_id?.slice(0, 8) ?? "—"} terms={terms} />
+                    </button>
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {r.operation_id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          className="font-mono hover:underline"
+                          onClick={() => openOperationTrail(r.operation_id!)}
+                          title="Ver trilha da operação"
+                        >{r.operation_id.slice(0, 8)}</button>
+                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => copyOp(r.operation_id!)}>
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ) : "—"}
+                  </TableCell>
+                  <TableCell className="text-right space-x-1">
+                    <Button variant="ghost" size="sm" onClick={() => openActorTrail(r)} title="Trilha do ator">
+                      <Users className="h-3 w-3" />
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDiffRow(r)}>Diff</Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -301,6 +448,12 @@ function Page() {
         failureId={timelineId}
         open={!!timelineId}
         onOpenChange={(o) => !o && setTimelineId(null)}
+      />
+      <ActorTrailDialog
+        open={trailOpen}
+        onOpenChange={(o) => { if (!o) { setTrailOpen(false); setTrailActor(null); setTrailOp(null); } }}
+        actor={trailActor}
+        operationId={trailOp}
       />
     </div>
   );

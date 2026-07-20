@@ -49,6 +49,7 @@ export type Database = {
           entity_id: string | null
           id: string
           kind: string | null
+          operation_id: string | null
           provider: string | null
           severity: string | null
           target_ip: string | null
@@ -66,6 +67,7 @@ export type Database = {
           entity_id?: string | null
           id?: string
           kind?: string | null
+          operation_id?: string | null
           provider?: string | null
           severity?: string | null
           target_ip?: string | null
@@ -83,6 +85,7 @@ export type Database = {
           entity_id?: string | null
           id?: string
           kind?: string | null
+          operation_id?: string | null
           provider?: string | null
           severity?: string | null
           target_ip?: string | null
@@ -201,6 +204,7 @@ export type Database = {
           kind: string
           last_error: string | null
           last_failed_at: string
+          operation_id: string | null
           provider: string | null
           resolved_at: string | null
           rule_id: string | null
@@ -214,6 +218,7 @@ export type Database = {
           kind: string
           last_error?: string | null
           last_failed_at?: string
+          operation_id?: string | null
           provider?: string | null
           resolved_at?: string | null
           rule_id?: string | null
@@ -227,6 +232,7 @@ export type Database = {
           kind?: string
           last_error?: string | null
           last_failed_at?: string
+          operation_id?: string | null
           provider?: string | null
           resolved_at?: string | null
           rule_id?: string | null
@@ -241,6 +247,7 @@ export type Database = {
           ip: string | null
           kind: string
           message: string | null
+          operation_id: string | null
           provider: string | null
           rule_id: string | null
           sent_at: string
@@ -254,6 +261,7 @@ export type Database = {
           ip?: string | null
           kind: string
           message?: string | null
+          operation_id?: string | null
           provider?: string | null
           rule_id?: string | null
           sent_at?: string
@@ -267,6 +275,7 @@ export type Database = {
           ip?: string | null
           kind?: string
           message?: string | null
+          operation_id?: string | null
           provider?: string | null
           rule_id?: string | null
           sent_at?: string
@@ -377,6 +386,7 @@ export type Database = {
           persist_error_alert_threshold: number
           rate_max: number
           rate_window_ms: number
+          recurring_failure_threshold: number
           singleton: boolean
           slack_webhook_url: string | null
           updated_at: string
@@ -394,6 +404,7 @@ export type Database = {
           persist_error_alert_threshold?: number
           rate_max?: number
           rate_window_ms?: number
+          recurring_failure_threshold?: number
           singleton?: boolean
           slack_webhook_url?: string | null
           updated_at?: string
@@ -411,6 +422,7 @@ export type Database = {
           persist_error_alert_threshold?: number
           rate_max?: number
           rate_window_ms?: number
+          recurring_failure_threshold?: number
           singleton?: boolean
           slack_webhook_url?: string | null
           updated_at?: string

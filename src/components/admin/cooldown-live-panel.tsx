@@ -1,6 +1,8 @@
 /**
- * Painel de cooldowns ativos com polling leve (refetch a cada 30s)
- * e tick local a cada 1s para atualizar o "tempo restante" sem recarregar.
+ * Painel de cooldowns ativos com atualização em tempo real via
+ * Supabase Realtime (`webhook_notifications_sent` INSERT) e polling
+ * leve como fallback (60s). Tick local a cada 1s atualiza o contador
+ * de "tempo restante" sem re-consulta.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -9,8 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { RefreshCw, Timer } from "lucide-react";
+import { RefreshCw, Radio, Timer } from "lucide-react";
 import { getActiveCooldownsFn } from "@/lib/webhook-alerts.functions";
+import { supabase } from "@/integrations/supabase/client";
 
 type Cooldown = Awaited<ReturnType<typeof getActiveCooldownsFn>>[number];
 
@@ -22,12 +25,14 @@ function fmtRemaining(ms: number): string {
   return m > 0 ? `${m}m ${String(r).padStart(2, "0")}s` : `${r}s`;
 }
 
-export function CooldownLivePanel({ pollMs = 30_000 }: { pollMs?: number }) {
+export function CooldownLivePanel({ pollMs = 60_000 }: { pollMs?: number }) {
   const [items, setItems] = useState<Cooldown[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastLoad, setLastLoad] = useState<Date | null>(null);
+  const [realtime, setRealtime] = useState<"connecting" | "live" | "polling">("connecting");
   const [, setTick] = useState(0);
   const timerRef = useRef<number | null>(null);
+  const debounceRef = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,13 +45,36 @@ export function CooldownLivePanel({ pollMs = 30_000 }: { pollMs?: number }) {
     } finally { setLoading(false); }
   }, []);
 
+  const scheduleReload = useCallback(() => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => void load(), 400);
+  }, [load]);
+
   useEffect(() => {
     void load();
     const poll = window.setInterval(() => void load(), pollMs);
     const tick = window.setInterval(() => setTick((n) => n + 1), 1000);
     timerRef.current = poll;
-    return () => { window.clearInterval(poll); window.clearInterval(tick); };
-  }, [load, pollMs]);
+
+    // Realtime: reage a novos INSERTs em webhook_notifications_sent
+    // e mantém polling como fallback caso a conexão caia.
+    const channel = supabase.channel("cooldown-live")
+      .on("postgres_changes",
+        { event: "INSERT", schema: "public", table: "webhook_notifications_sent" },
+        () => scheduleReload(),
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") setRealtime("live");
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setRealtime("polling");
+      });
+
+    return () => {
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      void supabase.removeChannel(channel);
+    };
+  }, [load, pollMs, scheduleReload]);
 
   const now = Date.now();
   const active = items.map((c) => ({ ...c, remaining: new Date(c.expiresAt).getTime() - now }))
@@ -59,6 +87,13 @@ export function CooldownLivePanel({ pollMs = 30_000 }: { pollMs?: number }) {
         <CardTitle className="flex items-center gap-2">
           <Timer className="h-4 w-4" /> Cooldowns ativos
           <Badge variant="outline">{active.length}</Badge>
+          {realtime === "live" ? (
+            <Badge className="bg-emerald-600 gap-1"><Radio className="h-3 w-3 animate-pulse" />realtime</Badge>
+          ) : realtime === "polling" ? (
+            <Badge variant="outline">polling ({Math.round(pollMs / 1000)}s)</Badge>
+          ) : (
+            <Badge variant="outline">conectando…</Badge>
+          )}
         </CardTitle>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {lastLoad && <span>atualizado {lastLoad.toLocaleTimeString("pt-BR")}</span>}

@@ -22,6 +22,7 @@ type Row = {
   actor_user_id: string | null;
   actor_ip: string | null;
   actor_user_agent: string | null;
+  operation_id?: string | null;
   created_at: string;
   before_json: Json | null;
   after_json: Json | null;
@@ -91,6 +92,7 @@ export function AuditDiffDialog({ row, open, onOpenChange }: {
                   {new Date(row.created_at).toLocaleString("pt-BR")} · por{" "}
                   {row.actor_email ?? row.actor_user_id?.slice(0, 8) ?? "?"}
                   {row.actor_ip && <> · {row.actor_ip}</>}
+                  {row.operation_id && <> · op=<span className="font-mono">{row.operation_id.slice(0, 8)}</span></>}
                 </span>
               </>
             ) : null}

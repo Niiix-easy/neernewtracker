@@ -14,6 +14,84 @@ export type Database = {
   }
   public: {
     Tables: {
+      alert_destinations: {
+        Row: {
+          cooldown_minutes: number
+          email_to: string | null
+          enabled: boolean
+          id: string
+          integration_key: string
+          min_severity: string
+          slack_webhook_url: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          cooldown_minutes?: number
+          email_to?: string | null
+          enabled?: boolean
+          id?: string
+          integration_key: string
+          min_severity?: string
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cooldown_minutes?: number
+          email_to?: string | null
+          enabled?: boolean
+          id?: string
+          integration_key?: string
+          min_severity?: string
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      authz_events: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          at: string
+          details: Json | null
+          id: string
+          ip: string | null
+          outcome: string
+          reason: string | null
+          route: string
+          user_agent: string | null
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          at?: string
+          details?: Json | null
+          id?: string
+          ip?: string | null
+          outcome: string
+          reason?: string | null
+          route: string
+          user_agent?: string | null
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          at?: string
+          details?: Json | null
+          id?: string
+          ip?: string | null
+          outcome?: string
+          reason?: string | null
+          route?: string
+          user_agent?: string | null
+        }
+        Relationships: []
+      }
       subscription_events: {
         Row: {
           amount_cents: number | null

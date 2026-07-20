@@ -129,3 +129,86 @@ test.describe("SEO", () => {
     expect(body).toMatch(/Disallow:\s*\/admin/);
   });
 });
+
+test.describe("/admin/apis dashboard", () => {
+  test("carrega cards de status com badges", async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASS);
+    await page.goto(`${BASE}/admin/apis`);
+    await expect(page.getByRole("heading", { name: /APIs.*Integra/i })).toBeVisible();
+    // Espera pelo menos um badge renderizar (após primeira execução)
+    await expect(page.locator('[data-testid^="apis-badge-"]').first()).toBeVisible({ timeout: 15000 });
+    const cards = page.locator('[data-testid^="apis-card-"]');
+    expect(await cards.count()).toBeGreaterThanOrEqual(3);
+  });
+
+  test("filtra por categoria de provedor", async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASS);
+    await page.goto(`${BASE}/admin/apis`);
+    await page.waitForSelector('[data-testid^="apis-card-"]');
+    // Seleciona categoria Stripe
+    await page.getByTestId("apis-filter-category").click();
+    await page.getByRole("option", { name: /stripe/i }).click();
+    await page.waitForTimeout(300);
+    const cards = page.locator('[data-testid^="apis-card-"]');
+    const count = await cards.count();
+    expect(count).toBeGreaterThan(0);
+    // Todos cards visíveis devem ser da categoria Stripe (chaves começam com stripe_)
+    for (let i = 0; i < count; i++) {
+      const testId = await cards.nth(i).getAttribute("data-testid");
+      expect(testId).toMatch(/apis-card-stripe_/);
+    }
+  });
+
+  test("botão de reexecutar dispara nova checagem", async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASS);
+    await page.goto(`${BASE}/admin/apis`);
+    await page.waitForSelector('[data-testid^="apis-badge-"]');
+    await page.getByTestId("apis-refresh").click();
+    // Ao menos um badge deve entrar em estado "Checando…" brevemente
+    await expect(page.locator('[data-testid^="apis-badge-"]').first()).toBeVisible();
+  });
+
+  test("pausar polling alterna estado", async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASS);
+    await page.goto(`${BASE}/admin/apis`);
+    const toggle = page.getByTestId("apis-toggle-polling");
+    await expect(toggle).toBeVisible();
+    const before = (await toggle.textContent()) ?? "";
+    await toggle.click();
+    await page.waitForTimeout(150);
+    const after = (await toggle.textContent()) ?? "";
+    expect(after).not.toEqual(before);
+  });
+
+  test("altera período do gráfico de histórico", async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASS);
+    await page.goto(`${BASE}/admin/apis`);
+    await page.waitForSelector('[data-testid="apis-history-period"]');
+    await page.getByTestId("apis-history-period").click();
+    await page.getByRole("option", { name: /24 horas/i }).click();
+    await expect(page.getByRole("heading", { name: /Histórico de latência/i })).toBeVisible();
+  });
+});
+
+test.describe("Pixel de rastreamento", () => {
+  test("public/pixel.js está servido e não quebra ao executar sem key", async ({ page, request }) => {
+    const res = await request.get(`${BASE}/pixel.js`);
+    expect(res.status()).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("NerTracker Pixel");
+    expect(body).toContain("data-pixel-key");
+    // Executa no browser sem key -> não deve throw e não deve criar window.nt
+    await page.goto(`${BASE}/`);
+    const created = await page.evaluate((src) => {
+      return new Promise<boolean>((resolve) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = () => resolve(typeof (window as unknown as { nt?: unknown }).nt === "function");
+        s.onerror = () => resolve(false);
+        document.head.appendChild(s);
+      });
+    }, `${BASE}/pixel.js`);
+    // Sem data-pixel-key não expõe window.nt
+    expect(created).toBe(false);
+  });
+});

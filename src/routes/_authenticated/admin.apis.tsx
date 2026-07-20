@@ -11,7 +11,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -26,13 +26,14 @@ import {
 } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
+import { logSensitiveAction } from "@/lib/admin-audit";
 import { fetchWebhookStorageSnapshot } from "@/lib/webhook-storage.functions";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
 import {
   pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
-  type SampleStatus,
+  type SampleStatus, type EventKind,
 } from "@/lib/api-status-history";
-import { groupIncidents, probableCause } from "@/lib/incident-grouping";
+import { groupIncidents, probableCause, type Incident } from "@/lib/incident-grouping";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -104,6 +105,8 @@ type PeriodKey = keyof typeof PERIODS;
 const CATEGORIES = ["Stripe", "Webhooks", "Cloud"] as const;
 type CategoryFilter = "all" | typeof CATEGORIES[number];
 
+const EVENT_KINDS: EventKind[] = ["error", "denied", "timeout"];
+
 function AdminApisPage() {
   const { allowed, loading } = useRequireRole("admin");
   const { user } = useAuth();
@@ -117,7 +120,11 @@ function AdminApisPage() {
   const [historyKey, setHistoryKey] = useState<string>("stripe_webhook");
   const [tick, setTick] = useState(0); // força re-render p/ ler histórico
   const [sseConnected, setSseConnected] = useState(false);
+  const [sseFailed, setSseFailed] = useState(false);
+  const [sseReconnectNonce, setSseReconnectNonce] = useState(0);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [pdfProvider, setPdfProvider] = useState<string>("all");
+  const [pdfEvent, setPdfEvent] = useState<EventKind | "all">("all");
   const prevStatus = useRef<Record<string, SampleStatus>>({});
   const abortRef = useRef<AbortController | null>(null);
 
@@ -168,7 +175,7 @@ function AdminApisPage() {
     for (const c of initial) {
       const r = results[c.key];
       if (!r?.status || r.status === "checking") continue;
-      pushSample(c.key, { ts: now, status: r.status, latencyMs: r.latencyMs });
+      pushSample(c.key, { ts: now, status: r.status, latencyMs: r.latencyMs, detail: r.detail });
       const prev = prevStatus.current[c.key];
       if (prev && prev !== r.status) changes.push(`${c.name}: ${prev} → ${r.status}`);
       prevStatus.current[c.key] = r.status;
@@ -192,7 +199,7 @@ function AdminApisPage() {
     setRunning(false);
   }, [user]);
 
-  const cancelRun = useCallback(() => {
+  const cancelRun = useCallback((source: "global" | "incident" = "global", incident?: { key: string; name: string; startTs: number }) => {
     if (!abortRef.current || !running) return;
     abortRef.current.abort();
     abortRef.current = null;
@@ -200,8 +207,18 @@ function AdminApisPage() {
     setChecks((prev) => prev.map((c) =>
       c.status === "checking" ? { ...c, status: "not_configured", detail: "cancelado" } : c,
     ));
+    logSensitiveAction({
+      action: "manual_replay",
+      actorId: user?.id ?? null,
+      actorEmail: user?.email ?? null,
+      route: "/admin/apis",
+      target: incident?.key ?? "all",
+      details: source === "incident"
+        ? `Cancelamento manual de reexecução do incidente "${incident?.name}" (início ${incident?.startTs ? new Date(incident.startTs).toISOString() : "?"}).`
+        : "Cancelamento global de reexecução (Abort).",
+    });
     toast.info("Reexecução cancelada.");
-  }, [running]);
+  }, [running, user]);
 
   useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
 
@@ -221,14 +238,16 @@ function AdminApisPage() {
 
     try {
       es = new EventSource("/api/public/apis-stream");
-      es.addEventListener("hello", () => { setSseConnected(true); stopPolling(); });
+      es.addEventListener("hello", () => { setSseConnected(true); setSseFailed(false); stopPolling(); });
       es.addEventListener("tick", () => { void runAll(); });
       es.onerror = () => {
         setSseConnected(false);
+        setSseFailed(true);
         try { es?.close(); } catch { /* noop */ }
         startPolling();
       };
     } catch {
+      setSseFailed(true);
       startPolling();
     }
 
@@ -237,7 +256,7 @@ function AdminApisPage() {
       try { es?.close(); } catch { /* noop */ }
       stopPolling();
     };
-  }, [allowed, polling, intervalSec, runAll]);
+  }, [allowed, polling, intervalSec, runAll, sseReconnectNonce]);
 
   const filteredChecks = useMemo(
     () => checks.filter((c) => category === "all" || c.category === category),
@@ -247,10 +266,16 @@ function AdminApisPage() {
   const handleExportPdf = useCallback(async () => {
     setGeneratingPdf(true);
     try {
+      const providerFilter = pdfProvider === "all" ? undefined : [pdfProvider];
+      const eventTypeFilter = pdfEvent === "all" ? undefined : [pdfEvent];
       const blob = generateUptimeReport({
-        integrations: initial.map(({ key, name, category }) => ({ key, name, category })),
+        integrations: initial
+          .filter((it) => category === "all" || it.category === category)
+          .map(({ key, name, category }) => ({ key, name, category })),
         periodMs: PERIODS[period],
         periodLabel: period,
+        providerFilter,
+        eventTypeFilter,
       });
       downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.pdf`);
       toast.success("Relatório PDF gerado.");
@@ -259,7 +284,7 @@ function AdminApisPage() {
     } finally {
       setGeneratingPdf(false);
     }
-  }, [period]);
+  }, [period, category, pdfProvider, pdfEvent]);
 
   // Dados para gráfico
   const chartData = useMemo(() => {
@@ -322,10 +347,24 @@ function AdminApisPage() {
               Reexecutar
             </Button>
             {running && (
-              <Button onClick={cancelRun} size="sm" variant="destructive" data-testid="apis-cancel">
+              <Button onClick={() => cancelRun("global")} size="sm" variant="destructive" data-testid="apis-cancel">
                 <X className="h-4 w-4 mr-2" /> Cancelar
               </Button>
             )}
+            <Select value={pdfProvider} onValueChange={setPdfProvider}>
+              <SelectTrigger className="w-[170px] h-9" data-testid="apis-pdf-provider"><SelectValue placeholder="Provedor PDF" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">PDF · todos provedores</SelectItem>
+                {initial.map((c) => <SelectItem key={c.key} value={c.key}>PDF · {c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={pdfEvent} onValueChange={(v) => setPdfEvent(v as EventKind | "all")}>
+              <SelectTrigger className="w-[150px] h-9" data-testid="apis-pdf-event"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">PDF · todos eventos</SelectItem>
+                {EVENT_KINDS.map((e) => <SelectItem key={e} value={e}>PDF · {e}</SelectItem>)}
+              </SelectContent>
+            </Select>
             <Button
               onClick={handleExportPdf}
               disabled={generatingPdf}
@@ -339,6 +378,26 @@ function AdminApisPage() {
           </div>
         }
       />
+
+      {polling && !sseConnected && sseFailed && (
+        <div
+          data-testid="apis-sse-fallback-banner"
+          className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
+        >
+          <WifiOff className="h-4 w-4 text-amber-500" />
+          <div className="text-sm text-amber-600 dark:text-amber-400 flex-1 min-w-0">
+            Conexão SSE perdida. Usando fallback de polling a cada {intervalSec}s.
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="apis-sse-reconnect"
+            onClick={() => { setSseFailed(false); setSseReconnectNonce((n) => n + 1); toast.info("Tentando reconectar SSE…"); }}
+          >
+            <RefreshCw className="h-4 w-4 mr-2" /> Reconectar
+          </Button>
+        </div>
+      )}
 
       <div className="mb-6 grid grid-cols-1 sm:grid-cols-4 gap-3">
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Operacionais</CardTitle></CardHeader>
@@ -445,12 +504,13 @@ function IncidentsPanel({
   checks: Check[];
   period: PeriodKey;
   onRerun: () => Promise<void> | void;
-  onCancel: () => void;
+  onCancel: (source?: "global" | "incident", incident?: { key: string; name: string; startTs: number }) => void;
   running: boolean;
 }) {
   const [rerunKey, setRerunKey] = useState<string | null>(null);
   const [rerunOpen, setRerunOpen] = useState(false);
   const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error" | "canceled">("idle");
+  const activeIncidentRef = useRef<Incident | null>(null);
 
   const allIncidents = checks.flatMap((c) =>
     groupIncidents(c.key, c.name, getHistory(c.key, PERIODS[period])),
@@ -501,10 +561,10 @@ function IncidentsPanel({
                 </div>
               </div>
               <Dialog open={rerunOpen && rerunKey === inc.key} onOpenChange={(o) => {
-                setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); }
+                setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); activeIncidentRef.current = null; }
               }}>
                 <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
+                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); activeIncidentRef.current = inc; }}>
                     Reexecutar
                   </Button>
                 </DialogTrigger>
@@ -530,7 +590,7 @@ function IncidentsPanel({
                       <Button
                         variant="destructive"
                         data-testid="incident-rerun-cancel"
-                        onClick={() => { onCancel(); setRerunStatus("canceled"); toast.info("Reexecução cancelada."); }}
+                        onClick={() => { onCancel("incident", activeIncidentRef.current ? { key: activeIncidentRef.current.key, name: activeIncidentRef.current.name, startTs: activeIncidentRef.current.startTs } : undefined); setRerunStatus("canceled"); }}
                       >
                         <X className="h-4 w-4 mr-2" /> Cancelar
                       </Button>

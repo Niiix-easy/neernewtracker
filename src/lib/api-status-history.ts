@@ -11,7 +11,17 @@ const KEY = "neertracker.admin.apis.history";
 const MAX_PER_KEY = 500;
 
 export type SampleStatus = "ok" | "degraded" | "down" | "not_configured" | "checking";
-export type Sample = { ts: number; status: SampleStatus; latencyMs?: number };
+export type EventKind = "error" | "denied" | "timeout" | "other";
+export type Sample = { ts: number; status: SampleStatus; latencyMs?: number; detail?: string };
+
+export function classifyEvent(sample: Sample): EventKind {
+  const d = sample.detail ?? "";
+  if (/401|403|denied|unauthorized|forbidden/i.test(d)) return "denied";
+  if (/timeout|Failed to fetch|NetworkError|ECONN|abort/i.test(d)) return "timeout";
+  if (/5\d\d|error/i.test(d)) return "error";
+  if (sample.status === "down") return "error";
+  return "other";
+}
 type Store = Record<string, Sample[]>;
 
 function readAll(): Store {

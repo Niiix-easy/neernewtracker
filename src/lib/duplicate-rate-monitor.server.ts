@@ -29,13 +29,14 @@ type EventRow = {
 
 async function fetchRecentEvents(limit: number): Promise<EventRow[]> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await supabaseAdmin
-    .from("subscription_events")
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabaseAdmin as any)
+    .from("stripe_webhook_deliveries")
     .select("stripe_event_id, correlation_id, duplicate, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return ((data ?? []) as unknown) as EventRow[];
+  return (data ?? []) as EventRow[];
 }
 
 async function notifySlack(res: DuplicateRateResult): Promise<void> {

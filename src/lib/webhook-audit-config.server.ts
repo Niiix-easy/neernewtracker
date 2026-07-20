@@ -75,8 +75,8 @@ export type ConfigAuditRow = {
   provider: string | null;
   target_ip: string | null;
   severity: string | null;
-  before_json: unknown;
-  after_json: unknown;
+  before_json: Json | null;
+  after_json: Json | null;
   created_at: string;
 };
 

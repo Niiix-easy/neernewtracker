@@ -86,6 +86,26 @@ jobs:
           mkdir -p artifacts
           bash scripts/security-scanner-report.sh artifacts/scanner-report.md
 
+      # ── Diff semanal de policies/RLS/storage ────────────────────────
+      - name: Restore policies baseline (weekly diff)
+        id: baseline
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache@v4
+        with:
+          path: artifacts/policies-baseline.txt
+          key: security-policies-baseline-v1
+
+      - name: Diff de policies desde a última execução
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          bash scripts/security-policies-diff.sh \
+            artifacts/policies-baseline.txt \
+            artifacts/policies-current.txt \
+            artifacts/policies-diff.md
+          cp artifacts/policies-current.txt artifacts/policies-baseline.txt
+
+      # ── Vitest: asserções de segurança (falha imediata, sem retry) ─
       - name: Run security-findings regression
         id: regression
         run: |
@@ -93,30 +113,73 @@ jobs:
           bunx vitest run src/lib/security-regression.test.ts \
             --reporter=verbose 2>&1 | tee artifacts/regression.log
 
+      # ── Health-check de endpoints críticos pós-scanner ─────────────
+      - name: Backend health check (RLS, storage LGPD, PWA manifest)
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          E2E_BASE_URL: ${{ secrets.E2E_BASE_URL }}
+        run: bash scripts/backend-health-check.sh artifacts/backend-health.md
+
+      # ── E2E flaky-only: retries e timeout maiores, tag @flaky ──────
+      - name: Install Playwright browsers
+        if: always()
+        continue-on-error: true
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run flaky E2E (with retries)
+        id: e2e_flaky
+        if: always()
+        continue-on-error: true
+        env:
+          E2E_FLAKY_RETRIES: "1"
+          E2E_BASE_URL: ${{ secrets.E2E_BASE_URL }}
+        run: bunx playwright test --grep "@flaky" || true
+
+      - name: Upload Playwright artifacts (screenshots/vídeos/traces)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.run_id }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Summary of hardened internal_ids
         if: always()
         run: |
           cat <<'EOF' > artifacts/summary.md
           ## Hardened internal_ids verificados neste run
 
-          | internal_id | Estado esperado |
-          | --- | --- |
-          | SUPA_authenticated_security_definer_function_executable | admin_cron_* SEM EXECUTE para authenticated/anon |
-          | pwa_settings_public_select | Sem policy pública de SELECT e sem GRANT para anon |
-          | lgpd_requests_no_update_delete | Policies UPDATE/DELETE admin-only + trigger trg_audit_lgpd_requests |
-          | lgpd_exports_bucket_incomplete_policies | storage.objects cobre SELECT/INSERT/UPDATE/DELETE para lgpd-exports |
+          | internal_id | Severidade | Estado esperado |
+          | --- | --- | --- |
+          | SUPA_authenticated_security_definer_function_executable | **critical** | admin_cron_* SEM EXECUTE para authenticated/anon |
+          | lgpd_exports_bucket_incomplete_policies | **critical** | storage.objects cobre SELECT/INSERT/UPDATE/DELETE para lgpd-exports |
+          | lgpd_requests_no_update_delete | **high** | Policies UPDATE/DELETE admin-only + trigger trg_audit_lgpd_requests |
+          | pwa_settings_public_select | **high** | Sem policy pública de SELECT e sem GRANT para anon |
           EOF
           {
             echo "### Security regression"
             echo
             cat artifacts/summary.md
             echo
+            if [ -f artifacts/backend-health.md ]; then
+              echo "<details><summary>Backend health</summary>"; echo
+              cat artifacts/backend-health.md; echo
+              echo "</details>"
+            fi
+            if [ -f artifacts/policies-diff.md ]; then
+              echo "<details><summary>Policies diff semanal</summary>"; echo
+              cat artifacts/policies-diff.md; echo
+              echo "</details>"
+            fi
             if [ -f artifacts/regression.log ]; then
-              echo "<details><summary>Vitest output</summary>"
-              echo
-              echo '```'
-              tail -n 200 artifacts/regression.log
-              echo '```'
+              echo "<details><summary>Vitest output</summary>"; echo
+              echo '```'; tail -n 200 artifacts/regression.log; echo '```'
               echo '</details>'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
@@ -130,7 +193,8 @@ jobs:
           path: artifacts/
           retention-days: 30
 
-      - name: Notify Slack on failure
+      # ── Slack: severidade classificada por finding que falhou ──────
+      - name: Classify severity and notify Slack on failure
         if: failure() && env.SLACK_WEBHOOK_URL != ''
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
@@ -138,17 +202,42 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
+          LOG_FILE=artifacts/regression.log
+          CRITICAL_IDS=("SUPA_authenticated_security_definer_function_executable" "lgpd_exports_bucket_incomplete_policies")
+          HIGH_IDS=("lgpd_requests_no_update_delete" "pwa_settings_public_select")
+
+          failed_critical=(); failed_high=()
+          if [ -f "$LOG_FILE" ]; then
+            for id in "${CRITICAL_IDS[@]}"; do grep -q "$id" "$LOG_FILE" && grep -Eiq "FAIL|✕|×" "$LOG_FILE" && failed_critical+=("$id") || true; done
+            for id in "${HIGH_IDS[@]}";     do grep -q "$id" "$LOG_FILE" && grep -Eiq "FAIL|✕|×" "$LOG_FILE" && failed_high+=("$id")     || true; done
+          fi
+
+          if [ ${#failed_critical[@]} -gt 0 ]; then
+            SEV="critical"; ICON=":rotating_light:"; HEAD="🚨 CRITICAL — security-findings-regression falhou"
+          elif [ ${#failed_high[@]} -gt 0 ]; then
+            SEV="high"; ICON=":warning:"; HEAD="⚠️ HIGH — security-findings-regression falhou"
+          else
+            SEV="medium"; ICON=":large_yellow_circle:"; HEAD="security-findings-regression falhou (severidade indeterminada)"
+          fi
+
+          SNIPPET="$( [ -f "$LOG_FILE" ] && grep -E "FAIL|✕|Error|internal_id" "$LOG_FILE" | head -n 20 | sed 's/"/\\"/g' | awk '{printf "%s\\n", $0}' )"
+          [ -z "$SNIPPET" ] && SNIPPET="(sem trecho relevante — ver artifact)"
+
+          IDS_LIST="• *critical:* ${failed_critical[*]:-nenhum}\n• *high:* ${failed_high[*]:-nenhum}"
+
           payload=$(cat <<EOF
           {
-            "text": ":rotating_light: *security-findings-regression FALHOU* (${ENVIRONMENT})",
+            "text": "${ICON} *${HEAD}* (${ENVIRONMENT}) — severidade *${SEV}*",
             "blocks": [
-              { "type": "header", "text": { "type": "plain_text", "text": "🚨 Security findings regression falhou" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "*internal_ids revalidados:*\n• \`SUPA_authenticated_security_definer_function_executable\`\n• \`pwa_settings_public_select\`\n• \`lgpd_requests_no_update_delete\`\n• \`lgpd_exports_bucket_incomplete_policies\`" } },
-              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifact do relatório>" } }
+              { "type": "header", "text": { "type": "plain_text", "text": "${HEAD}" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Severidade:* ${SEV}\n*Ambiente:* ${ENVIRONMENT}\n*Repo:* ${GITHUB_REPOSITORY}\n*Branch:* ${GITHUB_REF_NAME}\n*Commit:* \`${GITHUB_SHA:0:7}\`" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Findings que falharam:*\n${IDS_LIST}" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "*Trecho do relatório:*\n\`\`\`${SNIPPET}\`\`\`" } },
+              { "type": "section", "text": { "type": "mrkdwn", "text": "<${RUN_URL}|Ver run no GitHub Actions> · <${ARTIFACT_URL}|Baixar artifacts (relatório, health, diff, Playwright)>" } }
             ]
           }
           EOF
           )
           curl -sSf -X POST -H 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
+
 

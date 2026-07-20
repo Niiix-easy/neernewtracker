@@ -225,6 +225,14 @@ export function AppSidebar() {
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/cron-health")}>
+                    <Link to="/admin/cron-health" className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Saúde dos Jobs</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

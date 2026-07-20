@@ -46,6 +46,7 @@ import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
+import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
@@ -254,6 +255,12 @@ const AuthenticatedAdminDeepLinksRoute =
     path: '/deep-links',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminCronHealthRoute =
+  AuthenticatedAdminCronHealthRouteImport.update({
+    id: '/cron-health',
+    path: '/cron-health',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAuthzEventsRoute =
   AuthenticatedAdminAuthzEventsRouteImport.update({
     id: '/authz-events',
@@ -329,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -375,6 +383,7 @@ export interface FileRoutesByTo {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -423,6 +432,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -471,6 +481,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/planos'
     | '/admin/subscription-events'
@@ -517,6 +528,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/planos'
     | '/admin/subscription-events'
@@ -564,6 +576,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/authz-events'
+    | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/subscription-events'
@@ -860,6 +873,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminDeepLinksRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/cron-health': {
+      id: '/_authenticated/admin/cron-health'
+      path: '/cron-health'
+      fullPath: '/admin/cron-health'
+      preLoaderRoute: typeof AuthenticatedAdminCronHealthRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/authz-events': {
       id: '/_authenticated/admin/authz-events'
       path: '/authz-events'
@@ -926,6 +946,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
+  AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
@@ -946,6 +967,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
+  AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminSubscriptionEventsRoute:

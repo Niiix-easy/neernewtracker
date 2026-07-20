@@ -12,7 +12,7 @@ export type SupabaseRoleClient = {
   rpc: (
     fn: "has_role",
     args: { _user_id: string; _role: "admin" | "user" },
-  ) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+  ) => PromiseLike<{ data: boolean | null; error: { message: string } | null }>;
 };
 
 export async function isAdmin(

@@ -303,6 +303,7 @@ function SiteFooter() {
         <div className="flex gap-4">
           <a href="#features" className="hover:text-foreground">Recursos</a>
           <a href="#pricing" className="hover:text-foreground">Planos</a>
+          <Link to="/lgpd" className="hover:text-foreground">Privacidade / LGPD</Link>
           <Link to="/auth" className="hover:text-foreground">Entrar</Link>
         </div>
       </div>

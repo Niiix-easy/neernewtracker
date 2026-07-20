@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
@@ -42,10 +43,16 @@ import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './rout
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
+import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
@@ -225,6 +232,11 @@ const AuthenticatedAdminAuditoriaRoute =
     path: '/auditoria',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminApisRoute = AuthenticatedAdminApisRouteImport.update({
+  id: '/apis',
+  path: '/apis',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
 const AuthenticatedAdminAlertAuditRoute =
   AuthenticatedAdminAlertAuditRouteImport.update({
     id: '/alert-audit',
@@ -247,6 +259,7 @@ const ApiPublicPaymentsWebhookRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -263,6 +276,7 @@ export interface FileRoutesByFullPath {
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
@@ -284,6 +298,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -300,6 +315,7 @@ export interface FileRoutesByTo {
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
@@ -323,6 +339,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
@@ -339,6 +356,7 @@ export interface FileRoutesById {
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
@@ -362,6 +380,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/sitemap.xml'
     | '/admin'
     | '/assinatura'
     | '/assistente'
@@ -378,6 +397,7 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
+    | '/admin/apis'
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/planos'
@@ -399,6 +419,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/sitemap.xml'
     | '/admin'
     | '/assinatura'
     | '/assistente'
@@ -415,6 +436,7 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
+    | '/admin/apis'
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/planos'
@@ -437,6 +459,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/sitemap.xml'
     | '/_authenticated/admin'
     | '/_authenticated/assinatura'
     | '/_authenticated/assistente'
@@ -453,6 +476,7 @@ export interface FileRouteTypes {
     | '/_authenticated/webhooks'
     | '/auth/reset'
     | '/_authenticated/admin/alert-audit'
+    | '/_authenticated/admin/apis'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/planos'
@@ -476,6 +500,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
@@ -485,6 +510,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth': {
       id: '/auth'
       path: '/auth'
@@ -716,6 +748,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAuditoriaRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/apis': {
+      id: '/_authenticated/admin/apis'
+      path: '/apis'
+      fullPath: '/admin/apis'
+      preLoaderRoute: typeof AuthenticatedAdminApisRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/alert-audit': {
       id: '/_authenticated/admin/alert-audit'
       path: '/alert-audit'
@@ -742,6 +781,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
+  AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
@@ -757,6 +797,7 @@ interface AuthenticatedAdminRouteChildren {
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
+  AuthenticatedAdminApisRoute: AuthenticatedAdminApisRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
@@ -841,6 +882,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiAdminAuditRoute: ApiAdminAuditRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
@@ -850,13 +892,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -30,6 +30,7 @@ import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
+import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
@@ -158,6 +159,11 @@ const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
 const ApiAdminIndexRoute = ApiAdminIndexRouteImport.update({
   id: '/api/admin/',
   path: '/api/admin/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
+  id: '/api/public/audit-stream',
+  path: '/api/public/audit-stream',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicApisStreamRoute = ApiPublicApisStreamRouteImport.update({
@@ -329,6 +335,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
+  '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -373,6 +380,7 @@ export interface FileRoutesByTo {
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
+  '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -419,6 +427,7 @@ export interface FileRoutesById {
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
+  '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -465,6 +474,7 @@ export interface FileRouteTypes {
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
+    | '/api/public/audit-stream'
     | '/api/admin/'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
@@ -509,6 +519,7 @@ export interface FileRouteTypes {
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
+    | '/api/public/audit-stream'
     | '/api/admin'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
@@ -554,6 +565,7 @@ export interface FileRouteTypes {
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
+    | '/api/public/audit-stream'
     | '/api/admin/'
     | '/api/public/payments/webhook'
     | '/api/public/webhooks/$provider'
@@ -568,6 +580,7 @@ export interface RootRouteChildren {
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
+  ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
@@ -720,6 +733,13 @@ declare module '@tanstack/react-router' {
       path: '/api/admin'
       fullPath: '/api/admin/'
       preLoaderRoute: typeof ApiAdminIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/audit-stream': {
+      id: '/api/public/audit-stream'
+      path: '/api/public/audit-stream'
+      fullPath: '/api/public/audit-stream'
+      preLoaderRoute: typeof ApiPublicAuditStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/apis-stream': {
@@ -994,6 +1014,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminAuditRoute: ApiAdminAuditRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
+  ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,

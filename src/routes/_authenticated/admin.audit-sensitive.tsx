@@ -134,6 +134,14 @@ function Page() {
       });
   }, [allowed, reload]);
 
+  // Status dos providers de telemetria + assinatura do buffer.
+  useEffect(() => {
+    if (!allowed) return;
+    void telemetryStatus().then(setProviders).catch(() => setProviders({ sentry: false, logtail: false }));
+    const unsub = subscribeTelemetry((e) => setLastTel(e));
+    return unsub;
+  }, [allowed]);
+
   // Sincroniza entre abas via storage event.
   useEffect(() => {
     if (!allowed) return;

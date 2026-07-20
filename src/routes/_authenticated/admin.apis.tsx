@@ -11,7 +11,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -26,13 +26,14 @@ import {
 } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import { useAuth } from "@/lib/mock-auth";
+import { logSensitiveAction } from "@/lib/admin-audit";
 import { fetchWebhookStorageSnapshot } from "@/lib/webhook-storage.functions";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
 import {
   pushSample, getHistory, avgLatency, maybeAlertRepeatedFailures,
-  type SampleStatus,
+  type SampleStatus, type EventKind,
 } from "@/lib/api-status-history";
-import { groupIncidents, probableCause } from "@/lib/incident-grouping";
+import { groupIncidents, probableCause, type Incident } from "@/lib/incident-grouping";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";

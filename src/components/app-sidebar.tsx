@@ -25,6 +25,7 @@ import {
   Send,
   Receipt,
   Cable,
+  Clock,
 } from "lucide-react";
 import {
   Sidebar,

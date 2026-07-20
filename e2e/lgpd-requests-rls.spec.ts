@@ -64,7 +64,7 @@ test.describe("LGPD requests — controle de UPDATE/DELETE", () => {
       return { ctx, token: access_token as string, userId: user.id as string };
     }
 
-    test("admin executa UPDATE e evento é auditado", async () => {
+    test("admin executa UPDATE/DELETE e eventos são auditados com todos os campos esperados", async () => {
       const { ctx, token, userId } = await signIn();
       // Cria uma request para si próprio (política de INSERT permite auth.uid()=user_id)
       const created = await ctx.post(`${SUPABASE_URL}/rest/v1/lgpd_requests`, {
@@ -97,17 +97,33 @@ test.describe("LGPD requests — controle de UPDATE/DELETE", () => {
       const updated = await upd.json();
       expect(updated[0].status).toBe("expired");
 
-      // Confirma trilha em admin_sensitive_audit
-      // (o trigger roda com auth.uid() = admin logado)
+      // Confirma trilha em admin_sensitive_audit (trigger trg_audit_lgpd_requests)
       const audit = await ctx.get(
         `${SUPABASE_URL}/rest/v1/admin_sensitive_audit?target_type=eq.lgpd_request&target_id=eq.${id}&order=created_at.desc&limit=5`,
         { headers: { apikey: ANON, Authorization: `Bearer ${token}` } },
       );
       expect(audit.ok()).toBeTruthy();
       const rows = await audit.json();
-      const found = rows.find((r: { action: string }) => r.action === "UPDATE");
-      expect(found, `nenhum evento UPDATE registrado para ${id}`).toBeTruthy();
-      expect(found.actor_user_id).toBe(userId);
+      const updEvt = rows.find((r: { action: string }) => r.action === "UPDATE");
+      expect(updEvt, `nenhum evento UPDATE registrado para ${id}`).toBeTruthy();
+
+      // Valida TODOS os campos esperados no evento de UPDATE
+      expect(updEvt.target_type).toBe("lgpd_request");
+      expect(updEvt.target_id).toBe(id);
+      expect(updEvt.action).toBe("UPDATE");
+      expect(updEvt.actor_user_id).toBe(userId);
+      expect(typeof updEvt.created_at).toBe("string");
+      expect(Number.isNaN(Date.parse(updEvt.created_at))).toBe(false);
+
+      // Metadata/diff de correlação: deve trazer o subject afetado e o diff
+      // de status (processing -> expired). Aceita 'metadata' ou 'details'
+      // conforme a coluna disponível no schema.
+      const meta = updEvt.metadata ?? updEvt.details ?? {};
+      const metaStr = JSON.stringify(meta);
+      expect(metaStr).toContain(id);
+      expect(metaStr).toContain("expired");
+      // O subject original (owner da request) deve estar correlacionado
+      expect(metaStr).toContain(userId);
 
       // DELETE + auditoria
       const del = await ctx.delete(
@@ -123,11 +139,27 @@ test.describe("LGPD requests — controle de UPDATE/DELETE", () => {
       expect(del.ok(), `admin delete failed: ${await del.text()}`).toBeTruthy();
 
       const audit2 = await ctx.get(
-        `${SUPABASE_URL}/rest/v1/admin_sensitive_audit?target_type=eq.lgpd_request&target_id=eq.${id}&action=eq.DELETE&limit=1`,
+        `${SUPABASE_URL}/rest/v1/admin_sensitive_audit?target_type=eq.lgpd_request&target_id=eq.${id}&action=eq.DELETE&order=created_at.desc&limit=1`,
         { headers: { apikey: ANON, Authorization: `Bearer ${token}` } },
       );
       const delRows = await audit2.json();
       expect(delRows.length).toBe(1);
+      const delEvt = delRows[0];
+      expect(delEvt.target_type).toBe("lgpd_request");
+      expect(delEvt.target_id).toBe(id);
+      expect(delEvt.action).toBe("DELETE");
+      expect(delEvt.actor_user_id).toBe(userId);
+      expect(typeof delEvt.created_at).toBe("string");
+      expect(Number.isNaN(Date.parse(delEvt.created_at))).toBe(false);
+
+      // Metadata do DELETE deve conter snapshot da linha removida (kind=export
+      // e subject original) para correlação futura.
+      const delMeta = delEvt.metadata ?? delEvt.details ?? {};
+      const delMetaStr = JSON.stringify(delMeta);
+      expect(delMetaStr).toContain(id);
+      expect(delMetaStr).toContain("export");
+      expect(delMetaStr).toContain(userId);
+
       await ctx.dispose();
     });
   });

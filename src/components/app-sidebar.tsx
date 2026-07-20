@@ -189,6 +189,7 @@ export function AppSidebar() {
                       {!collapsed && <span>Auditoria de alertas</span>}
                     </Link>
                   </SidebarMenuButton>
+                </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/webhook-settings")}>
                     <Link to="/admin/webhook-settings" className="flex items-center gap-2">

@@ -171,6 +171,16 @@ export const sendNotificationTest = createServerFn({ method: "POST" })
     return sendTestNotification();
   });
 
+export const sendSlackUrlTest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({ url: z.string().min(1).max(500) }).parse(i))
+  .handler(async ({ data, context }): Promise<{ ok: boolean; error?: string; status?: number }> => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { sendSlackTestToUrl } = await import("@/lib/webhook-notifications.server");
+    return sendSlackTestToUrl(data.url);
+  });
+
+
 // ---------- Replay Audit (query + export) ----------
 const ReplayQuerySchema = z.object({
   correlationId: z.string().max(200).optional(),

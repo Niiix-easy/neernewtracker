@@ -13,8 +13,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequireRole } from "@/lib/require-role";
-import { getStorageStatus } from "@/lib/webhook-storage.functions";
-import { getCloudSubscriptionPlansFn } from "@/lib/subscription-plans.functions";
+import { fetchWebhookStorageSnapshot } from "@/lib/webhook-storage.functions";
+import { listPublicPlans } from "@/lib/subscription-plans.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/apis")({
   ssr: false,

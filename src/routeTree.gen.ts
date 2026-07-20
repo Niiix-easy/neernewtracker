@@ -61,6 +61,7 @@ import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_auth
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
+import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -350,6 +351,12 @@ const ApiPublicPaymentsWebhookRoute =
     path: '/api/public/payments/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicMonitorsDuplicateRateRoute =
+  ApiPublicMonitorsDuplicateRateRouteImport.update({
+    id: '/api/public/monitors/duplicate-rate',
+    path: '/api/public/monitors/duplicate-rate',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksLgpdCleanupRoute =
   ApiPublicHooksLgpdCleanupRouteImport.update({
     id: '/api/public/hooks/lgpd-cleanup',
@@ -407,6 +414,7 @@ export interface FileRoutesByFullPath {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -461,6 +469,7 @@ export interface FileRoutesByTo {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -517,6 +526,7 @@ export interface FileRoutesById {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -573,6 +583,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -627,6 +638,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -682,6 +694,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -700,6 +713,7 @@ export interface RootRouteChildren {
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
+  ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
@@ -1071,6 +1085,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPaymentsWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/monitors/duplicate-rate': {
+      id: '/api/public/monitors/duplicate-rate'
+      path: '/api/public/monitors/duplicate-rate'
+      fullPath: '/api/public/monitors/duplicate-rate'
+      preLoaderRoute: typeof ApiPublicMonitorsDuplicateRateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/lgpd-cleanup': {
       id: '/api/public/hooks/lgpd-cleanup'
       path: '/api/public/hooks/lgpd-cleanup'
@@ -1213,6 +1234,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
+  ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,

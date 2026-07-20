@@ -302,11 +302,52 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_webhook_deliveries: {
+        Row: {
+          correlation_id: string
+          created_at: string
+          duplicate: boolean
+          env: string
+          error: string | null
+          event_type: string | null
+          id: string
+          outcome: string
+          source: string
+          stripe_event_id: string | null
+        }
+        Insert: {
+          correlation_id: string
+          created_at?: string
+          duplicate?: boolean
+          env: string
+          error?: string | null
+          event_type?: string | null
+          id?: string
+          outcome: string
+          source: string
+          stripe_event_id?: string | null
+        }
+        Update: {
+          correlation_id?: string
+          created_at?: string
+          duplicate?: boolean
+          env?: string
+          error?: string | null
+          event_type?: string | null
+          id?: string
+          outcome?: string
+          source?: string
+          stripe_event_id?: string | null
+        }
+        Relationships: []
+      }
       subscription_events: {
         Row: {
           amount_cents: number | null
+          correlation_id: string | null
           created_at: string
           currency: string | null
+          duplicate: boolean
           event_type: string
           id: string
           plan_slug: string | null
@@ -320,8 +361,10 @@ export type Database = {
         }
         Insert: {
           amount_cents?: number | null
+          correlation_id?: string | null
           created_at?: string
           currency?: string | null
+          duplicate?: boolean
           event_type: string
           id?: string
           plan_slug?: string | null
@@ -335,8 +378,10 @@ export type Database = {
         }
         Update: {
           amount_cents?: number | null
+          correlation_id?: string | null
           created_at?: string
           currency?: string | null
+          duplicate?: boolean
           event_type?: string
           id?: string
           plan_slug?: string | null

@@ -39,6 +39,7 @@ function AuthenticatedLayout() {
             <SidebarTrigger />
             <div className="flex-1" />
             <div className="flex items-center gap-3 text-sm">
+              <PwaInstallButton />
               <NotificationsBell />
               <div className="text-right leading-tight">
                 <div className="font-medium">{user.name}</div>

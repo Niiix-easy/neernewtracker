@@ -199,7 +199,7 @@ function AdminApisPage() {
     setRunning(false);
   }, [user]);
 
-  const cancelRun = useCallback(() => {
+  const cancelRun = useCallback((source: "global" | "incident" = "global", incident?: { key: string; name: string; startTs: number }) => {
     if (!abortRef.current || !running) return;
     abortRef.current.abort();
     abortRef.current = null;
@@ -207,10 +207,56 @@ function AdminApisPage() {
     setChecks((prev) => prev.map((c) =>
       c.status === "checking" ? { ...c, status: "not_configured", detail: "cancelado" } : c,
     ));
+    logSensitiveAction({
+      action: "manual_replay",
+      actorId: user?.id ?? null,
+      actorEmail: user?.email ?? null,
+      route: "/admin/apis",
+      target: incident?.key ?? "all",
+      details: source === "incident"
+        ? `Cancelamento manual de reexecução do incidente "${incident?.name}" (início ${incident?.startTs ? new Date(incident.startTs).toISOString() : "?"}).`
+        : "Cancelamento global de reexecução (Abort).",
+    });
     toast.info("Reexecução cancelada.");
-  }, [running]);
+  }, [running, user]);
 
   useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
+
+  // SSE em tempo real com fallback para polling.
+  useEffect(() => {
+    if (!allowed || !polling) { setSseConnected(false); return; }
+    let es: EventSource | null = null;
+    let pollId: number | null = null;
+
+    const startPolling = () => {
+      if (pollId != null) return;
+      pollId = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
+    };
+    const stopPolling = () => {
+      if (pollId != null) { window.clearInterval(pollId); pollId = null; }
+    };
+
+    try {
+      es = new EventSource("/api/public/apis-stream");
+      es.addEventListener("hello", () => { setSseConnected(true); setSseFailed(false); stopPolling(); });
+      es.addEventListener("tick", () => { void runAll(); });
+      es.onerror = () => {
+        setSseConnected(false);
+        setSseFailed(true);
+        try { es?.close(); } catch { /* noop */ }
+        startPolling();
+      };
+    } catch {
+      setSseFailed(true);
+      startPolling();
+    }
+
+    return () => {
+      setSseConnected(false);
+      try { es?.close(); } catch { /* noop */ }
+      stopPolling();
+    };
+  }, [allowed, polling, intervalSec, runAll, sseReconnectNonce]);
 
   // SSE em tempo real com fallback para polling.
   useEffect(() => {

@@ -255,7 +255,37 @@ function Page() {
     toast.success(`CSV exportado (${sorted.length} registro(s)).`);
   }, [sorted]);
 
+  const handleExportJson = useCallback(() => {
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      filters: { integration, incident, user: userQ, q, from, to },
+      sort: { key: sortKey, dir: sortDir },
+      pagination: { page: currentPage, pageSize },
+      total: sorted.length,
+      entries: sorted.map((e) => ({ ...e, auditLink: auditLink(e) })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`JSON exportado (${sorted.length} registro(s)).`);
+  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
+
   if (loading || !allowed) return null;
+
+  const sseBadgeClass =
+    sseStatus === "connected" ? "border-emerald-500/40 text-emerald-500"
+    : sseStatus === "reconnecting" ? "border-amber-500/40 text-amber-500"
+    : sseStatus === "polling" ? "border-amber-500/40 text-amber-500"
+    : "border-muted-foreground/40 text-muted-foreground";
+  const sseLabel =
+    sseStatus === "connected" ? "Tempo real (SSE)"
+    : sseStatus === "reconnecting" ? `Reconectando SSE (tentativa ${sseAttempts})`
+    : sseStatus === "polling" ? "Fallback: polling 5s"
+    : "Conectando…";
 
   return (
     <div>
@@ -266,11 +296,17 @@ function Page() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
-              className={sseConnected ? "border-emerald-500/40 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground"}
+              className={sseBadgeClass}
               data-testid="audit-sse-badge"
+              data-sse-status={sseStatus}
+              title={sseLastEventAt ? `Último evento: ${new Date(sseLastEventAt).toLocaleTimeString("pt-BR")}` : "Aguardando eventos"}
             >
-              <Radio className={`h-3 w-3 mr-1 ${sseConnected ? "animate-pulse" : ""}`} />
-              {sseConnected ? "Tempo real (SSE)" : "Polling"}
+              {sseStatus === "connected"
+                ? <Radio className="h-3 w-3 mr-1 animate-pulse" />
+                : sseStatus === "reconnecting"
+                  ? <RefreshCw className="h-3 w-3 mr-1 animate-spin" />
+                  : <WifiOff className="h-3 w-3 mr-1" />}
+              {sseLabel}
             </Badge>
             <Button
               variant="outline" size="sm"
@@ -278,6 +314,13 @@ function Page() {
               data-testid="audit-export-csv"
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
+            </Button>
+            <Button
+              variant="outline" size="sm"
+              onClick={handleExportJson}
+              data-testid="audit-export-json"
+            >
+              <FileJson className="h-4 w-4 mr-2" /> JSON
             </Button>
             <Button
               variant="outline" size="sm"
@@ -289,21 +332,25 @@ function Page() {
         }
       />
 
-      {!sseConnected && sseFailed && (
+      {(sseStatus === "polling" || sseStatus === "reconnecting") && (
         <div
           data-testid="audit-sse-fallback-banner"
+          data-sse-status={sseStatus}
           className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
         >
           <WifiOff className="h-4 w-4 text-amber-500" />
           <div className="text-sm text-amber-600 dark:text-amber-400 flex-1 min-w-0">
-            Conexão SSE perdida. Atualizando via polling a cada 5s.
+            {sseStatus === "reconnecting"
+              ? `Tentando reconectar ao SSE (tentativa ${sseAttempts})…`
+              : "Conexão SSE indisponível. Atualizando via polling a cada 5s."}
+            {sseLastError ? <span className="ml-2 opacity-70">· {sseLastError}</span> : null}
           </div>
           <Button
             size="sm" variant="outline"
-            onClick={() => setSseNonce((n) => n + 1)}
+            onClick={() => { setSseAttempts(0); setSseNonce((n) => n + 1); }}
             data-testid="audit-sse-reconnect"
           >
-            Reconectar
+            <RefreshCw className="h-3 w-3 mr-1" /> Forçar reconexão
           </Button>
         </div>
       )}

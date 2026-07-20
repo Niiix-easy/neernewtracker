@@ -130,6 +130,7 @@ export const deleteAlertRule = createServerFn({ method: "POST" })
       targetIp: (before?.ip as string) ?? null,
       severity: (before?.severity as string) ?? null,
       before, after: null,
+      operationId: crypto.randomUUID(),
     });
     return { ok: true };
   });

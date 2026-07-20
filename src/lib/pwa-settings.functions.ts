@@ -88,15 +88,17 @@ export const updatePwaSettings = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin
-      // @ts-expect-error pwa_settings not in generated types yet
-      .from("pwa_settings")
-      .upsert({
-        id: true,
-        ...data,
-        updated_at: new Date().toISOString(),
-        updated_by: context.userId,
-      });
+    const admin = supabaseAdmin as unknown as {
+      from: (t: string) => {
+        upsert: (row: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
+      };
+    };
+    const { error } = await admin.from("pwa_settings").upsert({
+      id: true,
+      ...data,
+      updated_at: new Date().toISOString(),
+      updated_by: context.userId,
+    });
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });

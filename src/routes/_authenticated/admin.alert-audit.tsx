@@ -20,6 +20,9 @@ import {
   queryConfigAuditFn, fetchAllConfigAuditFn,
   listDeliveryFailuresFn,
 } from "@/lib/webhook-alerts.functions";
+import { AuditDiffDialog } from "@/components/admin/audit-diff-dialog";
+import { CooldownLivePanel } from "@/components/admin/cooldown-live-panel";
+import { DeliveryTimelineDialog } from "@/components/admin/delivery-timeline-dialog";
 
 type AuditItem = Awaited<ReturnType<typeof queryConfigAuditFn>>["items"][number];
 type FailureItem = Awaited<ReturnType<typeof listDeliveryFailuresFn>>[number];
@@ -69,6 +72,8 @@ function Page() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof queryConfigAuditFn>> | null>(null);
   const [exporting, setExporting] = useState(false);
   const [failures, setFailures] = useState<FailureItem[]>([]);
+  const [diffRow, setDiffRow] = useState<AuditItem | null>(null);
+  const [timelineId, setTimelineId] = useState<string | null>(null);
 
   const params = useCallback(() => ({
     entity: entity as "alert_rule" | "notification_config" | undefined || undefined,
@@ -206,11 +211,12 @@ function Page() {
                 <TableHead>Sev.</TableHead>
                 <TableHead>Ator</TableHead>
                 <TableHead>IP</TableHead>
+                <TableHead className="text-right">Diff</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Sem registros no filtro</TableCell></TableRow>
               ) : items.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="text-xs">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
@@ -224,6 +230,9 @@ function Page() {
                   <TableCell className="text-xs">{r.severity ?? "—"}</TableCell>
                   <TableCell className="text-xs">{r.actor_email ?? r.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
                   <TableCell className="font-mono text-xs">{r.actor_ip ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setDiffRow(r)}>Ver diff</Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -241,6 +250,8 @@ function Page() {
         </CardContent>
       </Card>
 
+      <CooldownLivePanel />
+
       <Card>
         <CardHeader>
           <CardTitle>Falhas de entrega (Slack/Email)</CardTitle>
@@ -257,11 +268,12 @@ function Page() {
                 <TableHead>Último erro</TableHead>
                 <TableHead>Última falha</TableHead>
                 <TableHead>Resolvida</TableHead>
+                <TableHead className="text-right">Timeline</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {failures.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Nenhuma falha registrada.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">Nenhuma falha registrada.</TableCell></TableRow>
               ) : failures.map((f) => (
                 <TableRow key={f.id}>
                   <TableCell><Badge variant="outline">{f.channel}</Badge></TableCell>
@@ -274,12 +286,22 @@ function Page() {
                   <TableCell className="text-xs">
                     {f.resolved_at ? <Badge className="bg-emerald-600">sim</Badge> : <Badge variant="destructive">aberta</Badge>}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setTimelineId(f.id)}>Ver</Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <AuditDiffDialog row={diffRow} open={!!diffRow} onOpenChange={(o) => !o && setDiffRow(null)} />
+      <DeliveryTimelineDialog
+        failureId={timelineId}
+        open={!!timelineId}
+        onOpenChange={(o) => !o && setTimelineId(null)}
+      />
     </div>
   );
 }

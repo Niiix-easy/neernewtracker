@@ -291,3 +291,25 @@ export async function sendTestNotification(): Promise<{ slack: { ok: boolean; er
   if (cfg.emailRecipients.length > 0) out.email = await sendEmails(cfg.emailRecipients, subject, text);
   return out;
 }
+
+/**
+ * Valida e envia payload de amostra para uma URL Slack arbitrária
+ * (ainda não salva). Útil para validar o webhook antes de salvar.
+ */
+export async function sendSlackTestToUrl(url: string): Promise<{ ok: boolean; error?: string; status?: number }> {
+  // Validação de formato — apenas hooks.slack.com/services/*
+  try {
+    const u = new URL(url);
+    if (u.hostname !== "hooks.slack.com" || !u.pathname.startsWith("/services/")) {
+      return { ok: false, error: "invalid_slack_url" };
+    }
+  } catch {
+    return { ok: false, error: "invalid_url" };
+  }
+  const text = `${severityEmoji("info")} NerTracker · Validação de webhook Slack\n` +
+    `Payload de amostra enviado em ${new Date().toISOString()}\n` +
+    `Se esta mensagem chegou no canal, a URL está funcional.`;
+  const r = await sendSlack(url, text);
+  return r;
+}
+

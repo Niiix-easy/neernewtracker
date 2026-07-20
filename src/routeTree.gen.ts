@@ -30,6 +30,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
+import { Route as AuthenticatedAssinaturaTimelineRouteImport } from './routes/_authenticated/assinatura.timeline'
 import { Route as AuthenticatedAdminWebhookTrendsRouteImport } from './routes/_authenticated/admin.webhook-trends'
 import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_authenticated/admin.webhook-storage'
 import { Route as AuthenticatedAdminWebhookSettingsRouteImport } from './routes/_authenticated/admin.webhook-settings'
@@ -152,6 +153,12 @@ const ApiAdminAuditRoute = ApiAdminAuditRouteImport.update({
   path: '/api/admin/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAssinaturaTimelineRoute =
+  AuthenticatedAssinaturaTimelineRouteImport.update({
+    id: '/timeline',
+    path: '/timeline',
+    getParentRoute: () => AuthenticatedAssinaturaRoute,
+  } as any)
 const AuthenticatedAdminWebhookTrendsRoute =
   AuthenticatedAdminWebhookTrendsRouteImport.update({
     id: '/webhook-trends',
@@ -241,7 +248,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
   '/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/assinatura': typeof AuthenticatedAssinaturaRoute
+  '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
@@ -267,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -277,7 +285,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
   '/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/assinatura': typeof AuthenticatedAssinaturaRoute
+  '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
@@ -303,6 +311,7 @@ export interface FileRoutesByTo {
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin': typeof ApiAdminIndexRoute
@@ -315,7 +324,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRoute
+  '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
   '/_authenticated/campanhas': typeof AuthenticatedCampanhasRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
@@ -341,6 +350,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/_authenticated/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/_authenticated/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/_authenticated/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -379,6 +389,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
+    | '/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -415,6 +426,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
+    | '/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin'
@@ -452,6 +464,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/webhook-settings'
     | '/_authenticated/admin/webhook-storage'
     | '/_authenticated/admin/webhook-trends'
+    | '/_authenticated/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/admin/'
@@ -619,6 +632,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/assinatura/timeline': {
+      id: '/_authenticated/assinatura/timeline'
+      path: '/timeline'
+      fullPath: '/assinatura/timeline'
+      preLoaderRoute: typeof AuthenticatedAssinaturaTimelineRouteImport
+      parentRoute: typeof AuthenticatedAssinaturaRoute
+    }
     '/_authenticated/admin/webhook-trends': {
       id: '/_authenticated/admin/webhook-trends'
       path: '/webhook-trends'
@@ -756,9 +776,23 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
 const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
+interface AuthenticatedAssinaturaRouteChildren {
+  AuthenticatedAssinaturaTimelineRoute: typeof AuthenticatedAssinaturaTimelineRoute
+}
+
+const AuthenticatedAssinaturaRouteChildren: AuthenticatedAssinaturaRouteChildren =
+  {
+    AuthenticatedAssinaturaTimelineRoute: AuthenticatedAssinaturaTimelineRoute,
+  }
+
+const AuthenticatedAssinaturaRouteWithChildren =
+  AuthenticatedAssinaturaRoute._addFileChildren(
+    AuthenticatedAssinaturaRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
-  AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRoute
+  AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
   AuthenticatedCampanhasRoute: typeof AuthenticatedCampanhasRoute
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
@@ -775,7 +809,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
-  AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRoute,
+  AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,
   AuthenticatedCampanhasRoute: AuthenticatedCampanhasRoute,
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,

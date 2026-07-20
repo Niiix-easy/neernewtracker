@@ -208,3 +208,66 @@ export const listAdminSubscriptionEvents = createServerFn({ method: "POST" })
     }
     return { items: rows ?? [], users };
   });
+
+/**
+ * Timeline detalhada do usuário. Sem `userId`, retorna o próprio
+ * (RLS via context.supabase). Com `userId` diferente do caller, exige admin.
+ */
+const timelineSchema = z.object({
+  userId: z.string().uuid().optional(),
+  limit: z.number().int().min(1).max(500).default(200),
+});
+
+export const getSubscriptionTimeline = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => timelineSchema.parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const target = data.userId ?? context.userId;
+    let email: string | null = null;
+
+    if (target !== context.userId) {
+      const { isAdmin } = await import("@/lib/admin-check");
+      const ok = await isAdmin(context.supabase, context.userId);
+      if (!ok) throw new Error("Forbidden");
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: rows, error } = await supabaseAdmin
+        .from("subscription_events")
+        .select("*")
+        .eq("user_id", target)
+        .order("created_at", { ascending: false })
+        .limit(data.limit);
+      if (error) throw new Error(error.message);
+      const { data: sub } = await supabaseAdmin
+        .from("user_subscriptions")
+        .select("*")
+        .eq("user_id", target)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      try {
+        const { data: u } = await supabaseAdmin.auth.admin.getUserById(target);
+        email = u?.user?.email ?? null;
+      } catch {
+        email = null;
+      }
+      return { userId: target, email, subscription: sub ?? null, events: rows ?? [] };
+    }
+
+    const { data: rows, error } = await context.supabase
+      .from("subscription_events")
+      .select("*")
+      .eq("user_id", target)
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (error) throw new Error(error.message);
+    const { data: sub } = await context.supabase
+      .from("user_subscriptions")
+      .select("*")
+      .eq("user_id", target)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const { data: userData } = await context.supabase.auth.getUser();
+    email = userData.user?.email ?? null;
+    return { userId: target, email, subscription: sub ?? null, events: rows ?? [] };
+  });

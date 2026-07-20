@@ -212,3 +212,60 @@ export function downloadReport(blob: Blob, filename: string) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Gera um CSV equivalente ao PDF de uptime, com os mesmos filtros de
+ * provedor e tipo de evento. Uma linha por provedor + linhas de incidentes.
+ * Escapa fórmulas (CWE-1236) prefixando com aspa simples.
+ */
+export function generateUptimeCsv(input: ReportInput): Blob {
+  const providerSet = new Set(input.providerFilter ?? []);
+  const integrations = input.integrations.filter(
+    (i) => providerSet.size === 0 || providerSet.has(i.key),
+  );
+  const esc = (v: string | number): string => {
+    let s = String(v);
+    if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const now = new Date();
+  const rangeStart = new Date(Date.now() - input.periodMs);
+  const providers = input.providerFilter?.length ? input.providerFilter.join("|") : "todos";
+  const events = input.eventTypeFilter?.length ? input.eventTypeFilter.join("|") : "todos";
+
+  const lines: string[] = [];
+  lines.push(
+    `# NerTracker — Uptime & Latencia`,
+    `# Intervalo,${esc(rangeStart.toISOString())},${esc(now.toISOString())},${esc(input.periodLabel)}`,
+    `# Gerado em,${esc(now.toISOString())}`,
+    `# Provedores,${esc(providers)}`,
+    `# Eventos,${esc(events)}`,
+    "",
+    "secao,provedor,categoria,uptime_pct,amostras,latencia_media_ms,latencia_p95_ms,incidentes,mudancas_status,anomalias,inicio,duracao_s,pior_status",
+  );
+  for (const it of integrations) {
+    const raw = getHistory(it.key, input.periodMs);
+    const samples = filterByEvent(raw, input.eventTypeFilter);
+    const lat = samples.map((s) => s.latencyMs).filter((x): x is number => typeof x === "number");
+    const avg = avgLatency(samples, samples.length) ?? 0;
+    const p95 = percentile(lat, 95);
+    const incidents = groupIncidents(it.key, it.name, samples);
+    lines.push([
+      "resumo", esc(it.name), esc(it.category),
+      esc(uptimePct(samples).toFixed(2)), esc(samples.length),
+      esc(avg), esc(p95), esc(incidents.length),
+      esc(countStatusChanges(samples)), esc(detectAnomalies(samples)),
+      "", "", "",
+    ].join(","));
+    for (const inc of incidents) {
+      const dur = Math.max(1, Math.round((inc.endTs - inc.startTs) / 1000));
+      lines.push([
+        "incidente", esc(it.name), esc(it.category),
+        "", "", "", "", "", "", "",
+        esc(new Date(inc.startTs).toISOString()), esc(dur), esc(inc.worst),
+      ].join(","));
+    }
+  }
+  return new Blob(["\uFEFF" + lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+}

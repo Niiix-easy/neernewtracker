@@ -765,6 +765,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_cron_health: {
+        Args: never
+        Returns: {
+          active: boolean
+          failures_24h: number
+          jobid: number
+          jobname: string
+          last_end: string
+          last_start: string
+          last_status: string
+          runs_24h: number
+          schedule: string
+        }[]
+      }
+      admin_cron_recent_runs: {
+        Args: { _jobid: number; _limit?: number }
+        Returns: {
+          end_time: string
+          return_message: string
+          runid: number
+          start_time: string
+          status: string
+        }[]
+      }
       has_active_subscription: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {

@@ -13,6 +13,7 @@ import {
   Check,
   ArrowRight,
 } from "lucide-react";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 
 export const Route = createFileRoute("/")({
   head: () => ({

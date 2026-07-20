@@ -212,62 +212,130 @@ export const listAdminSubscriptionEvents = createServerFn({ method: "POST" })
 /**
  * Timeline detalhada do usuário. Sem `userId`, retorna o próprio
  * (RLS via context.supabase). Com `userId` diferente do caller, exige admin.
+ * Admin também pode buscar por `email` (resolvido via auth.admin.listUsers).
+ * Suporta filtros por tipo/período e paginação por cursor (created_at + id).
  */
 const timelineSchema = z.object({
   userId: z.string().uuid().optional(),
-  limit: z.number().int().min(1).max(500).default(200),
+  email: z.string().max(200).optional(),
+  eventType: z.string().max(64).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  cursor: z
+    .object({ createdAt: z.string().datetime(), id: z.string().uuid() })
+    .optional(),
+  limit: z.number().int().min(1).max(200).default(50),
 });
+
+type TimelineRow = {
+  id: string;
+  user_id: string | null;
+  stripe_event_id: string | null;
+  stripe_subscription_id: string | null;
+  event_type: string;
+  status: string | null;
+  plan_slug: string | null;
+  amount_cents: number | null;
+  currency: string | null;
+  reason: string | null;
+  created_at: string;
+};
 
 export const getSubscriptionTimeline = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => timelineSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    const target = data.userId ?? context.userId;
-    let email: string | null = null;
+    let target = data.userId ?? context.userId;
+    const wantsOther = !!data.userId || !!data.email;
 
-    if (target !== context.userId) {
+    if (wantsOther) {
       const { isAdmin } = await import("@/lib/admin-check");
       const ok = await isAdmin(context.supabase, context.userId);
       if (!ok) throw new Error("Forbidden");
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: rows, error } = await supabaseAdmin
-        .from("subscription_events")
-        .select("*")
-        .eq("user_id", target)
-        .order("created_at", { ascending: false })
-        .limit(data.limit);
-      if (error) throw new Error(error.message);
-      const { data: sub } = await supabaseAdmin
-        .from("user_subscriptions")
-        .select("*")
-        .eq("user_id", target)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      try {
-        const { data: u } = await supabaseAdmin.auth.admin.getUserById(target);
-        email = u?.user?.email ?? null;
-      } catch {
-        email = null;
-      }
-      return { userId: target, email, subscription: sub ?? null, events: rows ?? [] };
     }
 
-    const { data: rows, error } = await context.supabase
+    const useAdmin = wantsOther && target !== context.userId;
+    const { supabaseAdmin } = useAdmin
+      ? await import("@/integrations/supabase/client.server")
+      : { supabaseAdmin: null as never };
+
+    // Resolve email -> userId (admin only)
+    if (data.email && !data.userId) {
+      const admin = await import("@/integrations/supabase/client.server");
+      const { data: usersData } = await admin.supabaseAdmin.auth.admin.listUsers({
+        page: 1, perPage: 200,
+      });
+      const match = usersData?.users?.find(
+        (u) => u.email?.toLowerCase() === data.email!.toLowerCase(),
+      );
+      if (!match) {
+        return {
+          userId: null, email: data.email, subscription: null,
+          events: [] as TimelineRow[], nextCursor: null,
+        };
+      }
+      target = match.id;
+    }
+
+    const db = useAdmin || (data.email && !data.userId)
+      ? (await import("@/integrations/supabase/client.server")).supabaseAdmin
+      : context.supabase;
+
+    const selectCols =
+      "id, user_id, stripe_event_id, stripe_subscription_id, event_type, status, plan_slug, amount_cents, currency, reason, created_at";
+
+    let q = db
       .from("subscription_events")
-      .select("*")
+      .select(selectCols)
       .eq("user_id", target)
       .order("created_at", { ascending: false })
-      .limit(data.limit);
+      .order("id", { ascending: false })
+      .limit(data.limit + 1);
+    if (data.eventType) q = q.eq("event_type", data.eventType);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.cursor) {
+      // keyset: (created_at, id) < cursor
+      q = q.or(
+        `created_at.lt.${data.cursor.createdAt},and(created_at.eq.${data.cursor.createdAt},id.lt.${data.cursor.id})`,
+      );
+    }
+
+    const { data: rowsRaw, error } = await q;
     if (error) throw new Error(error.message);
-    const { data: sub } = await context.supabase
+    const rows = (rowsRaw ?? []) as TimelineRow[];
+    const hasMore = rows.length > data.limit;
+    const page = hasMore ? rows.slice(0, data.limit) : rows;
+    const last = page[page.length - 1];
+    const nextCursor =
+      hasMore && last ? { createdAt: last.created_at, id: last.id } : null;
+
+    const { data: sub } = await db
       .from("user_subscriptions")
       .select("*")
       .eq("user_id", target)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const { data: userData } = await context.supabase.auth.getUser();
-    email = userData.user?.email ?? null;
-    return { userId: target, email, subscription: sub ?? null, events: rows ?? [] };
+
+    let email: string | null = null;
+    if (useAdmin || (data.email && !data.userId)) {
+      try {
+        const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+        const { data: u } = await sa.auth.admin.getUserById(target);
+        email = u?.user?.email ?? null;
+      } catch { email = null; }
+    } else {
+      const { data: userData } = await context.supabase.auth.getUser();
+      email = userData.user?.email ?? null;
+    }
+
+    return {
+      userId: target,
+      email,
+      subscription: sub ?? null,
+      events: page,
+      nextCursor,
+    };
   });
+

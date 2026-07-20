@@ -13,7 +13,7 @@
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, Radio, WifiOff, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -72,6 +72,7 @@ function Page() {
   const [integration, setIntegration] = useState("");
   const [incident, setIncident] = useState("");
   const [userQ, setUserQ] = useState("");
+  const [q, setQ] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
@@ -81,8 +82,11 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
 
   // Live update state
-  const [sseConnected, setSseConnected] = useState(false);
-  const [sseFailed, setSseFailed] = useState(false);
+  type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";
+  const [sseStatus, setSseStatus] = useState<SseStatus>("connecting");
+  const [sseAttempts, setSseAttempts] = useState(0);
+  const [sseLastEventAt, setSseLastEventAt] = useState<number | null>(null);
+  const [sseLastError, setSseLastError] = useState<string | null>(null);
   const [sseNonce, setSseNonce] = useState(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -124,22 +128,33 @@ function Page() {
       if (pollRef.current) return;
       pollRef.current = setInterval(reload, 5_000);
     };
+    setSseStatus((s) => (s === "connected" ? "reconnecting" : s === "polling" ? "reconnecting" : "connecting"));
     try {
       es = new EventSource("/api/public/audit-stream");
-      es.addEventListener("hello", () => { setSseConnected(true); setSseFailed(false); stopPoll(); });
-      es.addEventListener("tick", () => reload());
+      es.addEventListener("hello", () => {
+        setSseStatus("connected");
+        setSseLastError(null);
+        setSseLastEventAt(Date.now());
+        stopPoll();
+      });
+      es.addEventListener("tick", () => { setSseLastEventAt(Date.now()); reload(); });
+      es.addEventListener("heartbeat", () => setSseLastEventAt(Date.now()));
       es.onerror = () => {
-        setSseConnected(false);
-        setSseFailed(true);
+        setSseStatus((prev) => {
+          setSseAttempts((n) => n + 1);
+          setSseLastError("Conexão SSE interrompida");
+          if (prev === "connected") return "reconnecting";
+          return "polling";
+        });
         try { es?.close(); } catch { /* noop */ }
         startPoll();
       };
-    } catch {
-      setSseFailed(true);
+    } catch (err) {
+      setSseStatus("polling");
+      setSseLastError(err instanceof Error ? err.message : "Falha ao iniciar SSE");
       startPoll();
     }
     return () => {
-      setSseConnected(false);
       try { es?.close(); } catch { /* noop */ }
       stopPoll();
     };
@@ -151,6 +166,7 @@ function Page() {
     const iQ = integration.trim().toLowerCase();
     const incQ = incident.trim().toLowerCase();
     const uQ = userQ.trim().toLowerCase();
+    const freeQ = q.trim().toLowerCase();
     return entries.filter((e) => {
       const t = new Date(e.createdAt).getTime();
       if (fromTs != null && t < fromTs) return false;
@@ -161,9 +177,13 @@ function Page() {
         const hay = `${e.actorEmail ?? ""} ${e.actorId ?? ""}`.toLowerCase();
         if (!hay.includes(uQ)) return false;
       }
+      if (freeQ) {
+        const hay = `${e.target ?? ""} ${e.details ?? ""} ${e.action} ${e.route} ${e.actorEmail ?? ""}`.toLowerCase();
+        if (!hay.includes(freeQ)) return false;
+      }
       return true;
     });
-  }, [entries, integration, incident, userQ, from, to]);
+  }, [entries, integration, incident, userQ, q, from, to]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -191,7 +211,7 @@ function Page() {
     [sorted, currentPage, pageSize],
   );
 
-  useEffect(() => { setPage(1); }, [integration, incident, userQ, from, to, pageSize]);
+  useEffect(() => { setPage(1); }, [integration, incident, userQ, q, from, to, pageSize]);
 
   const integrations = useMemo(
     () => Array.from(new Set(entries.map((e) => e.target).filter(Boolean))) as string[],
@@ -199,7 +219,7 @@ function Page() {
   );
 
   function clearFilters() {
-    setIntegration(""); setIncident(""); setUserQ(""); setFrom(""); setTo("");
+    setIntegration(""); setIncident(""); setUserQ(""); setQ(""); setFrom(""); setTo("");
   }
 
   function toggleSort(k: SortKey) {
@@ -235,7 +255,37 @@ function Page() {
     toast.success(`CSV exportado (${sorted.length} registro(s)).`);
   }, [sorted]);
 
+  const handleExportJson = useCallback(() => {
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      filters: { integration, incident, user: userQ, q, from, to },
+      sort: { key: sortKey, dir: sortDir },
+      pagination: { page: currentPage, pageSize },
+      total: sorted.length,
+      entries: sorted.map((e) => ({ ...e, auditLink: auditLink(e) })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`JSON exportado (${sorted.length} registro(s)).`);
+  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
+
   if (loading || !allowed) return null;
+
+  const sseBadgeClass =
+    sseStatus === "connected" ? "border-emerald-500/40 text-emerald-500"
+    : sseStatus === "reconnecting" ? "border-amber-500/40 text-amber-500"
+    : sseStatus === "polling" ? "border-amber-500/40 text-amber-500"
+    : "border-muted-foreground/40 text-muted-foreground";
+  const sseLabel =
+    sseStatus === "connected" ? "Tempo real (SSE)"
+    : sseStatus === "reconnecting" ? `Reconectando SSE (tentativa ${sseAttempts})`
+    : sseStatus === "polling" ? "Fallback: polling 5s"
+    : "Conectando…";
 
   return (
     <div>
@@ -246,11 +296,17 @@ function Page() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
-              className={sseConnected ? "border-emerald-500/40 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground"}
+              className={sseBadgeClass}
               data-testid="audit-sse-badge"
+              data-sse-status={sseStatus}
+              title={sseLastEventAt ? `Último evento: ${new Date(sseLastEventAt).toLocaleTimeString("pt-BR")}` : "Aguardando eventos"}
             >
-              <Radio className={`h-3 w-3 mr-1 ${sseConnected ? "animate-pulse" : ""}`} />
-              {sseConnected ? "Tempo real (SSE)" : "Polling"}
+              {sseStatus === "connected"
+                ? <Radio className="h-3 w-3 mr-1 animate-pulse" />
+                : sseStatus === "reconnecting"
+                  ? <RefreshCw className="h-3 w-3 mr-1 animate-spin" />
+                  : <WifiOff className="h-3 w-3 mr-1" />}
+              {sseLabel}
             </Badge>
             <Button
               variant="outline" size="sm"
@@ -258,6 +314,13 @@ function Page() {
               data-testid="audit-export-csv"
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
+            </Button>
+            <Button
+              variant="outline" size="sm"
+              onClick={handleExportJson}
+              data-testid="audit-export-json"
+            >
+              <FileJson className="h-4 w-4 mr-2" /> JSON
             </Button>
             <Button
               variant="outline" size="sm"
@@ -269,27 +332,44 @@ function Page() {
         }
       />
 
-      {!sseConnected && sseFailed && (
+      {(sseStatus === "polling" || sseStatus === "reconnecting") && (
         <div
           data-testid="audit-sse-fallback-banner"
+          data-sse-status={sseStatus}
           className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
         >
           <WifiOff className="h-4 w-4 text-amber-500" />
           <div className="text-sm text-amber-600 dark:text-amber-400 flex-1 min-w-0">
-            Conexão SSE perdida. Atualizando via polling a cada 5s.
+            {sseStatus === "reconnecting"
+              ? `Tentando reconectar ao SSE (tentativa ${sseAttempts})…`
+              : "Conexão SSE indisponível. Atualizando via polling a cada 5s."}
+            {sseLastError ? <span className="ml-2 opacity-70">· {sseLastError}</span> : null}
           </div>
           <Button
             size="sm" variant="outline"
-            onClick={() => setSseNonce((n) => n + 1)}
+            onClick={() => { setSseAttempts(0); setSseNonce((n) => n + 1); }}
             data-testid="audit-sse-reconnect"
           >
-            Reconectar
+            <RefreshCw className="h-3 w-3 mr-1" /> Forçar reconexão
           </Button>
         </div>
       )}
 
       <Card className="mb-4">
         <CardContent className="grid gap-3 p-4 md:grid-cols-6">
+          <div className="md:col-span-6">
+            <Label className="text-xs">Busca livre (integração, incidente, alvo, detalhes, executor)</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Ex.: stripe_webhook cancel timeout"
+                className="pl-7"
+                data-testid="audit-filter-q"
+              />
+            </div>
+          </div>
           <div>
             <Label className="text-xs">Integração / alvo</Label>
             <Input

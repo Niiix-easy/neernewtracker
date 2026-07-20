@@ -305,8 +305,10 @@ export type Database = {
       subscription_events: {
         Row: {
           amount_cents: number | null
+          correlation_id: string | null
           created_at: string
           currency: string | null
+          duplicate: boolean
           event_type: string
           id: string
           plan_slug: string | null
@@ -320,8 +322,10 @@ export type Database = {
         }
         Insert: {
           amount_cents?: number | null
+          correlation_id?: string | null
           created_at?: string
           currency?: string | null
+          duplicate?: boolean
           event_type: string
           id?: string
           plan_slug?: string | null
@@ -335,8 +339,10 @@ export type Database = {
         }
         Update: {
           amount_cents?: number | null
+          correlation_id?: string | null
           created_at?: string
           currency?: string | null
+          duplicate?: boolean
           event_type?: string
           id?: string
           plan_slug?: string | null

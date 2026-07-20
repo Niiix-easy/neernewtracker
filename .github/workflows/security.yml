@@ -27,8 +27,57 @@ on:
     - cron: "0 7 * * 1"
 
 jobs:
+  preflight:
+    name: Preflight — valida secrets obrigatórios antes de rodar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar secrets (regressão)
+        env:
+          SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
+          SUPABASE_DB_PORT: ${{ secrets.SUPABASE_DB_PORT }}
+          SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_DB_NAME: ${{ secrets.SUPABASE_DB_NAME }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+        # Só bloqueia quando o job de regressão realmente vai rodar (DB configurado).
+        # Isso mantém pushes/PRs em fork sem secrets funcionando enquanto ainda
+        # falha cedo com mensagem clara quando a intenção é rodar o pipeline completo.
+        run: |
+          if [ -z "${SUPABASE_DB_HOST:-}" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "ℹ️ SUPABASE_DB_HOST não configurado — job de regressão será pulado."
+            exit 0
+          fi
+          bash scripts/security-preflight.sh regression
+      - name: Relatório de prontidão para teste público
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          STRIPE_LIVE_API_KEY: ${{ secrets.STRIPE_LIVE_API_KEY }}
+          PAYMENTS_LIVE_WEBHOOK_SECRET: ${{ secrets.PAYMENTS_LIVE_WEBHOOK_SECRET }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          LOGTAIL_SOURCE_TOKEN: ${{ secrets.LOGTAIL_SOURCE_TOKEN }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: bash scripts/public-readiness-report.sh "$GITHUB_STEP_SUMMARY"
+
+  manual-approval:
+    name: Gate manual — exige aprovação para rodar em staging/production com credenciais
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch'
+    # Usa o recurso de Environments do GitHub para exigir "Required reviewers"
+    # antes que este job rode. Configure em Settings → Environments → staging|production.
+    environment: ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aprovado
+        run: echo "✅ Gate ${{ github.event.inputs.environment }} aprovado"
+
   audit:
     name: Dependency audit (high/critical fails build)
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +93,7 @@ jobs:
 
   tests:
     name: Unit tests (inclui guards admin, escape CSV e snapshot de RLS)
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

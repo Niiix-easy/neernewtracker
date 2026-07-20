@@ -14,6 +14,11 @@ on:
         options:
           - staging
           - production
+      internal_ids:
+        description: "Lista opcional de internal_ids (comma-separated) para filtrar a regressão"
+        required: false
+        default: ""
+        type: string
   schedule:
     # Segunda-feira 07:00 UTC — revalida semanalmente os 4 internal_ids
     # endurecidos (SUPA_authenticated_security_definer_function_executable,

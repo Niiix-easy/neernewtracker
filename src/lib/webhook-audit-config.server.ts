@@ -22,7 +22,9 @@ export type AuditInput = {
   severity?: string | null;
   before?: unknown;
   after?: unknown;
+  operationId?: string | null;
 };
+
 
 /** Extrai IP + user-agent do request atual (server-fn context). */
 export function extractActorMeta(): { ip: string | null; ua: string | null } {

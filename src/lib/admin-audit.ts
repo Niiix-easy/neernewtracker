@@ -139,6 +139,7 @@ export async function clearSensitiveAudit(): Promise<void> {
  */
 export async function backfillSensitiveAuditFromLocal(): Promise<{ inserted: number; skipped: boolean }> {
   if (typeof window === "undefined") return { inserted: 0, skipped: true };
+  const started = Date.now();
   try {
     if (window.localStorage.getItem(BACKFILL_FLAG) === "1") return { inserted: 0, skipped: true };
     const local = readLocal();
@@ -160,8 +161,35 @@ export async function backfillSensitiveAuditFromLocal(): Promise<{ inserted: num
       },
     });
     window.localStorage.setItem(BACKFILL_FLAG, "1");
+    // Registra no histórico de backfills (fire-and-forget).
+    try {
+      const { recordBackfillRun } = await import("@/lib/backfill-history.functions");
+      const times = local.map((e) => new Date(e.createdAt).getTime()).filter((t) => Number.isFinite(t));
+      void recordBackfillRun({
+        data: {
+          source: "sensitive_audit",
+          status: "success",
+          eventsCount: res.inserted,
+          durationMs: Date.now() - started,
+          windowFrom: times.length ? new Date(Math.min(...times)).toISOString() : null,
+          windowTo: times.length ? new Date(Math.max(...times)).toISOString() : null,
+        },
+      }).catch(() => undefined);
+    } catch { /* noop */ }
     return { inserted: res.inserted, skipped: false };
-  } catch {
+  } catch (e) {
+    try {
+      const { recordBackfillRun } = await import("@/lib/backfill-history.functions");
+      void recordBackfillRun({
+        data: {
+          source: "sensitive_audit",
+          status: "failure",
+          eventsCount: 0,
+          durationMs: Date.now() - started,
+          error: e instanceof Error ? e.message : String(e),
+        },
+      }).catch(() => undefined);
+    } catch { /* noop */ }
     return { inserted: 0, skipped: true };
   }
 }

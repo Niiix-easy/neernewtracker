@@ -128,22 +128,33 @@ function Page() {
       if (pollRef.current) return;
       pollRef.current = setInterval(reload, 5_000);
     };
+    setSseStatus((s) => (s === "connected" ? "reconnecting" : s === "polling" ? "reconnecting" : "connecting"));
     try {
       es = new EventSource("/api/public/audit-stream");
-      es.addEventListener("hello", () => { setSseConnected(true); setSseFailed(false); stopPoll(); });
-      es.addEventListener("tick", () => reload());
+      es.addEventListener("hello", () => {
+        setSseStatus("connected");
+        setSseLastError(null);
+        setSseLastEventAt(Date.now());
+        stopPoll();
+      });
+      es.addEventListener("tick", () => { setSseLastEventAt(Date.now()); reload(); });
+      es.addEventListener("heartbeat", () => setSseLastEventAt(Date.now()));
       es.onerror = () => {
-        setSseConnected(false);
-        setSseFailed(true);
+        setSseStatus((prev) => {
+          setSseAttempts((n) => n + 1);
+          setSseLastError("Conexão SSE interrompida");
+          if (prev === "connected") return "reconnecting";
+          return "polling";
+        });
         try { es?.close(); } catch { /* noop */ }
         startPoll();
       };
-    } catch {
-      setSseFailed(true);
+    } catch (err) {
+      setSseStatus("polling");
+      setSseLastError(err instanceof Error ? err.message : "Falha ao iniciar SSE");
       startPoll();
     }
     return () => {
-      setSseConnected(false);
       try { es?.close(); } catch { /* noop */ }
       stopPoll();
     };
@@ -155,6 +166,7 @@ function Page() {
     const iQ = integration.trim().toLowerCase();
     const incQ = incident.trim().toLowerCase();
     const uQ = userQ.trim().toLowerCase();
+    const freeQ = q.trim().toLowerCase();
     return entries.filter((e) => {
       const t = new Date(e.createdAt).getTime();
       if (fromTs != null && t < fromTs) return false;
@@ -165,9 +177,13 @@ function Page() {
         const hay = `${e.actorEmail ?? ""} ${e.actorId ?? ""}`.toLowerCase();
         if (!hay.includes(uQ)) return false;
       }
+      if (freeQ) {
+        const hay = `${e.target ?? ""} ${e.details ?? ""} ${e.action} ${e.route} ${e.actorEmail ?? ""}`.toLowerCase();
+        if (!hay.includes(freeQ)) return false;
+      }
       return true;
     });
-  }, [entries, integration, incident, userQ, from, to]);
+  }, [entries, integration, incident, userQ, q, from, to]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];

@@ -154,18 +154,19 @@ function AdminApisPage() {
     // Cloud checks — chamadas reais
     const t1 = performance.now();
     try {
-      await getCloudSubscriptionPlansFn();
+      await listPublicPlans();
       results.cloud_plans = { status: "ok", latencyMs: Math.round(performance.now() - t1) };
     } catch (e) {
       results.cloud_plans = { status: "down", latencyMs: Math.round(performance.now() - t1), detail: String(e) };
     }
     const t2 = performance.now();
     try {
-      const s = await getStorageStatus();
+      const s = await fetchWebhookStorageSnapshot({ data: {} });
+      const mode = (s as { mode?: string } | null)?.mode;
       results.cloud_storage = {
-        status: s?.ready ? "ok" : "degraded",
+        status: mode ? "ok" : "degraded",
         latencyMs: Math.round(performance.now() - t2),
-        detail: s?.mode ? `mode=${s.mode}` : undefined,
+        detail: mode ? `mode=${mode}` : undefined,
       };
     } catch (e) {
       results.cloud_storage = { status: "down", latencyMs: Math.round(performance.now() - t2), detail: String(e) };

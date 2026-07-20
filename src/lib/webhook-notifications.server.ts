@@ -461,3 +461,55 @@ export async function listDeliveryFailures(opts: { onlyOpen?: boolean; limit?: n
   const { data } = await q;
   return (data ?? []) as DeliveryFailureRow[];
 }
+
+export type DeliveryTimelineEntry = {
+  attempt: number;
+  sent_at: string;
+  status: string;
+  message: string | null;
+  attempts_in_msg: number | null;
+  delta_ms_from_first: number;
+};
+
+/**
+ * Timeline de tentativas de envio (Slack/Email) associadas a uma falha:
+ * lê `webhook_notifications_sent` no escopo (kind, provider, ip, channel)
+ * entre first_failed_at e (resolved_at ?? agora + 1h) em ordem cronológica.
+ * Também retorna o backoff estimado (delta em ms entre tentativas).
+ */
+export async function getDeliveryTimeline(failureId: string): Promise<{
+  failure: DeliveryFailureRow | null;
+  entries: DeliveryTimelineEntry[];
+}> {
+  const db = await admin();
+  const { data: f } = await db.from("webhook_notification_delivery_failures")
+    .select("id, rule_id, kind, provider, ip, channel, attempts, last_error, first_failed_at, last_failed_at, resolved_at")
+    .eq("id", failureId).maybeSingle();
+  if (!f) return { failure: null, entries: [] };
+  const failure = f as DeliveryFailureRow;
+  const from = failure.first_failed_at;
+  const to = failure.resolved_at ?? new Date(Date.now() + 60 * 60_000).toISOString();
+
+  let q = db.from("webhook_notifications_sent")
+    .select("sent_at, status, message, count_in_window")
+    .eq("kind", failure.kind).eq("channel", failure.channel)
+    .gte("sent_at", from).lte("sent_at", to)
+    .order("sent_at", { ascending: true }).limit(200);
+  q = failure.provider ? q.eq("provider", failure.provider) : q.is("provider", null);
+  q = failure.ip ? q.eq("ip", failure.ip) : q.is("ip", null);
+  const { data } = await q;
+  const rows = (data ?? []) as Array<{ sent_at: string; status: string; message: string | null }>;
+  const first = rows[0] ? new Date(rows[0].sent_at).getTime() : 0;
+  const entries: DeliveryTimelineEntry[] = rows.map((r, i) => {
+    const m = r.message?.match(/attempts=(\d+)/);
+    return {
+      attempt: i + 1,
+      sent_at: r.sent_at,
+      status: r.status,
+      message: r.message,
+      attempts_in_msg: m ? Number(m[1]) : null,
+      delta_ms_from_first: first ? new Date(r.sent_at).getTime() - first : 0,
+    };
+  });
+  return { failure, entries };
+}

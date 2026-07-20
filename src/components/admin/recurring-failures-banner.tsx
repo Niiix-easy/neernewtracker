@@ -4,11 +4,12 @@
  * Cada item leva ao timeline dessa falha (usa DeliveryTimelineDialog).
  */
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2, Send } from "lucide-react";
+import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { listRecurringFailuresFn } from "@/lib/webhook-alerts.functions";
+import { listRecurringFailuresFn, resendRecurringFailureFn } from "@/lib/webhook-alerts.functions";
 
 type Data = Awaited<ReturnType<typeof listRecurringFailuresFn>>;
 

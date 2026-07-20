@@ -64,25 +64,49 @@ export const upsertAlertRule = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => RuleInputSchema.parse(i))
   .handler(async ({ data, context }): Promise<{ ok: boolean; id: string }> => {
     await ensureAdmin(context as unknown as Ctx);
+    // Normalização: strings vazias → null, trims.
+    const provider = data.provider ? String(data.provider).trim().toLowerCase() || null : null;
+    const ip = data.ip ? String(data.ip).trim() || null : null;
+
+    // Duplicata: mesma tupla (kind, provider, ip) já existente para outro id?
+    const dupQ = context.supabase.from("webhook_alert_rules").select("id").eq("kind", data.kind);
+    const dupWithProv = provider ? dupQ.eq("provider", provider) : dupQ.is("provider", null);
+    const { data: dup } = await (ip ? dupWithProv.eq("ip", ip) : dupWithProv.is("ip", null));
+    if (dup && dup.length > 0 && !dup.every((r) => r.id === data.id)) {
+      throw new Error("duplicate_rule: já existe regra para este tipo/provider/ip");
+    }
+
     const payload = {
-      kind: data.kind,
-      provider: data.provider || null,
-      ip: data.ip || null,
-      threshold: data.threshold,
-      window_min: data.window_min,
-      severity: data.severity,
-      enabled: data.enabled,
-      notify_slack: data.notify_slack,
-      notify_email: data.notify_email,
+      kind: data.kind, provider, ip,
+      threshold: data.threshold, window_min: data.window_min,
+      severity: data.severity, enabled: data.enabled,
+      notify_slack: data.notify_slack, notify_email: data.notify_email,
       created_by: context.userId,
     };
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+
     if (data.id) {
+      const { data: before } = await context.supabase.from("webhook_alert_rules")
+        .select("*").eq("id", data.id).maybeSingle();
       const { error } = await context.supabase.from("webhook_alert_rules").update(payload).eq("id", data.id);
       if (error) throw new Error(error.message);
+      await recordAlertConfigAudit({
+        action: "update", entity: "alert_rule", entityId: data.id,
+        actorUserId: context.userId, actorEmail,
+        kind: data.kind, provider, targetIp: ip, severity: data.severity,
+        before, after: payload,
+      });
       return { ok: true, id: data.id };
     }
     const { data: row, error } = await context.supabase.from("webhook_alert_rules").insert(payload).select("id").single();
     if (error) throw new Error(error.message);
+    await recordAlertConfigAudit({
+      action: "create", entity: "alert_rule", entityId: row.id,
+      actorUserId: context.userId, actorEmail,
+      kind: data.kind, provider, targetIp: ip, severity: data.severity,
+      before: null, after: payload,
+    });
     return { ok: true, id: row.id };
   });
 

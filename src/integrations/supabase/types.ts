@@ -155,6 +155,75 @@ export type Database = {
         }
         Relationships: []
       }
+      backfill_history: {
+        Row: {
+          actor_email: string | null
+          created_at: string
+          duration_ms: number
+          error: string | null
+          events_count: number
+          id: string
+          source: string
+          status: string
+          window_from: string | null
+          window_to: string | null
+        }
+        Insert: {
+          actor_email?: string | null
+          created_at?: string
+          duration_ms?: number
+          error?: string | null
+          events_count?: number
+          id?: string
+          source: string
+          status: string
+          window_from?: string | null
+          window_to?: string | null
+        }
+        Update: {
+          actor_email?: string | null
+          created_at?: string
+          duration_ms?: number
+          error?: string | null
+          events_count?: number
+          id?: string
+          source?: string
+          status?: string
+          window_from?: string | null
+          window_to?: string | null
+        }
+        Relationships: []
+      }
+      lgpd_cleanup_runs: {
+        Row: {
+          created_at: string
+          error: string | null
+          expired_ids: string[]
+          id: string
+          ok: boolean
+          removed: number
+          scanned: number
+        }
+        Insert: {
+          created_at?: string
+          error?: string | null
+          expired_ids?: string[]
+          id?: string
+          ok?: boolean
+          removed?: number
+          scanned?: number
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          expired_ids?: string[]
+          id?: string
+          ok?: boolean
+          removed?: number
+          scanned?: number
+        }
+        Relationships: []
+      }
       lgpd_requests: {
         Row: {
           completed_at: string | null
@@ -293,6 +362,39 @@ export type Database = {
           sort_order?: number
           stripe_price_id?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      telemetry_delivery_log: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_name: string | null
+          id: string
+          last_error: string | null
+          last_status: number | null
+          ok: boolean
+          provider: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_name?: string | null
+          id?: string
+          last_error?: string | null
+          last_status?: number | null
+          ok: boolean
+          provider: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_name?: string | null
+          id?: string
+          last_error?: string | null
+          last_status?: number | null
+          ok?: boolean
+          provider?: string
         }
         Relationships: []
       }
@@ -469,6 +571,56 @@ export type Database = {
           window_min?: number
         }
         Relationships: []
+      }
+      webhook_event_reprocess_attempts: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string | null
+          correlation_id: string | null
+          created_at: string
+          duration_ms: number | null
+          error: string | null
+          event_id: string | null
+          http_status: number | null
+          id: string
+          provider: string
+          status: string
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          event_id?: string | null
+          http_status?: number | null
+          id?: string
+          provider: string
+          status: string
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          event_id?: string | null
+          http_status?: number | null
+          id?: string
+          provider?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "webhook_event_reprocess_attempts_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "webhook_events"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       webhook_events: {
         Row: {

@@ -183,6 +183,14 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/alert-audit")}>
+                    <Link to="/admin/alert-audit" className="flex items-center gap-2">
+                      <History className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Auditoria de alertas</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/webhook-settings")}>
                     <Link to="/admin/webhook-settings" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

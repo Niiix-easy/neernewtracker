@@ -39,6 +39,7 @@ import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
+import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 
 const AuthRoute = AuthRouteImport.update({
@@ -202,6 +203,12 @@ const AuthenticatedAdminAuditoriaRoute =
     path: '/auditoria',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAlertAuditRoute =
+  AuthenticatedAdminAlertAuditRouteImport.update({
+    id: '/alert-audit',
+    path: '/alert-audit',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const ApiPublicWebhooksProviderRoute =
   ApiPublicWebhooksProviderRouteImport.update({
     id: '/api/public/webhooks/$provider',
@@ -227,6 +234,7 @@ export interface FileRoutesByFullPath {
   '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -259,6 +267,7 @@ export interface FileRoutesByTo {
   '/vendas': typeof AuthenticatedVendasRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -293,6 +302,7 @@ export interface FileRoutesById {
   '/_authenticated/vendas': typeof AuthenticatedVendasRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -327,6 +337,7 @@ export interface FileRouteTypes {
     | '/vendas'
     | '/webhooks'
     | '/auth/reset'
+    | '/admin/alert-audit'
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
@@ -359,6 +370,7 @@ export interface FileRouteTypes {
     | '/vendas'
     | '/webhooks'
     | '/auth/reset'
+    | '/admin/alert-audit'
     | '/admin/auditoria'
     | '/admin/deep-links'
     | '/admin/usuarios'
@@ -392,6 +404,7 @@ export interface FileRouteTypes {
     | '/_authenticated/vendas'
     | '/_authenticated/webhooks'
     | '/auth/reset'
+    | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/usuarios'
@@ -629,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAuditoriaRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/alert-audit': {
+      id: '/_authenticated/admin/alert-audit'
+      path: '/alert-audit'
+      fullPath: '/admin/alert-audit'
+      preLoaderRoute: typeof AuthenticatedAdminAlertAuditRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/api/public/webhooks/$provider': {
       id: '/api/public/webhooks/$provider'
       path: '/api/public/webhooks/$provider'
@@ -640,6 +660,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedAdminRouteChildren {
+  AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
@@ -652,6 +673,7 @@ interface AuthenticatedAdminRouteChildren {
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
+  AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,

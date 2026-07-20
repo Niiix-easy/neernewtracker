@@ -64,25 +64,49 @@ export const upsertAlertRule = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => RuleInputSchema.parse(i))
   .handler(async ({ data, context }): Promise<{ ok: boolean; id: string }> => {
     await ensureAdmin(context as unknown as Ctx);
+    // Normalização: strings vazias → null, trims.
+    const provider = data.provider ? String(data.provider).trim().toLowerCase() || null : null;
+    const ip = data.ip ? String(data.ip).trim() || null : null;
+
+    // Duplicata: mesma tupla (kind, provider, ip) já existente para outro id?
+    const dupQ = context.supabase.from("webhook_alert_rules").select("id").eq("kind", data.kind);
+    const dupWithProv = provider ? dupQ.eq("provider", provider) : dupQ.is("provider", null);
+    const { data: dup } = await (ip ? dupWithProv.eq("ip", ip) : dupWithProv.is("ip", null));
+    if (dup && dup.length > 0 && !dup.every((r) => r.id === data.id)) {
+      throw new Error("duplicate_rule: já existe regra para este tipo/provider/ip");
+    }
+
     const payload = {
-      kind: data.kind,
-      provider: data.provider || null,
-      ip: data.ip || null,
-      threshold: data.threshold,
-      window_min: data.window_min,
-      severity: data.severity,
-      enabled: data.enabled,
-      notify_slack: data.notify_slack,
-      notify_email: data.notify_email,
+      kind: data.kind, provider, ip,
+      threshold: data.threshold, window_min: data.window_min,
+      severity: data.severity, enabled: data.enabled,
+      notify_slack: data.notify_slack, notify_email: data.notify_email,
       created_by: context.userId,
     };
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+
     if (data.id) {
+      const { data: before } = await context.supabase.from("webhook_alert_rules")
+        .select("*").eq("id", data.id).maybeSingle();
       const { error } = await context.supabase.from("webhook_alert_rules").update(payload).eq("id", data.id);
       if (error) throw new Error(error.message);
+      await recordAlertConfigAudit({
+        action: "update", entity: "alert_rule", entityId: data.id,
+        actorUserId: context.userId, actorEmail,
+        kind: data.kind, provider, targetIp: ip, severity: data.severity,
+        before, after: payload,
+      });
       return { ok: true, id: data.id };
     }
     const { data: row, error } = await context.supabase.from("webhook_alert_rules").insert(payload).select("id").single();
     if (error) throw new Error(error.message);
+    await recordAlertConfigAudit({
+      action: "create", entity: "alert_rule", entityId: row.id,
+      actorUserId: context.userId, actorEmail,
+      kind: data.kind, provider, targetIp: ip, severity: data.severity,
+      before: null, after: payload,
+    });
     return { ok: true, id: row.id };
   });
 
@@ -91,8 +115,21 @@ export const deleteAlertRule = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => z.object({ id: z.string().uuid() }).parse(i))
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     await ensureAdmin(context as unknown as Ctx);
+    const { data: before } = await context.supabase.from("webhook_alert_rules")
+      .select("*").eq("id", data.id).maybeSingle();
     const { error } = await context.supabase.from("webhook_alert_rules").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+    await recordAlertConfigAudit({
+      action: "delete", entity: "alert_rule", entityId: data.id,
+      actorUserId: context.userId, actorEmail,
+      kind: (before?.kind as string) ?? null,
+      provider: (before?.provider as string) ?? null,
+      targetIp: (before?.ip as string) ?? null,
+      severity: (before?.severity as string) ?? null,
+      before, after: null,
+    });
     return { ok: true };
   });
 
@@ -137,21 +174,32 @@ export const updateNotificationConfig = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ ok: boolean }> => {
     await ensureAdmin(context as unknown as Ctx);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: before } = await supabaseAdmin
+      .from("webhook_settings")
+      .select("notifications_enabled, slack_webhook_url, email_recipients, min_severity, notification_cooldown_min")
+      .eq("id", "00000000-0000-0000-0000-000000000001").maybeSingle();
+    const after = {
+      notifications_enabled: data.notifications_enabled,
+      slack_webhook_url: data.slack_webhook_url,
+      email_recipients: data.email_recipients,
+      min_severity: data.min_severity,
+      notification_cooldown_min: data.notification_cooldown_min,
+    };
     const { error } = await supabaseAdmin
       .from("webhook_settings")
-      .update({
-        notifications_enabled: data.notifications_enabled,
-        slack_webhook_url: data.slack_webhook_url,
-        email_recipients: data.email_recipients,
-        min_severity: data.min_severity,
-        notification_cooldown_min: data.notification_cooldown_min,
-        updated_by: context.userId,
-        updated_at: new Date().toISOString(),
-      })
+      .update({ ...after, updated_by: context.userId, updated_at: new Date().toISOString() })
       .eq("id", "00000000-0000-0000-0000-000000000001");
     if (error) throw new Error(error.message);
     const { invalidateSettingsCache } = await import("@/lib/webhook-persistence.server");
     invalidateSettingsCache();
+    const { recordAlertConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const actorEmail = (context.claims as { email?: string } | undefined)?.email ?? null;
+    await recordAlertConfigAudit({
+      action: "update", entity: "notification_config",
+      actorUserId: context.userId, actorEmail,
+      severity: data.min_severity,
+      before, after,
+    });
     return { ok: true };
   });
 
@@ -234,4 +282,62 @@ export const fetchAllReplayAuditFn = createServerFn({ method: "POST" })
     const { fetchAllReplayAudit } = await import("@/lib/webhook-replay-audit.server");
     const rows = await fetchAllReplayAudit(data);
     return rows as ReplayAuditItem[];
+  });
+
+// ---------- Cooldowns / Delivery failures / Config audit ----------
+export const getActiveCooldownsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { getActiveCooldowns } = await import("@/lib/webhook-notifications.server");
+    return getActiveCooldowns();
+  });
+
+export const listDeliveryFailuresFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({
+    onlyOpen: z.boolean().optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+  }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { listDeliveryFailures } = await import("@/lib/webhook-notifications.server");
+    return listDeliveryFailures(data);
+  });
+
+const ConfigAuditQuerySchema = z.object({
+  entity: z.enum(["alert_rule", "notification_config"]).optional(),
+  action: z.enum(["create", "update", "delete"]).optional(),
+  provider: z.string().max(50).optional(),
+  actor: z.string().max(200).optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  page: z.number().int().min(1).optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
+});
+
+export const queryConfigAuditFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => ConfigAuditQuerySchema.parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    return queryConfigAudit(data);
+  });
+
+export const fetchAllConfigAuditFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => ConfigAuditQuerySchema.parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const { ConfigAuditRow: _T } = {} as { ConfigAuditRow: unknown };
+    void _T;
+    const all: Awaited<ReturnType<typeof queryConfigAudit>>["items"] = [];
+    for (let p = 1; p < 100; p++) {
+      const r = await queryConfigAudit({ ...data, page: p, pageSize: 200 });
+      all.push(...r.items);
+      if (p >= r.totalPages) break;
+    }
+    return all;
   });

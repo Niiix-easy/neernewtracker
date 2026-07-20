@@ -117,8 +117,10 @@ jobs:
 
   security-findings-regression:
     name: Regressão de findings de segurança (falha se um finding corrigido reaparecer)
-    runs-on: ubuntu-latest
-    if: ${{ secrets.SUPABASE_DB_HOST != '' }}
+    # Depende do gate manual apenas em workflow_dispatch; em push/schedule
+    # roda direto após o preflight (que já validou os secrets).
+    needs: [preflight, manual-approval]
+    if: ${{ always() && secrets.SUPABASE_DB_HOST != '' && (needs.manual-approval.result == 'success' || needs.manual-approval.result == 'skipped') }}
     env:
       PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
       PGPORT: ${{ secrets.SUPABASE_DB_PORT }}

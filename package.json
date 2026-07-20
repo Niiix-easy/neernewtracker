@@ -12,8 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write .",
-    "test:e2e": "playwright test",
-    "test:e2e:smoke": "playwright test e2e/routes-smoke.spec.ts e2e/admin-audit-sse-telemetry.spec.ts e2e/lgpd-cleanup.spec.ts"
+    "test:e2e": "playwright test --grep-invert @stripe-live",
+    "test:e2e:smoke": "playwright test e2e/routes-smoke.spec.ts e2e/admin-audit-sse-telemetry.spec.ts e2e/lgpd-cleanup.spec.ts e2e/pwa-install.spec.ts",
+    "test:e2e:stripe-live": "STRIPE_LIVE_E2E=${STRIPE_LIVE_E2E:-1} playwright test --grep @stripe-live"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

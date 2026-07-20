@@ -343,8 +343,12 @@ export async function evaluateAndNotify(): Promise<EvaluationResult> {
         } else {
           const r = await sendEmails(cfg.emailRecipients, subject, text);
           detail.email = r.ok ? "sent" : "failed";
-          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "email", status: r.ok ? "sent" : "failed", message: r.ok ? text : `${text}\nerror=${r.error}`, countInWindow: count });
-          if (r.ok) result.sent++; else result.failed++;
+          const msg = r.ok
+            ? `${text}\nattempts=${r.attempts}`
+            : `${text}\nerror=${r.error}\nattempts=${r.attempts}`;
+          await recordSent({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, severity: rule.severity, channel: "email", status: r.ok ? "sent" : "failed", message: msg, countInWindow: count });
+          if (r.ok) { result.sent++; await markDeliveryResolved({ kind: rule.kind, provider: rule.provider, ip: rule.ip, channel: "email" }); }
+          else { result.failed++; await recordDeliveryFailure({ ruleId: rule.id, kind: rule.kind, provider: rule.provider, ip: rule.ip, channel: "email", error: r.error ?? "unknown" }); }
         }
       }
     }

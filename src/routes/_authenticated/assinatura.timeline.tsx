@@ -185,7 +185,7 @@ function TimelinePage() {
 
   const applyFilters = () => {
     void navigate({
-      search: (prev) => ({
+      search: (prev: Search) => ({
         ...prev,
         eventType: eventType !== "all" ? eventType : undefined,
         from: from || undefined,

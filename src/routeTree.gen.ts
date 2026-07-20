@@ -20,6 +20,7 @@ import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
+import { Route as AuthenticatedPrivacidadeRouteImport } from './routes/_authenticated/privacidade'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
 import { Route as AuthenticatedEventosRouteImport } from './routes/_authenticated/eventos'
@@ -108,6 +109,12 @@ const AuthenticatedResumoRoute = AuthenticatedResumoRouteImport.update({
   path: '/resumo',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPrivacidadeRoute =
+  AuthenticatedPrivacidadeRouteImport.update({
+    id: '/privacidade',
+    path: '/privacidade',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedNotificacoesRoute =
   AuthenticatedNotificacoesRouteImport.update({
     id: '/notificacoes',
@@ -309,6 +316,7 @@ export interface FileRoutesByFullPath {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -354,6 +362,7 @@ export interface FileRoutesByTo {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -401,6 +410,7 @@ export interface FileRoutesById {
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
   '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -448,6 +458,7 @@ export interface FileRouteTypes {
     | '/eventos'
     | '/integracoes'
     | '/notificacoes'
+    | '/privacidade'
     | '/resumo'
     | '/taxas'
     | '/utm-builder'
@@ -493,6 +504,7 @@ export interface FileRouteTypes {
     | '/eventos'
     | '/integracoes'
     | '/notificacoes'
+    | '/privacidade'
     | '/resumo'
     | '/taxas'
     | '/utm-builder'
@@ -539,6 +551,7 @@ export interface FileRouteTypes {
     | '/_authenticated/eventos'
     | '/_authenticated/integracoes'
     | '/_authenticated/notificacoes'
+    | '/_authenticated/privacidade'
     | '/_authenticated/resumo'
     | '/_authenticated/taxas'
     | '/_authenticated/utm-builder'
@@ -663,6 +676,13 @@ declare module '@tanstack/react-router' {
       path: '/resumo'
       fullPath: '/resumo'
       preLoaderRoute: typeof AuthenticatedResumoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/privacidade': {
+      id: '/_authenticated/privacidade'
+      path: '/privacidade'
+      fullPath: '/privacidade'
+      preLoaderRoute: typeof AuthenticatedPrivacidadeRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/notificacoes': {
@@ -968,6 +988,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
+  AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
   AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
@@ -985,6 +1006,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
+  AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
   AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,

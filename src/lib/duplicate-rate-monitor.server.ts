@@ -35,7 +35,7 @@ async function fetchRecentEvents(limit: number): Promise<EventRow[]> {
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return (data ?? []) as EventRow[];
+  return ((data ?? []) as unknown) as EventRow[];
 }
 
 async function notifySlack(res: DuplicateRateResult): Promise<void> {

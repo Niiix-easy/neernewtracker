@@ -11,11 +11,12 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2, Pause, Play, FileDown, Radio, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
+import { generateUptimeReport, downloadReport } from "@/lib/apis-report";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -115,12 +116,22 @@ function AdminApisPage() {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [historyKey, setHistoryKey] = useState<string>("stripe_webhook");
   const [tick, setTick] = useState(0); // força re-render p/ ler histórico
+  const [sseConnected, setSseConnected] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const prevStatus = useRef<Record<string, SampleStatus>>({});
+  const abortRef = useRef<AbortController | null>(null);
 
   const runAll = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const signal = controller.signal;
+
     setRunning(true);
     setChecks((prev) => prev.map((c) => ({ ...c, status: "checking" as SampleStatus })));
     const results: Record<string, Partial<Check>> = {};
+
+    const aborted = () => signal.aborted;
 
     const [checkout, portal, webhook, generic] = await Promise.all([
       checkHttp("/api/public/payments/webhook?env=sandbox", "OPTIONS"),
@@ -128,6 +139,7 @@ function AdminApisPage() {
       checkHttp("/api/public/payments/webhook", "GET"),
       checkHttp("/api/public/webhooks/stripe", "GET"),
     ]);
+    if (aborted()) { setRunning(false); return; }
     results.stripe_checkout = { status: checkout.status, latencyMs: checkout.latency, detail: checkout.detail };
     results.stripe_portal = { status: portal.status, latencyMs: portal.latency, detail: portal.detail };
     results.stripe_webhook = { status: webhook.status, latencyMs: webhook.latency, detail: webhook.detail };
@@ -140,6 +152,7 @@ function AdminApisPage() {
     } catch (e) {
       results.cloud_plans = { status: "down", latencyMs: Math.round(performance.now() - t1), detail: String(e) };
     }
+    if (aborted()) { setRunning(false); return; }
     const t2 = performance.now();
     try {
       await fetchWebhookStorageSnapshot({ data: {} });
@@ -147,6 +160,7 @@ function AdminApisPage() {
     } catch (e) {
       results.cloud_storage = { status: "down", latencyMs: Math.round(performance.now() - t2), detail: String(e) };
     }
+    if (aborted()) { setRunning(false); return; }
 
     // Persistir histórico + detectar mudanças + alertar em falhas repetidas.
     const now = Date.now();
@@ -178,19 +192,74 @@ function AdminApisPage() {
     setRunning(false);
   }, [user]);
 
+  const cancelRun = useCallback(() => {
+    if (!abortRef.current || !running) return;
+    abortRef.current.abort();
+    abortRef.current = null;
+    setRunning(false);
+    setChecks((prev) => prev.map((c) =>
+      c.status === "checking" ? { ...c, status: "not_configured", detail: "cancelado" } : c,
+    ));
+    toast.info("Reexecução cancelada.");
+  }, [running]);
+
   useEffect(() => { if (allowed) void runAll(); }, [allowed, runAll]);
 
-  // Polling em tempo real
+  // SSE em tempo real com fallback para polling.
   useEffect(() => {
-    if (!allowed || !polling) return;
-    const id = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
-    return () => window.clearInterval(id);
+    if (!allowed || !polling) { setSseConnected(false); return; }
+    let es: EventSource | null = null;
+    let pollId: number | null = null;
+
+    const startPolling = () => {
+      if (pollId != null) return;
+      pollId = window.setInterval(() => { void runAll(); }, Math.max(5, intervalSec) * 1000);
+    };
+    const stopPolling = () => {
+      if (pollId != null) { window.clearInterval(pollId); pollId = null; }
+    };
+
+    try {
+      es = new EventSource("/api/public/apis-stream");
+      es.addEventListener("hello", () => { setSseConnected(true); stopPolling(); });
+      es.addEventListener("tick", () => { void runAll(); });
+      es.onerror = () => {
+        setSseConnected(false);
+        try { es?.close(); } catch { /* noop */ }
+        startPolling();
+      };
+    } catch {
+      startPolling();
+    }
+
+    return () => {
+      setSseConnected(false);
+      try { es?.close(); } catch { /* noop */ }
+      stopPolling();
+    };
   }, [allowed, polling, intervalSec, runAll]);
 
   const filteredChecks = useMemo(
     () => checks.filter((c) => category === "all" || c.category === category),
     [checks, category],
   );
+
+  const handleExportPdf = useCallback(async () => {
+    setGeneratingPdf(true);
+    try {
+      const blob = generateUptimeReport({
+        integrations: initial.map(({ key, name, category }) => ({ key, name, category })),
+        periodMs: PERIODS[period],
+        periodLabel: period,
+      });
+      downloadReport(blob, `nertracker-uptime-${period}-${Date.now()}.pdf`);
+      toast.success("Relatório PDF gerado.");
+    } catch (e) {
+      toast.error(`Falha ao gerar PDF: ${String(e)}`);
+    } finally {
+      setGeneratingPdf(false);
+    }
+  }, [period]);
 
   // Dados para gráfico
   const chartData = useMemo(() => {
@@ -233,6 +302,14 @@ function AdminApisPage() {
                 <SelectItem value="300">5min polling</SelectItem>
               </SelectContent>
             </Select>
+            <Badge
+              variant="outline"
+              className={sseConnected ? "border-emerald-500/40 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground"}
+              data-testid="apis-sse-badge"
+            >
+              <Radio className={`h-3 w-3 mr-1 ${sseConnected ? "animate-pulse" : ""}`} />
+              {sseConnected ? "Tempo real (SSE)" : "Polling"}
+            </Badge>
             <Button
               size="sm" variant={polling ? "default" : "outline"}
               onClick={() => setPolling((p) => !p)}
@@ -243,6 +320,21 @@ function AdminApisPage() {
             <Button onClick={runAll} disabled={running} size="sm" data-testid="apis-refresh">
               <RefreshCw className={`h-4 w-4 mr-2 ${running ? "animate-spin" : ""}`} />
               Reexecutar
+            </Button>
+            {running && (
+              <Button onClick={cancelRun} size="sm" variant="destructive" data-testid="apis-cancel">
+                <X className="h-4 w-4 mr-2" /> Cancelar
+              </Button>
+            )}
+            <Button
+              onClick={handleExportPdf}
+              disabled={generatingPdf}
+              size="sm"
+              variant="outline"
+              data-testid="apis-export-pdf"
+            >
+              {generatingPdf ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileDown className="h-4 w-4 mr-2" />}
+              PDF
             </Button>
           </div>
         }
@@ -342,22 +434,23 @@ function AdminApisPage() {
         </CardContent>
       </Card>
 
-      <IncidentsPanel checks={checks} period={period} onRerun={runAll} running={running} />
+      <IncidentsPanel checks={checks} period={period} onRerun={runAll} onCancel={cancelRun} running={running} />
     </div>
   );
 }
 
 function IncidentsPanel({
-  checks, period, onRerun, running,
+  checks, period, onRerun, onCancel, running,
 }: {
   checks: Check[];
   period: PeriodKey;
   onRerun: () => Promise<void> | void;
+  onCancel: () => void;
   running: boolean;
 }) {
   const [rerunKey, setRerunKey] = useState<string | null>(null);
   const [rerunOpen, setRerunOpen] = useState(false);
-  const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [rerunStatus, setRerunStatus] = useState<"idle" | "running" | "done" | "error" | "canceled">("idle");
 
   const allIncidents = checks.flatMap((c) =>
     groupIncidents(c.key, c.name, getHistory(c.key, PERIODS[period])),
@@ -411,7 +504,7 @@ function IncidentsPanel({
                 setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); }
               }}>
                 <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
+                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
                     Reexecutar
                   </Button>
                 </DialogTrigger>
@@ -423,19 +516,34 @@ function IncidentsPanel({
                       para <strong>{inc.name}</strong>. Não altera dados de negócio.
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="text-sm">
+                  <div className="text-sm" data-testid="incident-rerun-status">
                     Status:{" "}
                     {rerunStatus === "idle" && <Badge variant="outline">Aguardando</Badge>}
                     {rerunStatus === "running" && <Badge className="bg-primary/15 text-primary"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Executando…</Badge>}
                     {rerunStatus === "done" && <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/40">Concluído</Badge>}
                     {rerunStatus === "error" && <Badge className="bg-red-500/15 text-red-500 border-red-500/40">Erro</Badge>}
+                    {rerunStatus === "canceled" && <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/40">Cancelado</Badge>}
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setRerunOpen(false)}>Fechar</Button>
-                    <Button onClick={doRerun} disabled={running || rerunStatus === "running"}>
-                      {rerunStatus === "running" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-                      Confirmar
-                    </Button>
+                    {rerunStatus === "running" ? (
+                      <Button
+                        variant="destructive"
+                        data-testid="incident-rerun-cancel"
+                        onClick={() => { onCancel(); setRerunStatus("canceled"); toast.info("Reexecução cancelada."); }}
+                      >
+                        <X className="h-4 w-4 mr-2" /> Cancelar
+                      </Button>
+                    ) : (
+                      <Button
+                        data-testid="incident-rerun-confirm"
+                        onClick={doRerun}
+                        disabled={running}
+                      >
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Confirmar
+                      </Button>
+                    )}
                   </DialogFooter>
                 </DialogContent>
               </Dialog>

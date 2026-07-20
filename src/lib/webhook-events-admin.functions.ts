@@ -129,7 +129,7 @@ export const reprocessWebhookEvent = createServerFn({ method: "POST" })
           provider,
           failedId: stored.id,
           idempotencyKey: stored.idempotencyKey,
-          status: status === "not_found" ? "failed" : status,
+          status: (status === "success" || status === "duplicated" ? status : "failed") as ReprocessStatus,
           httpStatus: httpStatus ?? 0,
           error: errorMsg,
           durationMs: Date.now() - started,

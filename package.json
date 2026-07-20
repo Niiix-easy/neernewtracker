@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test e2e/routes-smoke.spec.ts e2e/admin-audit-sse-telemetry.spec.ts e2e/lgpd-cleanup.spec.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

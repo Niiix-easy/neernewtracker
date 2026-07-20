@@ -122,10 +122,10 @@ function Page() {
 
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
-          <MetricCard label="Execuções (24h)" value={summary.totalRuns} />
-          <MetricCard label="Falhas (24h)" value={summary.failures} />
-          <MetricCard label="Varridos (24h)" value={summary.totalScanned} />
-          <MetricCard label="Removidos (24h)" value={summary.totalRemoved} />
+          <MetricCard label="Execuções (24h)" value={String(summary.totalRuns)} />
+          <MetricCard label="Falhas (24h)" value={String(summary.failures)} />
+          <MetricCard label="Varridos (24h)" value={String(summary.totalScanned)} />
+          <MetricCard label="Removidos (24h)" value={String(summary.totalRemoved)} />
           <Card><CardContent className="p-3">
             <div className="text-xs text-muted-foreground">Última execução</div>
             <div className="text-sm font-medium">

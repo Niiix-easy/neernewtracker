@@ -41,10 +41,13 @@ import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_
 import { Route as AuthenticatedAdminWebhookSettingsRouteImport } from './routes/_authenticated/admin.webhook-settings'
 import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_authenticated/admin.webhook-replays'
 import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
+import { Route as AuthenticatedAdminWebhookEventsRouteImport } from './routes/_authenticated/admin.webhook-events'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
+import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
+import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
@@ -226,6 +229,12 @@ const AuthenticatedAdminWebhookNotificationsRoute =
     path: '/webhook-notifications',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminWebhookEventsRoute =
+  AuthenticatedAdminWebhookEventsRouteImport.update({
+    id: '/webhook-events',
+    path: '/webhook-events',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminWebhookAlertsRoute =
   AuthenticatedAdminWebhookAlertsRouteImport.update({
     id: '/webhook-alerts',
@@ -238,6 +247,12 @@ const AuthenticatedAdminUsuariosRoute =
     path: '/usuarios',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminTelemetryHealthRoute =
+  AuthenticatedAdminTelemetryHealthRouteImport.update({
+    id: '/telemetry-health',
+    path: '/telemetry-health',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminSubscriptionEventsRoute =
   AuthenticatedAdminSubscriptionEventsRouteImport.update({
     id: '/subscription-events',
@@ -248,6 +263,12 @@ const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
     path: '/planos',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminLgpdCleanupRoute =
+  AuthenticatedAdminLgpdCleanupRouteImport.update({
+    id: '/lgpd-cleanup',
+    path: '/lgpd-cleanup',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminDeepLinksRoute =
@@ -345,10 +366,13 @@ export interface FileRoutesByFullPath {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
+  '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
   '/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
@@ -393,10 +417,13 @@ export interface FileRoutesByTo {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
+  '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
   '/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
@@ -443,10 +470,13 @@ export interface FileRoutesById {
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
+  '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
+  '/_authenticated/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
   '/_authenticated/admin/webhook-replays': typeof AuthenticatedAdminWebhookReplaysRoute
   '/_authenticated/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
@@ -493,10 +523,13 @@ export interface FileRouteTypes {
     | '/admin/authz-events'
     | '/admin/cron-health'
     | '/admin/deep-links'
+    | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/subscription-events'
+    | '/admin/telemetry-health'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
+    | '/admin/webhook-events'
     | '/admin/webhook-notifications'
     | '/admin/webhook-replays'
     | '/admin/webhook-settings'
@@ -541,10 +574,13 @@ export interface FileRouteTypes {
     | '/admin/authz-events'
     | '/admin/cron-health'
     | '/admin/deep-links'
+    | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/subscription-events'
+    | '/admin/telemetry-health'
     | '/admin/usuarios'
     | '/admin/webhook-alerts'
+    | '/admin/webhook-events'
     | '/admin/webhook-notifications'
     | '/admin/webhook-replays'
     | '/admin/webhook-settings'
@@ -590,10 +626,13 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/authz-events'
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
+    | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/subscription-events'
+    | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
     | '/_authenticated/admin/webhook-alerts'
+    | '/_authenticated/admin/webhook-events'
     | '/_authenticated/admin/webhook-notifications'
     | '/_authenticated/admin/webhook-replays'
     | '/_authenticated/admin/webhook-settings'
@@ -852,6 +891,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminWebhookNotificationsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/webhook-events': {
+      id: '/_authenticated/admin/webhook-events'
+      path: '/webhook-events'
+      fullPath: '/admin/webhook-events'
+      preLoaderRoute: typeof AuthenticatedAdminWebhookEventsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/webhook-alerts': {
       id: '/_authenticated/admin/webhook-alerts'
       path: '/webhook-alerts'
@@ -866,6 +912,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminUsuariosRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/telemetry-health': {
+      id: '/_authenticated/admin/telemetry-health'
+      path: '/telemetry-health'
+      fullPath: '/admin/telemetry-health'
+      preLoaderRoute: typeof AuthenticatedAdminTelemetryHealthRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/subscription-events': {
       id: '/_authenticated/admin/subscription-events'
       path: '/subscription-events'
@@ -878,6 +931,13 @@ declare module '@tanstack/react-router' {
       path: '/planos'
       fullPath: '/admin/planos'
       preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/lgpd-cleanup': {
+      id: '/_authenticated/admin/lgpd-cleanup'
+      path: '/lgpd-cleanup'
+      fullPath: '/admin/lgpd-cleanup'
+      preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/deep-links': {
@@ -969,10 +1029,13 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
+  AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
+  AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
+  AuthenticatedAdminWebhookEventsRoute: typeof AuthenticatedAdminWebhookEventsRoute
   AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
   AuthenticatedAdminWebhookReplaysRoute: typeof AuthenticatedAdminWebhookReplaysRoute
   AuthenticatedAdminWebhookSettingsRoute: typeof AuthenticatedAdminWebhookSettingsRoute
@@ -990,11 +1053,15 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
   AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
+  AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminSubscriptionEventsRoute:
     AuthenticatedAdminSubscriptionEventsRoute,
+  AuthenticatedAdminTelemetryHealthRoute:
+    AuthenticatedAdminTelemetryHealthRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
+  AuthenticatedAdminWebhookEventsRoute: AuthenticatedAdminWebhookEventsRoute,
   AuthenticatedAdminWebhookNotificationsRoute:
     AuthenticatedAdminWebhookNotificationsRoute,
   AuthenticatedAdminWebhookReplaysRoute: AuthenticatedAdminWebhookReplaysRoute,

@@ -126,9 +126,9 @@ function Page() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="grid grid-cols-3 gap-2">
-                <MetricCard label="Total" value={p.total} />
-                <MetricCard label="Sucessos" value={p.successes} />
-                <MetricCard label="Falhas" value={p.failures} />
+                <MetricCard label="Total" value={String(p.total)} />
+                <MetricCard label="Sucessos" value={String(p.successes)} />
+                <MetricCard label="Falhas" value={String(p.failures)} />
               </div>
               <div className="text-xs text-muted-foreground">
                 Taxa de sucesso: {(p.successRate * 100).toFixed(1)}%

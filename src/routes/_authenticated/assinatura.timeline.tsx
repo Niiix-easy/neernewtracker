@@ -4,7 +4,8 @@
  * - Admin: pode passar `?userId=<uuid>` para inspecionar outro usuário.
  *   O backend valida a permissão em getSubscriptionTimeline.
  */
-import { createFileRoute, useSearch, Link, useServerFn } from "@tanstack/react-router";
+import { createFileRoute, useSearch, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +18,7 @@ import { getSubscriptionTimeline } from "@/lib/payments.functions";
 
 type Search = { userId?: string };
 
-export const Route = createFileRoute("/_authenticated/assinatura.timeline")({
+export const Route = createFileRoute("/_authenticated/assinatura/timeline")({
   head: () => ({
     meta: [
       { title: "Timeline da assinatura — NerTracker" },

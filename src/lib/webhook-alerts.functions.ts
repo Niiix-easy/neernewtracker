@@ -283,3 +283,59 @@ export const fetchAllReplayAuditFn = createServerFn({ method: "POST" })
     const rows = await fetchAllReplayAudit(data);
     return rows as ReplayAuditItem[];
   });
+
+// ---------- Cooldowns / Delivery failures / Config audit ----------
+export const getActiveCooldownsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { getActiveCooldowns } = await import("@/lib/webhook-notifications.server");
+    return getActiveCooldowns();
+  });
+
+export const listDeliveryFailuresFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => z.object({
+    onlyOpen: z.boolean().optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+  }).parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { listDeliveryFailures } = await import("@/lib/webhook-notifications.server");
+    return listDeliveryFailures(data);
+  });
+
+const ConfigAuditQuerySchema = z.object({
+  entity: z.enum(["alert_rule", "notification_config"]).optional(),
+  action: z.enum(["create", "update", "delete"]).optional(),
+  provider: z.string().max(50).optional(),
+  actor: z.string().max(200).optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  page: z.number().int().min(1).optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
+});
+
+export const queryConfigAuditFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => ConfigAuditQuerySchema.parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    return queryConfigAudit(data);
+  });
+
+export const fetchAllConfigAuditFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: unknown) => ConfigAuditQuerySchema.parse(i))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context as unknown as Ctx);
+    const { queryConfigAudit } = await import("@/lib/webhook-audit-config.server");
+    const all: unknown[] = [];
+    for (let p = 1; p < 100; p++) {
+      const r = await queryConfigAudit({ ...data, page: p, pageSize: 200 });
+      all.push(...r.items);
+      if (p >= r.totalPages) break;
+    }
+    return all;
+  });

@@ -135,6 +135,14 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/planos")}>
+                    <Link to="/admin/planos" className="flex items-center gap-2">
+                      <CreditCard className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Planos</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/auditoria")}>
                     <Link to="/admin/auditoria" className="flex items-center gap-2">
                       <ClipboardList className="h-4 w-4 shrink-0" />

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -14,6 +15,37 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
+
+function useCountUp(target: number, duration = 1400) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setValue(Math.round(target * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return value;
+}
+
+function LiveStat({ label, value, prefix = "", suffix = "" }: { label: string; value: number; prefix?: string; suffix?: string }) {
+  const n = useCountUp(value);
+  return (
+    <div className="rounded-lg border border-border/60 bg-card p-4 transition-transform hover:-translate-y-0.5">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums">
+        {prefix}
+        {n.toLocaleString("pt-BR")}
+        {suffix}
+      </div>
+    </div>
+  );
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -111,25 +143,17 @@ function Hero() {
             </Button>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            Demo: <code className="rounded bg-muted px-1.5 py-0.5">demo@neertracker.local</code>{" "}
-            / <code className="rounded bg-muted px-1.5 py-0.5">demo1234</code>
+            Sem cartão. Cancele quando quiser.
           </p>
         </div>
 
         <div className="mt-16 rounded-2xl border border-border/60 bg-card/40 p-2 shadow-2xl backdrop-blur">
           <div className="rounded-xl bg-background/60 p-6">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              {[
-                { label: "Receita hoje", value: "R$ 41.230" },
-                { label: "Gasto hoje", value: "R$ 8.570" },
-                { label: "ROAS", value: "4,8x" },
-                { label: "Conversões", value: "312" },
-              ].map((s) => (
-                <div key={s.label} className="rounded-lg border border-border/60 bg-card p-4">
-                  <div className="text-xs text-muted-foreground">{s.label}</div>
-                  <div className="mt-1 text-2xl font-semibold">{s.value}</div>
-                </div>
-              ))}
+              <LiveStat label="Receita hoje" value={41230} prefix="R$ " />
+              <LiveStat label="Gasto hoje" value={8570} prefix="R$ " />
+              <LiveStat label="Conversões" value={312} />
+              <LiveStat label="ROAS" value={5} suffix="x" />
             </div>
           </div>
         </div>

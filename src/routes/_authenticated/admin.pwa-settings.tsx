@@ -100,14 +100,46 @@ function AdminPwaSettingsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="icon_url">URL do ícone (512×512)</Label>
+              <Label htmlFor="icon_url">Ícone (512×512)</Label>
               <Input
                 id="icon_url"
+                data-testid="pwa-icon-url"
                 value={form.icon_url}
                 onChange={(e) => setForm({ ...form, icon_url: e.target.value })}
               />
+              <div className="flex items-center gap-2">
+                <input
+                  id="icon_file"
+                  data-testid="pwa-icon-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const ALLOWED = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
+                    if (!ALLOWED.includes(file.type)) {
+                      toast.error("Formato inválido", { description: "Use PNG, JPG, WEBP ou SVG." });
+                      return;
+                    }
+                    if (file.size > 300 * 1024) {
+                      toast.error("Arquivo muito grande", { description: "Máximo 300 KB." });
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const dataUrl = String(reader.result || "");
+                      setForm((prev) => (prev ? { ...prev, icon_url: dataUrl } : prev));
+                      toast.success("Ícone carregado. Clique em Salvar para publicar.");
+                    };
+                    reader.onerror = () => toast.error("Falha ao ler o arquivo");
+                    reader.readAsDataURL(file);
+                  }}
+                  className="text-sm"
+                />
+              </div>
               <p className="text-xs text-muted-foreground">
-                Aceita caminho relativo (ex: <code>/icon-512.png</code>) ou URL absoluta.
+                Aceita caminho relativo (ex: <code>/icon-512.png</code>), URL absoluta ou upload
+                (PNG/JPG/WEBP/SVG até 300 KB).
               </p>
             </div>
           </CardContent>

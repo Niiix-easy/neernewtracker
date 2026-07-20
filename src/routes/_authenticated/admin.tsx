@@ -63,10 +63,9 @@ export const Route = createFileRoute("/_authenticated/admin")({
 
 
 const users = [
-  { name: "Admin Demo", email: "admin@neertracker.local", plan: "pro", projects: 4, joined: "2026-05-12" },
-  { name: "Usuário Demo", email: "demo@neertracker.local", plan: "free", projects: 1, joined: "2026-07-01" },
   { name: "Ana Souza", email: "ana@exemplo.com", plan: "pro", projects: 2, joined: "2026-06-04" },
   { name: "Bruno Lima", email: "bruno@exemplo.com", plan: "free", projects: 1, joined: "2026-06-22" },
+  { name: "Carla Nunes", email: "carla@exemplo.com", plan: "pro", projects: 3, joined: "2026-07-08" },
 ];
 
 function AdminPage() {

@@ -105,24 +105,52 @@ export function PwaInstallButton({
 
   const label = `Instalar ${appName}`;
 
-  // iOS Safari: sempre mostra dica manual (sem prompt nativo).
+  // iOS Safari: sempre mostra dica manual persistente (sem prompt nativo).
   if (isIos && !deferred) {
     return (
-      <Button
-        variant={variant}
-        size="sm"
-        data-testid="pwa-install-button"
-        data-pwa-mode="ios"
-        onClick={() =>
-          toast.info(`Instalar ${appName} no iPhone`, {
-            description: "Toque em Compartilhar e depois em “Adicionar à Tela de Início”.",
-            icon: <Share className="h-4 w-4" />,
-            duration: 6000,
-          })
-        }
-      >
-        <Download className="mr-2 h-4 w-4" /> {label}
-      </Button>
+      <>
+        <Button
+          variant={variant}
+          size="sm"
+          data-testid="pwa-install-button"
+          data-pwa-mode="ios"
+          onClick={() => {
+            markPromptSeen();
+            setPromptSeen(true);
+            const el = document.getElementById("pwa-ios-instructions");
+            el?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }}
+        >
+          <Download className="mr-2 h-4 w-4" /> {label}
+        </Button>
+        <div
+          id="pwa-ios-instructions"
+          data-testid="pwa-ios-instructions"
+          className="fixed bottom-4 left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 rounded-xl border bg-background/95 p-4 text-sm shadow-lg backdrop-blur"
+        >
+          <div className="flex items-start gap-3">
+            <Share className="h-5 w-5 shrink-0 text-primary" />
+            <div className="flex-1">
+              <div className="font-semibold">Instalar {appName} no iPhone/iPad</div>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-muted-foreground">
+                <li>Toque no ícone <b>Compartilhar</b> na barra do Safari.</li>
+                <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+                <li>Confirme tocando em <b>Adicionar</b>.</li>
+              </ol>
+            </div>
+            <button
+              aria-label="Fechar"
+              className="text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                const el = document.getElementById("pwa-ios-instructions");
+                if (el) el.style.display = "none";
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      </>
     );
   }
 

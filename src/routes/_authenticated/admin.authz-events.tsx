@@ -137,7 +137,7 @@ function Page() {
         </span>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
-          <Button size="sm" variant="outline" disabled={data && page >= data.totalPages} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
+          <Button size="sm" variant="outline" disabled={!!data && page >= data.totalPages} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
         </div>
       </div>
     </div>

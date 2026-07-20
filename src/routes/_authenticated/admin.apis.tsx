@@ -561,10 +561,10 @@ function IncidentsPanel({
                 </div>
               </div>
               <Dialog open={rerunOpen && rerunKey === inc.key} onOpenChange={(o) => {
-                setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); }
+                setRerunOpen(o); if (!o) { setRerunKey(null); setRerunStatus("idle"); activeIncidentRef.current = null; }
               }}>
                 <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); }}>
+                  <Button size="sm" variant="outline" data-testid={`incident-rerun-${inc.key}`} onClick={() => { setRerunKey(inc.key); setRerunOpen(true); setRerunStatus("idle"); activeIncidentRef.current = inc; }}>
                     Reexecutar
                   </Button>
                 </DialogTrigger>

@@ -34,6 +34,7 @@ import {
 import { downloadCsv } from "@/lib/csv";
 import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
 import { telemetryStatus } from "@/lib/telemetry.functions";
+import { listBackfillHistory } from "@/lib/backfill-history.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -686,9 +687,145 @@ function DetailsDialog({ entry, onClose }: { entry: SensitiveAuditEntry | null; 
               <Link to="/admin/apis"><ExternalLink className="h-4 w-4 mr-2" /> Abrir integração</Link>
             </Button>
           )}
-          <Button size="sm" onClick={onClose}>Fechar</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <Button size="sm" onClick={onClose}>Fechar</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+  );
+}
+
+// ------------------------- Backfill history --------------------------------
+
+type BackfillRow = {
+  id: string; source: string; status: "success" | "failure" | "partial";
+  events_count: number; duration_ms: number;
+  window_from: string | null; window_to: string | null;
+  error: string | null; actor_email: string | null; created_at: string;
+};
+
+function BackfillHistorySection() {
+  const [rows, setRows] = useState<BackfillRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [source, setSource] = useState("");
+  const [status, setStatus] = useState<"" | BackfillRow["status"]>("");
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    setBusy(true);
+    try {
+      const r = await listBackfillHistory({
+        data: { page, pageSize, source: source || undefined, status: status || undefined },
+      });
+      setRows(r.rows as BackfillRow[]);
+      setTotal(r.total);
+    } catch { /* RLS/offline */ }
+    finally { setBusy(false); }
+  }, [page, pageSize, source, status]);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const exportCsv = async () => {
+    const r = await listBackfillHistory({
+      data: { page: 1, pageSize: 1000, source: source || undefined, status: status || undefined },
+    });
+    const header = ["quando", "source", "status", "events", "duration_ms", "window_from", "window_to", "actor", "error"].map(esc).join(",");
+    const lines = (r.rows as BackfillRow[]).map((row) => [
+      esc(row.created_at), esc(row.source), esc(row.status),
+      esc(row.events_count), esc(row.duration_ms),
+      esc(row.window_from ?? ""), esc(row.window_to ?? ""),
+      esc(row.actor_email ?? ""), esc(row.error ?? ""),
+    ].join(","));
+    downloadCsv(`nertracker-backfill-history-${Date.now()}.csv`, [header, ...lines].join("\n") + "\n");
+    toast.success(`CSV exportado (${r.rows.length}).`);
+  };
+
+  return (
+    <Card className="mt-6" data-testid="backfill-history-card">
+      <div className="flex items-center justify-between p-4 pb-2">
+        <div>
+          <div className="text-base font-semibold">Histórico de backfills</div>
+          <div className="text-xs text-muted-foreground">
+            Execuções (sucesso/falha), intervalo, contagem e duração.
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => void reload()} disabled={busy}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${busy ? "animate-spin" : ""}`} /> Atualizar
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void exportCsv()} data-testid="backfill-export-csv">
+            <FileDown className="h-4 w-4 mr-2" /> CSV
+          </Button>
+        </div>
+      </div>
+      <CardContent className="pt-0">
+        <div className="grid gap-3 mb-3 md:grid-cols-3">
+          <div>
+            <Label className="text-xs">Fonte</Label>
+            <Input value={source} onChange={(e) => { setPage(1); setSource(e.target.value); }} placeholder="sensitive_audit, api_status…" />
+          </div>
+          <div>
+            <Label className="text-xs">Status</Label>
+            <Select value={status || "all"} onValueChange={(v) => { setPage(1); setStatus(v === "all" ? "" : v as BackfillRow["status"]); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="success">success</SelectItem>
+                <SelectItem value="failure">failure</SelectItem>
+                <SelectItem value="partial">partial</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Por página</Label>
+            <Input type="number" min={5} max={100} value={pageSize} onChange={(e) => { setPage(1); setPageSize(Math.max(5, Math.min(100, Number(e.target.value) || 10))); }} />
+          </div>
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Quando</TableHead>
+              <TableHead>Fonte</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Eventos</TableHead>
+              <TableHead>Duração</TableHead>
+              <TableHead>Janela</TableHead>
+              <TableHead>Erro</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow><TableCell colSpan={7} className="text-center py-6 text-sm text-muted-foreground">Sem execuções.</TableCell></TableRow>
+            ) : rows.map((r) => (
+              <TableRow key={r.id} data-testid="backfill-row">
+                <TableCell className="text-xs whitespace-nowrap">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
+                <TableCell className="text-xs">{r.source}</TableCell>
+                <TableCell>
+                  {r.status === "success" ? <Badge className="bg-emerald-600">success</Badge>
+                    : r.status === "partial" ? <Badge>partial</Badge>
+                    : <Badge variant="destructive">failure</Badge>}
+                </TableCell>
+                <TableCell className="text-xs">{r.events_count}</TableCell>
+                <TableCell className="text-xs">{r.duration_ms}ms</TableCell>
+                <TableCell className="text-xs whitespace-nowrap">
+                  {r.window_from && r.window_to
+                    ? `${new Date(r.window_from).toLocaleDateString("pt-BR")} → ${new Date(r.window_to).toLocaleDateString("pt-BR")}`
+                    : "—"}
+                </TableCell>
+                <TableCell className="text-xs text-red-500 max-w-[240px] truncate" title={r.error ?? ""}>{r.error ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <div className="mt-3 flex items-center justify-end gap-2">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
+          <span className="text-xs text-muted-foreground">{page} / {totalPages}</span>
+          <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

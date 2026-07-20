@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Segunda-feira 07:00 UTC — revalida semanalmente os 4 internal_ids
+    # endurecidos (SUPA_authenticated_security_definer_function_executable,
+    # pwa_settings_public_select, lgpd_requests_no_update_delete,
+    # lgpd_exports_bucket_incomplete_policies).
+    - cron: "0 7 * * 1"
 
 jobs:
   audit:
@@ -21,6 +27,7 @@ jobs:
       # no nível informado ou acima — bloqueia o merge automaticamente.
       - name: Audit (high+)
         run: bun audit --audit-level=high
+
   tests:
     name: Unit tests (inclui guards admin, escape CSV e snapshot de RLS)
     runs-on: ubuntu-latest
@@ -63,6 +70,52 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install psql client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Run security-findings regression
-        run: bunx vitest run src/lib/security-regression.test.ts
 
+      - name: Generate scanner report artifact
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          bash scripts/security-scanner-report.sh artifacts/scanner-report.md
+
+      - name: Run security-findings regression
+        id: regression
+        run: |
+          set -o pipefail
+          bunx vitest run src/lib/security-regression.test.ts \
+            --reporter=verbose 2>&1 | tee artifacts/regression.log
+
+      - name: Summary of hardened internal_ids
+        if: always()
+        run: |
+          cat <<'EOF' > artifacts/summary.md
+          ## Hardened internal_ids verificados neste run
+
+          | internal_id | Estado esperado |
+          | --- | --- |
+          | SUPA_authenticated_security_definer_function_executable | admin_cron_* SEM EXECUTE para authenticated/anon |
+          | pwa_settings_public_select | Sem policy pública de SELECT e sem GRANT para anon |
+          | lgpd_requests_no_update_delete | Policies UPDATE/DELETE admin-only + trigger trg_audit_lgpd_requests |
+          | lgpd_exports_bucket_incomplete_policies | storage.objects cobre SELECT/INSERT/UPDATE/DELETE para lgpd-exports |
+          EOF
+          {
+            echo "### Security regression"
+            echo
+            cat artifacts/summary.md
+            echo
+            if [ -f artifacts/regression.log ]; then
+              echo "<details><summary>Vitest output</summary>"
+              echo
+              echo '```'
+              tail -n 200 artifacts/regression.log
+              echo '```'
+              echo '</details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload scanner artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-scanner-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 30

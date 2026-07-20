@@ -1,13 +1,22 @@
 /**
- * Histórico local dos checks do /admin/apis.
+ * Histórico dos checks do /admin/apis.
  *
- * Guarda por chave (ex.: `stripe_webhook`) uma janela de amostras
- * `{ts, status, latencyMs}`. Também detecta falhas repetidas e
- * dispara alerta + auditoria via helpers já existentes.
+ * Persistência primária: `public.api_status_history` no Lovable Cloud
+ * (admins via RLS). O `localStorage` (chave `neertracker.admin.apis.history`)
+ * é mantido apenas como cache de curto prazo — nunca como fonte
+ * autoritativa. Após cada `pushSample()` disparamos escrita no Cloud
+ * em background; leituras assíncronas hidratam o cache via
+ * `loadApiHistory()`.
  */
 import { logSensitiveAction } from "@/lib/admin-audit";
+import {
+  pushApiSampleCloud,
+  listApiHistoryCloud,
+  backfillApiHistoryCloud,
+} from "@/lib/api-status-cloud.functions";
 
 const KEY = "neertracker.admin.apis.history";
+const BACKFILL_FLAG = "neertracker.admin.apis.backfilled";
 const MAX_PER_KEY = 500;
 
 export type SampleStatus = "ok" | "degraded" | "down" | "not_configured" | "checking";
@@ -22,16 +31,32 @@ export function classifyEvent(sample: Sample): EventKind {
   if (sample.status === "down") return "error";
   return "other";
 }
+
 type Store = Record<string, Sample[]>;
+type RemoteRow = {
+  integration_key: string;
+  status: SampleStatus;
+  latency_ms: number | null;
+  detail: string | null;
+  ts: string;
+};
 
 function readAll(): Store {
   if (typeof window === "undefined") return {};
-  try { return JSON.parse(window.localStorage.getItem(KEY) || "{}") as Store; }
-  catch { return {}; }
+  try {
+    return JSON.parse(window.localStorage.getItem(KEY) || "{}") as Store;
+  } catch {
+    return {};
+  }
 }
+
 function writeAll(s: Store) {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* quota */ }
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* quota */
+  }
 }
 
 export function pushSample(key: string, sample: Sample) {
@@ -40,6 +65,18 @@ export function pushSample(key: string, sample: Sample) {
   if (arr.length > MAX_PER_KEY) arr.splice(0, arr.length - MAX_PER_KEY);
   s[key] = arr;
   writeAll(s);
+  // Persistência autoritativa no Cloud (fire-and-forget).
+  void pushApiSampleCloud({
+    data: {
+      key,
+      status: sample.status,
+      latencyMs: sample.latencyMs ?? null,
+      detail: sample.detail ?? null,
+      ts: new Date(sample.ts).toISOString(),
+    },
+  }).catch(() => {
+    /* mantém apenas cache local se offline / não-admin */
+  });
 }
 
 export function getHistory(key: string, windowMs: number): Sample[] {
@@ -65,9 +102,81 @@ export function consecutiveFailures(key: string): number {
   const arr = readAll()[key] ?? [];
   let n = 0;
   for (let i = arr.length - 1; i >= 0; i--) {
-    if (arr[i].status === "down") n++; else break;
+    if (arr[i].status === "down") n++;
+    else break;
   }
   return n;
+}
+
+/**
+ * Carrega histórico do Cloud (janela em ms), hidrata cache local e retorna
+ * o store completo. Ignora silenciosamente para não-admins.
+ */
+export async function loadApiHistory(windowMs: number): Promise<Store> {
+  try {
+    const rows = (await listApiHistoryCloud({ data: { windowMs } })) as RemoteRow[];
+    const store: Store = {};
+    for (const r of rows) {
+      const arr = store[r.integration_key] ?? (store[r.integration_key] = []);
+      arr.push({
+        ts: new Date(r.ts).getTime(),
+        status: r.status,
+        latencyMs: r.latency_ms ?? undefined,
+        detail: r.detail ?? undefined,
+      });
+    }
+    // Ordena ascendente por ts (mesma convenção do cache local).
+    for (const k of Object.keys(store)) store[k].sort((a, b) => a.ts - b.ts);
+    writeAll(store);
+    return store;
+  } catch {
+    return readAll();
+  }
+}
+
+/**
+ * Backfill único: envia amostras do `localStorage` para o Cloud e marca
+ * a operação como concluída via flag em `localStorage`.
+ */
+export async function backfillApiHistoryFromLocal(): Promise<{ inserted: number; skipped: boolean }> {
+  if (typeof window === "undefined") return { inserted: 0, skipped: true };
+  try {
+    if (window.localStorage.getItem(BACKFILL_FLAG) === "1") return { inserted: 0, skipped: true };
+    const local = readAll();
+    const samples: Array<{
+      key: string;
+      status: SampleStatus;
+      latencyMs?: number | null;
+      detail?: string | null;
+      ts: string;
+    }> = [];
+    for (const [k, arr] of Object.entries(local)) {
+      for (const s of arr) {
+        samples.push({
+          key: k,
+          status: s.status,
+          latencyMs: s.latencyMs ?? null,
+          detail: s.detail ?? null,
+          ts: new Date(s.ts).toISOString(),
+        });
+      }
+    }
+    if (!samples.length) {
+      window.localStorage.setItem(BACKFILL_FLAG, "1");
+      return { inserted: 0, skipped: true };
+    }
+    const chunkSize = 500;
+    let inserted = 0;
+    for (let i = 0; i < samples.length; i += chunkSize) {
+      const chunk = samples.slice(i, i + chunkSize);
+      const r = await backfillApiHistoryCloud({ data: { samples: chunk } });
+      inserted += r.inserted;
+    }
+    window.localStorage.setItem(BACKFILL_FLAG, "1");
+    return { inserted, skipped: false };
+  } catch {
+    return { inserted: 0, skipped: true };
+  }
 }
 
 /**
@@ -86,16 +195,16 @@ export async function maybeAlertRepeatedFailures(opts: {
   const n = consecutiveFailures(opts.key);
   if (n < threshold) return { alerted: false, count: n };
 
-  // cooldown: evita spam — só alerta a cada N falhas ou 15 min.
   const CD_KEY = `neertracker.admin.apis.alertcd.${opts.key}`;
   const now = Date.now();
   try {
     const last = Number(window.localStorage.getItem(CD_KEY) || 0);
     if (now - last < 15 * 60 * 1000) return { alerted: false, count: n, cooldown: true };
     window.localStorage.setItem(CD_KEY, String(now));
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 
-  // Registrar em auditoria sensível.
   logSensitiveAction({
     action: "resend_notification",
     actorId: opts.actorId,
@@ -105,8 +214,6 @@ export async function maybeAlertRepeatedFailures(opts: {
     details: `Alerta automático: ${opts.name} com ${n} falhas consecutivas.`,
   });
 
-  // Envio best-effort de notificação — reaproveita rota pública de webhook
-  // de alerta se existir; falha silenciosa é aceitável (auditado localmente).
   try {
     await fetch("/api/public/webhooks/generic", {
       method: "POST",
@@ -121,7 +228,9 @@ export async function maybeAlertRepeatedFailures(opts: {
       }),
       keepalive: true,
     }).catch(() => {});
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 
   return { alerted: true, count: n };
 }

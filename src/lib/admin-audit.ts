@@ -1,16 +1,21 @@
 /**
  * Log de auditoria para ações sensíveis do admin.
  *
- * Persistido em localStorage (chave `neertracker.admin.sensitive.log`)
- * até o Cloud armazenar em `public.admin_sensitive_audit`. Cobre:
- *   - reenvio de notificações (webhook/subscription)
- *   - exportações (CSV/JSON) contendo dados sensíveis
- *   - acessos a timeline de outro usuário via `?userId=` ou `?email=`
- *
- * Uso:
- *   logSensitiveAction({ action: "resend_notification", actor, target, details })
+ * Persistência primária: tabela `public.admin_sensitive_audit` no Lovable Cloud
+ * (somente admins via RLS). `localStorage` (chave `neertracker.admin.sensitive.log`)
+ * é mantido APENAS como cache/backfill temporário — nunca como fonte
+ * autoritativa. `logSensitiveAction()` mantém a assinatura síncrona
+ * e dispara a escrita no Cloud em background (fire-and-forget).
  */
+import {
+  logSensitiveActionCloud,
+  listSensitiveAuditCloud,
+  clearSensitiveAuditCloud,
+  backfillSensitiveAuditCloud,
+} from "@/lib/audit-cloud.functions";
+
 const KEY = "neertracker.admin.sensitive.log";
+const BACKFILL_FLAG = "neertracker.admin.sensitive.backfilled";
 const MAX = 1000;
 
 export type SensitiveAction =
@@ -32,7 +37,31 @@ export type SensitiveAuditEntry = {
   createdAt: string;
 };
 
-function readAll(): SensitiveAuditEntry[] {
+type RemoteRow = {
+  id: string;
+  action: string;
+  actor_id: string | null;
+  actor_email: string | null;
+  route: string;
+  target: string | null;
+  details: string | null;
+  created_at: string;
+};
+
+function mapRow(r: RemoteRow): SensitiveAuditEntry {
+  return {
+    id: r.id,
+    action: r.action as SensitiveAction,
+    actorId: r.actor_id,
+    actorEmail: r.actor_email,
+    route: r.route,
+    target: r.target,
+    details: r.details,
+    createdAt: r.created_at,
+  };
+}
+
+function readLocal(): SensitiveAuditEntry[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(KEY);
@@ -42,11 +71,20 @@ function readAll(): SensitiveAuditEntry[] {
   }
 }
 
-function writeAll(entries: SensitiveAuditEntry[]) {
+function writeLocal(entries: SensitiveAuditEntry[]) {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX)));
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX)));
+  } catch {
+    /* quota */
+  }
 }
 
+/**
+ * Registra uma ação sensível.
+ * - Cria um id/timestamp local imediatamente (uso síncrono nos callers).
+ * - Envia para o Cloud em background (RLS: admins).
+ */
 export function logSensitiveAction(
   entry: Omit<SensitiveAuditEntry, "id" | "createdAt">,
 ): SensitiveAuditEntry {
@@ -55,14 +93,75 @@ export function logSensitiveAction(
     createdAt: new Date().toISOString(),
     ...entry,
   };
-  writeAll([record, ...readAll()]);
+  // Cache local (curto prazo; será hidratado do Cloud na próxima leitura).
+  writeLocal([record, ...readLocal()]);
+  // Escrita autoritativa no Cloud, fire-and-forget.
+  void logSensitiveActionCloud({
+    data: {
+      action: record.action,
+      actorId: record.actorId,
+      actorEmail: record.actorEmail,
+      route: record.route,
+      target: record.target ?? null,
+      details: record.details ?? null,
+    },
+  }).catch(() => {
+    /* offline / não-admin: mantém apenas no cache local */
+  });
   return record;
 }
 
+/** Leitura legada síncrona (cache local). Prefira `loadSensitiveAudit()`. */
 export function listSensitiveAudit(): SensitiveAuditEntry[] {
-  return readAll();
+  return readLocal();
 }
 
-export function clearSensitiveAudit() {
-  writeAll([]);
+/** Leitura autoritativa (Cloud) com atualização do cache local. */
+export async function loadSensitiveAudit(limit = 500): Promise<SensitiveAuditEntry[]> {
+  const rows = (await listSensitiveAuditCloud({ data: { limit } })) as RemoteRow[];
+  const mapped = rows.map(mapRow);
+  writeLocal(mapped);
+  return mapped;
+}
+
+/** Limpa o Cloud e o cache local. */
+export async function clearSensitiveAudit(): Promise<void> {
+  try {
+    await clearSensitiveAuditCloud();
+  } finally {
+    writeLocal([]);
+  }
+}
+
+/**
+ * Backfill único: envia entradas do `localStorage` para o Cloud e marca
+ * como concluído. Idempotente por sessão via flag em `localStorage`.
+ */
+export async function backfillSensitiveAuditFromLocal(): Promise<{ inserted: number; skipped: boolean }> {
+  if (typeof window === "undefined") return { inserted: 0, skipped: true };
+  try {
+    if (window.localStorage.getItem(BACKFILL_FLAG) === "1") return { inserted: 0, skipped: true };
+    const local = readLocal();
+    if (!local.length) {
+      window.localStorage.setItem(BACKFILL_FLAG, "1");
+      return { inserted: 0, skipped: true };
+    }
+    const res = await backfillSensitiveAuditCloud({
+      data: {
+        entries: local.slice(0, 1000).map((e) => ({
+          action: e.action,
+          actorId: e.actorId,
+          actorEmail: e.actorEmail,
+          route: e.route,
+          target: e.target ?? null,
+          details: e.details ?? null,
+          createdAt: e.createdAt,
+        })),
+      },
+    });
+    window.localStorage.setItem(BACKFILL_FLAG, "1");
+    return { inserted: res.inserted, skipped: false };
+  } catch {
+    return { inserted: 0, skipped: true };
+  }
 }

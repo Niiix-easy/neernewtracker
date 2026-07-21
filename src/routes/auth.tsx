@@ -80,10 +80,8 @@ function AuthPage() {
       <div className="flex items-center justify-center p-6">
         <div className="w-full max-w-md">
           <Link to="/" className="mb-6 inline-flex items-center gap-2 lg:hidden">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-              N
-            </div>
-            <span className="font-semibold">NerTracker</span>
+            <img src={neroLogo.url} alt="NerTracker" className="h-8 w-auto" />
+            <span className="sr-only">NerTracker</span>
           </Link>
           <Tabs value={tab} onValueChange={(v) => navigate({ to: "/auth", search: { tab: v as Search["tab"] } })}>
             <TabsList className="grid w-full grid-cols-3">

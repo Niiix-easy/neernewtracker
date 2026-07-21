@@ -49,6 +49,9 @@ function AssistentePage() {
         </TabsContent>
 
         <TabsContent value="providers">
+          <div className="mb-4">
+            <AiProviderTest />
+          </div>
           <div className="grid gap-3 md:grid-cols-2">
             {mockProviders.map((p) => (
               <Card key={p.id}>

@@ -172,6 +172,7 @@ function AdminPlanosPage() {
     { key: "reason", label: "Motivo / correlation_id" },
     { key: "actor", label: "Ator" },
     { key: "plan_slug", label: "Plano (slug)" },
+    { key: "error_summary", label: "Erro / stack resumido" },
   ] as const;
   type RunsCsvCol = typeof RUNS_CSV_COLUMNS[number]["key"];
   const [runsCsvCols, setRunsCsvCols] = useState<Set<RunsCsvCol>>(

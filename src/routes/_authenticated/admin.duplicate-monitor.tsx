@@ -404,9 +404,14 @@ function DuplicateMonitorPage() {
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div>
-              <Label>De</Label>
+          <div className="flex flex-wrap items-center gap-2 justify-end">
+            <Button size="sm" variant="outline" onClick={() => exportRuns("csv")} disabled={rowsAll.length === 0}>
+              <Download className="h-3 w-3 mr-1" /> CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportRuns("json")} disabled={rowsAll.length === 0}>
+              <FileJson className="h-3 w-3 mr-1" /> JSON
+            </Button>
+          </div>
               <Input type="datetime-local" value={runFilters.from}
                 onChange={(e) => setRunFilters({ ...runFilters, from: e.target.value })} />
             </div>

@@ -1,4 +1,4 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import * as React from "react";
 
@@ -28,7 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower, Shield } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
@@ -159,11 +159,35 @@ function AdminPlanosPage() {
   const [runsType, setRunsType] = useState<"all" | "cron" | "webhook">("all");
   const [runsEnv, setRunsEnv] = useState<"all" | "sandbox" | "live">("all");
   const [runsSlug, setRunsSlug] = useState("");
-  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json">(null);
-  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback">("connecting");
+  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json" | "both">(null);
+  const RUNS_CSV_COLUMNS = [
+    { key: "created_at", label: "Timestamp" },
+    { key: "kind", label: "Tipo (cron/webhook)" },
+    { key: "env", label: "Ambiente (marketplace/adapter)" },
+    { key: "status", label: "Status final" },
+    { key: "duration_ms", label: "Duração (ms)" },
+    { key: "total", label: "Planos afetados" },
+    { key: "errors", label: "Erros" },
+    { key: "blocked", label: "Bloqueios correlacionados (±2min)" },
+    { key: "reason", label: "Motivo / correlation_id" },
+    { key: "actor", label: "Ator" },
+    { key: "plan_slug", label: "Plano (slug)" },
+  ] as const;
+  type RunsCsvCol = typeof RUNS_CSV_COLUMNS[number]["key"];
+  const [runsCsvCols, setRunsCsvCols] = useState<Set<RunsCsvCol>>(
+    new Set<RunsCsvCol>(["created_at", "kind", "env", "status", "duration_ms", "total", "errors", "blocked", "reason"])
+  );
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback" | "reconnecting">("connecting");
+  const [streamAttempt, setStreamAttempt] = useState(0);
+  const [streamNextRetryAt, setStreamNextRetryAt] = useState<number | null>(null);
   // Cooldown client-side por (slug|env), espelha rate limit servidor (15s / 5-per-min).
   const [singleSyncCooldowns, setSingleSyncCooldowns] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());
+  // Progresso da re-sincronização individual (por slug|env): passos executados,
+  // passo atual e mensagem final (sucesso/erro). Renderizado no drawer em tempo real.
+  const [singleSyncProgress, setSingleSyncProgress] = useState<
+    Record<string, { steps: string[]; step: number; done: boolean; error?: string; ok?: string }>
+  >({});
   const [form, setForm] = useState(empty);
 
 
@@ -197,9 +221,8 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
-  // Tick global de 1s para animar contagem regressiva dos cooldowns e limpar entradas expiradas.
+  // Tick global de 1s — alimenta cooldowns, backoff SSE e contagem regressiva de reconexão.
   useEffect(() => {
-    if (!runDetail) return;
     const t = setInterval(() => {
       setNow(Date.now());
       setSingleSyncCooldowns((prev) => {
@@ -214,18 +237,41 @@ function AdminPlanosPage() {
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [runDetail]);
+  }, []);
+
 
 
 
   // Atualizações em tempo real via SSE (/api/public/plans-sync-stream).
-  // Fallback: se EventSource não existir ou fechar, cai para polling.
+  // Reconexão automática com backoff exponencial (1s → 2s → 4s → … máx 30s) e
+  // fallback para polling depois de 5 tentativas seguidas de falha.
   useEffect(() => {
     if (!allowed) return;
     let closed = false;
     let poll: ReturnType<typeof setInterval> | null = null;
     let es: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
     let prevStatus: string | undefined = syncState?.status;
+    let prevStreamStatus: "connecting" | "live" | "fallback" | "reconnecting" = "connecting";
+
+    const setStatus = (s: "connecting" | "live" | "fallback" | "reconnecting") => {
+      if (closed) return;
+      setStreamStatus(s);
+      // Notifica transições relevantes (sem alertar sobre a conexão inicial).
+      if (prevStreamStatus !== s) {
+        if (prevStreamStatus === "reconnecting" && s === "live") {
+          toast.success("Conexão em tempo real restabelecida (Live).");
+        } else if (prevStreamStatus === "reconnecting" && s === "fallback") {
+          toast.warning("Não foi possível reconectar SSE — usando polling (Fallback).");
+        } else if (prevStreamStatus === "live" && s === "reconnecting") {
+          toast.warning("Conexão em tempo real perdida — reconectando…");
+        } else if (prevStreamStatus === "fallback" && s === "live") {
+          toast.success("SSE reconectado — modo Live retomado.");
+        }
+      }
+      prevStreamStatus = s;
+    };
 
     const refetch = async () => {
       if (closed) return;
@@ -247,41 +293,86 @@ function AdminPlanosPage() {
 
     const startPolling = () => {
       if (poll) return;
-      setStreamStatus("fallback");
+      setStatus("fallback");
+      setStreamNextRetryAt(null);
       poll = setInterval(refetch, locked ? 3000 : 5000);
     };
 
-    try {
-      if (typeof window !== "undefined" && "EventSource" in window) {
-        setStreamStatus("connecting");
+    const stopPolling = () => {
+      if (poll) {
+        clearInterval(poll);
+        poll = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (closed) return;
+      attempt += 1;
+      setStreamAttempt(attempt);
+      // Backoff exponencial com jitter, cap em 30s.
+      const base = Math.min(30_000, 1000 * Math.pow(2, attempt - 1));
+      const jitter = Math.floor(Math.random() * 500);
+      const delay = base + jitter;
+      setStreamNextRetryAt(Date.now() + delay);
+      if (attempt >= 5) {
+        // Depois de 5 tentativas seguidas sem sucesso, cai para polling
+        // mas mantém tentativas periódicas de reabrir SSE.
+        startPolling();
+      } else {
+        setStatus("reconnecting");
+      }
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        openStream();
+      }, delay);
+    };
+
+    const openStream = () => {
+      if (closed) return;
+      try {
+        if (typeof window === "undefined" || !("EventSource" in window)) {
+          startPolling();
+          return;
+        }
+        if (attempt === 0) setStatus("connecting");
         es = new EventSource("/api/public/plans-sync-stream");
         es.addEventListener("hello", () => {
-          setStreamStatus("live");
+          attempt = 0;
+          setStreamAttempt(0);
+          setStreamNextRetryAt(null);
+          stopPolling();
+          setStatus("live");
           void refetch();
         });
         es.addEventListener("tick", () => {
-          setStreamStatus("live");
+          attempt = 0;
+          setStreamAttempt(0);
+          setStreamNextRetryAt(null);
+          stopPolling();
+          setStatus("live");
           void refetch();
         });
         es.onerror = () => {
           es?.close();
           es = null;
-          if (!closed) startPolling();
+          scheduleReconnect();
         };
-      } else {
-        startPolling();
+      } catch {
+        scheduleReconnect();
       }
-    } catch {
-      startPolling();
-    }
+    };
+
+    openStream();
 
     return () => {
       closed = true;
       es?.close();
-      if (poll) clearInterval(poll);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
+
 
   const historyArgs = () => {
     const args: any = { limit: PAGE_SIZE, offset: historyOffset };
@@ -576,6 +667,11 @@ function AdminPlanosPage() {
             </div>
           </div>
           <div className="flex shrink-0 gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/admin/planos/auditoria">
+                <Shield className="mr-1.5 h-3.5 w-3.5" /> Auditoria
+              </Link>
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
               <History className="mr-1.5 h-3.5 w-3.5" /> Ver histórico
             </Button>
@@ -600,6 +696,16 @@ function AdminPlanosPage() {
                 ) : streamStatus === "fallback" ? (
                   <>
                     <Radio className="h-3 w-3 text-amber-500" /> fallback: polling
+                    {streamAttempt > 0 && <span className="text-[10px] text-muted-foreground">(retry #{streamAttempt})</span>}
+                  </>
+                ) : streamStatus === "reconnecting" ? (
+                  <>
+                    <Radio className="h-3 w-3 animate-pulse text-amber-500" /> reconectando SSE… tentativa {streamAttempt}
+                    {streamNextRetryAt && (
+                      <span className="text-[10px] text-muted-foreground">
+                        (em {Math.max(0, Math.ceil((streamNextRetryAt - now) / 1000))}s)
+                      </span>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1094,6 +1200,7 @@ function AdminPlanosPage() {
               history={history}
               cooldowns={singleSyncCooldowns}
               nowMs={now}
+              progress={singleSyncProgress}
               onSyncSingle={async (slug, env, reason) => {
                 const key = `${slug}|${env}`;
                 const until = singleSyncCooldowns[key] ?? 0;
@@ -1102,25 +1209,66 @@ function AdminPlanosPage() {
                   toast.error(`Aguarde ${secs}s antes de re-sincronizar '${slug}' (${env}) novamente.`);
                   return;
                 }
+                const steps = [
+                  "Validando permissões e cooldown",
+                  "Consultando preço atual no Stripe",
+                  "Aplicando reconciliação (create/update/unchanged)",
+                  "Registrando histórico + auditoria",
+                ];
+                setSingleSyncProgress((prev) => ({ ...prev, [key]: { steps, step: 0, done: false } }));
+                // Animação de progresso client-side alinhada às fases reais do
+                // syncSinglePlanWithStripe (server fn). Para em `steps.length - 1`
+                // e aguarda a resposta real para marcar "done".
+                const iv = setInterval(() => {
+                  setSingleSyncProgress((prev) => {
+                    const cur = prev[key];
+                    if (!cur || cur.done || cur.step >= cur.steps.length - 1) return prev;
+                    return { ...prev, [key]: { ...cur, step: cur.step + 1 } };
+                  });
+                }, 600);
                 try {
                   const r = (await syncSingleFn({ data: { slug, env, reason } })) as {
                     status: string;
                     stripe_price_id?: string | null;
                   };
+                  clearInterval(iv);
                   setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + 15_000 }));
+                  setSingleSyncProgress((prev) => ({
+                    ...prev,
+                    [key]: {
+                      steps,
+                      step: steps.length - 1,
+                      done: true,
+                      ok: `${r.status}${r.stripe_price_id ? ` · ${r.stripe_price_id}` : ""}`,
+                    },
+                  }));
                   toast.success(`Plano ${slug}: ${r.status}${r.stripe_price_id ? ` (${r.stripe_price_id})` : ""}`);
                   await reload();
+                  // Limpa o progresso do slug após 8s.
+                  setTimeout(() => {
+                    setSingleSyncProgress((prev) => {
+                      if (!prev[key]) return prev;
+                      const { [key]: _, ...rest } = prev;
+                      return rest;
+                    });
+                  }, 8_000);
                 } catch (e) {
+                  clearInterval(iv);
                   const msg = (e as Error).message;
                   const m = /Aguarde (\d+)s/.exec(msg);
                   if (m) {
                     setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + Number(m[1]) * 1000 }));
                   }
+                  setSingleSyncProgress((prev) => {
+                    const cur = prev[key] ?? { steps, step: 0, done: false };
+                    return { ...prev, [key]: { ...cur, done: true, error: msg } };
+                  });
                   toast.error(msg);
                 }
               }}
             />
           )}
+
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setRunDetail(null)}>
@@ -1197,37 +1345,93 @@ function AdminPlanosPage() {
                 Deixe vazio para exportar execuções de todos os planos.
               </p>
             </div>
+
+            <div className="rounded-md border p-2">
+              <div className="mb-1 flex items-center justify-between">
+                <Label className="text-xs">Colunas do CSV</Label>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    className="text-[10px] text-muted-foreground underline"
+                    onClick={() => setRunsCsvCols(new Set(RUNS_CSV_COLUMNS.map((c) => c.key)))}
+                  >
+                    marcar todas
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[10px] text-muted-foreground underline"
+                    onClick={() => setRunsCsvCols(new Set())}
+                  >
+                    limpar
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {RUNS_CSV_COLUMNS.map((c) => {
+                  const checked = runsCsvCols.has(c.key);
+                  return (
+                    <label key={c.key} className="flex items-center gap-2 text-[11px]">
+                      <input
+                        type="checkbox"
+                        className="h-3 w-3 accent-primary"
+                        checked={checked}
+                        onChange={() =>
+                          setRunsCsvCols((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(c.key)) next.delete(c.key);
+                            else next.add(c.key);
+                            return next;
+                          })
+                        }
+                      />
+                      <span>{c.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <DialogFooter className="gap-2">
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
             <Button variant="outline" onClick={() => setRunsExportOpen(false)} disabled={!!runsExporting}>
               Cancelar
             </Button>
-            {(["csv", "json"] as const).map((fmt) => (
+            {(["csv", "json", "both"] as const).map((fmt) => (
               <Button
                 key={fmt}
-                variant={fmt === "json" ? "default" : "outline"}
-                disabled={!!runsExporting}
+                variant={fmt === "both" ? "default" : "outline"}
+                disabled={!!runsExporting || (fmt !== "json" && runsCsvCols.size === 0)}
                 onClick={async () => {
                   setRunsExporting(fmt);
                   try {
-                    const args: any = { format: fmt, limit: 5000 };
+                    // Sempre buscamos JSON para gerar o CSV configurável no cliente.
+                    const args: any = { format: "json", limit: 5000 };
                     if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
                     if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
                     args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
                     if (runsEnv !== "all") args.env = runsEnv;
                     if (runsSlug.trim()) args.slug = runsSlug.trim();
                     const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
-                    const mime = fmt === "csv" ? "text/csv;charset=utf-8" : "application/json";
-                    const blob = new Blob([res.content], { type: mime });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
+
                     const envTag = runsEnv === "all" ? "" : `-${runsEnv}`;
                     const slugTag = runsSlug.trim() ? `-${runsSlug.trim()}` : "";
-                    a.download = res.filename.replace("plan-change-history", `plan-runs${envTag}${slugTag}`);
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    toast.success(`${res.rowCount} execução(ões) exportada(s).`);
+                    const baseName = res.filename
+                      .replace("plan-change-history", `plan-runs${envTag}${slugTag}`)
+                      .replace(/\.(csv|json)$/i, "");
+
+                    if (fmt === "json" || fmt === "both") {
+                      downloadTextContent(`${baseName}.json`, res.content, "application/json");
+                    }
+                    if (fmt === "csv" || fmt === "both") {
+                      const selectedCols = RUNS_CSV_COLUMNS.filter((c) => runsCsvCols.has(c.key));
+                      const csv = buildRunsCsvFromJson(res.content, selectedCols);
+                      downloadTextContent(`${baseName}.csv`, csv.content, "text/csv;charset=utf-8");
+                    }
+
+                    toast.success(
+                      fmt === "both"
+                        ? `${res.rowCount} execução(ões) exportada(s) como CSV + JSON.`
+                        : `${res.rowCount} execução(ões) exportada(s).`
+                    );
                   } catch (e) {
                     toast.error((e as Error).message);
                   } finally {
@@ -1239,10 +1443,12 @@ function AdminPlanosPage() {
                   <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                 ) : fmt === "csv" ? (
                   <Download className="mr-2 h-3.5 w-3.5" />
-                ) : (
+                ) : fmt === "json" ? (
                   <FileJson className="mr-2 h-3.5 w-3.5" />
+                ) : (
+                  <Download className="mr-2 h-3.5 w-3.5" />
                 )}
-                {fmt.toUpperCase()}
+                {fmt === "both" ? "CSV + JSON" : fmt.toUpperCase()}
               </Button>
             ))}
 
@@ -1262,6 +1468,63 @@ function downloadJsonPayload(name: string, value: unknown) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+function downloadTextContent(name: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Escape RFC-4180 CSV; envolve com aspas quando necessário.
+function csvEscape(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  const s = typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+// Reduz um payload JSON de export (linhas de plan_change_history de cron/webhook)
+// a um CSV configurável, aceitando o conjunto de colunas escolhido pelo usuário.
+function buildRunsCsvFromJson(
+  json: string,
+  cols: readonly { key: string; label: string }[],
+): { content: string; rowCount: number } {
+  let rows: any[];
+  try {
+    const parsed = JSON.parse(json);
+    rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+  } catch {
+    return { content: cols.map((c) => csvEscape(c.label)).join(",") + "\r\n", rowCount: 0 };
+  }
+  const header = cols.map((c) => csvEscape(c.label)).join(",");
+  const lines = rows.map((r: any) => {
+    const v = r?.new_value ?? r?.old_value ?? {};
+    const kind = r?.action === "cron_run_summary" ? "cron" : r?.action === "webhook_run_summary" ? "webhook" : (r?.action ?? "");
+    const total = Number(v?.total ?? 0);
+    const errors = Number(v?.errors ?? 0);
+    const status = errors > 0 && total > 0 ? (errors === total ? "error" : "partial") : "ok";
+    const map: Record<string, unknown> = {
+      created_at: r?.created_at ?? "",
+      kind,
+      env: v?.env ?? "",
+      status,
+      duration_ms: v?.duration_ms ?? "",
+      total,
+      errors,
+      blocked: v?.blocked_nearby ?? "",
+      reason: v?.correlation_id ?? v?.reason ?? "",
+      actor: r?.actor_user_id ?? "",
+      plan_slug: r?.plan_slug ?? "",
+    };
+    return cols.map((c) => csvEscape(map[c.key])).join(",");
+  });
+  return { content: [header, ...lines].join("\r\n") + "\r\n", rowCount: rows.length };
+}
+
 
 function DiffPanel({ row }: { row: HistoryRow }) {
   const fmtCents = (v: unknown) => {
@@ -1384,18 +1647,76 @@ function findCorrelatedRun(row: HistoryRow, history: HistoryRow[]): HistoryRow |
   return best?.row ?? null;
 }
 
+type ProgressMap = Record<string, { steps: string[]; step: number; done: boolean; error?: string; ok?: string }>;
+
+function ResyncProgressPanel({ slug, env, progress }: { slug: string; env: "sandbox" | "live"; progress: ProgressMap }) {
+  const key = `${slug}|${env}`;
+  const p = progress[key];
+  if (!p) return null;
+  const total = p.steps.length;
+  const done = p.done;
+  const pct = done ? 100 : Math.round(((p.step + 1) / total) * 100);
+  const bar = p.error ? "bg-red-500" : done ? "bg-emerald-500" : "bg-primary";
+  return (
+    <div className="rounded-md border p-3 text-xs">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="font-medium">
+          Re-sincronizando <code className="rounded bg-muted px-1">{slug}</code> ({env})
+        </span>
+        <span className="text-muted-foreground">{pct}%</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded bg-muted">
+        <div className={`h-full transition-all duration-300 ${bar}`} style={{ width: `${pct}%` }} />
+      </div>
+      <ol className="mt-2 space-y-1">
+        {p.steps.map((s, i) => {
+          const isCurrent = !done && i === p.step;
+          const isDone = i < p.step || (done && !p.error);
+          const isFailed = done && p.error && i === p.step;
+          return (
+            <li key={i} className="flex items-center gap-2">
+              {isFailed ? (
+                <AlertTriangle className="h-3 w-3 text-red-500" />
+              ) : isDone ? (
+                <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+              ) : isCurrent ? (
+                <Loader2 className="h-3 w-3 animate-spin text-primary" />
+              ) : (
+                <span className="inline-block h-3 w-3 rounded-full border" />
+              )}
+              <span className={isCurrent ? "font-medium" : "text-muted-foreground"}>{s}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {p.error && (
+        <div className="mt-2 rounded border border-red-500/40 bg-red-500/5 p-2 text-[11px] text-red-600">
+          Falha: {p.error}
+        </div>
+      )}
+      {p.ok && !p.error && (
+        <div className="mt-2 rounded border border-emerald-500/40 bg-emerald-500/5 p-2 text-[11px] text-emerald-700">
+          Concluído: {p.ok}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RunDetailBody({
   row,
   history,
   cooldowns,
   nowMs,
   onSyncSingle,
+  progress,
 }: {
   row: HistoryRow;
   history: HistoryRow[];
   cooldowns: Record<string, number>;
   nowMs: number;
   onSyncSingle: (slug: string, env: "sandbox" | "live", reason?: string) => Promise<void>;
+  progress: ProgressMap;
 }) {
   const value = (row.new_value ?? row.old_value) as any;
   const rawPayload = {
@@ -1672,7 +1993,14 @@ function RunDetailBody({
           </>
         )}
       </div>
+      {showResync && (
+        <div className="mt-2 space-y-2">
+          <ResyncProgressPanel slug={row.plan_slug} env="sandbox" progress={progress} />
+          <ResyncProgressPanel slug={row.plan_slug} env="live" progress={progress} />
+        </div>
+      )}
     </div>
+
   );
 }
 

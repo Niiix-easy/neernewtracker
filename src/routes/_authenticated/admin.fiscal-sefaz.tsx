@@ -64,6 +64,13 @@ function FiscalSefazPage() {
   const getFlag = useServerFn(getNfFeatureFlag);
   const setFlag = useServerFn(setNfFeatureFlag);
   const saveSchedule = useServerFn(saveFiscalSchedule);
+  const fetchTrend = useServerFn(getFiscalTrend);
+  const [trendDays, setTrendDays] = useState(14);
+  const trendQ = useQuery({
+    queryKey: ["fiscal-trend", trendDays],
+    queryFn: () => fetchTrend({ data: { days: trendDays } }),
+    refetchInterval: 60_000,
+  });
 
   // Deep-link inicial (ex.: /admin/fiscal-sefaz?deliveryId=...&onlyErrors=true)
   const initialSearch = Route.useSearch();

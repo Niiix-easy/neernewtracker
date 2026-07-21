@@ -87,6 +87,7 @@ function ModuleHealthPage() {
       setProbeResult(res);
       if (res.isolated) toast.success("Isolamento OK — demais módulos continuam funcionais.");
       else toast.error(`Módulos afetados em cascata: ${res.failedOthers.join(", ")}`);
+      runsQ.refetch();
     },
     onError: (e: any) => toast.error(e?.message ?? "Falha no probe"),
   });

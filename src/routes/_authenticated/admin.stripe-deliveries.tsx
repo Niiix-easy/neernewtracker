@@ -569,6 +569,15 @@ function StripeDeliveriesPage() {
         </p>
       </div>
 
+      {offline.isFromCache && (
+        <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+          <WifiOff className="h-4 w-4 text-warning" />
+          <span>Sem conexão — mostrando snapshot local salvo {offline.savedAt ? new Date(offline.savedAt).toLocaleString() : "recentemente"}.</span>
+        </div>
+      )}
+
+
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Filtros</CardTitle>

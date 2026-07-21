@@ -721,29 +721,29 @@ function LogDetailDialog({ id, onClose, fetcher }: { id: string | null; onClose:
               </Info>
             </div>
             {row.detail && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Mensagem</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{row.detail}</pre>
-              </div>
+              <CollapsibleBlock title="Mensagem" text={row.detail} onCopy={copy} />
             )}
             {row.request_payload && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Request</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.request_payload, null, 2)}</pre>
-              </div>
+              <CollapsibleBlock title="Request completo"
+                text={JSON.stringify(row.request_payload, null, 2)} onCopy={copy} />
             )}
             {row.response_payload && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Response</div>
-                <pre className="max-h-60 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.response_payload, null, 2)}</pre>
-              </div>
+              <CollapsibleBlock title="Response completo"
+                text={JSON.stringify(row.response_payload, null, 2)} onCopy={copy} />
             )}
             {row.stack && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Stack</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-destructive/10 p-2 text-[11px]">{row.stack}</pre>
-              </div>
+              <CollapsibleBlock title="Stack" text={row.stack} tone="destructive" onCopy={copy} />
             )}
+            <div className="flex gap-2 pt-2">
+              <Button size="sm" variant="secondary" onClick={() => copy(
+                `[fiscal-log] id=${row.id} env=${row.environment} endpoint=${row.endpoint} status=${row.status_code ?? "-"} delivery=${row.delivery_id ?? "-"} job=${row.job_id ?? "-"}`
+              )}>
+                <Copy className="mr-1 h-3 w-3" /> Copiar resumo
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => copy(JSON.stringify(row, null, 2))}>
+                <Copy className="mr-1 h-3 w-3" /> Copiar tudo (JSON)
+              </Button>
+            </div>
           </div>
         )}
         <DialogFooter>

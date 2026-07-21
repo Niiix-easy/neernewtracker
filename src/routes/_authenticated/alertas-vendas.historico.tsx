@@ -14,9 +14,11 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { listAlertEvaluationsPaged } from "@/lib/notification-prefs.functions";
+import { listAlertEvaluationsPaged, exportAlertEvaluations } from "@/lib/notification-prefs.functions";
 import { listSalesAlertRules } from "@/lib/marketplace-analytics.functions";
-import { ChevronLeft, ChevronRight, History } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, Download } from "lucide-react";
+import { toCsv, downloadCsv } from "@/lib/csv";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/alertas-vendas/historico")({
   head: () => ({ meta: [{ title: "Histórico de alertas — NerTracker" }] }),

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound } from "lucide-react";
+import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound, Download, PlayCircle, Search } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import {
   getFiscalConfig, saveFiscalConfig, testFiscalConnection,
   listFiscalDocuments, getFiscalSyncStatus,
   validateFiscalToken, listFiscalTestLogs,
+  runFiscalSyncNow, exportFiscalLogs,
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -35,11 +36,35 @@ function FiscalSefazPage() {
   const getStatus = useServerFn(getFiscalSyncStatus);
   const validateToken = useServerFn(validateFiscalToken);
   const listLogs = useServerFn(listFiscalTestLogs);
+  const runSync = useServerFn(runFiscalSyncNow);
+  const exportLogs = useServerFn(exportFiscalLogs);
+
+  // Filtros/paginação dos logs
+  const [logPage, setLogPage] = useState(1);
+  const [logSearch, setLogSearch] = useState("");
+  const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
+  const [logFrom, setLogFrom] = useState("");
+  const [logTo, setLogTo] = useState("");
+  const [logOnlyErr, setLogOnlyErr] = useState(false);
+
+  const logQueryInput = useMemo(() => ({
+    page: logPage, pageSize: 20,
+    search: logSearch.trim() || undefined,
+    environment: logEnv,
+    from: logFrom ? new Date(logFrom).toISOString() : undefined,
+    to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
+    onlyErrors: logOnlyErr || undefined,
+  }), [logPage, logSearch, logEnv, logFrom, logTo, logOnlyErr]);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });
   const statusQ = useQuery({ queryKey: ["fiscal-status"], queryFn: () => getStatus(), enabled: allowed, refetchInterval: 15_000 });
-  const logsQ = useQuery({ queryKey: ["fiscal-logs"], queryFn: () => listLogs({ data: { limit: 20 } }), enabled: allowed, refetchInterval: 15_000 });
+  const logsQ = useQuery({
+    queryKey: ["fiscal-logs", logQueryInput],
+    queryFn: () => listLogs({ data: logQueryInput }),
+    enabled: allowed, refetchInterval: 15_000,
+  });
+
 
   const [form, setForm] = useState({
     environment: "homologacao" as "homologacao" | "producao",
@@ -91,6 +116,43 @@ function FiscalSefazPage() {
     },
   });
 
+  const [syncResult, setSyncResult] = useState<any>(null);
+  const syncM = useMutation({
+    mutationFn: () => runSync(),
+    onSuccess: (r: any) => {
+      setSyncResult(r);
+      if (r.ok) toast.success(`Sync OK · ${r.updated} atualizados · ${r.failed} falhas`);
+      else toast.error(`Sync falhou: ${r.detail}`);
+      qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-status"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-docs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const exportM = useMutation({
+    mutationFn: (v: { kind: "test" | "failure"; format: "csv" | "json" }) => exportLogs({
+      data: {
+        kind: v.kind, format: v.format,
+        environment: logEnv,
+        from: logFrom ? new Date(logFrom).toISOString() : undefined,
+        to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
+      },
+    }),
+    onSuccess: (r: any) => {
+      const blob = new Blob([r.body], { type: r.contentType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = r.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Exportado ${r.filename}`);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+
   if (loading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
 
   const hasToken = cfgQ.data?.hasToken;
@@ -98,7 +160,31 @@ function FiscalSefazPage() {
 
   return (
     <div>
-      <PageHeader title="Fiscal / SEFAZ" description="Integração Focus NFe — configuração, teste e sincronização." />
+      <PageHeader
+        title="Fiscal / SEFAZ"
+        description="Integração Focus NFe — configuração, teste e sincronização."
+        actions={
+          <Button data-testid="fiscal-sync-now" onClick={() => syncM.mutate()} disabled={syncM.isPending || !hasToken}>
+            {syncM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
+            Sincronizar agora
+          </Button>
+        }
+      />
+
+      {syncResult && (
+        <Card className={`mb-4 ${syncResult.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}>
+          <CardContent className="flex flex-wrap items-center gap-4 p-4 text-xs">
+            {syncResult.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-destructive" />}
+            <span><strong>Ambiente:</strong> {syncResult.environment}</span>
+            <span><strong>Processados:</strong> {syncResult.processed}</span>
+            <span><strong>Atualizados:</strong> {syncResult.updated}</span>
+            <span className={syncResult.failed > 0 ? "text-destructive" : ""}><strong>Falhas:</strong> {syncResult.failed}</span>
+            <span><strong>Tempo:</strong> {syncResult.elapsedMs}ms</span>
+            <span className="text-muted-foreground">{syncResult.detail}</span>
+          </CardContent>
+        </Card>
+      )}
+
 
       <Card className="mb-4 border-primary/30 bg-primary/5">
         <CardContent className="p-4 text-xs text-muted-foreground">
@@ -242,8 +328,50 @@ function FiscalSefazPage() {
       </Card>
 
       <Card className="mt-4">
-        <CardHeader><CardTitle className="text-base">Logs de teste de conexão</CardTitle></CardHeader>
-        <CardContent className="p-0">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle className="text-base">Logs de teste de conexão</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> JSON
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> Falhas CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> Falhas JSON
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-2 md:grid-cols-[1fr_160px_160px_160px_auto]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-7"
+                placeholder="Buscar por endpoint, status, mensagem…"
+                value={logSearch}
+                onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }}
+              />
+            </div>
+            <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
+              <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos ambientes</SelectItem>
+                <SelectItem value="homologacao">Homologação</SelectItem>
+                <SelectItem value="producao">Produção</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input type="date" value={logFrom} onChange={(e) => { setLogFrom(e.target.value); setLogPage(1); }} />
+            <Input type="date" value={logTo} onChange={(e) => { setLogTo(e.target.value); setLogPage(1); }} />
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
+              Só erros
+            </label>
+          </div>
+
           <Table>
             <TableHeader>
               <TableRow>
@@ -256,9 +384,9 @@ function FiscalSefazPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(logsQ.data ?? []).length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum teste registrado.</TableCell></TableRow>
-              ) : (logsQ.data as any[]).map((l) => (
+              {(logsQ.data?.items ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum registro para os filtros atuais.</TableCell></TableRow>
+              ) : (logsQ.data!.items as any[]).map((l) => (
                 <TableRow key={l.id}>
                   <TableCell className="text-xs text-muted-foreground">{new Date(l.created_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell className="text-xs"><Badge variant="outline">{l.environment}</Badge></TableCell>
@@ -274,8 +402,21 @@ function FiscalSefazPage() {
               ))}
             </TableBody>
           </Table>
+
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <span>
+              {logsQ.data ? `${logsQ.data.total} registros · página ${logsQ.data.page}/${logsQ.data.totalPages}` : "—"}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={logPage <= 1} onClick={() => setLogPage((p) => Math.max(1, p - 1))}>Anterior</Button>
+              <Button size="sm" variant="outline"
+                disabled={!logsQ.data || logPage >= (logsQ.data.totalPages ?? 1)}
+                onClick={() => setLogPage((p) => p + 1)}>Próxima</Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
+
 
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Documentos recentes</CardTitle></CardHeader>

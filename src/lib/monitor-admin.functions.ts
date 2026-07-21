@@ -1269,3 +1269,154 @@ export const cancelBatchReprocessJob = createServerFn({ method: "POST" })
     if (error) throw error;
     return { ok: true };
   });
+
+/* ─────────── which deliveries already have a prior reprocess ─────────── */
+
+const idsSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) });
+
+/**
+ * Retorna, para uma lista de delivery ids, quais deles já têm auditoria de
+ * reprocesso anterior. UI usa pra filtrar por "reprocessadas / não
+ * reprocessadas" sem ter que abrir cada linha.
+ */
+export const listReprocessedDeliveryIds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => idsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    // Busca todas as auditorias de reprocesso e filtra em memória pelos ids solicitados
+    // (contains sobre JSONB não aceita OR de N chaves via PostgREST).
+    const found = new Set<string>();
+    for (const id of data.ids) {
+      const { data: row } = await admin
+        .from("admin_sensitive_audit")
+        .select("id")
+        .eq("action", "stripe_delivery_reprocess")
+        .contains("payload", { originalDeliveryId: id })
+        .limit(1)
+        .maybeSingle();
+      if (row) found.add(id);
+    }
+    return { reprocessedIds: Array.from(found) };
+  });
+
+/* ─────────── batch reprocess jobs history (full) ─────────── */
+
+const jobsHistorySchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  status: z.enum(["all", "running", "done", "canceled"]).default("all"),
+  limit: z.number().int().min(1).max(200).default(50),
+  offset: z.number().int().min(0).max(100_000).default(0),
+});
+
+export const listBatchReprocessJobsHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => jobsHistorySchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    let q = admin
+      .from("stripe_batch_reprocess_jobs")
+      .select("id, actor_id, ids, force, total_count, processed_count, status, summary, created_at, updated_at, finished_at", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(data.offset, data.offset + data.limit - 1);
+    if (data.status !== "all") q = q.eq("status", data.status);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    const { data: rows, error, count } = await q;
+    if (error) throw error;
+    return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
+  });
+
+/* ─────────── auto retry with exponential backoff ─────────── */
+
+const autoRetrySchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(10),
+  maxAttempts: z.number().int().min(1).max(5).default(3),
+  baseDelayMs: z.number().int().min(100).max(5000).default(500),
+});
+
+/**
+ * Retry automático com backoff exponencial para entregas que falharam.
+ * Cada item tenta até `maxAttempts` vezes (força reprocesso a partir da 2ª
+ * pra evitar bloqueio por idempotência). Bounded a 10 itens × 5 tentativas
+ * pra caber no orçamento de execução do worker.
+ */
+export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => autoRetrySchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const actorId = (context as any).userId;
+
+    const results: Array<{
+      id: string;
+      attempts: number;
+      finalOk: boolean;
+      finalCorrelationId?: string;
+      finalError?: string;
+      history: Array<{ attempt: number; ok: boolean; correlationId?: string; error?: string; delayMs: number }>;
+    }> = [];
+
+    for (const id of data.ids) {
+      const history: Array<{ attempt: number; ok: boolean; correlationId?: string; error?: string; delayMs: number }> = [];
+      let finalOk = false;
+      let finalCorrelationId: string | undefined;
+      let finalError: string | undefined;
+
+      for (let attempt = 1; attempt <= data.maxAttempts; attempt++) {
+        // Backoff exponencial ANTES de tentativas > 1 (500ms, 1s, 2s, 4s…)
+        const delayMs = attempt === 1 ? 0 : data.baseDelayMs * Math.pow(2, attempt - 2);
+        if (delayMs > 0) await new Promise((res) => setTimeout(res, delayMs));
+
+        // force=true a partir da 2ª tentativa pra evitar skip por idempotência.
+        const r = await reprocessOneDelivery(admin, id, attempt > 1, actorId, false);
+        const ok = "ok" in r && r.ok === true;
+        const cid = (r as any).correlationId;
+        const err = (r as any).error;
+        history.push({ attempt, ok, correlationId: cid, error: err, delayMs });
+
+        if (ok) {
+          finalOk = true;
+          finalCorrelationId = cid;
+          break;
+        }
+        finalError = err;
+        finalCorrelationId = cid;
+      }
+
+      results.push({ id, attempts: history.length, finalOk, finalCorrelationId, finalError, history });
+
+      await admin.from("admin_sensitive_audit").insert({
+        action: "stripe_delivery_reprocess",
+        actor_id: actorId,
+        route: "/admin/stripe-deliveries",
+        target: `stripe_webhook_deliveries#${id}`,
+        details: `auto_retry attempts=${history.length} finalOk=${finalOk}`,
+        payload: {
+          originalDeliveryId: id,
+          autoRetry: true,
+          maxAttempts: data.maxAttempts,
+          baseDelayMs: data.baseDelayMs,
+          finalOk,
+          finalCorrelationId,
+          finalError,
+          history,
+        } as never,
+      });
+    }
+
+    const summary = {
+      total: results.length,
+      recovered: results.filter((r) => r.finalOk).length,
+      stillFailing: results.filter((r) => !r.finalOk).length,
+      totalAttempts: results.reduce((n, r) => n + r.attempts, 0),
+    };
+    return { results, summary };
+  });

@@ -58,6 +58,7 @@ function FiscalSefazPage() {
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
   const [logSearch, setLogSearch] = useState("");
+  const [logDelivery, setLogDelivery] = useState("");
   const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
   const [logFrom, setLogFrom] = useState("");
   const [logTo, setLogTo] = useState("");
@@ -66,11 +67,12 @@ function FiscalSefazPage() {
   const logQueryInput = useMemo(() => ({
     page: logPage, pageSize: 20,
     search: logSearch.trim() || undefined,
+    deliveryId: logDelivery.trim() || undefined,
     environment: logEnv,
     from: logFrom ? new Date(logFrom).toISOString() : undefined,
     to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
     onlyErrors: logOnlyErr || undefined,
-  }), [logPage, logSearch, logEnv, logFrom, logTo, logOnlyErr]);
+  }), [logPage, logSearch, logDelivery, logEnv, logFrom, logTo, logOnlyErr]);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });

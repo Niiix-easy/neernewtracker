@@ -55,6 +55,7 @@ function AlertasVendasPage() {
   const [threshold, setThreshold] = useState(30);
   const [windowDays, setWindowDays] = useState(7);
   const [cooldownMin, setCooldownMin] = useState(360);
+  const [intervalMin, setIntervalMin] = useState(1440);
   const [notifySlack, setNotifySlack] = useState(true);
   const [notifyEmail, setNotifyEmail] = useState(false);
   const [emailTo, setEmailTo] = useState("");
@@ -85,6 +86,19 @@ function AlertasVendasPage() {
     },
     onError: (e: any) => toast.error(e.message),
   });
+
+  const testRule = useMutation({
+    mutationFn: (ruleId: string) => evalFn({ data: { source: "manual", dryRun: true, ruleId } }),
+    onSuccess: (r: any) => {
+      const first = r?.[0];
+      if (!first) return toast.info("Sem dados para avaliar.");
+      toast[first.alert ? "warning" : "success"](
+        `Simulação: ${first.drop_pct}% (limite ${first.threshold_pct}%) — ${first.alert ? "acionaria" : "não acionaria"}`,
+      );
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
 
   return (
     <div>

@@ -160,7 +160,31 @@ function FiscalSefazPage() {
 
   return (
     <div>
-      <PageHeader title="Fiscal / SEFAZ" description="Integração Focus NFe — configuração, teste e sincronização." />
+      <PageHeader
+        title="Fiscal / SEFAZ"
+        description="Integração Focus NFe — configuração, teste e sincronização."
+        actions={
+          <Button data-testid="fiscal-sync-now" onClick={() => syncM.mutate()} disabled={syncM.isPending || !hasToken}>
+            {syncM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
+            Sincronizar agora
+          </Button>
+        }
+      />
+
+      {syncResult && (
+        <Card className={`mb-4 ${syncResult.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}>
+          <CardContent className="flex flex-wrap items-center gap-4 p-4 text-xs">
+            {syncResult.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-destructive" />}
+            <span><strong>Ambiente:</strong> {syncResult.environment}</span>
+            <span><strong>Processados:</strong> {syncResult.processed}</span>
+            <span><strong>Atualizados:</strong> {syncResult.updated}</span>
+            <span className={syncResult.failed > 0 ? "text-destructive" : ""}><strong>Falhas:</strong> {syncResult.failed}</span>
+            <span><strong>Tempo:</strong> {syncResult.elapsedMs}ms</span>
+            <span className="text-muted-foreground">{syncResult.detail}</span>
+          </CardContent>
+        </Card>
+      )}
+
 
       <Card className="mb-4 border-primary/30 bg-primary/5">
         <CardContent className="p-4 text-xs text-muted-foreground">

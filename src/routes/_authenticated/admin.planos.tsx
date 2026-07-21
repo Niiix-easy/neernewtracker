@@ -106,10 +106,16 @@ function AdminPlanosPage() {
   const exportHistoryFn = useServerFn(exportPlanHistory);
   const syncStateFn = useServerFn(getPlanSyncState);
   const syncFn = useServerFn(syncPlansWithStripe);
+  const configFn = useServerFn(getPlansSystemConfig);
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [syncState, setSyncState] = useState<SyncState | null>(null);
+  const [config, setConfig] = useState<{
+    monitorSecretConfigured: boolean;
+    stripeSandboxConfigured: boolean;
+    stripeLiveConfigured: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [exporting, setExporting] = useState<null | "csv" | "json">(null);
@@ -120,18 +126,21 @@ function AdminPlanosPage() {
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";
+  const drift = syncState?.status === "drift";
 
   const reload = async () => {
     setLoading(true);
     try {
-      const [p, h, s] = await Promise.all([
+      const [p, h, s, c] = await Promise.all([
         listFn() as Promise<Plan[]>,
         historyFn({ data: { limit: 50 } }) as Promise<HistoryRow[]>,
         syncStateFn() as Promise<SyncState>,
+        configFn() as Promise<any>,
       ]);
       setPlans(p);
       setHistory(h);
       setSyncState(s);
+      setConfig(c);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

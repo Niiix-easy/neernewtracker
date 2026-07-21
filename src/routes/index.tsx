@@ -742,28 +742,30 @@ function FAQ() {
   ];
   return (
     <section id="faq" className="border-t border-border/60 bg-card/10 py-24">
-      <div className="mx-auto max-w-3xl px-6">
+      <div className="mx-auto max-w-5xl px-6">
         <div className="text-center">
           <span className="text-xs font-bold uppercase tracking-widest text-primary">FAQ</span>
           <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-5xl">
             Perguntas frequentes
           </h2>
         </div>
-        <div className="mt-12 space-y-3">
-          {items.map((i) => (
-            <details
-              key={i.q}
-              className="group rounded-xl border border-border/60 bg-card/40 p-5 transition hover:border-primary/40 [&_summary::-webkit-details-marker]:hidden"
-            >
-              <summary className="flex cursor-pointer items-center justify-between gap-4 font-medium">
-                {i.q}
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-border/60 text-primary transition group-open:rotate-45">
-                  +
-                </span>
-              </summary>
-              <p className="mt-3 text-sm text-muted-foreground">{i.a}</p>
-            </details>
-          ))}
+        <div className="mt-12">
+          <AutoCarousel itemClassName="md:basis-1/2" delay={5200}>
+            {items.map((i) => (
+              <div
+                key={i.q}
+                className="flex h-full flex-col rounded-xl border border-border/60 bg-card/40 p-6 transition hover:border-primary/40"
+              >
+                <div className="flex items-start justify-between gap-4 font-semibold">
+                  <span>{i.q}</span>
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+                    ?
+                  </span>
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">{i.a}</p>
+              </div>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

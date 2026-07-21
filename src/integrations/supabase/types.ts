@@ -266,6 +266,45 @@ export type Database = {
         }
         Relationships: []
       }
+      marketplace_connections: {
+        Row: {
+          account_label: string
+          created_at: string
+          credentials: Json
+          error_message: string | null
+          id: string
+          last_sync_at: string | null
+          platform: Database["public"]["Enums"]["marketplace_platform"]
+          status: Database["public"]["Enums"]["marketplace_status"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_label: string
+          created_at?: string
+          credentials?: Json
+          error_message?: string | null
+          id?: string
+          last_sync_at?: string | null
+          platform: Database["public"]["Enums"]["marketplace_platform"]
+          status?: Database["public"]["Enums"]["marketplace_status"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          account_label?: string
+          created_at?: string
+          credentials?: Json
+          error_message?: string | null
+          id?: string
+          last_sync_at?: string | null
+          platform?: Database["public"]["Enums"]["marketplace_platform"]
+          status?: Database["public"]["Enums"]["marketplace_status"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       monitor_check_runs: {
         Row: {
           actor_id: string | null
@@ -1153,6 +1192,16 @@ export type Database = {
     }
     Enums: {
       app_role: "admin" | "user"
+      marketplace_platform:
+        | "shopify"
+        | "woocommerce"
+        | "nuvemshop"
+        | "hotmart"
+        | "kiwify"
+        | "eduzz"
+        | "mercadolivre"
+        | "shopee"
+      marketplace_status: "pending" | "connected" | "error" | "disabled"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1281,6 +1330,17 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "user"],
+      marketplace_platform: [
+        "shopify",
+        "woocommerce",
+        "nuvemshop",
+        "hotmart",
+        "kiwify",
+        "eduzz",
+        "mercadolivre",
+        "shopee",
+      ],
+      marketplace_status: ["pending", "connected", "error", "disabled"],
     },
   },
 } as const

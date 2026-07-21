@@ -1375,7 +1375,7 @@ export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
     }> = [];
 
     for (const id of data.ids) {
-      const history: Array<{ attempt: number; ok: boolean; correlationId?: string; error?: string; delayMs: number }> = [];
+      const history: Array<{ attempt: number; ok: boolean; skipped?: boolean; correlationId?: string; error?: string; delayMs: number; at: string }> = [];
       let finalOk = false;
       let finalCorrelationId: string | undefined;
       let finalError: string | undefined;
@@ -1385,14 +1385,45 @@ export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
         const delayMs = attempt === 1 ? 0 : data.baseDelayMs * Math.pow(2, attempt - 2);
         if (delayMs > 0) await new Promise((res) => setTimeout(res, delayMs));
 
-        // force=true a partir da 2ª tentativa pra evitar skip por idempotência.
+        // Idempotência por delivery_id: attempt 1 sempre com force=false pra
+        // curto-circuitar em auditoria anterior; tentativas seguintes usam
+        // force=true (o próprio retry já é intencional).
         const r = await reprocessOneDelivery(admin, id, attempt > 1, actorId, false);
         const ok = "ok" in r && r.ok === true;
-        const cid = (r as any).correlationId;
+        const skipped = "skipped" in r && r.skipped === true;
+        const cid = (r as any).correlationId ?? (r as any).priorCorrelationId;
         const err = (r as any).error;
-        history.push({ attempt, ok, correlationId: cid, error: err, delayMs });
+        const at = new Date().toISOString();
+        history.push({ attempt, ok, skipped, correlationId: cid, error: err, delayMs, at });
+
+        // Auditoria por tentativa — permite a UI listar cada tentativa em
+        // /admin/audit-actions com delivery_id + tentativa + erro + timestamp.
+        await admin.from("admin_sensitive_audit").insert({
+          action: "stripe_delivery_reprocess",
+          actor_id: actorId,
+          route: "/admin/stripe-deliveries",
+          target: `stripe_webhook_deliveries#${id}`,
+          details: `auto_retry attempt=${attempt} ${ok ? "ok" : skipped ? "skipped" : "fail"}`,
+          payload: {
+            originalDeliveryId: id,
+            autoRetry: true,
+            attempt,
+            ok,
+            skipped,
+            correlationId: cid,
+            error: err,
+            delayMs,
+          } as never,
+        });
 
         if (ok) {
+          finalOk = true;
+          finalCorrelationId = cid;
+          break;
+        }
+        if (skipped) {
+          // Idempotência: já reprocessado antes → não conta como falha, evita
+          // reprocessamento duplicado mesmo em cliques em sequência / F5.
           finalOk = true;
           finalCorrelationId = cid;
           break;
@@ -1408,10 +1439,11 @@ export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
         actor_id: actorId,
         route: "/admin/stripe-deliveries",
         target: `stripe_webhook_deliveries#${id}`,
-        details: `auto_retry attempts=${history.length} finalOk=${finalOk}`,
+        details: `auto_retry summary attempts=${history.length} finalOk=${finalOk}`,
         payload: {
           originalDeliveryId: id,
           autoRetry: true,
+          autoRetrySummary: true,
           maxAttempts: data.maxAttempts,
           baseDelayMs: data.baseDelayMs,
           finalOk,
@@ -1421,6 +1453,7 @@ export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
         } as never,
       });
     }
+
 
     const summary = {
       total: results.length,

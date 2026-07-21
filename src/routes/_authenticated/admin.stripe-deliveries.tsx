@@ -31,7 +31,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery, reprocessStripeDeliveriesBatch } from "@/lib/monitor-admin.functions";
+import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery } from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({
@@ -87,7 +87,6 @@ function StripeDeliveriesPage() {
   const call = useServerFn(listStripeDeliveries);
   const details = useServerFn(getStripeDeliveryDetails);
   const reprocess = useServerFn(reprocessStripeDelivery);
-  const batchReprocess = useServerFn(reprocessStripeDeliveriesBatch);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchRunning, setBatchRunning] = useState(false);

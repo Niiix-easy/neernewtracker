@@ -296,21 +296,19 @@ function StripeDeliveriesPage() {
     }
   }
 
-  // Retoma automaticamente o job mais recente do usuário (running ou concluído nas últimas 24h)
-  // quando a página abre, sem sobrescrever se o admin já disparou um lote nesta sessão.
-  if (!currentJobId && !batchRunning && activeJobsQ.data?.jobs?.length) {
-    const running = activeJobsQ.data.jobs.find((j: any) => j.status === "running");
-    if (running) {
-      // Fire-and-forget: puxa o job completo e retoma.
-      getJob({ data: { jobId: running.id } })
-        .then((r: any) => {
-          applyJobToState(r.job);
-          // Retomar processamento dos itens pendentes
-          resumeJob(r.job).catch(() => {});
-        })
-        .catch(() => {});
-    }
-  }
+  // Retoma automaticamente o job em execução (running) do usuário ao abrir a página.
+  useEffect(() => {
+    if (currentJobId || batchRunning) return;
+    const running = activeJobsQ.data?.jobs?.find((j: any) => j.status === "running");
+    if (!running) return;
+    getJob({ data: { jobId: running.id } })
+      .then((r: any) => {
+        applyJobToState(r.job);
+        return resumeJob(r.job);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJobsQ.data]);
 
   async function resumeJob(job: any) {
     if (!job || job.status !== "running") return;

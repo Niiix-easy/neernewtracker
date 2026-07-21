@@ -159,6 +159,87 @@ function DuplicateMonitorPage() {
           )}
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between space-y-0">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <History className="h-4 w-4" /> Histórico de alterações
+            </CardTitle>
+            <CardDescription>
+              Auditoria de mudanças em <code>DUPLICATE_ALERT_WINDOW</code>,{" "}
+              <code>DUPLICATE_ALERT_THRESHOLD</code> e <code>MONITOR_SHARED_SECRET</code>.
+              Revise antes de rodar “Executar check”.
+            </CardDescription>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => auditQuery.refetch()}
+            disabled={auditQuery.isFetching}
+          >
+            {auditQuery.isFetching
+              ? <Loader2 className="h-4 w-4 animate-spin" />
+              : <RefreshCw className="h-4 w-4" />}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {auditQuery.isLoading ? (
+            <div className="py-6 text-center"><Loader2 className="h-5 w-5 animate-spin inline" /></div>
+          ) : (auditQuery.data?.rows ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">Sem alterações registradas ainda.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Quando</TableHead>
+                    <TableHead>Ator</TableHead>
+                    <TableHead>Campos</TableHead>
+                    <TableHead>Diff</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(auditQuery.data?.rows ?? []).map((r: any) => {
+                    const changed = (r.payload && (r.payload as any).changed) || {};
+                    return (
+                      <TableRow key={r.id}>
+                        <TableCell className="whitespace-nowrap text-xs">
+                          {new Date(r.created_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{r.actor_email ?? "—"}</div>
+                          <div className="font-mono text-[10px] text-muted-foreground">
+                            {r.actor_id ?? "—"}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {(r.details ?? "").split(",").filter(Boolean).map((f: string) => (
+                              <Badge key={f} variant="outline" className="text-[10px]">{f}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1 text-xs">
+                            {Object.entries(changed).map(([k, v]: any) => (
+                              <div key={k} className="font-mono">
+                                <span className="text-muted-foreground">{k}:</span>{" "}
+                                <span className="line-through opacity-60">{JSON.stringify(v.before)}</span>
+                                {" → "}
+                                <span>{JSON.stringify(v.after)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

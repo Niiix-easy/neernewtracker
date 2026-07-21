@@ -68,7 +68,7 @@ function FiscalDeepLinksRejectedPage() {
   const [qInput, setQInput] = useState(search.q);
 
   const setSearch = (patch: Partial<z.infer<typeof searchSchema>>) => {
-    void navigate({ to: ".", search: (p) => ({ ...p, ...patch }), replace: true });
+    void navigate({ to: ".", search: (p: z.infer<typeof searchSchema>) => ({ ...p, ...patch }), replace: true });
   };
 
   const filters = useMemo(() => ({

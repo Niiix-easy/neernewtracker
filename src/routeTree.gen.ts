@@ -64,6 +64,7 @@ import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
+import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
@@ -392,6 +393,12 @@ const AuthenticatedAdminFiscalSefazRoute =
     path: '/fiscal-sefaz',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminFiscalDeeplinksRejectedRoute =
+  AuthenticatedAdminFiscalDeeplinksRejectedRouteImport.update({
+    id: '/fiscal-deeplinks-rejected',
+    path: '/fiscal-deeplinks-rejected',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRoute =
   AuthenticatedAdminDuplicateMonitorRouteImport.update({
     id: '/duplicate-monitor',
@@ -566,6 +573,7 @@ export interface FileRoutesByFullPath {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -645,6 +653,7 @@ export interface FileRoutesByTo {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -726,6 +735,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -807,6 +817,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
@@ -886,6 +897,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
@@ -966,6 +978,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
+    | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-webhooks'
@@ -1423,6 +1436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminFiscalSefazRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/fiscal-deeplinks-rejected': {
+      id: '/_authenticated/admin/fiscal-deeplinks-rejected'
+      path: '/fiscal-deeplinks-rejected'
+      fullPath: '/admin/fiscal-deeplinks-rejected'
+      preLoaderRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/duplicate-monitor': {
       id: '/_authenticated/admin/duplicate-monitor'
       path: '/duplicate-monitor'
@@ -1613,6 +1633,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -1648,6 +1669,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
+  AuthenticatedAdminFiscalDeeplinksRejectedRoute:
+    AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:

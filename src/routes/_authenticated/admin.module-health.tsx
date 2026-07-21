@@ -130,7 +130,7 @@ function ModuleHealthPage() {
           )}
           {reports.map((r) => (
             <div key={r.id} className="flex items-start justify-between gap-3 rounded-md border p-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-sm">{r.label}</span>
                   {statusBadge(r.status)}
@@ -146,6 +146,16 @@ function ModuleHealthPage() {
                   </div>
                 )}
               </div>
+              {r.id === "fiscal" && r.lastDeliveryId && (
+                <Button asChild size="sm" variant="outline">
+                  <Link
+                    to="/admin/fiscal-sefaz"
+                    search={{ deliveryId: r.lastDeliveryId!, deliveryIdMode: "exact", onlyErrors: true }}
+                  >
+                    <ExternalLink className="mr-1 h-3 w-3" /> Ver logs
+                  </Link>
+                </Button>
+              )}
             </div>
           ))}
         </CardContent>

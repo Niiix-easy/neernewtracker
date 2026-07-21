@@ -525,15 +525,56 @@ export const forecastDemand = createServerFn({ method: "POST" })
       m.set(day, (m.get(day) ?? 0) + Number(o.gross_amount ?? 0));
     }
 
-    const series = Array.from(daily.entries()).map(([platform, m]) => ({
-      platform,
-      days: Array.from(m.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([date, gross]) => ({ date, gross: Number(gross.toFixed(2)) })),
-    }));
+    // Preenche dias faltantes com 0 para série contínua
+    const allDaysSet = new Set<string>();
+    for (const m of daily.values()) for (const d of m.keys()) allDaysSet.add(d);
+    const allDays = Array.from(allDaysSet).sort();
 
-    if (series.length === 0) {
-      return { series: [], forecast: [], summary: "Sem dados de vendas suficientes para gerar previsão." };
+    const series = Array.from(daily.entries()).map(([platform, m]) => {
+      const days = allDays.map((date) => ({ date, gross: Number((m.get(date) ?? 0).toFixed(2)) }));
+      const values = days.map((d) => d.gross);
+      const mean = values.reduce((s, v) => s + v, 0) / (values.length || 1);
+      const variance =
+        values.reduce((s, v) => s + (v - mean) ** 2, 0) / (values.length || 1);
+      const stddev = Math.sqrt(variance);
+      // Regressão linear simples (dias como x)
+      const n = values.length;
+      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+      values.forEach((y, x) => {
+        sumX += x;
+        sumY += y;
+        sumXY += x * y;
+        sumXX += x * x;
+      });
+      const denom = n * sumXX - sumX * sumX;
+      const slope = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
+      const intercept = (sumY - slope * sumX) / (n || 1);
+
+      // Projeção pontual + banda de confiança (~1.96σ ≈ 95%)
+      const projection: Array<{ date: string; forecast: number; lower: number; upper: number }> = [];
+      const lastDate = allDays.length > 0 ? new Date(allDays[allDays.length - 1]) : new Date();
+      for (let i = 1; i <= data.forecastDays; i++) {
+        const point = Math.max(0, intercept + slope * (n - 1 + i));
+        const band = 1.96 * stddev * Math.sqrt(1 + i / (n || 1));
+        const d = new Date(lastDate);
+        d.setDate(d.getDate() + i);
+        projection.push({
+          date: d.toISOString().slice(0, 10),
+          forecast: Number(point.toFixed(2)),
+          lower: Number(Math.max(0, point - band).toFixed(2)),
+          upper: Number((point + band).toFixed(2)),
+        });
+      }
+      return { platform, days, projection, mean, stddev, slope };
+    });
+
+    if (series.length === 0 || allDays.length < 3) {
+      return {
+        series: [],
+        forecast: [],
+        summary: "Sem dados de vendas suficientes para gerar previsão.",
+        horizon_days: data.forecastDays,
+      };
     }
 
     const prompt = `Você é um analista de previsão de demanda para e-commerce brasileiro.
@@ -541,7 +582,7 @@ Analise a série diária de faturamento bruto por marketplace abaixo (últimos $
 e gere uma previsão para os próximos ${data.forecastDays} dias.
 
 DADOS:
-${JSON.stringify(series).slice(0, 12000)}
+${JSON.stringify(series.map((s) => ({ platform: s.platform, days: s.days }))).slice(0, 12000)}
 
 Responda APENAS com JSON válido no formato:
 {
@@ -551,31 +592,51 @@ Responda APENAS com JSON válido no formato:
   "summary": "resumo executivo em 1-2 frases"
 }`;
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [{ role: "user", content: prompt }],
-        response_format: { type: "json_object" },
-      }),
+    let aiForecast: any[] = [];
+    let summary = "";
+    try {
+      const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          messages: [{ role: "user", content: prompt }],
+          response_format: { type: "json_object" },
+        }),
+      });
+      if (resp.status === 429)
+        throw new Error("Limite de uso da IA atingido. Tente novamente em alguns minutos.");
+      if (resp.status === 402)
+        throw new Error("Créditos de IA esgotados. Adicione créditos ao workspace.");
+      if (!resp.ok) throw new Error(`IA retornou ${resp.status}: ${await resp.text()}`);
+      const json = await resp.json();
+      const content = json?.choices?.[0]?.message?.content ?? "{}";
+      const parsed = JSON.parse(content);
+      aiForecast = Array.isArray(parsed.forecast) ? parsed.forecast : [];
+      summary = String(parsed.summary ?? "");
+    } catch (e) {
+      summary = `Previsão estatística usada (IA indisponível: ${(e as Error).message}).`;
+    }
+
+    // Combina previsão estatística com insight da IA
+    const combined = series.map((s) => {
+      const sumProj = s.projection.reduce((a, b) => a + b.forecast, 0);
+      const ai = aiForecast.find((f: any) => f.platform === s.platform);
+      const trend = s.slope > s.mean * 0.02 ? "alta" : s.slope < -s.mean * 0.02 ? "baixa" : "estavel";
+      return {
+        platform: s.platform,
+        next_period_gross: ai?.next_period_gross ?? Number(sumProj.toFixed(2)),
+        trend: ai?.trend ?? trend,
+        confidence: ai?.confidence ?? Math.max(0.3, Math.min(0.95, 1 - (s.stddev / (s.mean || 1)) * 0.3)),
+        insight: ai?.insight ?? "Baseado em regressão linear da série histórica.",
+      };
     });
 
-    if (resp.status === 429) throw new Error("Limite de uso da IA atingido. Tente novamente em alguns minutos.");
-    if (resp.status === 402) throw new Error("Créditos de IA esgotados. Adicione créditos ao workspace.");
-    if (!resp.ok) throw new Error(`IA retornou ${resp.status}: ${await resp.text()}`);
-
-    const json = await resp.json();
-    const content = json?.choices?.[0]?.message?.content ?? "{}";
-    let parsed: any = {};
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      parsed = { forecast: [], summary: "IA retornou resposta em formato inesperado." };
-    }
     return {
       series,
-      forecast: Array.isArray(parsed.forecast) ? parsed.forecast : [],
-      summary: String(parsed.summary ?? ""),
+      forecast: combined,
+      summary,
+      horizon_days: data.forecastDays,
     };
+
   });

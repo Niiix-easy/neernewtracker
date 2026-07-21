@@ -74,6 +74,9 @@ function TargetLink({ target, payload }: { target: string | null; payload: any }
     return <Link to="/admin/duplicate-monitor" className="text-primary hover:underline">{target}</Link>;
   }
   return <>{target}</>;
+}
+
+
 
 function AuditActionsPage() {
   useRequireRole("admin");

@@ -146,7 +146,7 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
 export const listAllPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "listAllPlans");
     const { data, error } = await context.supabase
       .from("subscription_plans")
       .select("*")
@@ -154,6 +154,7 @@ export const listAllPlans = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     return data ?? [];
   });
+
 
 export const upsertPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

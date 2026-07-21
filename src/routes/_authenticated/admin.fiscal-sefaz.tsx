@@ -100,24 +100,41 @@ function FiscalSefazPage() {
   const [logTo, setLogTo] = useState("");
   const [logOnlyErr, setLogOnlyErr] = useState(safeOnlyErr);
 
+  const resetDeepLinkFilters = () => {
+    setLogDelivery("");
+    setLogDeliveryMode("exact");
+    setLogOnlyErr(false);
+    setLogSearch("");
+    setLogEnv("all");
+    setLogFrom("");
+    setLogTo("");
+    setLogPage(1);
+    setDeepLinkErrors([]);
+    navigate({ to: "/admin/fiscal-sefaz", search: {}, replace: true });
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const raw = new URLSearchParams(window.location.search);
     const errors: string[] = [];
+    const received: Record<string, string> = {};
     if (raw.has("deliveryId")) {
       const v = (raw.get("deliveryId") ?? "").trim();
+      received.deliveryId = v;
       if (v && !DELIVERY_ID_RE.test(v)) {
         errors.push(`deliveryId inválido — permitido apenas letras, números, "-", "_", ":", "." (máx. 128 chars).`);
       }
     }
     if (raw.has("deliveryIdMode")) {
-      const v = raw.get("deliveryIdMode");
+      const v = raw.get("deliveryIdMode") ?? "";
+      received.deliveryIdMode = v;
       if (v !== "exact" && v !== "contains") {
         errors.push(`deliveryIdMode inválido — use "exact" ou "contains".`);
       }
     }
     if (raw.has("onlyErrors")) {
-      const v = raw.get("onlyErrors");
+      const v = raw.get("onlyErrors") ?? "";
+      received.onlyErrors = v;
       if (v !== "true" && v !== "false") {
         errors.push(`onlyErrors inválido — use "true" ou "false".`);
       }
@@ -125,6 +142,19 @@ function FiscalSefazPage() {
     if (errors.length > 0) {
       setDeepLinkErrors(errors);
       toast.error("Deep-link inválido — filtros restaurados para o padrão seguro.");
+      // Registra auditoria server-side (admin-only via RLS).
+      void import("@/lib/admin-audit").then(({ logSensitiveAction }) => {
+        try {
+          logSensitiveAction({
+            action: "deep_link_rejected",
+            actorId: null,
+            actorEmail: null,
+            route: "/admin/fiscal-sefaz",
+            target: "fiscal_deep_link",
+            details: JSON.stringify({ received, reasons: errors }),
+          });
+        } catch { /* noop */ }
+      });
       // Restaura URL para estado seguro (sem params problemáticos).
       navigate({
         to: "/admin/fiscal-sefaz",
@@ -134,6 +164,7 @@ function FiscalSefazPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
 
 
   const logQueryInput = useMemo(() => ({
@@ -337,20 +368,38 @@ function FiscalSefazPage() {
                 <li key={i}>{e}</li>
               ))}
             </ul>
-            <div className="mt-2 text-xs text-muted-foreground">
-              Os filtros foram restaurados para o padrão seguro. Verifique o link de origem.
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 h-7 px-2 text-xs"
-              onClick={() => setDeepLinkErrors([])}
+            <div
+              data-testid="fiscal-deeplink-rule"
+              className="mt-3 rounded-md bg-background/60 p-2 text-xs"
             >
-              Fechar
-            </Button>
+              <div className="mb-1 font-medium">Regras esperadas</div>
+              <ul className="ml-4 list-disc space-y-0.5 text-muted-foreground">
+                <li><code>deliveryId</code>: letras, números e <code>- _ : .</code> — 1 a 128 caracteres.</li>
+                <li><code>deliveryIdMode</code>: <code>exact</code> ou <code>contains</code>.</li>
+                <li><code>onlyErrors</code>: <code>true</code> ou <code>false</code>.</li>
+              </ul>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                data-testid="fiscal-deeplink-reset"
+                size="sm"
+                variant="default"
+                onClick={resetDeepLinkFilters}
+              >
+                Voltar aos filtros padrão
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeepLinkErrors([])}
+              >
+                Fechar
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
+
 
 
       {syncResult && (
@@ -666,18 +715,19 @@ function FiscalSefazPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="text-base">Logs de teste de conexão</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-test-csv" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> CSV
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-test-json" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> JSON
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-fail-csv" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> Falhas CSV
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-fail-json" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> Falhas JSON
             </Button>
+
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -687,8 +737,9 @@ function FiscalSefazPage() {
               <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem, delivery id…"
                 value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
-            <Input placeholder={logDeliveryMode === "exact" ? "Delivery ID exato" : "Contém…"}
+            <Input data-testid="fiscal-log-delivery" placeholder={logDeliveryMode === "exact" ? "Delivery ID exato" : "Contém…"}
               value={logDelivery} onChange={(e) => { setLogDelivery(e.target.value); setLogPage(1); }} />
+
             <Select value={logDeliveryMode} onValueChange={(v: any) => { setLogDeliveryMode(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -707,7 +758,7 @@ function FiscalSefazPage() {
             <Input type="date" value={logFrom} onChange={(e) => { setLogFrom(e.target.value); setLogPage(1); }} />
             <Input type="date" value={logTo} onChange={(e) => { setLogTo(e.target.value); setLogPage(1); }} />
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
+              <input data-testid="fiscal-log-only-errors" type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
               Só erros
             </label>
           </div>

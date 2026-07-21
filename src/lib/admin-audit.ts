@@ -24,7 +24,8 @@ export type SensitiveAction =
   | "export_json"
   | "cross_user_access"
   | "manual_replay"
-  | "plan_change";
+  | "plan_change"
+  | "deep_link_rejected";
 
 export type SensitiveAuditEntry = {
   id: string;

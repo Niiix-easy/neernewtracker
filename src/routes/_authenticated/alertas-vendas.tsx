@@ -55,6 +55,7 @@ function AlertasVendasPage() {
   const [threshold, setThreshold] = useState(30);
   const [windowDays, setWindowDays] = useState(7);
   const [cooldownMin, setCooldownMin] = useState(360);
+  const [intervalMin, setIntervalMin] = useState(1440);
   const [notifySlack, setNotifySlack] = useState(true);
   const [notifyEmail, setNotifyEmail] = useState(false);
   const [emailTo, setEmailTo] = useState("");
@@ -85,6 +86,19 @@ function AlertasVendasPage() {
     },
     onError: (e: any) => toast.error(e.message),
   });
+
+  const testRule = useMutation({
+    mutationFn: (ruleId: string) => evalFn({ data: { source: "manual", dryRun: true, ruleId } }),
+    onSuccess: (r: any) => {
+      const first = r?.[0];
+      if (!first) return toast.info("Sem dados para avaliar.");
+      toast[first.alert ? "warning" : "success"](
+        `Simulação: ${first.drop_pct}% (limite ${first.threshold_pct}%) — ${first.alert ? "acionaria" : "não acionaria"}`,
+      );
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
 
   return (
     <div>
@@ -134,6 +148,15 @@ function AlertasVendasPage() {
                   onChange={(e) => setCooldownMin(Number(e.target.value))} />
               </div>
             </div>
+            <div>
+              <Label>Intervalo entre execuções (min) — cadência da regra</Label>
+              <Input type="number" min={15} max={43200} value={intervalMin}
+                onChange={(e) => setIntervalMin(Number(e.target.value))} />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Ex.: 60 = de hora em hora · 1440 = diário · 10080 = semanal.
+              </p>
+            </div>
+
             <div className="rounded border p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="flex items-center gap-2"><Slack className="h-4 w-4" /> Notificar por Slack</Label>
@@ -156,9 +179,11 @@ function AlertasVendasPage() {
                 platform, threshold_pct: threshold, window_days: windowDays,
                 enabled: true, notify_slack: notifySlack, notify_email: notifyEmail,
                 email_to: emailTo || null, min_notify_interval_minutes: cooldownMin,
+                check_interval_minutes: intervalMin,
               })}>
               Salvar regra
             </Button>
+
           </CardContent>
         </Card>
 
@@ -188,8 +213,10 @@ function AlertasVendasPage() {
                   <TableHead>Marketplace</TableHead>
                   <TableHead className="text-right">Limiar</TableHead>
                   <TableHead className="text-right">Janela</TableHead>
+                  <TableHead className="text-right">Cadência</TableHead>
                   <TableHead>Canais</TableHead>
                   <TableHead>Ativa</TableHead>
+                  <TableHead>Próx. execução</TableHead>
                   <TableHead>Último alerta</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
@@ -200,6 +227,7 @@ function AlertasVendasPage() {
                     <TableCell className="font-medium capitalize">{r.platform}</TableCell>
                     <TableCell className="text-right">{Number(r.threshold_pct)}%</TableCell>
                     <TableCell className="text-right">{r.window_days}d</TableCell>
+                    <TableCell className="text-right text-xs">{r.check_interval_minutes ?? 1440}min</TableCell>
                     <TableCell className="text-xs">
                       {r.notify_slack && <Badge variant="outline" className="mr-1">Slack</Badge>}
                       {r.notify_email && <Badge variant="outline">Email</Badge>}
@@ -208,10 +236,18 @@ function AlertasVendasPage() {
                       <Switch checked={r.enabled} onCheckedChange={(v) => save.mutate({ ...r, enabled: v })} />
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
+                      {r.next_run_at ? new Date(r.next_run_at).toLocaleString("pt-BR") : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
                       {r.last_notified_at ? new Date(r.last_notified_at).toLocaleString("pt-BR") : "nunca"}
                       {r.last_drop_pct ? ` (${Number(r.last_drop_pct).toFixed(1)}%)` : ""}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-1">
+                      <Button size="sm" variant="outline"
+                        disabled={testRule.isPending}
+                        onClick={() => testRule.mutate(r.id)}>
+                        Testar
+                      </Button>
                       <Button size="icon" variant="ghost" onClick={() => remove.mutate(r.id)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
@@ -224,12 +260,17 @@ function AlertasVendasPage() {
         </CardContent>
       </Card>
 
+
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <History className="h-4 w-4" /> Histórico de avaliações
+              <History className="h-4 w-4" /> Histórico recente
+              <a href="/alertas-vendas/historico" className="ml-3 text-xs text-primary underline">
+                ver histórico completo →
+              </a>
             </CardTitle>
+
             <div className="flex items-center gap-2">
               {[7, 30, 90].map((d) => (
                 <Button key={d} size="sm" variant={historyDays === d ? "default" : "outline"}

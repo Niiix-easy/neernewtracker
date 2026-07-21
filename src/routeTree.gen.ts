@@ -42,6 +42,7 @@ import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/api
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
 import { Route as AuthenticatedAssinaturaTimelineRouteImport } from './routes/_authenticated/assinatura.timeline'
+import { Route as AuthenticatedAlertasVendasHistoricoRouteImport } from './routes/_authenticated/alertas-vendas.historico'
 import { Route as AuthenticatedAdminWebhookTrendsRouteImport } from './routes/_authenticated/admin.webhook-trends'
 import { Route as AuthenticatedAdminWebhookStorageRouteImport } from './routes/_authenticated/admin.webhook-storage'
 import { Route as AuthenticatedAdminWebhookSettingsRouteImport } from './routes/_authenticated/admin.webhook-settings'
@@ -250,6 +251,12 @@ const AuthenticatedAssinaturaTimelineRoute =
     id: '/timeline',
     path: '/timeline',
     getParentRoute: () => AuthenticatedAssinaturaRoute,
+  } as any)
+const AuthenticatedAlertasVendasHistoricoRoute =
+  AuthenticatedAlertasVendasHistoricoRouteImport.update({
+    id: '/historico',
+    path: '/historico',
+    getParentRoute: () => AuthenticatedAlertasVendasRoute,
   } as any)
 const AuthenticatedAdminWebhookTrendsRoute =
   AuthenticatedAdminWebhookTrendsRouteImport.update({
@@ -473,7 +480,7 @@ export interface FileRoutesByFullPath {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
+  '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -520,6 +527,7 @@ export interface FileRoutesByFullPath {
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -543,7 +551,7 @@ export interface FileRoutesByTo {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
+  '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -590,6 +598,7 @@ export interface FileRoutesByTo {
   '/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -615,7 +624,7 @@ export interface FileRoutesById {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
-  '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
+  '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
   '/_authenticated/campanhas': typeof AuthenticatedCampanhasRoute
@@ -662,6 +671,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/webhook-settings': typeof AuthenticatedAdminWebhookSettingsRoute
   '/_authenticated/admin/webhook-storage': typeof AuthenticatedAdminWebhookStorageRoute
   '/_authenticated/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
+  '/_authenticated/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/_authenticated/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -734,6 +744,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
+    | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -804,6 +815,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-settings'
     | '/admin/webhook-storage'
     | '/admin/webhook-trends'
+    | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -875,6 +887,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/webhook-settings'
     | '/_authenticated/admin/webhook-storage'
     | '/_authenticated/admin/webhook-trends'
+    | '/_authenticated/alertas-vendas/historico'
     | '/_authenticated/assinatura/timeline'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -1147,6 +1160,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/assinatura/timeline'
       preLoaderRoute: typeof AuthenticatedAssinaturaTimelineRouteImport
       parentRoute: typeof AuthenticatedAssinaturaRoute
+    }
+    '/_authenticated/alertas-vendas/historico': {
+      id: '/_authenticated/alertas-vendas/historico'
+      path: '/historico'
+      fullPath: '/alertas-vendas/historico'
+      preLoaderRoute: typeof AuthenticatedAlertasVendasHistoricoRouteImport
+      parentRoute: typeof AuthenticatedAlertasVendasRoute
     }
     '/_authenticated/admin/webhook-trends': {
       id: '/_authenticated/admin/webhook-trends'
@@ -1490,6 +1510,21 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
 const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
+interface AuthenticatedAlertasVendasRouteChildren {
+  AuthenticatedAlertasVendasHistoricoRoute: typeof AuthenticatedAlertasVendasHistoricoRoute
+}
+
+const AuthenticatedAlertasVendasRouteChildren: AuthenticatedAlertasVendasRouteChildren =
+  {
+    AuthenticatedAlertasVendasHistoricoRoute:
+      AuthenticatedAlertasVendasHistoricoRoute,
+  }
+
+const AuthenticatedAlertasVendasRouteWithChildren =
+  AuthenticatedAlertasVendasRoute._addFileChildren(
+    AuthenticatedAlertasVendasRouteChildren,
+  )
+
 interface AuthenticatedAssinaturaRouteChildren {
   AuthenticatedAssinaturaTimelineRoute: typeof AuthenticatedAssinaturaTimelineRoute
 }
@@ -1506,7 +1541,7 @@ const AuthenticatedAssinaturaRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
-  AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRoute
+  AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRouteWithChildren
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
   AuthenticatedCampanhasRoute: typeof AuthenticatedCampanhasRoute
@@ -1529,7 +1564,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
-  AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRoute,
+  AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRouteWithChildren,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,
   AuthenticatedCampanhasRoute: AuthenticatedCampanhasRoute,

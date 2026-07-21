@@ -430,10 +430,37 @@ function StripeDeliveriesPage() {
               </Button>
             )}
           </div>
+          {selected.size > 0 && (
+            <div className="flex items-center gap-3 flex-wrap bg-muted/50 border rounded-md p-3">
+              <span className="text-sm font-medium">{selected.size} selecionada(s)</span>
+              <Button size="sm" onClick={onBatchReprocess} disabled={batchRunning}>
+                {batchRunning ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RotateCcw className="h-3 w-3 mr-1" />}
+                Reprocessar selecionadas (max 50)
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar</Button>
+              {batchResult && (
+                <span className="text-xs text-muted-foreground">
+                  Último lote: {batchResult.summary.processed} ok • {batchResult.summary.failed} falhas • {batchResult.summary.skipped} puladas
+                </span>
+              )}
+              {batchResult?.results?.some((r: any) => r.alreadyReprocessed) && (
+                <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
+                  Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+                </Button>
+              )}
+            </div>
+          )}
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8">
+                    <Checkbox
+                      checked={rows.length > 0 && rows.every((r: any) => selected.has(r.id))}
+                      onCheckedChange={() => toggleAll()}
+                      aria-label="Selecionar todos"
+                    />
+                  </TableHead>
                   <TableHead><SortHead col="created_at" label="Quando" /></TableHead>
                   <TableHead><SortHead col="outcome" label="Outcome" /></TableHead>
                   <TableHead><SortHead col="env" label="Env" /></TableHead>
@@ -447,12 +474,19 @@ function StripeDeliveriesPage() {
               </TableHeader>
               <TableBody>
                 {rows.length === 0 && (
-                  <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6">
+                  <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-6">
                     {q.isLoading ? "Carregando…" : "Nenhum registro para esses filtros."}
                   </TableCell></TableRow>
                 )}
                 {rows.map((r: any) => (
                   <TableRow key={r.id} className={r.duplicate ? "bg-muted/40" : undefined}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selected.has(r.id)}
+                        onCheckedChange={() => toggleRow(r.id)}
+                        aria-label={`Selecionar ${r.stripe_event_id ?? r.id}`}
+                      />
+                    </TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
                       {new Date(r.created_at).toLocaleString()}
                     </TableCell>
@@ -486,7 +520,6 @@ function StripeDeliveriesPage() {
                         )}
                       </div>
                     </TableCell>
-
                   </TableRow>
                 ))}
               </TableBody>

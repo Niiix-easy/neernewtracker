@@ -197,6 +197,21 @@ function StripeDeliveriesPage() {
     }
   }
 
+  async function onReprocess(id: string) {
+    if (!confirm("Reprocessar esta entrega? Um novo registro será criado em stripe_webhook_deliveries com o resultado.")) return;
+    setReprocessingId(id);
+    try {
+      const r = await reprocess({ data: { id } });
+      if (r.ok) toast.success(`Reprocessado (${r.correlationId})`);
+      else toast.error(`Falhou: ${r.error ?? "erro"} — ${r.correlationId}`);
+      q.refetch();
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setReprocessingId(null);
+    }
+  }
+
   return (
     <div className="container max-w-6xl py-8 space-y-6">
       <div>

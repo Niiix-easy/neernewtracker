@@ -53,6 +53,7 @@ const mainItems = [
   { title: "Campanhas", url: "/campanhas", icon: Target },
   { title: "Gerador UTM", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
+  { title: "Convidar amigos", url: "/convidar", icon: Users },
 ];
 
 const financeItems = [

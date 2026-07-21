@@ -593,6 +593,20 @@ function StripeDeliveriesPage() {
               Somente duplicatas
             </label>
           </div>
+          <div>
+            <Label>Reprocessadas</Label>
+            <Select
+              value={f.reprocessedFilter}
+              onValueChange={(v) => setF({ ...f, reprocessedFilter: v as Filters["reprocessedFilter"] })}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="reprocessed">Já reprocessadas</SelectItem>
+                <SelectItem value="not_reprocessed">Nunca reprocessadas</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="md:col-span-2">
             <Label>Correlation id (prefixo)</Label>

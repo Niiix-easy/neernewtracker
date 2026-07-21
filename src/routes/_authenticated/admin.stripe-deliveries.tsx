@@ -399,10 +399,27 @@ function StripeDeliveriesPage() {
                       {r.error ?? "—"}
                     </TableCell>
                     <TableCell>
-                      <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
-                        <Eye className="h-4 w-4 mr-1" /> Detalhes
-                      </Button>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
+                          <Eye className="h-4 w-4 mr-1" /> Detalhes
+                        </Button>
+                        {r.outcome === "failed" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={reprocessingId === r.id}
+                            onClick={() => onReprocess(r.id)}
+                            title="Reprocessa este evento chamando novamente o handler; gera nova linha em stripe_webhook_deliveries."
+                          >
+                            {reprocessingId === r.id
+                              ? <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                              : <RotateCcw className="h-4 w-4 mr-1" />}
+                            Reprocessar
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
+
                   </TableRow>
                 ))}
               </TableBody>

@@ -125,6 +125,55 @@ function BatchJobsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function exportConsolidated(jobId: string, format: "csv" | "json") {
+    setConsolidatingJobId(jobId);
+    try {
+      const { job, items } = await consolidated({ data: { jobId } });
+      if (format === "json") {
+        const blob = new Blob([JSON.stringify({ job, items }, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `stripe-batch-${String(jobId).slice(0, 8)}-consolidated.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast.success(`JSON consolidado exportado (${items.length} itens)`);
+        return;
+      }
+      const cols: CsvColumn<any>[] = [
+        { key: "delivery_id", header: "delivery_id", value: (r) => r.delivery_id },
+        { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.delivery?.stripe_event_id ?? "" },
+        { key: "event_type", header: "event_type", value: (r) => r.delivery?.event_type ?? "" },
+        { key: "env", header: "env", value: (r) => r.delivery?.env ?? "" },
+        { key: "source", header: "source", value: (r) => r.delivery?.source ?? "" },
+        { key: "outcome", header: "outcome", value: (r) => r.delivery?.outcome ?? "" },
+        { key: "duplicate", header: "duplicate", value: (r) => (r.delivery?.duplicate ? "true" : "false") },
+        { key: "created_at", header: "created_at", value: (r) => r.delivery?.created_at ?? "" },
+        { key: "correlation_id", header: "correlation_id", value: (r) => r.delivery?.correlation_id ?? "" },
+        { key: "request_headers", header: "request_headers_json", value: (r) => r.delivery?.headers ? JSON.stringify(r.delivery.headers) : "" },
+        { key: "stripe_signature", header: "stripe_signature", value: (r) => r.delivery?.headers?.["stripe-signature"] ?? "" },
+        { key: "response_metadata", header: "response_metadata_json", value: (r) => r.delivery?.metadata ? JSON.stringify(r.delivery.metadata) : "" },
+        { key: "error", header: "delivery_error", value: (r) => r.delivery?.error ?? "" },
+        { key: "batch_ok", header: "batch_ok", value: (r) => (r.result?.ok ? "true" : "false") },
+        { key: "batch_skipped", header: "batch_skipped", value: (r) => (r.result?.skipped ? "true" : "false") },
+        { key: "batch_correlation", header: "batch_correlation", value: (r) => r.result?.correlationId ?? "" },
+        { key: "batch_error", header: "batch_error", value: (r) => r.result?.error ?? "" },
+        { key: "audit_attempts", header: "audit_attempts", value: (r) => (r.audit ?? []).length },
+        { key: "audit_last_at", header: "audit_last_at", value: (r) => r.audit?.[0]?.created_at ?? "" },
+        { key: "audit_last_actor", header: "audit_last_actor", value: (r) => r.audit?.[0]?.actor_id ?? "" },
+        { key: "audit_last_reason", header: "audit_last_reason", value: (r) => (r.audit?.[0]?.payload as any)?.reason ?? "" },
+        { key: "audit_json", header: "audit_json", value: (r) => JSON.stringify(r.audit ?? []) },
+      ];
+      const meta = `# job_id=${job.id} status=${job.status} total=${job.total_count} processed=${job.processed_count} force=${job.force} created_at=${job.created_at}\n`;
+      downloadCsv(`stripe-batch-${String(jobId).slice(0, 8)}-consolidated.csv`, meta + toCsv(items, cols));
+      toast.success(`CSV consolidado exportado (${items.length} entregas)`);
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setConsolidatingJobId(null);
+    }
+  }
+
   return (
     <div className="container max-w-6xl py-8 space-y-6">
       <div>

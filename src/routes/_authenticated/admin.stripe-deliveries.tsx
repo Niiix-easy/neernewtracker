@@ -511,7 +511,7 @@ function StripeDeliveriesPage() {
         <CardHeader>
           <CardTitle className="text-base">Filtros</CardTitle>
           <CardDescription>
-            Total: <b>{summary.total}</b> • Duplicatas: <b>{summary.dupes}</b> • Falhas: <b>{summary.failed}</b>
+            Total: <b>{summary.total}</b> • Duplicatas: <b>{summary.dupes}</b> • Falhas: <b>{summary.failed}</b> • Reprocessadas: <b>{summary.reproc}</b>
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">

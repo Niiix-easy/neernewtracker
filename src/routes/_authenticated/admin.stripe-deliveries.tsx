@@ -156,6 +156,12 @@ function StripeDeliveriesPage() {
     { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
     { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
     { key: "error", header: "error", value: (r) => r.error ?? "" },
+    { key: "reason", header: "reason", value: (r) => r.metadata?.reason ?? "" },
+    { key: "duplicate_of_event_id", header: "duplicate_of_event_id", value: (r) => r.metadata?.duplicateOfEventId ?? "" },
+    { key: "stripe_signature", header: "stripe_signature", value: (r) => r.headers?.["stripe-signature"] ?? "" },
+    { key: "stripe_version", header: "stripe_version", value: (r) => r.headers?.["stripe-version"] ?? "" },
+    { key: "user_agent", header: "user_agent", value: (r) => r.headers?.["user-agent"] ?? "" },
+    { key: "content_type", header: "content_type", value: (r) => r.headers?.["content-type"] ?? "" },
   ];
 
   function onExportCsv() {

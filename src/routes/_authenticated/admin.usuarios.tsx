@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { PageHeader, MockNotice } from "@/components/page-parts";
@@ -32,9 +32,14 @@ export const Route = createFileRoute("/_authenticated/admin/usuarios")({
 
 function AdminUsersPage() {
   const { allowed, loading } = useRequireRole("admin");
-  const { user: current, listUsers, updateUserRole } = useAuth();
+  const { user: current, listUsers, updateUserRole, refreshUsers } = useAuth();
   const [q, setQ] = useState("");
   const [pending, setPending] = useState<string | null>(null);
+
+  // Recarrega a lista real (server fn) sempre que o gate liberar acesso.
+  useEffect(() => {
+    if (allowed) refreshUsers();
+  }, [allowed, refreshUsers]);
 
   const users = useMemo(() => {
     if (!allowed) return [] as MockUser[];

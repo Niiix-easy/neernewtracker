@@ -97,8 +97,7 @@ function AuthPage() {
             <TabsContent value="forgot"><ForgotForm /></TabsContent>
           </Tabs>
           <p className="mt-6 text-center text-xs text-muted-foreground">
-            Ativação do Lovable Cloud pendente — autenticação usa persistência
-            local (mock) até a ativação.
+            Autenticação via Lovable Cloud. Novos usuários recebem confirmação por e-mail.
           </p>
         </div>
       </div>
@@ -208,17 +207,16 @@ function SignUpForm() {
 function ForgotForm() {
   const { requestPasswordReset } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [sentLink, setSentLink] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const form = useForm({ resolver: zodResolver(forgotSchema), defaultValues: { email: "" } });
 
   const onSubmit = form.handleSubmit(async (values) => {
     setLoading(true);
-    const { error, token } = await requestPasswordReset(values.email);
+    const { error } = await requestPasswordReset(values.email);
     setLoading(false);
     if (error) return toast.error(error);
-    const url = `${window.location.origin}/auth/reset?token=${token}`;
-    setSentLink(url);
-    toast.success("Link de recuperação gerado.");
+    setSent(true);
+    toast.success("Link de recuperação enviado.");
   });
 
   return (
@@ -239,14 +237,9 @@ function ForgotForm() {
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Enviar link
           </Button>
-          {sentLink && (
-            <div className="rounded-md border border-border/60 bg-muted/40 p-3 text-xs">
-              <p className="mb-2 text-muted-foreground">
-                Mock: no ambiente real, este link vai por e-mail. Copie e abra:
-              </p>
-              <a href={sentLink} className="break-all text-primary underline">
-                {sentLink}
-              </a>
+          {sent && (
+            <div className="rounded-md border border-border/60 bg-muted/40 p-3 text-xs text-muted-foreground">
+              Se o e-mail existir, você receberá um link para redefinir a senha em instantes.
             </div>
           )}
         </form>

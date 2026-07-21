@@ -1,18 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/password-input";
 import { useAuth } from "@/lib/mock-auth";
+import { supabase } from "@/integrations/supabase/client";
 import { Loader2 } from "lucide-react";
-
-type Search = { token?: string };
 
 export const Route = createFileRoute("/auth/reset")({
   head: () => ({
@@ -20,9 +18,6 @@ export const Route = createFileRoute("/auth/reset")({
       { title: "Nova senha — NerTracker" },
       { name: "robots", content: "noindex" },
     ],
-  }),
-  validateSearch: (s: Record<string, unknown>): Search => ({
-    token: typeof s.token === "string" ? s.token : undefined,
   }),
   component: ResetPasswordPage,
 });
@@ -38,16 +33,30 @@ const schema = z
   });
 
 function ResetPasswordPage() {
-  const { token } = Route.useSearch();
   const { resetPassword } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const form = useForm({ resolver: zodResolver(schema), defaultValues: { password: "", confirm: "" } });
+  const [ready, setReady] = useState(false);
+  const form = useForm({
+    resolver: zodResolver(schema),
+    defaultValues: { password: "", confirm: "" },
+  });
+
+  useEffect(() => {
+    // Supabase envia o link com #access_token=...&type=recovery. Ao aterrissar
+    // aqui já existe uma sessão de recovery: aceitamos assim que houver user.
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) setReady(true);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || session?.user) setReady(true);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
 
   const onSubmit = form.handleSubmit(async (values) => {
-    if (!token) return toast.error("Token ausente na URL.");
     setLoading(true);
-    const { error } = await resetPassword(token, values.password);
+    const { error } = await resetPassword("", values.password);
     setLoading(false);
     if (error) return toast.error(error);
     toast.success("Senha atualizada. Faça login.");
@@ -61,10 +70,10 @@ function ResetPasswordPage() {
           <CardTitle>Definir nova senha</CardTitle>
         </CardHeader>
         <CardContent>
-          {!token ? (
+          {!ready ? (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Nenhum token encontrado na URL. Solicite um novo link.
+                Link de recuperação inválido ou expirado. Solicite um novo link.
               </p>
               <Button asChild variant="outline" className="w-full">
                 <Link to="/auth" search={{ tab: "forgot" }}>Voltar</Link>

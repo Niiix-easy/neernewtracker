@@ -48,9 +48,11 @@ import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
 import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
+import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
+import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
@@ -275,6 +277,12 @@ const AuthenticatedAdminStripeSetupRoute =
     path: '/stripe-setup',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminStripeDeliveriesRoute =
+  AuthenticatedAdminStripeDeliveriesRouteImport.update({
+    id: '/stripe-deliveries',
+    path: '/stripe-deliveries',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPwaSettingsRoute =
   AuthenticatedAdminPwaSettingsRouteImport.update({
     id: '/pwa-settings',
@@ -291,6 +299,12 @@ const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
     path: '/lgpd-cleanup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminDuplicateMonitorRoute =
+  AuthenticatedAdminDuplicateMonitorRouteImport.update({
+    id: '/duplicate-monitor',
+    path: '/duplicate-monitor',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminDeepLinksRoute =
@@ -400,9 +414,11 @@ export interface FileRoutesByFullPath {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
@@ -456,9 +472,11 @@ export interface FileRoutesByTo {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
@@ -514,9 +532,11 @@ export interface FileRoutesById {
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
+  '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
@@ -572,9 +592,11 @@ export interface FileRouteTypes {
     | '/admin/authz-events'
     | '/admin/cron-health'
     | '/admin/deep-links'
+    | '/admin/duplicate-monitor'
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
@@ -628,9 +650,11 @@ export interface FileRouteTypes {
     | '/admin/authz-events'
     | '/admin/cron-health'
     | '/admin/deep-links'
+    | '/admin/duplicate-monitor'
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
@@ -685,9 +709,11 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/authz-events'
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
+    | '/_authenticated/admin/duplicate-monitor'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
+    | '/_authenticated/admin/stripe-deliveries'
     | '/_authenticated/admin/stripe-setup'
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
@@ -1007,6 +1033,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminStripeSetupRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/stripe-deliveries': {
+      id: '/_authenticated/admin/stripe-deliveries'
+      path: '/stripe-deliveries'
+      fullPath: '/admin/stripe-deliveries'
+      preLoaderRoute: typeof AuthenticatedAdminStripeDeliveriesRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/pwa-settings': {
       id: '/_authenticated/admin/pwa-settings'
       path: '/pwa-settings'
@@ -1026,6 +1059,13 @@ declare module '@tanstack/react-router' {
       path: '/lgpd-cleanup'
       fullPath: '/admin/lgpd-cleanup'
       preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/duplicate-monitor': {
+      id: '/_authenticated/admin/duplicate-monitor'
+      path: '/duplicate-monitor'
+      fullPath: '/admin/duplicate-monitor'
+      preLoaderRoute: typeof AuthenticatedAdminDuplicateMonitorRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/deep-links': {
@@ -1131,9 +1171,11 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
+  AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
+  AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
   AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
@@ -1157,9 +1199,13 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
   AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
+  AuthenticatedAdminDuplicateMonitorRoute:
+    AuthenticatedAdminDuplicateMonitorRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
+  AuthenticatedAdminStripeDeliveriesRoute:
+    AuthenticatedAdminStripeDeliveriesRoute,
   AuthenticatedAdminStripeSetupRoute: AuthenticatedAdminStripeSetupRoute,
   AuthenticatedAdminSubscriptionEventsRoute:
     AuthenticatedAdminSubscriptionEventsRoute,

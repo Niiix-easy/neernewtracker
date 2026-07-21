@@ -12,7 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const dbSecretMock = vi.fn<[], Promise<{ data: { monitor_shared_secret: string | null } | null }>>();
+const dbSecretMock: any = vi.fn();
 
 vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {

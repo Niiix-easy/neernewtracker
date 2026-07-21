@@ -1,0 +1,1 @@
+ALTER TABLE public.plan_change_history ALTER COLUMN plan_id DROP NOT NULL;

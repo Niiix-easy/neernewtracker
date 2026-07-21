@@ -77,25 +77,55 @@ function DuplicateMonitorPage() {
     status: (search.status ?? "all") as "all" | "triggered" | "ok",
     limit: 100,
   });
+  const [offset, setOffset] = useState(0);
+  useEffect(() => { setOffset(0); }, [runFilters.from, runFilters.to, runFilters.status, runFilters.limit]);
 
   const runsQuery = useQuery({
-    queryKey: ["monitor-check-runs", runFilters],
+    queryKey: ["monitor-check-runs", runFilters, offset],
     queryFn: () => listRuns({
       data: {
         from: toIso(runFilters.from),
         to: toIso(runFilters.to),
         status: runFilters.status,
         limit: runFilters.limit,
+        offset,
       },
     }),
     refetchInterval: 30_000,
   });
 
+  const rowsAll = runsQuery.data?.rows ?? [];
+  const total = runsQuery.data?.total ?? rowsAll.length;
   const historyStats = useMemo(() => {
-    const rows = runsQuery.data?.rows ?? [];
-    const triggered = rows.filter((r: any) => r.triggered).length;
-    return { total: rows.length, triggered };
-  }, [runsQuery.data]);
+    const triggered = rowsAll.filter((r: any) => r.triggered).length;
+    return { total: rowsAll.length, triggered };
+  }, [rowsAll]);
+
+  function exportRuns(fmt: "csv" | "json") {
+    if (rowsAll.length === 0) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    if (fmt === "json") {
+      const blob = new Blob([JSON.stringify(rowsAll, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `monitor-runs-${stamp}.json`; a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const csv = toCsv(rowsAll.map((r: any) => ({
+      created_at: r.created_at,
+      triggered: r.triggered,
+      window_evaluated: r.window_evaluated,
+      duplicates: r.duplicates,
+      rate_pct: (Number(r.rate ?? 0) * 100).toFixed(2),
+      threshold_pct: (Number(r.threshold ?? 0) * 100).toFixed(2),
+      correlation_filter: r.correlation_filter ?? "",
+      sample_event_ids: (r.sample_event_ids ?? []).join("|"),
+      sample_correlation_ids: (r.sample_correlation_ids ?? []).join("|"),
+      run_id: r.id,
+    })));
+    downloadCsv(`monitor-runs-${stamp}.csv`, csv);
+  }
 
 
   const [loading, setLoading] = useState(true);

@@ -47,9 +47,10 @@ const TemplateSchema = z.object({
   id: z.string().uuid().optional(),
   kind: z.string().default("sales_drop"),
   channel: z.enum(["slack", "email", "push"]),
-  subject_template: z.string().max(200).nullable().optional(),
+  subject: z.string().max(200).nullable().optional(),
   body_template: z.string().min(1).max(4000),
 });
+
 
 export const listMyAlertTemplates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

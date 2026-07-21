@@ -243,6 +243,14 @@ function BatchJobsPage() {
               onChange={(e) => setF({ ...f, correlationSearch: e.target.value })}
             />
           </div>
+          <div className="md:col-span-2">
+            <Label>Stripe event id (prefixo — filtra no servidor)</Label>
+            <Input
+              placeholder="evt_..."
+              value={f.eventIdPrefix}
+              onChange={(e) => setF({ ...f, eventIdPrefix: e.target.value.trim(), offset: 0 })}
+            />
+          </div>
           <div>
             <Label>Por página</Label>
             <Input
@@ -252,6 +260,19 @@ function BatchJobsPage() {
               value={f.limit}
               onChange={(e) => setF({ ...f, limit: Number(e.target.value) || 25, offset: 0 })}
             />
+          </div>
+          <div>
+            <Label>Auto-atualizar</Label>
+            <Select value={String(f.pollMs)} onValueChange={(v) => setF({ ...f, pollMs: Number(v) as Filters["pollMs"] })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Desligado</SelectItem>
+                <SelectItem value="5000">5s</SelectItem>
+                <SelectItem value="15000">15s</SelectItem>
+                <SelectItem value="30000">30s</SelectItem>
+                <SelectItem value="60000">60s</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-end">
             <Button variant="outline" onClick={() => q.refetch()} className="w-full">

@@ -243,12 +243,16 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
     if (data.onlyErrors) q = q.eq("ok", false);
     if (data.search) {
       const s = data.search.replace(/[%_]/g, "\\$&");
-      // status_code é numérico; se search parece número, filtramos por igualdade também.
       const asNumber = Number(s);
-      const filters = [`endpoint.ilike.%${s}%`, `detail.ilike.%${s}%`];
+      const filters = [
+        `endpoint.ilike.%${s}%`,
+        `detail.ilike.%${s}%`,
+        `delivery_id.ilike.%${s}%`,
+      ];
       if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
       q = q.or(filters.join(","));
     }
+    if (data.deliveryId) q = q.eq("delivery_id", data.deliveryId);
     const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
     return {

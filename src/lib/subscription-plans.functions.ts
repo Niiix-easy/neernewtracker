@@ -35,26 +35,57 @@ const planSchema = z.object({
 
 type PlanRow = Database["public"]["Tables"]["subscription_plans"]["Row"];
 
-async function assertAdmin(ctx: { supabase: any; userId: string }) {
+async function logBlockedAttempt(
+  ctx: { supabase: any; userId: string },
+  reason: "locked" | "forbidden" | "drift",
+  endpoint: string,
+  extra: Record<string, unknown> = {}
+) {
+  try {
+    await (ctx.supabase as any).from("plan_change_history").insert({
+      plan_id: (extra.plan_id as string) ?? null,
+      plan_slug: (extra.plan_slug as string) ?? endpoint,
+      actor_user_id: ctx.userId,
+      action: "blocked_attempt",
+      field: reason,
+      old_value: null,
+      new_value: { endpoint, reason, ...extra },
+      delta_cents: null,
+    });
+  } catch {
+    // best-effort
+  }
+}
+
+async function assertAdmin(ctx: { supabase: any; userId: string }, endpoint = "unknown") {
   const { data: isAdmin } = await ctx.supabase.rpc("has_role", {
     _user_id: ctx.userId,
     _role: "admin",
   });
-  if (!isAdmin) throw new Error("Forbidden");
+  if (!isAdmin) {
+    await logBlockedAttempt(ctx, "forbidden", endpoint);
+    throw new Error("Forbidden");
+  }
 }
 
-async function assertNotLocked(ctx: { supabase: any }) {
+async function assertNotLocked(
+  ctx: { supabase: any; userId: string },
+  endpoint = "unknown",
+  extra: Record<string, unknown> = {}
+) {
   const { data } = await (ctx.supabase as any)
     .from("plan_sync_state")
     .select("status, locked_at")
     .eq("id", 1)
     .maybeSingle();
   if (data?.status === "running") {
+    await logBlockedAttempt(ctx, "locked", endpoint, extra);
     throw new Error(
       "Edições bloqueadas: sincronização de preços com Stripe em andamento. Aguarde a conclusão."
     );
   }
 }
+
 
 async function logAudit(
   ctx: { supabase: any; userId: string },
@@ -115,7 +146,7 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
 export const listAllPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "listAllPlans");
     const { data, error } = await context.supabase
       .from("subscription_plans")
       .select("*")
@@ -124,13 +155,15 @@ export const listAllPlans = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+
 export const upsertPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => planSchema.parse(input))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "upsertPlan");
+    await assertNotLocked(context, "upsertPlan", { plan_id: data.id ?? null, plan_slug: data.slug });
     const payload = { ...data, features: data.features as unknown as never };
+
 
     if (data.id) {
       const { data: before } = await context.supabase
@@ -174,10 +207,16 @@ export const upsertPlan = createServerFn({ method: "POST" })
 
 export const togglePlanActive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({
+      id: z.string().uuid(),
+      active: z.boolean(),
+      reason: z.string().max(500).optional(),
+    }).parse(input)
+  )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "togglePlanActive");
+    await assertNotLocked(context, "togglePlanActive", { plan_id: data.id });
     const { data: before } = await context.supabase
       .from("subscription_plans")
       .select("slug, active")
@@ -189,17 +228,19 @@ export const togglePlanActive = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     const slug = (before as any)?.slug ?? "";
-    await logHistory(context, data.id, slug, data.active ? "activated" : "deactivated", "active", (before as any)?.active, data.active, null);
-    await logAudit(context, data.active ? "plan_activated" : "plan_deactivated", data.id, { slug });
+    await logHistory(context, data.id, slug, data.active ? "activated" : "deactivated", "active", (before as any)?.active, { to: data.active, reason: data.reason ?? null }, null);
+    await logAudit(context, data.active ? "plan_activated" : "plan_deactivated", data.id, { slug, reason: data.reason ?? null });
     return { ok: true };
   });
 
 export const deletePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({ id: z.string().uuid(), reason: z.string().max(500).optional() }).parse(input)
+  )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "deletePlan");
+    await assertNotLocked(context, "deletePlan", { plan_id: data.id });
     const { data: before } = await context.supabase
       .from("subscription_plans")
       .select("slug")
@@ -207,33 +248,63 @@ export const deletePlan = createServerFn({ method: "POST" })
       .maybeSingle();
     const { error } = await context.supabase.from("subscription_plans").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await logAudit(context, "plan_deleted", data.id, { slug: (before as any)?.slug });
+    await logHistory(context, data.id, (before as any)?.slug ?? "", "deleted", null, null, { reason: data.reason ?? null }, null);
+    await logAudit(context, "plan_deleted", data.id, { slug: (before as any)?.slug, reason: data.reason ?? null });
     return { ok: true };
   });
+
+
+// Categoria de action → tipos filtráveis na UI
+const TYPE_FILTERS: Record<string, string[]> = {
+  drift: ["drift_detected"],
+  stripe: ["stripe_price_synced", "webhook_run_summary"],
+  cron: ["cron_run_summary"],
+  webhook: ["webhook_run_summary"],
+  blocked: ["blocked_attempt"],
+  edit: ["price_updated", "field_updated", "created", "deleted", "activated", "deactivated"],
+};
 
 const historyFilterSchema = z.object({
   planId: z.string().uuid().optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   limit: z.number().int().min(1).max(5000).default(50),
+  offset: z.number().int().min(0).default(0),
+  search: z.string().max(200).optional(),
+  types: z.array(z.enum(["drift", "stripe", "cron", "webhook", "blocked", "edit"])).optional(),
 });
+
+function applyHistoryFilters(query: any, data: z.infer<typeof historyFilterSchema>) {
+  let q = query;
+  if (data.planId) q = q.eq("plan_id", data.planId);
+  if (data.from) q = q.gte("created_at", data.from);
+  if (data.to) q = q.lte("created_at", data.to);
+  if (data.search) {
+    // Escape % _ for ILIKE
+    const s = data.search.replace(/[%_]/g, "\\$&");
+    q = q.or(`plan_slug.ilike.%${s}%,field.ilike.%${s}%,action.ilike.%${s}%`);
+  }
+  if (data.types && data.types.length > 0) {
+    const actions = Array.from(new Set(data.types.flatMap((t) => TYPE_FILTERS[t] ?? [])));
+    if (actions.length > 0) q = q.in("action", actions);
+  }
+  return q;
+}
 
 export const listPlanHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => historyFilterSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "listPlanHistory");
     let q = (context.supabase as any)
       .from("plan_change_history")
-      .select("*")
+      .select("*", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
-    if (data.planId) q = q.eq("plan_id", data.planId);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
-    const { data: rows, error } = await q;
+      .range(data.offset, data.offset + data.limit - 1);
+    q = applyHistoryFilters(q, data);
+    const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
-    return rows ?? [];
+    return { rows: rows ?? [], total: count ?? 0, offset: data.offset, limit: data.limit };
   });
 
 export const exportPlanHistory = createServerFn({ method: "POST" })
@@ -244,15 +315,13 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
     }).parse(input ?? {})
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "exportPlanHistory");
     let q = (context.supabase as any)
       .from("plan_change_history")
       .select("id,created_at,plan_id,plan_slug,actor_user_id,action,field,old_value,new_value,delta_cents")
       .order("created_at", { ascending: false })
       .limit(data.limit);
-    if (data.planId) q = q.eq("plan_id", data.planId);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
+    q = applyHistoryFilters(q, data);
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
 
@@ -267,7 +336,6 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
       };
     }
 
-    // CSV com escape RFC-4180 + proteção contra CSV injection.
     const header = [
       "created_at",
       "plan_id",
@@ -301,7 +369,7 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
 export const getPlanSyncState = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "getPlanSyncState");
     const { data } = await (context.supabase as any)
       .from("plan_sync_state")
       .select("*")
@@ -310,10 +378,11 @@ export const getPlanSyncState = createServerFn({ method: "GET" })
     return data ?? { id: 1, status: "idle" };
   });
 
+
 export const getPlansSystemConfig = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "getPlansSystemConfig");
     const monitorSecretConfigured = !!process.env.MONITOR_SHARED_SECRET;
     const stripeSandboxConfigured = !!process.env.STRIPE_SANDBOX_API_KEY;
     const stripeLiveConfigured = !!process.env.STRIPE_LIVE_API_KEY;
@@ -342,7 +411,7 @@ export const syncPlansWithStripe = createServerFn({ method: "POST" })
     z.object({ env: z.enum(["sandbox", "live"]).default("sandbox") }).parse(input ?? {})
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "syncPlansWithStripe");
 
     // Acquire lock: only if idle
     const { data: state } = await (context.supabase as any)

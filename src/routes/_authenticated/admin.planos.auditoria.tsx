@@ -1019,6 +1019,8 @@ function AuditoriaPage() {
                       </th>
                       <th className="py-2 pr-3">Plano</th>
                       <th className="py-2 pr-3">Env</th>
+                      <th className="py-2 pr-3">Marketplace</th>
+                      <th className="py-2 pr-3">Adapter</th>
                       <th className="py-2 pr-3">Ator</th>
                       <th className="py-2 pr-3">
                         <button className="hover:underline" onClick={() => toggleSort("reason")}>
@@ -1057,6 +1059,8 @@ function AuditoriaPage() {
                           <td className="py-2 pr-3">
                             <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
                           </td>
+                          <td className="py-2 pr-3 text-[11px]">{d.marketplace ?? d.marketplace_slug ?? <span className="text-muted-foreground">—</span>}</td>
+                          <td className="py-2 pr-3 text-[11px]">{d.adapter ?? d.adapter_name ?? <span className="text-muted-foreground">—</span>}</td>
                           <td className="py-2 pr-3 font-mono" title={d.actor_email ?? r.actor_user_id ?? ""}>
                             {d.actor_email ?? ((r.actor_user_id ?? "").slice(0, 8) || "—")}
                           </td>

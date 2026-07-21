@@ -149,6 +149,8 @@ function AuditoriaPage() {
     env: normEnv(search.env),
     slug: search.slug,
     reasonQuery: search.reasonQuery,
+    marketplace: search.marketplace,
+    adapter: search.adapter,
     from: search.from,
     to: search.to,
     q: search.q,
@@ -157,19 +159,25 @@ function AuditoriaPage() {
   const sortDir = normSortDir(search.sortDir);
   const page = Math.max(1, search.page || 1);
   const pageSize = Math.max(10, Math.min(200, search.pageSize || 25));
+  const liveEnabled = (search.live ?? 1) === 1;
 
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [presets, setPresets] = useState<Record<string, Filters>>({});
   const [presetName, setPresetName] = useState("");
   const [resyncingId, setResyncingId] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; ok: number; fail: number }>({ done: 0, total: 0, ok: 0, fail: 0 });
+  const [lastRefresh, setLastRefresh] = useState<number>(Date.now());
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);
   useEffect(() => {
     setDraft(f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.env, search.slug, search.reasonQuery, search.from, search.to, search.q]);
+  }, [search.env, search.slug, search.reasonQuery, search.marketplace, search.adapter, search.from, search.to, search.q]);
 
   useEffect(() => {
     setPresets(loadPresets());

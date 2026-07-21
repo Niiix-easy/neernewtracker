@@ -1209,11 +1209,13 @@ function AuditoriaPage() {
 
 function DetailSheet({
   row,
+  allRows,
   onClose,
   onReexecute,
   resyncingId,
 }: {
   row: AuditRow | null;
+  allRows: AuditRow[];
   onClose: () => void;
   onReexecute: (row: AuditRow) => void;
   resyncingId: string | null;
@@ -1223,6 +1225,49 @@ function DetailSheet({
   const blocked = row?.action === "plan_manual_single_sync_blocked";
   const hasFailure = blocked || d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
   const slug = d.slug ?? row?.target_id ?? "";
+  const [showDiff, setShowDiff] = useState(false);
+
+  // Última tentativa anterior para o mesmo slug (independente do resultado),
+  // usada para comparar o payload bruto.
+  const previous = useMemo<AuditRow | null>(() => {
+    if (!row) return null;
+    const key = String(d.slug ?? row.target_id ?? "").toLowerCase();
+    if (!key) return null;
+    const older = allRows.filter((r) => {
+      if (r.id === row.id) return false;
+      const rd = (r.details ?? {}) as any;
+      const k2 = String(rd.slug ?? r.target_id ?? "").toLowerCase();
+      return k2 === key && new Date(r.created_at).getTime() < new Date(row.created_at).getTime();
+    });
+    older.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return older[0] ?? null;
+  }, [row, allRows, d.slug]);
+
+  const diff = useMemo(() => {
+    if (!row || !previous) return null;
+    const a = (previous.details ?? {}) as Record<string, any>;
+    const b = (row.details ?? {}) as Record<string, any>;
+    const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
+    const changed: { key: string; before: any; after: any; kind: "added" | "removed" | "changed" }[] = [];
+    for (const k of keys) {
+      const va = a[k];
+      const vb = b[k];
+      const sa = JSON.stringify(va);
+      const sb = JSON.stringify(vb);
+      if (sa === sb) continue;
+      if (va === undefined) changed.push({ key: k, before: undefined, after: vb, kind: "added" });
+      else if (vb === undefined) changed.push({ key: k, before: va, after: undefined, kind: "removed" });
+      else changed.push({ key: k, before: va, after: vb, kind: "changed" });
+    }
+    // Realce campos "relevantes para falha"
+    const relevantKeys = new Set(["status", "error", "error_stack", "block_reason", "outcome", "duration_ms", "correlation_id", "adapter", "marketplace"]);
+    changed.sort((x, y) => {
+      const xr = relevantKeys.has(x.key) ? 0 : 1;
+      const yr = relevantKeys.has(y.key) ? 0 : 1;
+      return xr - yr || x.key.localeCompare(y.key);
+    });
+    return { changed, relevantKeys };
+  }, [row, previous]);
 
   async function copyJson() {
     if (!row) return;
@@ -1260,8 +1305,75 @@ function DetailSheet({
                 <Info label="Ator (id)" value={row.actor_user_id ?? "—"} mono />
                 <Info label="Correlation ID" value={d.correlation_id ?? "—"} mono />
                 <Info label="Duração" value={d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—"} />
+                <Info label="Marketplace" value={d.marketplace ?? d.marketplace_slug ?? "—"} />
+                <Info label="Adapter" value={d.adapter ?? d.adapter_name ?? "—"} />
                 <Info label="Ação" value={row.action} mono />
                 <Info label="Motivo bloqueio" value={d.block_reason ?? "—"} />
+              </section>
+
+              {/* Comparação com tentativa anterior */}
+              <section className="rounded border">
+                <div className="flex items-center justify-between border-b bg-muted/20 px-2 py-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium">
+                    <GitCompareArrows className="h-3.5 w-3.5" />
+                    Comparar com última tentativa
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {previous && (
+                      <span className="text-[10px] text-muted-foreground">
+                        anterior: {fmt(previous.created_at)}
+                      </span>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => setShowDiff((s) => !s)} disabled={!previous}>
+                      {showDiff ? "Ocultar" : "Mostrar"} diff
+                    </Button>
+                  </div>
+                </div>
+                {!previous ? (
+                  <p className="p-3 text-[11px] text-muted-foreground">Nenhuma tentativa anterior para este plano.</p>
+                ) : showDiff && diff ? (
+                  diff.changed.length === 0 ? (
+                    <p className="p-3 text-[11px] text-muted-foreground">Payloads idênticos entre as duas tentativas.</p>
+                  ) : (
+                    <div className="max-h-72 overflow-auto">
+                      <table className="w-full font-mono text-[10px]">
+                        <thead>
+                          <tr className="border-b bg-muted/10 text-left">
+                            <th className="px-2 py-1">Campo</th>
+                            <th className="px-2 py-1">Antes</th>
+                            <th className="px-2 py-1">Depois</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {diff.changed.map((c) => {
+                            const highlight = hasFailure && diff.relevantKeys.has(c.key);
+                            return (
+                              <tr
+                                key={c.key}
+                                className={`border-b last:border-0 ${highlight ? "bg-amber-50 dark:bg-amber-950/20" : ""}`}
+                              >
+                                <td className="px-2 py-1 align-top">
+                                  <span className={highlight ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{c.key}</span>
+                                  <div className="text-[9px] uppercase text-muted-foreground">{c.kind}</div>
+                                </td>
+                                <td className="px-2 py-1 align-top text-red-700 dark:text-red-300 max-w-[200px] break-all">
+                                  {c.before === undefined ? "—" : JSON.stringify(c.before)}
+                                </td>
+                                <td className="px-2 py-1 align-top text-emerald-700 dark:text-emerald-300 max-w-[200px] break-all">
+                                  {c.after === undefined ? "—" : JSON.stringify(c.after)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                ) : (
+                  <p className="p-3 text-[11px] text-muted-foreground">
+                    {diff ? `${diff.changed.length} campo(s) diferentes. Clique em "Mostrar diff" para inspecionar.` : ""}
+                  </p>
+                )}
               </section>
 
               {d.reason && (

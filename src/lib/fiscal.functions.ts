@@ -15,6 +15,28 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin } from "@/lib/admin-check";
+import { normalizeFiscalDeepLink } from "@/lib/fiscal-deeplink";
+import {
+  FiscalExportRequestSchema,
+  FISCAL_TEST_CSV_HEADERS,
+  FISCAL_FAILURE_CSV_HEADERS,
+} from "@/lib/fiscal-export-contract";
+
+/**
+ * Aplica exatamente a mesma normalização/redaction do banner do UI ao
+ * `deliveryId` antes de compor a query. Retorna string vazia quando o
+ * valor não passa na validação canônica (charset/tamanho) — o caller
+ * DEVE tratar isso como "sem filtro" e o valor efetivo é ecoado no
+ * response como `normalizedDeliveryId`.
+ */
+function normalizeDeliveryIdForQuery(raw: string | undefined): string {
+  if (!raw) return "";
+  const res = normalizeFiscalDeepLink(
+    { deliveryId: raw, deliveryIdMode: "exact", onlyErrors: "false" },
+    { deliveryId: true, deliveryIdMode: false, onlyErrors: false },
+  );
+  return res.safe.deliveryId;
+}
 
 const BASES = {
   homologacao: "https://homologacao.focusnfe.com.br",

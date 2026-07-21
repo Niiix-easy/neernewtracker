@@ -537,10 +537,50 @@ function AdminPlanosPage() {
 
       {/* History dialog */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Histórico de mudanças</DialogTitle>
           </DialogHeader>
+          <div className="mb-3 flex flex-wrap items-end gap-2 border-b pb-3">
+            <div className="grid gap-1">
+              <Label htmlFor="hist-from" className="text-xs">De</Label>
+              <Input
+                id="hist-from"
+                type="date"
+                value={historyFrom}
+                onChange={(e) => setHistoryFrom(e.target.value)}
+                className="h-8 w-40"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hist-to" className="text-xs">Até</Label>
+              <Input
+                id="hist-to"
+                type="date"
+                value={historyTo}
+                onChange={(e) => setHistoryTo(e.target.value)}
+                className="h-8 w-40"
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => { setHistoryFrom(""); setHistoryTo(""); }}
+              className="h-8"
+            >
+              Limpar
+            </Button>
+            <div className="ml-auto flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => runExport("csv")} disabled={!!exporting}>
+                {exporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                CSV
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => runExport("json")} disabled={!!exporting}>
+                {exporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                JSON
+              </Button>
+            </div>
+          </div>
           <div className="max-h-[60vh] overflow-auto">
             <Table>
               <TableHeader>

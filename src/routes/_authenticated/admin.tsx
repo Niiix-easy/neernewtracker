@@ -174,6 +174,12 @@ function AdminPage() {
           title="Retenção e limpeza"
           desc="Períodos automáticos de expiração por tabela."
         />
+        <AdminNavCard
+          to="/admin/module-health"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Saúde dos módulos"
+          desc="Status em tempo real (SSE) de SEFAZ, Slack, Cron e outros. Teste de isolamento."
+        />
       </div>
 
       <AlertSettingsPanel />

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -7,17 +7,32 @@ import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { mockProviders, mockTokenUsage } from "@/lib/mock-data";
+import { mockProviders, mockTokenUsage, type Provider } from "@/lib/mock-data";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Send, Zap } from "lucide-react";
+import { Send, Zap, Settings2 } from "lucide-react";
 import { pingAi } from "@/lib/ai-ping.functions";
 
 export const Route = createFileRoute("/_authenticated/assistente")({
   head: () => ({ meta: [{ title: "Assistente IA — NerTracker" }] }),
   component: AssistentePage,
 });
+
+const STORAGE_KEY = "neertracker.ai.providers";
+
+type StoredProvider = Provider & { apiKey?: string; model?: string };
 
 function AssistentePage() {
   return (
@@ -52,21 +67,7 @@ function AssistentePage() {
           <div className="mb-4">
             <AiProviderTest />
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {mockProviders.map((p) => (
-              <Card key={p.id}>
-                <CardContent className="flex items-center justify-between p-4">
-                  <div>
-                    <div className="font-medium">{p.name}</div>
-                    <Badge className={p.active ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}>
-                      {p.active ? "ativo" : "sem chave"}
-                    </Badge>
-                  </div>
-                  <Button variant="outline" size="sm">{p.active ? "Editar" : "Configurar"}</Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <ProvidersList />
         </TabsContent>
 
         <TabsContent value="usage">
@@ -89,6 +90,119 @@ function AssistentePage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+function ProvidersList() {
+  const [providers, setProviders] = useState<StoredProvider[]>(() => mockProviders);
+  const [editing, setEditing] = useState<StoredProvider | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) setProviders(JSON.parse(raw));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function persist(next: StoredProvider[]) {
+    setProviders(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function toggle(id: string, active: boolean) {
+    const next = providers.map((p) => (p.id === id ? { ...p, active } : p));
+    persist(next);
+    toast.success(`${next.find((p) => p.id === id)?.name} ${active ? "ativado" : "desativado"}`);
+  }
+
+  function save(updated: StoredProvider) {
+    const next = providers.map((p) => (p.id === updated.id ? updated : p));
+    persist(next);
+    setEditing(null);
+    toast.success(`Configuração salva para ${updated.name}`);
+  }
+
+  return (
+    <>
+      <div className="grid gap-3 md:grid-cols-2">
+        {providers.map((p) => (
+          <Card key={p.id}>
+            <CardContent className="flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <div className="font-medium truncate">{p.name}</div>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge className={p.active ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}>
+                    {p.active ? "ativo" : "sem chave"}
+                  </Badge>
+                  {p.apiKey && (
+                    <span className="text-xs text-muted-foreground">chave ••••{p.apiKey.slice(-4)}</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Switch
+                  checked={p.active}
+                  onCheckedChange={(v) => toggle(p.id, v)}
+                  aria-label={`Ativar ${p.name}`}
+                />
+                <Button variant="outline" size="sm" onClick={() => setEditing(p)}>
+                  <Settings2 className="mr-1 h-3.5 w-3.5" />
+                  {p.apiKey ? "Editar" : "Configurar"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Configurar {editing?.name}</DialogTitle>
+            <DialogDescription>
+              A chave fica salva localmente no navegador. Para uso em produção use secrets de servidor.
+            </DialogDescription>
+          </DialogHeader>
+          {editing && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="apiKey">API Key</Label>
+                <Input
+                  id="apiKey"
+                  type="password"
+                  placeholder="sk-..."
+                  defaultValue={editing.apiKey ?? ""}
+                  onChange={(e) => setEditing({ ...editing, apiKey: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="model">Modelo padrão (opcional)</Label>
+                <Input
+                  id="model"
+                  placeholder="ex: gpt-4o-mini, claude-3-5-sonnet"
+                  defaultValue={editing.model ?? ""}
+                  onChange={(e) => setEditing({ ...editing, model: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditing(null)}>Cancelar</Button>
+            <Button
+              onClick={() => editing && save({ ...editing, active: Boolean(editing.apiKey) || editing.active })}
+            >
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

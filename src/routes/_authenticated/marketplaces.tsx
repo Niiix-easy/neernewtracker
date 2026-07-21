@@ -13,6 +13,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
+import { useNotifications } from "@/lib/notifications";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ export const Route = createFileRoute("/_authenticated/marketplaces")({
 
 function MarketplacesPage() {
   const qc = useQueryClient();
+  const { notify } = useNotifications();
   const listFn = useServerFn(listMarketplaceConnections);
   const upsertFn = useServerFn(upsertMarketplaceConnection);
   const deleteFn = useServerFn(deleteMarketplaceConnection);
@@ -117,6 +119,15 @@ function MarketplacesPage() {
       toast.success(
         `Sync ok — ${r.ordersNew} novos, ${r.ordersUpd} atualizados, ${r.productsNew + r.productsUpd} produtos.`,
       );
+      if (r.ordersNew > 0) {
+        const conn = data.find((c) => c.id === id);
+        notify({
+          title: `🛒 ${r.ordersNew} nova${r.ordersNew > 1 ? "s" : ""} venda${r.ordersNew > 1 ? "s" : ""}`,
+          body: conn ? `${conn.platform} · ${conn.account_label}` : `${r.ordersNew} pedidos importados`,
+          level: "success",
+          href: "/vendas-mp",
+        });
+      }
       qc.invalidateQueries({ queryKey: ["marketplaces"] });
       qc.invalidateQueries({ queryKey: ["mp-metrics"] });
     } catch (e) {

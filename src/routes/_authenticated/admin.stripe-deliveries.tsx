@@ -157,12 +157,34 @@ function StripeDeliveriesPage() {
     enabled: !!detailId,
   });
 
-  const rows = q.data?.rows ?? [];
+  const rawRows = q.data?.rows ?? [];
+
+  // Consulta quais entregas visíveis já têm auditoria de reprocesso — usado
+  // pelo filtro "reprocessadas / não reprocessadas" e por um badge sutil na linha.
+  const rawIds = rawRows.map((r: any) => r.id);
+  const reprocessedQ = useQuery({
+    queryKey: ["stripe-deliveries-reprocessed", rawIds],
+    queryFn: () => listReprocessed({ data: { ids: rawIds } }),
+    enabled: rawIds.length > 0,
+    staleTime: 30_000,
+  });
+  const reprocessedSet = useMemo(
+    () => new Set(reprocessedQ.data?.reprocessedIds ?? []),
+    [reprocessedQ.data],
+  );
+
+  const rows = useMemo(() => {
+    if (f.reprocessedFilter === "all") return rawRows;
+    if (f.reprocessedFilter === "reprocessed") return rawRows.filter((r: any) => reprocessedSet.has(r.id));
+    return rawRows.filter((r: any) => !reprocessedSet.has(r.id));
+  }, [rawRows, f.reprocessedFilter, reprocessedSet]);
+
   const summary = useMemo(() => {
     const dupes = rows.filter((r: any) => r.duplicate).length;
     const failed = rows.filter((r: any) => r.outcome === "failed").length;
-    return { total: rows.length, dupes, failed };
-  }, [rows]);
+    const reproc = rows.filter((r: any) => reprocessedSet.has(r.id)).length;
+    return { total: rows.length, dupes, failed, reproc };
+  }, [rows, reprocessedSet]);
 
   function outcomeBadge(o: string) {
     if (o === "duplicate") return <Badge variant="secondary">♻️ duplicate</Badge>;

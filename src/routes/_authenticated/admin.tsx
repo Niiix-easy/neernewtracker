@@ -169,6 +169,12 @@ function AdminPage() {
           desc="Focus NFe — configuração, teste e documentos."
         />
         <AdminNavCard
+          to="/admin/fiscal-deeplinks-rejected"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Deep-links fiscais rejeitados"
+          desc="Auditoria (redacted) das tentativas inválidas com filtros por data e deliveryId."
+        />
+        <AdminNavCard
           to="/admin/retention"
           icon={<Trash2 className="h-5 w-5" />}
           title="Retenção e limpeza"

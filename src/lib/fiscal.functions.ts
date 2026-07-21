@@ -15,6 +15,28 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin } from "@/lib/admin-check";
+import { normalizeFiscalDeepLink } from "@/lib/fiscal-deeplink";
+import {
+  FiscalExportRequestSchema,
+  FISCAL_TEST_CSV_HEADERS,
+  FISCAL_FAILURE_CSV_HEADERS,
+} from "@/lib/fiscal-export-contract";
+
+/**
+ * Aplica exatamente a mesma normalização/redaction do banner do UI ao
+ * `deliveryId` antes de compor a query. Retorna string vazia quando o
+ * valor não passa na validação canônica (charset/tamanho) — o caller
+ * DEVE tratar isso como "sem filtro" e o valor efetivo é ecoado no
+ * response como `normalizedDeliveryId`.
+ */
+function normalizeDeliveryIdForQuery(raw: string | undefined): string {
+  if (!raw) return "";
+  const res = normalizeFiscalDeepLink(
+    { deliveryId: raw, deliveryIdMode: "exact", onlyErrors: "false" },
+    { deliveryId: true, deliveryIdMode: false, onlyErrors: false },
+  );
+  return res.safe.deliveryId;
+}
 
 const BASES = {
   homologacao: "https://homologacao.focusnfe.com.br",
@@ -255,12 +277,13 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
       if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
       q = q.or(filters.join(","));
     }
-    if (data.deliveryId) {
+    const normalizedDelivery = normalizeDeliveryIdForQuery(data.deliveryId);
+    if (normalizedDelivery) {
       if (data.deliveryIdMode === "contains") {
-        const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+        const s = normalizedDelivery.replace(/[%_]/g, "\\$&");
         q = q.ilike("delivery_id", `%${s}%`);
       } else {
-        q = q.eq("delivery_id", data.deliveryId);
+        q = q.eq("delivery_id", normalizedDelivery);
       }
     }
     const { data: rows, error, count } = await q;
@@ -271,6 +294,7 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
       page: data.page,
       pageSize: data.pageSize,
       totalPages: Math.max(1, Math.ceil((count ?? 0) / data.pageSize)),
+      normalizedDeliveryId: normalizedDelivery || undefined,
     };
   });
 
@@ -309,16 +333,7 @@ export const listFiscalFailureLogs = createServerFn({ method: "GET" })
     };
   });
 
-const ExportSchema = z.object({
-  kind: z.enum(["test", "failure"]),
-  format: z.enum(["csv", "json"]),
-  environment: z.enum(["homologacao", "producao", "all"]).default("all"),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
-  onlyErrors: z.boolean().optional(),
-  deliveryId: z.string().trim().max(200).optional(),
-  deliveryIdMode: z.enum(["exact", "contains"]).default("exact"),
-});
+const ExportSchema = FiscalExportRequestSchema;
 
 function csvEscape(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -358,12 +373,13 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       if (data.from) q = q.gte("created_at", data.from);
       if (data.to) q = q.lte("created_at", data.to);
       if (onlyErrors) q = q.eq("ok", false);
-      if (data.deliveryId) {
+      const normalizedDelivery = normalizeDeliveryIdForQuery(data.deliveryId);
+      if (normalizedDelivery) {
         if (data.deliveryIdMode === "contains") {
-          const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+          const s = normalizedDelivery.replace(/[%_]/g, "\\$&");
           q = q.ilike("delivery_id", `%${s}%`);
         } else {
-          q = q.eq("delivery_id", data.deliveryId);
+          q = q.eq("delivery_id", normalizedDelivery);
         }
       }
       const { data: rows, error } = await q;
@@ -371,12 +387,20 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       const items = rows ?? [];
       const filename = buildFilename("test", data.format, onlyErrors, data.environment);
       if (data.format === "json") {
-        return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+        return {
+          filename, contentType: "application/json",
+          body: JSON.stringify(items, null, 2),
+          normalizedDeliveryId: normalizedDelivery || undefined,
+        };
       }
-      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "delivery_id", "job_id", "detail"];
+      const cols = FISCAL_TEST_CSV_HEADERS;
       const head = cols.join(",");
       const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
-      return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+      return {
+        filename, contentType: "text/csv;charset=utf-8",
+        body: `${head}\n${body}\n`,
+        normalizedDeliveryId: normalizedDelivery || undefined,
+      };
     }
 
     // failures — "only errors" é implícito (todas as linhas já são falhas).
@@ -394,7 +418,7 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
     if (data.format === "json") {
       return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
     }
-    const cols = ["created_at", "action", "environment", "endpoint", "status_code", "message", "actor_id"];
+    const cols = FISCAL_FAILURE_CSV_HEADERS;
     const head = cols.join(",");
     const body = items.map((r: any) => {
       const p = r.payload ?? {};

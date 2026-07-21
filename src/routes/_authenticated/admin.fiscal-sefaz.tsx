@@ -715,18 +715,19 @@ function FiscalSefazPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="text-base">Logs de teste de conexão</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-test-csv" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> CSV
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-test-json" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> JSON
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-fail-csv" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> Falhas CSV
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
+            <Button data-testid="fiscal-export-fail-json" size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
               <Download className="mr-1 h-3 w-3" /> Falhas JSON
             </Button>
+
           </div>
         </CardHeader>
         <CardContent className="space-y-3">

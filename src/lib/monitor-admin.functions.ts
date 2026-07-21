@@ -272,6 +272,13 @@ const runsSchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   status: z.enum(["all", "triggered", "ok"]).default("all"),
+  /**
+   * Busca livre por correlation id — casa tanto contra `correlation_filter`
+   * (prefixo persistido na tabela) quanto contra qualquer item de
+   * `sample_correlation_ids`. Extraído para eu conseguir "puxar o run que
+   * viu esse caso específico" sem ter que abrir cada linha.
+   */
+  correlationSearch: z.string().trim().max(200).optional(),
   limit: z.number().int().min(1).max(500).default(50),
   offset: z.number().int().min(0).max(100_000).default(0),
 });
@@ -293,6 +300,16 @@ export const listMonitorCheckRuns = createServerFn({ method: "POST" })
     if (data.to) q = q.lte("created_at", data.to);
     if (data.status === "triggered") q = q.eq("triggered", true);
     else if (data.status === "ok") q = q.eq("triggered", false);
+    if (data.correlationSearch && data.correlationSearch.length > 0) {
+      const needle = data.correlationSearch;
+      // Postgres arrays: usa `cs` (contains) contra array e ilike no prefixo.
+      // OR combinado: correlation_filter ILIKE %needle% OU sample_correlation_ids
+      // contém uma string que começa com needle (aproximação, evita quebras
+      // de tipagem do PostgREST — text[] só aceita contains exato).
+      q = q.or(
+        `correlation_filter.ilike.%${needle}%,sample_correlation_ids.cs.{${needle}}`,
+      );
+    }
     const { data: rows, error, count } = await q;
     if (error) throw error;
     return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };

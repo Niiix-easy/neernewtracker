@@ -42,7 +42,7 @@ export const listStripeDeliveries = createServerFn({ method: "POST" })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let q = (supabaseAdmin as any)
       .from("stripe_webhook_deliveries")
-      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, created_at")
+      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, headers, metadata, created_at")
       .order(data.sortBy, { ascending: data.sortDir === "asc" })
       .limit(data.limit);
     if (data.outcome !== "all") q = q.eq("outcome", data.outcome);

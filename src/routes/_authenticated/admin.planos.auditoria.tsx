@@ -19,6 +19,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { useRequireRole } from "@/lib/require-role";
 import { toast } from "sonner";
 import {
@@ -36,8 +45,14 @@ import {
   Copy,
   Link2,
   PlayCircle,
+  FileDown,
+  GitCompareArrows,
+  Zap,
+  Radio,
 } from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 const searchSchema = z.object({
   env: fallback(z.string(), "all").default("all"),

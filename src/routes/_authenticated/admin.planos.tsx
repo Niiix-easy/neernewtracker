@@ -28,7 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower, Shield } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,

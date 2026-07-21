@@ -183,26 +183,25 @@ export function PwaInstallButton({
   // Fallback: prompt já passou nesta sessão/navegação anterior, mas o app
   // ainda não foi instalado. Continuamos mostrando o CTA e explicamos como
   // recuperar o prompt no menu do browser.
-  if (promptSeen) {
-    return (
-      <Button
-        variant={variant}
-        size="sm"
-        data-testid="pwa-install-button"
-        data-pwa-mode="fallback"
-        onClick={() =>
-          toast.info(`Instalar ${appName}`, {
-            description:
-              "Abra o menu do navegador (⋮) e escolha “Instalar app” ou “Adicionar à Tela de Início”.",
-            icon: <Download className="h-4 w-4" />,
-            duration: 7000,
-          })
-        }
-      >
-        <Download className="mr-2 h-4 w-4" /> {label}
-      </Button>
-    );
-  }
-
-  return null;
+  // Fallback: sempre visível — se o prompt nativo ainda não disparou (ou o
+  // browser não expõe beforeinstallprompt, ex.: iframe/preview), mostramos
+  // instruções manuais. Isso garante que o CTA nunca "some" da landing page.
+  return (
+    <Button
+      variant={variant}
+      size="sm"
+      data-testid="pwa-install-button"
+      data-pwa-mode={promptSeen ? "fallback" : "hint"}
+      onClick={() =>
+        toast.info(`Instalar ${appName}`, {
+          description:
+            "Abra o menu do navegador (⋮ ou ⋯) e escolha “Instalar app” ou “Adicionar à Tela de Início”. No iPhone/iPad, use o botão Compartilhar do Safari.",
+          icon: <Download className="h-4 w-4" />,
+          duration: 8000,
+        })
+      }
+    >
+      <Download className="mr-2 h-4 w-4" /> {label}
+    </Button>
+  );
 }

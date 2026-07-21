@@ -242,3 +242,83 @@ export const retryFailedDeliveries = createServerFn({ method: "POST" })
     }
     return { retried, ok, failed: retried - ok };
   });
+
+// ============================================================
+// Monitor de entregas — agrupado por regra/plataforma + prévia silêncio
+// ============================================================
+export const listDeliveryAttemptsGrouped = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ days: z.number().int().min(1).max(90).default(7) }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
+    const { data: rows, error } = await context.supabase
+      .from("notification_delivery_attempts")
+      .select("*")
+      .eq("user_id", context.userId)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (error) throw new Error(error.message);
+
+    const groups = new Map<
+      string,
+      { platform: string; rule_id: string | null; channel: string; total: number; success: number; failed: number; pending: number; last_error: string | null; last_at: string; ids: string[] }
+    >();
+    for (const r of rows ?? []) {
+      const payload = (r.payload ?? {}) as any;
+      const platform = payload.platform ?? "unknown";
+      const ruleId = payload.rule_id ?? null;
+      const key = `${platform}|${ruleId ?? "-"}|${r.channel}`;
+      const g = groups.get(key) ?? {
+        platform, rule_id: ruleId, channel: r.channel,
+        total: 0, success: 0, failed: 0, pending: 0,
+        last_error: null, last_at: r.created_at, ids: [],
+      };
+      g.total++;
+      if (r.status === "success") g.success++;
+      else if (r.status === "failed") g.failed++;
+      else g.pending++;
+      if (r.last_error && !g.last_error) g.last_error = r.last_error;
+      g.ids.push(r.id);
+      groups.set(key, g);
+    }
+    return { groups: Array.from(groups.values()), total: rows?.length ?? 0 };
+  });
+
+export const previewSilenceWindow = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: prefs } = await context.supabase
+      .from("user_notification_preferences")
+      .select("*")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    const tz = prefs?.timezone ?? "America/Sao_Paulo";
+    const quietStart = prefs?.quiet_hours_start ?? null;
+    const quietEnd = prefs?.quiet_hours_end ?? null;
+    const quietDays: number[] = Array.isArray(prefs?.quiet_days) ? (prefs!.quiet_days as number[]) : [];
+
+    const days: Array<{ date: string; weekday: number; label: string; silenced_full: boolean; silence_range: string | null }> = [];
+    const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: tz, weekday: "short", day: "2-digit", month: "2-digit" });
+    const wdFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+    const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(Date.now() + i * 86400_000);
+      const wd = wdMap[wdFmt.format(d)] ?? 0;
+      const fullSilenced = quietDays.includes(wd);
+      let range: string | null = null;
+      if (quietStart !== null && quietEnd !== null) {
+        range = `${String(quietStart).padStart(2, "0")}:00 → ${String(quietEnd).padStart(2, "0")}:00`;
+      }
+      days.push({
+        date: d.toISOString().slice(0, 10),
+        weekday: wd,
+        label: fmt.format(d),
+        silenced_full: fullSilenced,
+        silence_range: fullSilenced ? "dia inteiro" : range,
+      });
+    }
+    return { timezone: tz, days };
+  });

@@ -213,8 +213,10 @@ function AlertasVendasPage() {
                   <TableHead>Marketplace</TableHead>
                   <TableHead className="text-right">Limiar</TableHead>
                   <TableHead className="text-right">Janela</TableHead>
+                  <TableHead className="text-right">Cadência</TableHead>
                   <TableHead>Canais</TableHead>
                   <TableHead>Ativa</TableHead>
+                  <TableHead>Próx. execução</TableHead>
                   <TableHead>Último alerta</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
@@ -225,6 +227,7 @@ function AlertasVendasPage() {
                     <TableCell className="font-medium capitalize">{r.platform}</TableCell>
                     <TableCell className="text-right">{Number(r.threshold_pct)}%</TableCell>
                     <TableCell className="text-right">{r.window_days}d</TableCell>
+                    <TableCell className="text-right text-xs">{r.check_interval_minutes ?? 1440}min</TableCell>
                     <TableCell className="text-xs">
                       {r.notify_slack && <Badge variant="outline" className="mr-1">Slack</Badge>}
                       {r.notify_email && <Badge variant="outline">Email</Badge>}
@@ -233,10 +236,18 @@ function AlertasVendasPage() {
                       <Switch checked={r.enabled} onCheckedChange={(v) => save.mutate({ ...r, enabled: v })} />
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
+                      {r.next_run_at ? new Date(r.next_run_at).toLocaleString("pt-BR") : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
                       {r.last_notified_at ? new Date(r.last_notified_at).toLocaleString("pt-BR") : "nunca"}
                       {r.last_drop_pct ? ` (${Number(r.last_drop_pct).toFixed(1)}%)` : ""}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-1">
+                      <Button size="sm" variant="outline"
+                        disabled={testRule.isPending}
+                        onClick={() => testRule.mutate(r.id)}>
+                        Testar
+                      </Button>
                       <Button size="icon" variant="ghost" onClick={() => remove.mutate(r.id)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
@@ -248,6 +259,7 @@ function AlertasVendasPage() {
           )}
         </CardContent>
       </Card>
+
 
       <Card>
         <CardHeader>

@@ -1123,10 +1123,86 @@ function AuditoriaPage() {
 
       <DetailSheet
         row={detailRow}
+        allRows={rows}
         onClose={() => updateSearch({ detail: "" })}
         onReexecute={reexecute}
         resyncingId={resyncingId}
       />
+
+      <Dialog open={bulkOpen} onOpenChange={(o) => !bulkRunning && setBulkOpen(o)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="h-4 w-4" /> Reexecutar falhas em lote
+            </DialogTitle>
+            <DialogDescription>
+              Isto reenviará a re-sincronização de <strong>{failedRows.length}</strong> registro(s) com falha
+              nos filtros atuais. Um motivo é obrigatório e ficará registrado na auditoria de cada re-execução.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <div>
+              <Label htmlFor="bulk-reason" className="text-xs">Motivo (obrigatório)</Label>
+              <Textarea
+                id="bulk-reason"
+                value={bulkReason}
+                onChange={(e) => setBulkReason(e.target.value)}
+                placeholder="ex.: reprocessamento após correção do adapter Shopee"
+                disabled={bulkRunning}
+                rows={3}
+              />
+            </div>
+            <div className="max-h-40 overflow-auto rounded border bg-muted/20 p-2">
+              <div className="mb-1 text-[10px] uppercase text-muted-foreground">Registros afetados</div>
+              <ul className="space-y-0.5 font-mono text-[10px]">
+                {failedRows.slice(0, 15).map((r) => {
+                  const d = (r.details ?? {}) as any;
+                  return (
+                    <li key={r.id}>
+                      {fmt(r.created_at)} · {d.slug ?? r.target_id} · {d.env ?? "—"}
+                    </li>
+                  );
+                })}
+                {failedRows.length > 15 && (
+                  <li className="text-muted-foreground">… +{failedRows.length - 15} outros</li>
+                )}
+              </ul>
+            </div>
+            {bulkRunning && (
+              <div className="rounded border bg-muted/20 p-2 text-[11px]">
+                <div className="mb-1 flex items-center justify-between">
+                  <span>Progresso</span>
+                  <span className="font-mono">{bulkProgress.done}/{bulkProgress.total}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${bulkProgress.total ? (bulkProgress.done / bulkProgress.total) * 100 : 0}%` }}
+                  />
+                </div>
+                <div className="mt-1 flex gap-3 text-[10px] text-muted-foreground">
+                  <span className="text-emerald-600">✓ {bulkProgress.ok}</span>
+                  <span className="text-red-600">✗ {bulkProgress.fail}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkOpen(false)} disabled={bulkRunning}>Cancelar</Button>
+            <Button
+              variant="destructive"
+              onClick={bulkRetry}
+              disabled={bulkRunning || bulkReason.trim().length < 5 || failedRows.length === 0}
+            >
+              {bulkRunning ? (
+                <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Executando…</>
+              ) : (
+                <><Zap className="mr-1.5 h-3.5 w-3.5" /> Confirmar re-execução ({failedRows.length})</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

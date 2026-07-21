@@ -895,6 +895,25 @@ function StripeDeliveriesPage() {
                   <span className="text-xs text-muted-foreground ml-auto">
                     {new Date(d.created_at).toLocaleString()}
                   </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const payload = { delivery: d, subscriptionEvent: se, relatedEvents: rel };
+                      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `stripe-delivery-${d.id}.json`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      toast.success("Logs detalhados exportados");
+                    }}
+                  >
+                    <FileJson className="h-3 w-3 mr-1" /> Exportar logs (JSON)
+                  </Button>
                 </div>
 
                 <div className="grid gap-2">

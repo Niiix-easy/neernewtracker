@@ -27,6 +27,7 @@ import {
   cancelFiscalSyncJob, listFiscalSyncJobs, getFiscalTestLog,
   saveFiscalAlertSettings, testFiscalAlert,
   getNfFeatureFlag, setNfFeatureFlag, saveFiscalSchedule,
+  getFiscalTrend,
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 

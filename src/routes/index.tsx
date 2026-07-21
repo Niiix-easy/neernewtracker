@@ -1,5 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Autoplay from "embla-carousel-autoplay";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+} from "@/components/ui/carousel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +34,38 @@ import {
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
+
+/* ─── carrossel reutilizável ─── */
+function AutoCarousel({
+  children,
+  itemClassName = "md:basis-1/2 lg:basis-1/3",
+  delay = 4200,
+}: {
+  children: ReactNode[];
+  itemClassName?: string;
+  delay?: number;
+}) {
+  const plugin = useRef(
+    Autoplay({ delay, stopOnInteraction: true, stopOnMouseEnter: true }),
+  );
+  return (
+    <Carousel
+      opts={{ align: "start", loop: true }}
+      plugins={[plugin.current]}
+      className="relative"
+    >
+      <CarouselContent className="-ml-3">
+        {children.map((child, i) => (
+          <CarouselItem key={i} className={`pl-3 ${itemClassName}`}>
+            {child}
+          </CarouselItem>
+        ))}
+      </CarouselContent>
+      <CarouselPrevious className="hidden md:flex -left-4 border-primary/30 bg-background/80 backdrop-blur" />
+      <CarouselNext className="hidden md:flex -right-4 border-primary/30 bg-background/80 backdrop-blur" />
+    </Carousel>
+  );
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({

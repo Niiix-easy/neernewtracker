@@ -37,6 +37,7 @@ import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
+import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
@@ -59,6 +60,7 @@ import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
+import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
@@ -232,6 +234,12 @@ const ApiPublicPwaManifestRoute = ApiPublicPwaManifestRouteImport.update({
   path: '/api/public/pwa-manifest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicModuleHealthStreamRoute =
+  ApiPublicModuleHealthStreamRouteImport.update({
+    id: '/api/public/module-health-stream',
+    path: '/api/public/module-health-stream',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
   id: '/api/public/audit-stream',
   path: '/api/public/audit-stream',
@@ -358,6 +366,12 @@ const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
     path: '/planos',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminModuleHealthRoute =
+  AuthenticatedAdminModuleHealthRouteImport.update({
+    id: '/module-health',
+    path: '/module-health',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminMarketplaceWebhooksRoute =
@@ -555,6 +569,7 @@ export interface FileRoutesByFullPath {
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
+  '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -577,6 +592,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -632,6 +648,7 @@ export interface FileRoutesByTo {
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
+  '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -654,6 +671,7 @@ export interface FileRoutesByTo {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -711,6 +729,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
+  '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -733,6 +752,7 @@ export interface FileRoutesById {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -790,6 +810,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
+    | '/admin/module-health'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -812,6 +833,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/module-health-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
@@ -867,6 +889,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
+    | '/admin/module-health'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -889,6 +912,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/module-health-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
@@ -945,6 +969,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-webhooks'
+    | '/_authenticated/admin/module-health'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
@@ -967,6 +992,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/module-health-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
@@ -994,6 +1020,7 @@ export interface RootRouteChildren {
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
+  ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -1207,6 +1234,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPwaManifestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/module-health-stream': {
+      id: '/api/public/module-health-stream'
+      path: '/api/public/module-health-stream'
+      fullPath: '/api/public/module-health-stream'
+      preLoaderRoute: typeof ApiPublicModuleHealthStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/audit-stream': {
       id: '/api/public/audit-stream'
       path: '/api/public/audit-stream'
@@ -1359,6 +1393,13 @@ declare module '@tanstack/react-router' {
       path: '/planos'
       fullPath: '/admin/planos'
       preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/module-health': {
+      id: '/_authenticated/admin/module-health'
+      path: '/module-health'
+      fullPath: '/admin/module-health'
+      preLoaderRoute: typeof AuthenticatedAdminModuleHealthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/marketplace-webhooks': {
@@ -1575,6 +1616,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
+  AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
@@ -1610,6 +1652,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
+  AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
@@ -1751,6 +1794,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
+  ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:

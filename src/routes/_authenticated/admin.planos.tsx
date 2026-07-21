@@ -1109,8 +1109,8 @@ function AdminPlanosPage() {
               </div>
             </div>
             <div>
-              <Label className="text-xs">Tipo</Label>
-              <div className="mt-1 flex gap-2">
+              <Label className="text-xs">Tipo / Adapter</Label>
+              <div className="mt-1 flex flex-wrap gap-2">
                 {(["all", "cron", "webhook"] as const).map((t) => (
                   <button
                     key={t}
@@ -1120,73 +1120,90 @@ function AdminPlanosPage() {
                       runsType === t ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-muted"
                     }`}
                   >
-                    {t === "all" ? "Todas" : t === "cron" ? "Cron" : "Webhook"}
+                    {t === "all" ? "Todas" : t === "cron" ? "Cron (agendado)" : "Webhook (Stripe)"}
                   </button>
                 ))}
               </div>
+            </div>
+            <div>
+              <Label className="text-xs">Ambiente (marketplace/adapter)</Label>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {(["all", "sandbox", "live"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setRunsEnv(t)}
+                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                      runsEnv === t ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {t === "all" ? "Todos" : t === "sandbox" ? "Sandbox / Preview" : "Live / Produção"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="runs-slug" className="text-xs">Filtrar por plano (slug — opcional)</Label>
+              <Input
+                id="runs-slug"
+                value={runsSlug}
+                onChange={(e) => setRunsSlug(e.target.value)}
+                placeholder="ex.: pro_monthly"
+                className="h-9"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Deixe vazio para exportar execuções de todos os planos.
+              </p>
             </div>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setRunsExportOpen(false)} disabled={!!runsExporting}>
               Cancelar
             </Button>
-            <Button
-              variant="outline"
-              disabled={!!runsExporting}
-              onClick={async () => {
-                setRunsExporting("csv");
-                try {
-                  const args: any = { format: "csv", limit: 5000 };
-                  if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
-                  if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
-                  args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
-                  const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
-                  const blob = new Blob([res.content], { type: "text/csv;charset=utf-8" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = res.filename.replace("plan-change-history", "plan-runs");
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  toast.success(`${res.rowCount} execução(ões) exportada(s).`);
-                } catch (e) {
-                  toast.error((e as Error).message);
-                } finally {
-                  setRunsExporting(null);
-                }
-              }}
-            >
-              {runsExporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
-              CSV
-            </Button>
-            <Button
-              disabled={!!runsExporting}
-              onClick={async () => {
-                setRunsExporting("json");
-                try {
-                  const args: any = { format: "json", limit: 5000 };
-                  if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
-                  if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
-                  args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
-                  const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
-                  const blob = new Blob([res.content], { type: "application/json" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = res.filename.replace("plan-change-history", "plan-runs");
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  toast.success(`${res.rowCount} execução(ões) exportada(s).`);
-                } catch (e) {
-                  toast.error((e as Error).message);
-                } finally {
-                  setRunsExporting(null);
-                }
-              }}
-            >
-              {runsExporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <FileJson className="mr-2 h-3.5 w-3.5" />}
-              JSON
-            </Button>
+            {(["csv", "json"] as const).map((fmt) => (
+              <Button
+                key={fmt}
+                variant={fmt === "json" ? "default" : "outline"}
+                disabled={!!runsExporting}
+                onClick={async () => {
+                  setRunsExporting(fmt);
+                  try {
+                    const args: any = { format: fmt, limit: 5000 };
+                    if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
+                    if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
+                    args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
+                    if (runsEnv !== "all") args.env = runsEnv;
+                    if (runsSlug.trim()) args.slug = runsSlug.trim();
+                    const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
+                    const mime = fmt === "csv" ? "text/csv;charset=utf-8" : "application/json";
+                    const blob = new Blob([res.content], { type: mime });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    const envTag = runsEnv === "all" ? "" : `-${runsEnv}`;
+                    const slugTag = runsSlug.trim() ? `-${runsSlug.trim()}` : "";
+                    a.download = res.filename.replace("plan-change-history", `plan-runs${envTag}${slugTag}`);
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    toast.success(`${res.rowCount} execução(ões) exportada(s).`);
+                  } catch (e) {
+                    toast.error((e as Error).message);
+                  } finally {
+                    setRunsExporting(null);
+                  }
+                }}
+              >
+                {runsExporting === fmt ? (
+                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                ) : fmt === "csv" ? (
+                  <Download className="mr-2 h-3.5 w-3.5" />
+                ) : (
+                  <FileJson className="mr-2 h-3.5 w-3.5" />
+                )}
+                {fmt.toUpperCase()}
+              </Button>
+            ))}
+
           </DialogFooter>
         </DialogContent>
       </Dialog>

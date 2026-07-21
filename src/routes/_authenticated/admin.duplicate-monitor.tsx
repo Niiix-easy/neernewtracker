@@ -29,6 +29,12 @@ function DuplicateMonitorPage() {
   const load = useServerFn(getMonitorSettings);
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
+  const listAudit = useServerFn(listMonitorSettingsAudit);
+
+  const auditQuery = useQuery({
+    queryKey: ["monitor-settings-audit"],
+    queryFn: () => listAudit({ data: { limit: 50 } }),
+  });
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

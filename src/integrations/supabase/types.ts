@@ -230,6 +230,111 @@ export type Database = {
         }
         Relationships: []
       }
+      fiscal_config: {
+        Row: {
+          certificate_expires_at: string | null
+          certificate_uploaded: boolean
+          cnpj: string | null
+          created_at: string
+          environment: string
+          id: string
+          last_test_at: string | null
+          last_test_detail: string | null
+          last_test_status: string | null
+          provider: string
+          razao_social: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          certificate_expires_at?: string | null
+          certificate_uploaded?: boolean
+          cnpj?: string | null
+          created_at?: string
+          environment?: string
+          id?: string
+          last_test_at?: string | null
+          last_test_detail?: string | null
+          last_test_status?: string | null
+          provider?: string
+          razao_social?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          certificate_expires_at?: string | null
+          certificate_uploaded?: boolean
+          cnpj?: string | null
+          created_at?: string
+          environment?: string
+          id?: string
+          last_test_at?: string | null
+          last_test_detail?: string | null
+          last_test_status?: string | null
+          provider?: string
+          razao_social?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      fiscal_documents: {
+        Row: {
+          chave: string | null
+          created_at: string
+          environment: string
+          error: string | null
+          id: string
+          kind: string
+          numero: string | null
+          payload: Json | null
+          provider: string
+          ref: string
+          response: Json | null
+          serie: string | null
+          status: string
+          synced_at: string | null
+          updated_at: string
+          valor_total: number | null
+        }
+        Insert: {
+          chave?: string | null
+          created_at?: string
+          environment?: string
+          error?: string | null
+          id?: string
+          kind: string
+          numero?: string | null
+          payload?: Json | null
+          provider?: string
+          ref: string
+          response?: Json | null
+          serie?: string | null
+          status: string
+          synced_at?: string | null
+          updated_at?: string
+          valor_total?: number | null
+        }
+        Update: {
+          chave?: string | null
+          created_at?: string
+          environment?: string
+          error?: string | null
+          id?: string
+          kind?: string
+          numero?: string | null
+          payload?: Json | null
+          provider?: string
+          ref?: string
+          response?: Json | null
+          serie?: string | null
+          status?: string
+          synced_at?: string | null
+          updated_at?: string
+          valor_total?: number | null
+        }
+        Relationships: []
+      }
       lgpd_cleanup_runs: {
         Row: {
           created_at: string
@@ -879,39 +984,51 @@ export type Database = {
       }
       notification_export_jobs: {
         Row: {
+          canceled_at: string | null
           content: string | null
           created_at: string
           error: string | null
+          error_stack: string | null
           filters: Json
           finished_at: string | null
           format: string
           id: string
+          progress: number
           row_count: number
           status: string
+          total: number | null
           user_id: string
         }
         Insert: {
+          canceled_at?: string | null
           content?: string | null
           created_at?: string
           error?: string | null
+          error_stack?: string | null
           filters?: Json
           finished_at?: string | null
           format: string
           id?: string
+          progress?: number
           row_count?: number
           status?: string
+          total?: number | null
           user_id: string
         }
         Update: {
+          canceled_at?: string | null
           content?: string | null
           created_at?: string
           error?: string | null
+          error_stack?: string | null
           filters?: Json
           finished_at?: string | null
           format?: string
           id?: string
+          progress?: number
           row_count?: number
           status?: string
+          total?: number | null
           user_id?: string
         }
         Relationships: []
@@ -947,6 +1064,48 @@ export type Database = {
           name?: string
           short_name?: string
           theme_color?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      retention_settings: {
+        Row: {
+          audit_days: number
+          created_at: string
+          delivery_attempts_days: number
+          enabled: boolean
+          export_jobs_days: number
+          fiscal_documents_days: number
+          id: string
+          last_run_at: string | null
+          last_run_summary: Json | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          audit_days?: number
+          created_at?: string
+          delivery_attempts_days?: number
+          enabled?: boolean
+          export_jobs_days?: number
+          fiscal_documents_days?: number
+          id?: string
+          last_run_at?: string | null
+          last_run_summary?: Json | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          audit_days?: number
+          created_at?: string
+          delivery_attempts_days?: number
+          enabled?: boolean
+          export_jobs_days?: number
+          fiscal_documents_days?: number
+          id?: string
+          last_run_at?: string | null
+          last_run_summary?: Json | null
           updated_at?: string
           updated_by?: string | null
         }

@@ -56,10 +56,12 @@ import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './rout
 import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
 import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
+import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
+import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
@@ -75,9 +77,11 @@ import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/p
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
+import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
+import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 
@@ -337,6 +341,12 @@ const AuthenticatedAdminStripeBatchJobsRoute =
     path: '/stripe-batch-jobs',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminRetentionRoute =
+  AuthenticatedAdminRetentionRouteImport.update({
+    id: '/retention',
+    path: '/retention',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPwaSettingsRoute =
   AuthenticatedAdminPwaSettingsRouteImport.update({
     id: '/pwa-settings',
@@ -359,6 +369,12 @@ const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
     path: '/lgpd-cleanup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminFiscalSefazRoute =
+  AuthenticatedAdminFiscalSefazRouteImport.update({
+    id: '/fiscal-sefaz',
+    path: '/fiscal-sefaz',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminDuplicateMonitorRoute =
@@ -450,6 +466,12 @@ const ApiPublicHooksRetryNotificationsRoute =
     path: '/api/public/hooks/retry-notifications',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRetentionCleanupRoute =
+  ApiPublicHooksRetentionCleanupRouteImport.update({
+    id: '/api/public/hooks/retention-cleanup',
+    path: '/api/public/hooks/retention-cleanup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksMarketplaceSyncRoute =
   ApiPublicHooksMarketplaceSyncRouteImport.update({
     id: '/api/public/hooks/marketplace-sync',
@@ -467,6 +489,12 @@ const ApiPublicHooksEvaluateSalesAlertsRoute =
     id: '/api/public/hooks/evaluate-sales-alerts',
     path: '/api/public/hooks/evaluate-sales-alerts',
     getParentRoute: () => rootRouteImport,
+  } as any)
+const AuthenticatedNotificacoesExportJobIdRoute =
+  AuthenticatedNotificacoesExportJobIdRouteImport.update({
+    id: '/export/$jobId',
+    path: '/export/$jobId',
+    getParentRoute: () => AuthenticatedNotificacoesRoute,
   } as any)
 const AuthenticatedAdminDuplicateMonitorRunIdRoute =
   AuthenticatedAdminDuplicateMonitorRunIdRouteImport.update({
@@ -497,7 +525,7 @@ export interface FileRoutesByFullPath {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRoute
-  '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
@@ -517,10 +545,12 @@ export interface FileRoutesByFullPath {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -543,9 +573,11 @@ export interface FileRoutesByFullPath {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -569,7 +601,7 @@ export interface FileRoutesByTo {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRoute
-  '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
@@ -589,10 +621,12 @@ export interface FileRoutesByTo {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -615,9 +649,11 @@ export interface FileRoutesByTo {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -643,7 +679,7 @@ export interface FileRoutesById {
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
   '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRoute
-  '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/_authenticated/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
@@ -663,10 +699,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -689,9 +727,11 @@ export interface FileRoutesById {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -737,10 +777,12 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/retention'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -763,9 +805,11 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
+    | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -809,10 +853,12 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-webhooks'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/retention'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -835,9 +881,11 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
+    | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -882,10 +930,12 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
+    | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
+    | '/_authenticated/admin/retention'
     | '/_authenticated/admin/stripe-batch-jobs'
     | '/_authenticated/admin/stripe-deliveries'
     | '/_authenticated/admin/stripe-setup'
@@ -908,9 +958,11 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
+    | '/_authenticated/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -934,6 +986,7 @@ export interface RootRouteChildren {
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
+  ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
@@ -1273,6 +1326,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminStripeBatchJobsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/retention': {
+      id: '/_authenticated/admin/retention'
+      path: '/retention'
+      fullPath: '/admin/retention'
+      preLoaderRoute: typeof AuthenticatedAdminRetentionRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/pwa-settings': {
       id: '/_authenticated/admin/pwa-settings'
       path: '/pwa-settings'
@@ -1299,6 +1359,13 @@ declare module '@tanstack/react-router' {
       path: '/lgpd-cleanup'
       fullPath: '/admin/lgpd-cleanup'
       preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/fiscal-sefaz': {
+      id: '/_authenticated/admin/fiscal-sefaz'
+      path: '/fiscal-sefaz'
+      fullPath: '/admin/fiscal-sefaz'
+      preLoaderRoute: typeof AuthenticatedAdminFiscalSefazRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/duplicate-monitor': {
@@ -1406,6 +1473,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksRetryNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/retention-cleanup': {
+      id: '/api/public/hooks/retention-cleanup'
+      path: '/api/public/hooks/retention-cleanup'
+      fullPath: '/api/public/hooks/retention-cleanup'
+      preLoaderRoute: typeof ApiPublicHooksRetentionCleanupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/marketplace-sync': {
       id: '/api/public/hooks/marketplace-sync'
       path: '/api/public/hooks/marketplace-sync'
@@ -1426,6 +1500,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/public/hooks/evaluate-sales-alerts'
       preLoaderRoute: typeof ApiPublicHooksEvaluateSalesAlertsRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/notificacoes/export/$jobId': {
+      id: '/_authenticated/notificacoes/export/$jobId'
+      path: '/export/$jobId'
+      fullPath: '/notificacoes/export/$jobId'
+      preLoaderRoute: typeof AuthenticatedNotificacoesExportJobIdRouteImport
+      parentRoute: typeof AuthenticatedNotificacoesRoute
     }
     '/_authenticated/admin/duplicate-monitor/$runId': {
       id: '/_authenticated/admin/duplicate-monitor/$runId'
@@ -1470,10 +1551,12 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
+  AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
   AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
   AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
@@ -1502,11 +1585,13 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
+  AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
+  AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
     AuthenticatedAdminStripeBatchJobsRoute,
   AuthenticatedAdminStripeDeliveriesRoute:
@@ -1560,6 +1645,21 @@ const AuthenticatedAssinaturaRouteWithChildren =
     AuthenticatedAssinaturaRouteChildren,
   )
 
+interface AuthenticatedNotificacoesRouteChildren {
+  AuthenticatedNotificacoesExportJobIdRoute: typeof AuthenticatedNotificacoesExportJobIdRoute
+}
+
+const AuthenticatedNotificacoesRouteChildren: AuthenticatedNotificacoesRouteChildren =
+  {
+    AuthenticatedNotificacoesExportJobIdRoute:
+      AuthenticatedNotificacoesExportJobIdRoute,
+  }
+
+const AuthenticatedNotificacoesRouteWithChildren =
+  AuthenticatedNotificacoesRoute._addFileChildren(
+    AuthenticatedNotificacoesRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
   AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRouteWithChildren
@@ -1572,7 +1672,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
   AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRoute
-  AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
+  AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRouteWithChildren
   AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
   AuthenticatedRelatoriosFinanceirosRoute: typeof AuthenticatedRelatoriosFinanceirosRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
@@ -1595,7 +1695,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
   AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRoute,
-  AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
+  AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRouteWithChildren,
   AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
   AuthenticatedRelatoriosFinanceirosRoute:
     AuthenticatedRelatoriosFinanceirosRoute,
@@ -1636,6 +1736,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksEvaluateSalesAlertsRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
+  ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
@@ -1647,13 +1748,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

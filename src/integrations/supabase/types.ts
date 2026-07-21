@@ -335,6 +335,42 @@ export type Database = {
         }
         Relationships: []
       }
+      fiscal_test_logs: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          detail: string | null
+          endpoint: string
+          environment: string
+          id: string
+          latency_ms: number | null
+          ok: boolean
+          status_code: number | null
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          detail?: string | null
+          endpoint: string
+          environment: string
+          id?: string
+          latency_ms?: number | null
+          ok?: boolean
+          status_code?: number | null
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          detail?: string | null
+          endpoint?: string
+          environment?: string
+          id?: string
+          latency_ms?: number | null
+          ok?: boolean
+          status_code?: number | null
+        }
+        Relationships: []
+      }
       lgpd_cleanup_runs: {
         Row: {
           created_at: string

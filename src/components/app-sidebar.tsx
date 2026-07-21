@@ -31,6 +31,7 @@ import {
   Trash,
   ShieldAlert,
   PlayCircle,
+  Store,
 } from "lucide-react";
 import {
   Sidebar,

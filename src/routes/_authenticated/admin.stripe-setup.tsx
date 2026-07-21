@@ -49,6 +49,16 @@ type WebhookTestResult = {
   body?: string;
 } | null;
 
+type ScenarioRow = {
+  scenario: "valid" | "invalid_signature" | "duplicate";
+  correlationId: string;
+  status: number;
+  expected: number;
+  ok: boolean;
+  message: string;
+};
+type ScenariosResult = { results: ScenarioRow[] } | null;
+
 function StripeSetupPage() {
   useRequireRole("admin");
   const validate = useServerFn(validateStripeLiveCredentials);

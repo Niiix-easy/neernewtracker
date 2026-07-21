@@ -1,5 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Autoplay from "embla-carousel-autoplay";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+} from "@/components/ui/carousel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +34,38 @@ import {
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
+
+/* ─── carrossel reutilizável ─── */
+function AutoCarousel({
+  children,
+  itemClassName = "md:basis-1/2 lg:basis-1/3",
+  delay = 4200,
+}: {
+  children: ReactNode[];
+  itemClassName?: string;
+  delay?: number;
+}) {
+  const plugin = useRef(
+    Autoplay({ delay, stopOnInteraction: true, stopOnMouseEnter: true }),
+  );
+  return (
+    <Carousel
+      opts={{ align: "start", loop: true }}
+      plugins={[plugin.current]}
+      className="relative"
+    >
+      <CarouselContent className="-ml-3">
+        {children.map((child, i) => (
+          <CarouselItem key={i} className={`pl-3 ${itemClassName}`}>
+            {child}
+          </CarouselItem>
+        ))}
+      </CarouselContent>
+      <CarouselPrevious className="hidden md:flex -left-4 border-primary/30 bg-background/80 backdrop-blur" />
+      <CarouselNext className="hidden md:flex -right-4 border-primary/30 bg-background/80 backdrop-blur" />
+    </Carousel>
+  );
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -279,20 +319,26 @@ function Hero() {
 }
 
 function TrustLogos() {
-  const brands = ["Hotmart", "Kiwify", "Stripe", "Mercado Pago", "Meta", "Google Ads", "TikTok"];
+  const brands = ["Hotmart", "Kiwify", "Stripe", "Mercado Pago", "Meta", "Google Ads", "TikTok", "Eduzz", "PagSeguro", "TikTok Ads"];
   return (
-    <section className="border-y border-border/40 bg-card/20 py-8">
+    <section className="border-y border-border/40 bg-card/20 py-10">
       <div className="mx-auto max-w-6xl px-6">
-        <p className="mb-5 text-center text-xs uppercase tracking-widest text-muted-foreground">
+        <p className="mb-6 text-center text-xs uppercase tracking-widest text-muted-foreground">
           Integrado com plataformas usadas por +10.000 infoprodutores
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+        <AutoCarousel
+          delay={2200}
+          itemClassName="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/6"
+        >
           {brands.map((b) => (
-            <span key={b} className="text-sm font-semibold text-muted-foreground/60 transition hover:text-foreground">
+            <div
+              key={b}
+              className="flex h-14 items-center justify-center rounded-lg border border-border/50 bg-card/40 text-sm font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
+            >
               {b}
-            </span>
+            </div>
           ))}
-        </div>
+        </AutoCarousel>
       </div>
     </section>
   );
@@ -304,6 +350,7 @@ function ProblemSection() {
     { bad: "Não sei qual criativo vendeu", good: "Cada venda amarrada ao UTM de origem" },
     { bad: "Meta diz X, Hotmart diz Y", good: "Fonte única da verdade por atribuição" },
     { bad: "Assinatura de webhook quebrada", good: "HMAC validado + idempotência automática" },
+    { bad: "Relatório sai atrasado", good: "ROAS em tempo real, sem sync" },
   ];
   return (
     <section className="py-20 md:py-28">
@@ -316,26 +363,28 @@ function ProblemSection() {
             <span className="text-primary">mas não sabe o que funciona.</span>
           </h2>
         </div>
-        <div className="mt-14 grid gap-3 md:grid-cols-2">
-          {items.map((i) => (
-            <div
-              key={i.bad}
-              className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-card/40 p-4 md:grid-cols-2"
-            >
-              <div className="flex items-start gap-3 text-muted-foreground line-through decoration-destructive/60">
-                <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive">
-                  ✕
-                </span>
-                <span className="text-sm">{i.bad}</span>
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2">
+            {items.map((i) => (
+              <div
+                key={i.bad}
+                className="h-full grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-card/40 p-5 md:grid-cols-2"
+              >
+                <div className="flex items-start gap-3 text-muted-foreground line-through decoration-destructive/60">
+                  <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive">
+                    ✕
+                  </span>
+                  <span className="text-sm">{i.bad}</span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/20 text-primary">
+                    <Check className="h-3 w-3" />
+                  </span>
+                  <span className="text-sm font-medium">{i.good}</span>
+                </div>
               </div>
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/20 text-primary">
-                  <Check className="h-3 w-3" />
-                </span>
-                <span className="text-sm font-medium">{i.good}</span>
-              </div>
-            </div>
-          ))}
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>
@@ -364,22 +413,24 @@ function Features() {
             Do clique à conversão. Do gasto ao lucro. Sem planilha, sem gambiarra.
           </p>
         </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {featureList.map((f) => (
-            <Card
-              key={f.title}
-              className="group relative overflow-hidden border-border/60 transition hover:border-primary/40"
-            >
-              <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/10 blur-2xl transition-opacity group-hover:opacity-100 opacity-50" />
-              <CardContent className="relative p-6">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <f.icon className="h-5 w-5" />
-                </div>
-                <div className="text-base font-semibold">{f.title}</div>
-                <div className="mt-2 text-sm text-muted-foreground">{f.desc}</div>
-              </CardContent>
-            </Card>
-          ))}
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/3">
+            {featureList.map((f) => (
+              <Card
+                key={f.title}
+                className="group relative h-full overflow-hidden border-border/60 transition hover:border-primary/40"
+              >
+                <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/10 blur-2xl opacity-50 transition-opacity group-hover:opacity-100" />
+                <CardContent className="relative p-6">
+                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                    <f.icon className="h-5 w-5" />
+                  </div>
+                  <div className="text-base font-semibold">{f.title}</div>
+                  <div className="mt-2 text-sm text-muted-foreground">{f.desc}</div>
+                </CardContent>
+              </Card>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>
@@ -496,22 +547,24 @@ function Integrations() {
             Webhooks nativos, sem Zapier, sem código.
           </p>
         </div>
-        <div className="mt-14 grid gap-6 md:grid-cols-3">
-          {groups.map((g) => (
-            <div key={g.title} className="rounded-xl border border-border/60 bg-card/40 p-6">
-              <div className="mb-4 text-xs font-bold uppercase tracking-widest text-primary">
-                {g.title}
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/3">
+            {groups.map((g) => (
+              <div key={g.title} className="h-full rounded-xl border border-border/60 bg-card/40 p-6">
+                <div className="mb-4 text-xs font-bold uppercase tracking-widest text-primary">
+                  {g.title}
+                </div>
+                <ul className="space-y-2">
+                  {g.items.map((i) => (
+                    <li key={i} className="flex items-center gap-2 text-sm">
+                      <Check className="h-3.5 w-3.5 text-primary" />
+                      {i}
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <ul className="space-y-2">
-                {g.items.map((i) => (
-                  <li key={i} className="flex items-center gap-2 text-sm">
-                    <Check className="h-3.5 w-3.5 text-primary" />
-                    {i}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>
@@ -548,28 +601,30 @@ function Testimonials() {
             Times que já param de adivinhar
           </h2>
         </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {items.map((t) => (
-            <Card key={t.author} className="border-border/60 bg-card/60">
-              <CardContent className="p-6">
-                <div className="mb-3 flex gap-0.5 text-primary">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-primary" />
-                  ))}
-                </div>
-                <p className="text-sm leading-relaxed">"{t.quote}"</p>
-                <div className="mt-4 flex items-center gap-3 border-t border-border/60 pt-4">
-                  <div className="grid h-9 w-9 place-items-center rounded-full bg-primary/15 text-primary font-bold">
-                    {t.author[0]}
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/3">
+            {items.map((t) => (
+              <Card key={t.author} className="h-full border-border/60 bg-card/60">
+                <CardContent className="p-6">
+                  <div className="mb-3 flex gap-0.5 text-primary">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Star key={i} className="h-4 w-4 fill-primary" />
+                    ))}
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold">{t.author}</div>
-                    <div className="text-xs text-muted-foreground">{t.role}</div>
+                  <p className="text-sm leading-relaxed">"{t.quote}"</p>
+                  <div className="mt-4 flex items-center gap-3 border-t border-border/60 pt-4">
+                    <div className="grid h-9 w-9 place-items-center rounded-full bg-primary/15 text-primary font-bold">
+                      {t.author[0]}
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">{t.author}</div>
+                      <div className="text-xs text-muted-foreground">{t.role}</div>
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>
@@ -687,28 +742,30 @@ function FAQ() {
   ];
   return (
     <section id="faq" className="border-t border-border/60 bg-card/10 py-24">
-      <div className="mx-auto max-w-3xl px-6">
+      <div className="mx-auto max-w-5xl px-6">
         <div className="text-center">
           <span className="text-xs font-bold uppercase tracking-widest text-primary">FAQ</span>
           <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-5xl">
             Perguntas frequentes
           </h2>
         </div>
-        <div className="mt-12 space-y-3">
-          {items.map((i) => (
-            <details
-              key={i.q}
-              className="group rounded-xl border border-border/60 bg-card/40 p-5 transition hover:border-primary/40 [&_summary::-webkit-details-marker]:hidden"
-            >
-              <summary className="flex cursor-pointer items-center justify-between gap-4 font-medium">
-                {i.q}
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-border/60 text-primary transition group-open:rotate-45">
-                  +
-                </span>
-              </summary>
-              <p className="mt-3 text-sm text-muted-foreground">{i.a}</p>
-            </details>
-          ))}
+        <div className="mt-12">
+          <AutoCarousel itemClassName="md:basis-1/2" delay={5200}>
+            {items.map((i) => (
+              <div
+                key={i.q}
+                className="flex h-full flex-col rounded-xl border border-border/60 bg-card/40 p-6 transition hover:border-primary/40"
+              >
+                <div className="flex items-start justify-between gap-4 font-semibold">
+                  <span>{i.q}</span>
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+                    ?
+                  </span>
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">{i.a}</p>
+              </div>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

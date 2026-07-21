@@ -167,6 +167,12 @@ function HistPage() {
               <History className="h-4 w-4" /> {total} registro(s)
             </CardTitle>
             <div className="flex items-center gap-2 text-sm">
+              <Button size="sm" variant="outline" onClick={() => doExport("csv")}>
+                <Download className="mr-1 h-3 w-3" /> CSV
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => doExport("json")}>
+                <Download className="mr-1 h-3 w-3" /> JSON
+              </Button>
               <Button size="icon" variant="outline" disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}>
                 <ChevronLeft className="h-4 w-4" />

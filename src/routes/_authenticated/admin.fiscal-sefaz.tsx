@@ -116,6 +116,43 @@ function FiscalSefazPage() {
     },
   });
 
+  const [syncResult, setSyncResult] = useState<any>(null);
+  const syncM = useMutation({
+    mutationFn: () => runSync(),
+    onSuccess: (r: any) => {
+      setSyncResult(r);
+      if (r.ok) toast.success(`Sync OK · ${r.updated} atualizados · ${r.failed} falhas`);
+      else toast.error(`Sync falhou: ${r.detail}`);
+      qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-status"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-docs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const exportM = useMutation({
+    mutationFn: (v: { kind: "test" | "failure"; format: "csv" | "json" }) => exportLogs({
+      data: {
+        kind: v.kind, format: v.format,
+        environment: logEnv,
+        from: logFrom ? new Date(logFrom).toISOString() : undefined,
+        to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
+      },
+    }),
+    onSuccess: (r: any) => {
+      const blob = new Blob([r.body], { type: r.contentType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = r.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Exportado ${r.filename}`);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+
   if (loading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
 
   const hasToken = cfgQ.data?.hasToken;

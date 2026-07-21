@@ -75,10 +75,11 @@ function DuplicateMonitorPage() {
     from: toLocalInput(search.runFrom),
     to: toLocalInput(search.runTo),
     status: (search.status ?? "all") as "all" | "triggered" | "ok",
+    correlationSearch: "",
     limit: 100,
   });
   const [offset, setOffset] = useState(0);
-  useEffect(() => { setOffset(0); }, [runFilters.from, runFilters.to, runFilters.status, runFilters.limit]);
+  useEffect(() => { setOffset(0); }, [runFilters.from, runFilters.to, runFilters.status, runFilters.limit, runFilters.correlationSearch]);
 
   const runsQuery = useQuery({
     queryKey: ["monitor-check-runs", runFilters, offset],
@@ -87,6 +88,7 @@ function DuplicateMonitorPage() {
         from: toIso(runFilters.from),
         to: toIso(runFilters.to),
         status: runFilters.status,
+        correlationSearch: runFilters.correlationSearch || undefined,
         limit: runFilters.limit,
         offset,
       },

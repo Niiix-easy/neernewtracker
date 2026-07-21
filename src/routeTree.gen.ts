@@ -16,6 +16,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthResetRouteImport } from './routes/auth.reset'
 import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticated/webhooks'
+import { Route as AuthenticatedVendasMpRouteImport } from './routes/_authenticated/vendas-mp'
 import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated/vendas'
 import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
@@ -107,6 +108,11 @@ const AuthResetRoute = AuthResetRouteImport.update({
 const AuthenticatedWebhooksRoute = AuthenticatedWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedVendasMpRoute = AuthenticatedVendasMpRouteImport.update({
+  id: '/vendas-mp',
+  path: '/vendas-mp',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedVendasRoute = AuthenticatedVendasRouteImport.update({
@@ -461,6 +467,7 @@ export interface FileRoutesByFullPath {
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/vendas': typeof AuthenticatedVendasRoute
+  '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
@@ -527,6 +534,7 @@ export interface FileRoutesByTo {
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/vendas': typeof AuthenticatedVendasRoute
+  '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
@@ -595,6 +603,7 @@ export interface FileRoutesById {
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
   '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/_authenticated/vendas': typeof AuthenticatedVendasRoute
+  '/_authenticated/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
@@ -663,6 +672,7 @@ export interface FileRouteTypes {
     | '/taxas'
     | '/utm-builder'
     | '/vendas'
+    | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
@@ -729,6 +739,7 @@ export interface FileRouteTypes {
     | '/taxas'
     | '/utm-builder'
     | '/vendas'
+    | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
     | '/admin/alert-audit'
@@ -796,6 +807,7 @@ export interface FileRouteTypes {
     | '/_authenticated/taxas'
     | '/_authenticated/utm-builder'
     | '/_authenticated/vendas'
+    | '/_authenticated/vendas-mp'
     | '/_authenticated/webhooks'
     | '/auth/reset'
     | '/_authenticated/admin/alert-audit'
@@ -912,6 +924,13 @@ declare module '@tanstack/react-router' {
       path: '/webhooks'
       fullPath: '/webhooks'
       preLoaderRoute: typeof AuthenticatedWebhooksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/vendas-mp': {
+      id: '/_authenticated/vendas-mp'
+      path: '/vendas-mp'
+      fullPath: '/vendas-mp'
+      preLoaderRoute: typeof AuthenticatedVendasMpRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/vendas': {
@@ -1441,6 +1460,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
   AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
   AuthenticatedVendasRoute: typeof AuthenticatedVendasRoute
+  AuthenticatedVendasMpRoute: typeof AuthenticatedVendasMpRoute
   AuthenticatedWebhooksRoute: typeof AuthenticatedWebhooksRoute
 }
 
@@ -1461,6 +1481,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
   AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,
   AuthenticatedVendasRoute: AuthenticatedVendasRoute,
+  AuthenticatedVendasMpRoute: AuthenticatedVendasMpRoute,
   AuthenticatedWebhooksRoute: AuthenticatedWebhooksRoute,
 }
 

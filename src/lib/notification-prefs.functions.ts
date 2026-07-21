@@ -12,10 +12,11 @@ const PrefsSchema = z.object({
   slack_enabled: z.boolean().default(true),
   email_address: z.string().email().nullable().optional(),
   max_per_day: z.number().int().min(1).max(500).default(20),
-  min_cooldown_minutes: z.number().int().min(0).max(10080).default(60),
+  min_gap_minutes: z.number().int().min(0).max(10080).default(60),
   quiet_hours_start: z.number().int().min(0).max(23).nullable().optional(),
   quiet_hours_end: z.number().int().min(0).max(23).nullable().optional(),
 });
+
 
 export const getMyNotificationPrefs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

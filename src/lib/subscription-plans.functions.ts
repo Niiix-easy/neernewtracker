@@ -35,26 +35,57 @@ const planSchema = z.object({
 
 type PlanRow = Database["public"]["Tables"]["subscription_plans"]["Row"];
 
-async function assertAdmin(ctx: { supabase: any; userId: string }) {
+async function logBlockedAttempt(
+  ctx: { supabase: any; userId: string },
+  reason: "locked" | "forbidden" | "drift",
+  endpoint: string,
+  extra: Record<string, unknown> = {}
+) {
+  try {
+    await (ctx.supabase as any).from("plan_change_history").insert({
+      plan_id: (extra.plan_id as string) ?? null,
+      plan_slug: (extra.plan_slug as string) ?? endpoint,
+      actor_user_id: ctx.userId,
+      action: "blocked_attempt",
+      field: reason,
+      old_value: null,
+      new_value: { endpoint, reason, ...extra },
+      delta_cents: null,
+    });
+  } catch {
+    // best-effort
+  }
+}
+
+async function assertAdmin(ctx: { supabase: any; userId: string }, endpoint = "unknown") {
   const { data: isAdmin } = await ctx.supabase.rpc("has_role", {
     _user_id: ctx.userId,
     _role: "admin",
   });
-  if (!isAdmin) throw new Error("Forbidden");
+  if (!isAdmin) {
+    await logBlockedAttempt(ctx, "forbidden", endpoint);
+    throw new Error("Forbidden");
+  }
 }
 
-async function assertNotLocked(ctx: { supabase: any }) {
+async function assertNotLocked(
+  ctx: { supabase: any; userId: string },
+  endpoint = "unknown",
+  extra: Record<string, unknown> = {}
+) {
   const { data } = await (ctx.supabase as any)
     .from("plan_sync_state")
     .select("status, locked_at")
     .eq("id", 1)
     .maybeSingle();
   if (data?.status === "running") {
+    await logBlockedAttempt(ctx, "locked", endpoint, extra);
     throw new Error(
       "Edições bloqueadas: sincronização de preços com Stripe em andamento. Aguarde a conclusão."
     );
   }
 }
+
 
 async function logAudit(
   ctx: { supabase: any; userId: string },

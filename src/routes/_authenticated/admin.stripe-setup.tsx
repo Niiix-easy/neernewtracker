@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,12 +18,14 @@ import {
   XCircle,
   Loader2,
   Play,
+  AlertTriangle,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   validateStripeLiveCredentials,
   testWebhookValidation,
   testWebhookScenarios,
+  getStripeLiveConfigStatus,
 } from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-setup")({
@@ -64,6 +67,13 @@ function StripeSetupPage() {
   const validate = useServerFn(validateStripeLiveCredentials);
   const runTest = useServerFn(testWebhookValidation);
   const runScenarios = useServerFn(testWebhookScenarios);
+  const getStatus = useServerFn(getStripeLiveConfigStatus);
+  const statusQ = useQuery({
+    queryKey: ["stripe-live-config-status"],
+    queryFn: () => getStatus(),
+    refetchOnWindowFocus: true,
+  });
+  const liveReady = !!statusQ.data?.liveReady;
 
 
   const [apiKey, setApiKey] = useState("");
@@ -163,6 +173,90 @@ function StripeSetupPage() {
           liberar o gate de <b>production</b>.
         </p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            {liveReady ? (
+              <><CheckCircle2 className="h-5 w-5 text-emerald-500" /> Credenciais LIVE configuradas</>
+            ) : (
+              <><AlertTriangle className="h-5 w-5 text-amber-500" /> Credenciais LIVE ausentes ou inválidas</>
+            )}
+          </CardTitle>
+          <CardDescription>
+            Status detectado no runtime desta aplicação. Testes reais no ambiente <b>live</b> só devem ser
+            executados quando os dois campos abaixo estiverem ✔.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {statusQ.isLoading && <div className="text-muted-foreground">Verificando…</div>}
+          {statusQ.data && (
+            <>
+              <div className="flex items-center gap-2">
+                {statusQ.data.apiKey.present && statusQ.data.apiKey.formatOk
+                  ? <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  : <XCircle className="h-4 w-4 text-destructive" />}
+                <code>STRIPE_LIVE_API_KEY</code>
+                <Badge variant={statusQ.data.apiKey.present ? "default" : "destructive"}>
+                  {statusQ.data.apiKey.present ? "presente" : "ausente"}
+                </Badge>
+                {statusQ.data.apiKey.present && !statusQ.data.apiKey.formatOk && (
+                  <Badge variant="destructive">formato inválido</Badge>
+                )}
+                {statusQ.data.apiKey.preview && (
+                  <span className="font-mono text-xs text-muted-foreground">{statusQ.data.apiKey.preview}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {statusQ.data.webhookSecret.present && statusQ.data.webhookSecret.formatOk
+                  ? <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  : <XCircle className="h-4 w-4 text-destructive" />}
+                <code>PAYMENTS_LIVE_WEBHOOK_SECRET</code>
+                <Badge variant={statusQ.data.webhookSecret.present ? "default" : "destructive"}>
+                  {statusQ.data.webhookSecret.present ? "presente" : "ausente"}
+                </Badge>
+                {statusQ.data.webhookSecret.present && !statusQ.data.webhookSecret.formatOk && (
+                  <Badge variant="destructive">formato inválido</Badge>
+                )}
+                {statusQ.data.webhookSecret.preview && (
+                  <span className="font-mono text-xs text-muted-foreground">{statusQ.data.webhookSecret.preview}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-muted-foreground">Sandbox:</span>
+                <Badge variant={statusQ.data.sandbox.apiKey ? "default" : "secondary"}>
+                  API key {statusQ.data.sandbox.apiKey ? "✔" : "✖"}
+                </Badge>
+                <Badge variant={statusQ.data.sandbox.webhookSecret ? "default" : "secondary"}>
+                  Webhook secret {statusQ.data.sandbox.webhookSecret ? "✔" : "✖"}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto"
+                  onClick={() => statusQ.refetch()}
+                  disabled={statusQ.isFetching}
+                >
+                  {statusQ.isFetching ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+                  Rechecar
+                </Button>
+              </div>
+              {!liveReady && (
+                <Alert variant="destructive" className="mt-2">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>Testes reais bloqueados</AlertTitle>
+                  <AlertDescription>
+                    Configure ambos os secrets em <b>Project Settings → Secrets</b> antes de disparar
+                    testes ou eventos contra o ambiente live. Os testes abaixo continuam funcionando
+                    contra o webhook mock e o sandbox.
+                  </AlertDescription>
+                </Alert>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
 
       <Alert>
         <ShieldCheck className="h-4 w-4" />

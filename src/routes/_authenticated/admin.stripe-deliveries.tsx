@@ -467,23 +467,72 @@ function StripeDeliveriesPage() {
             )}
           </div>
           {selected.size > 0 && (
-            <div className="flex items-center gap-3 flex-wrap bg-muted/50 border rounded-md p-3">
+            <div className="flex items-center gap-3 flex-wrap bg-muted/50 border rounded-md p-3 mb-3">
               <span className="text-sm font-medium">{selected.size} selecionada(s)</span>
               <Button size="sm" onClick={onBatchReprocess} disabled={batchRunning}>
                 {batchRunning ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RotateCcw className="h-3 w-3 mr-1" />}
                 Reprocessar selecionadas (max 50)
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar</Button>
-              {batchResult && (
-                <span className="text-xs text-muted-foreground">
-                  Último lote: {batchResult.summary.processed} ok • {batchResult.summary.failed} falhas • {batchResult.summary.skipped} puladas
-                </span>
-              )}
-              {batchResult?.results?.some((r: any) => r.alreadyReprocessed) && (
-                <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
-                  Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
+            </div>
+          )}
+          {batchResult && (
+            <div className="mb-3 rounded-md border bg-card p-4 space-y-3">
+              <div className="flex items-center gap-4 flex-wrap">
+                <div className="text-sm font-semibold">Resumo do lote</div>
+                <Badge variant="default">✔ {batchResult.summary.processed} reprocessadas</Badge>
+                <Badge variant="secondary">⏭ {batchResult.summary.skipped} puladas (idempotência)</Badge>
+                <Badge variant="destructive">✖ {batchResult.summary.failed} falhas</Badge>
+                <span className="text-xs text-muted-foreground">Total: {batchResult.summary.total}</span>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setBatchResult(null); setItemStates({}); }}>
+                  Fechar
                 </Button>
-              )}
+                {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
+                  <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
+                    Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+                  </Button>
+                )}
+              </div>
+              <div className="max-h-56 overflow-y-auto border rounded">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Delivery</TableHead>
+                      <TableHead className="text-xs">Status</TableHead>
+                      <TableHead className="text-xs">Correlation</TableHead>
+                      <TableHead className="text-xs">Detalhe</TableHead>
+                      <TableHead className="text-xs">Ver</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {batchResult.results.map((r: any) => {
+                      const st = itemStates[r.id];
+                      const badge = r.ok
+                        ? <Badge variant="default">✔ concluído</Badge>
+                        : r.alreadyReprocessed
+                          ? <Badge variant="secondary">⏭ pulado</Badge>
+                          : <Badge variant="destructive">✖ erro</Badge>;
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.id}>{r.id}</TableCell>
+                          <TableCell>{badge}</TableCell>
+                          <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.correlationId ?? st?.correlationId ?? ""}>
+                            {r.correlationId ?? st?.correlationId ?? "—"}
+                          </TableCell>
+                          <TableCell className="text-xs max-w-[240px] truncate" title={r.error ?? (r.priorAt ? `Reprocessado antes em ${new Date(r.priorAt).toLocaleString()}` : "")}>
+                            {r.error ?? (r.priorAt ? `antes em ${new Date(r.priorAt).toLocaleString()}` : "—")}
+                          </TableCell>
+                          <TableCell>
+                            <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
+                              <Eye className="h-3 w-3" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           )}
           <div className="overflow-x-auto">

@@ -737,8 +737,9 @@ function FiscalSefazPage() {
               <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem, delivery id…"
                 value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
-            <Input placeholder={logDeliveryMode === "exact" ? "Delivery ID exato" : "Contém…"}
+            <Input data-testid="fiscal-log-delivery" placeholder={logDeliveryMode === "exact" ? "Delivery ID exato" : "Contém…"}
               value={logDelivery} onChange={(e) => { setLogDelivery(e.target.value); setLogPage(1); }} />
+
             <Select value={logDeliveryMode} onValueChange={(v: any) => { setLogDeliveryMode(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>

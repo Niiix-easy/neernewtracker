@@ -160,9 +160,10 @@ export const upsertPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => planSchema.parse(input))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "upsertPlan");
+    await assertNotLocked(context, "upsertPlan", { plan_id: data.id ?? null, plan_slug: data.slug });
     const payload = { ...data, features: data.features as unknown as never };
+
 
     if (data.id) {
       const { data: before } = await context.supabase

@@ -539,16 +539,22 @@ function AdminPlanosPage() {
                     <li key={i}>• {f}</li>
                   ))}
                 </ul>
-                <div className="flex items-center justify-between border-t pt-3">
-                  <div className="flex items-center gap-2">
-                    <Switch checked={p.active} onCheckedChange={() => toggle(p)} disabled={locked} />
-                    <span className="text-sm">Ativo</span>
+                <div className="flex flex-col gap-2 border-t pt-3">
+                  <div className="flex items-center justify-between rounded-md bg-muted/40 px-2 py-1.5">
+                    <div className="flex items-center gap-2">
+                      <Power className={`h-4 w-4 ${p.active ? "text-emerald-600" : "text-muted-foreground"}`} />
+                      <span className="text-sm font-medium">{p.active ? "Ativo" : "Desativado"}</span>
+                    </div>
+                    <Switch checked={p.active} onCheckedChange={() => toggle(p)} disabled={locked} aria-label="Ativar/desativar plano" />
                   </div>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => openEdit(p)} disabled={locked}>
-                      <Pencil className="h-4 w-4" />
+                    <Button size="sm" variant="default" className="flex-1" onClick={() => openEdit(p)} disabled={locked}>
+                      <Pencil className="mr-2 h-4 w-4" /> Editar
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => remove(p)} disabled={locked}>
+                    <Button size="sm" variant="outline" onClick={() => toggle(p)} disabled={locked} title={p.active ? "Desativar" : "Ativar"}>
+                      <Power className="mr-2 h-4 w-4" /> {p.active ? "Off" : "On"}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => remove(p)} disabled={locked} title="Excluir">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>

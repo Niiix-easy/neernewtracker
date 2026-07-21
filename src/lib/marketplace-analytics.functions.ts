@@ -343,18 +343,23 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
-      .object({ source: z.enum(["manual", "cron"]).default("manual") })
+      .object({
+        source: z.enum(["manual", "cron"]).default("manual"),
+        dryRun: z.boolean().default(false),
+        ruleId: z.string().uuid().optional(),
+      })
       .parse(d ?? {}),
   )
   .handler(async ({ data, context }) => {
-    const { data: rules, error } = await context.supabase
+    let rq = context.supabase
       .from("marketplace_sales_alert_rules")
       .select("*")
-      .eq("user_id", context.userId)
-      .eq("enabled", true);
+      .eq("user_id", context.userId);
+    if (data.ruleId) rq = rq.eq("id", data.ruleId);
+    else rq = rq.eq("enabled", true);
+    const { data: rules, error } = await rq;
     if (error) throw new Error(error.message);
 
-    // Slack global do usuário (integration_key = marketplace_sales)
     const { data: dest } = await context.supabase
       .from("alert_destinations")
       .select("slack_webhook_url, enabled")
@@ -362,18 +367,7 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
       .maybeSingle();
     const slackUrl = dest?.enabled ? dest?.slack_webhook_url ?? null : null;
 
-    const results: Array<{
-      rule_id: string;
-      platform: string;
-      window_days: number;
-      threshold_pct: number;
-      current: number;
-      previous: number;
-      drop_pct: number;
-      alert: boolean;
-      notified: boolean;
-      channels: string[];
-    }> = [];
+    const results: any[] = [];
 
     for (const r of rules ?? []) {
       const w = r.window_days as number;
@@ -401,15 +395,42 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
       const dropPct = prev > 0 ? ((prev - curr) / prev) * 100 : 0;
       const alert = dropPct >= Number(r.threshold_pct);
 
-      // Respeita cooldown antes de notificar
+      // Top produtos da janela atual (para template)
+      let topProducts: Array<{ title: string; qty: number }> = [];
+      if (alert || data.dryRun) {
+        let tq = context.supabase
+          .from("marketplace_orders")
+          .select("items")
+          .eq("user_id", context.userId)
+          .eq("platform", r.platform)
+          .gte("ordered_at", startCurr);
+        if (r.connection_id) tq = tq.eq("connection_id", r.connection_id);
+        const { data: recent } = await tq;
+        const tally = new Map<string, number>();
+        for (const o of recent ?? []) {
+          for (const it of (o.items as any[]) ?? []) {
+            const key = String(it?.title ?? it?.name ?? "—");
+            tally.set(key, (tally.get(key) ?? 0) + Number(it?.quantity ?? 1));
+          }
+        }
+        topProducts = [...tally.entries()]
+          .map(([title, qty]) => ({ title, qty }))
+          .sort((a, b) => b.qty - a.qty)
+          .slice(0, 5);
+      }
+
       let channels: string[] = [];
       let notified = false;
-      if (alert) {
+      let cooldownActive = false;
+      if (alert && !data.dryRun) {
         const cooldownMin = Number((r as any).min_notify_interval_minutes ?? 360);
         const last = r.last_notified_at ? new Date(r.last_notified_at).getTime() : 0;
         const canNotify = Date.now() - last >= cooldownMin * 60_000;
+        cooldownActive = !canNotify;
         if (canNotify) {
           channels = await notifySalesDrop({
+            supabase: context.supabase,
+            userId: context.userId,
             userSlackUrl: (r as any).notify_slack !== false ? slackUrl : null,
             ruleEmail: (r as any).notify_email !== false ? (r as any).email_to ?? null : null,
             platform: r.platform,
@@ -418,8 +439,9 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
             current: curr,
             previous: prev,
             threshold: Number(r.threshold_pct),
+            topProducts,
           });
-          notified = channels.length > 0;
+          notified = channels.length > 0 && !channels.includes("rate_limited_daily");
           if (notified) {
             await context.supabase
               .from("marketplace_sales_alert_rules")
@@ -432,21 +454,32 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
         }
       }
 
-      await context.supabase.from("marketplace_sales_alert_evaluations").insert({
-        user_id: context.userId,
-        rule_id: r.id,
-        platform: r.platform,
-        connection_id: r.connection_id ?? null,
-        window_days: w,
-        threshold_pct: Number(r.threshold_pct),
-        current_gross: curr,
-        previous_gross: prev,
-        drop_pct: Number(dropPct.toFixed(2)),
-        alert,
-        notified,
-        notification_channels: channels,
-        source: data.source,
-      });
+      if (!data.dryRun) {
+        const interval = Number((r as any).check_interval_minutes ?? 1440);
+        await context.supabase
+          .from("marketplace_sales_alert_rules")
+          .update({
+            last_evaluated_at: new Date().toISOString(),
+            next_run_at: new Date(Date.now() + interval * 60_000).toISOString(),
+          })
+          .eq("id", r.id);
+
+        await context.supabase.from("marketplace_sales_alert_evaluations").insert({
+          user_id: context.userId,
+          rule_id: r.id,
+          platform: r.platform,
+          connection_id: r.connection_id ?? null,
+          window_days: w,
+          threshold_pct: Number(r.threshold_pct),
+          current_gross: curr,
+          previous_gross: prev,
+          drop_pct: Number(dropPct.toFixed(2)),
+          alert,
+          notified,
+          notification_channels: channels,
+          source: data.source,
+        });
+      }
 
       results.push({
         rule_id: r.id,
@@ -458,6 +491,12 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
         drop_pct: Number(dropPct.toFixed(2)),
         alert,
         notified,
+        cooldown_active: cooldownActive,
+        channels,
+        top_products: topProducts,
+        dry_run: data.dryRun,
+      });
+
         channels,
       });
     }

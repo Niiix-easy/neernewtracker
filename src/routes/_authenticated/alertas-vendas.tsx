@@ -1,15 +1,13 @@
 /**
- * /alertas-vendas — Configuração e avaliação de alertas de queda (Fase 2).
- *
- * O usuário define regras por marketplace/conexão com limiar % e janela em
- * dias. A avaliação compara a janela atual vs a janela anterior e sinaliza
- * quando a queda supera o limiar.
+ * /alertas-vendas — Regras de queda por marketplace + histórico de avaliações
+ * (Fase 3). Suporta notificações Slack/email e mostra as últimas avaliações
+ * feitas pelo cron ou manualmente.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Plus, Play, Trash2, TrendingDown } from "lucide-react";
+import { AlertTriangle, Plus, Play, Trash2, TrendingDown, History, Mail, Slack } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,25 +16,14 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  listSalesAlertRules,
-  saveSalesAlertRule,
-  deleteSalesAlertRule,
-  evaluateSalesDrops,
+  listSalesAlertRules, saveSalesAlertRule, deleteSalesAlertRule,
+  evaluateSalesDrops, listAlertEvaluations,
 } from "@/lib/marketplace-analytics.functions";
 import { toast } from "sonner";
 
@@ -45,19 +32,8 @@ export const Route = createFileRoute("/_authenticated/alertas-vendas")({
   component: AlertasVendasPage,
 });
 
-const PLATFORMS = [
-  "shopify",
-  "woocommerce",
-  "nuvemshop",
-  "hotmart",
-  "kiwify",
-  "eduzz",
-  "mercadolivre",
-  "shopee",
-];
-
-const fmt = (v: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+const PLATFORMS = ["shopify", "woocommerce", "nuvemshop", "hotmart", "kiwify", "eduzz", "mercadolivre", "shopee"];
+const fmt = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 
 function AlertasVendasPage() {
   const qc = useQueryClient();
@@ -65,17 +41,23 @@ function AlertasVendasPage() {
   const saveFn = useServerFn(saveSalesAlertRule);
   const delFn = useServerFn(deleteSalesAlertRule);
   const evalFn = useServerFn(evaluateSalesDrops);
+  const evalsFn = useServerFn(listAlertEvaluations);
 
   const { data: rules = [] } = useQuery({ queryKey: ["sales-rules"], queryFn: () => listFn() });
-  const { data: evalResult, refetch: runEval, isFetching: evaluating } = useQuery({
-    queryKey: ["sales-eval"],
-    queryFn: () => evalFn(),
-    enabled: false,
+  const [historyDays, setHistoryDays] = useState(30);
+  const [onlyAlerts, setOnlyAlerts] = useState(false);
+  const { data: history = [], refetch: refetchHistory } = useQuery({
+    queryKey: ["sales-evals", historyDays, onlyAlerts],
+    queryFn: () => evalsFn({ data: { days: historyDays, onlyAlerts, limit: 200 } }),
   });
 
   const [platform, setPlatform] = useState("shopify");
   const [threshold, setThreshold] = useState(30);
-  const [window, setWindow] = useState(7);
+  const [windowDays, setWindowDays] = useState(7);
+  const [cooldownMin, setCooldownMin] = useState(360);
+  const [notifySlack, setNotifySlack] = useState(true);
+  const [notifyEmail, setNotifyEmail] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
 
   const save = useMutation({
     mutationFn: (input: any) => saveFn({ data: input }),
@@ -94,14 +76,24 @@ function AlertasVendasPage() {
     },
   });
 
+  const evaluate = useMutation({
+    mutationFn: () => evalFn({ data: { source: "manual" } }),
+    onSuccess: (r: any) => {
+      const alerts = r?.filter?.((x: any) => x.alert).length ?? 0;
+      toast.success(`Avaliação concluída — ${alerts} alerta(s)`);
+      refetchHistory();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
   return (
     <div>
       <PageHeader
         title="Alertas de queda de vendas"
-        description="Defina limiares de queda por marketplace e execute a avaliação para ver quais estão em alerta."
+        description="Configure limiares por marketplace, ative notificações e veja o histórico das avaliações executadas pelo cron ou manualmente."
         actions={
-          <Button size="sm" onClick={() => runEval()} disabled={evaluating}>
-            <Play className="mr-2 h-4 w-4" /> {evaluating ? "Avaliando…" : "Executar avaliação"}
+          <Button size="sm" onClick={() => evaluate.mutate()} disabled={evaluate.isPending}>
+            <Play className="mr-2 h-4 w-4" /> {evaluate.isPending ? "Avaliando…" : "Executar avaliação"}
           </Button>
         }
       />
@@ -117,47 +109,54 @@ function AlertasVendasPage() {
             <div>
               <Label>Marketplace</Label>
               <Select value={platform} onValueChange={setPlatform}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PLATFORMS.map((p) => (
-                    <SelectItem key={p} value={p} className="capitalize">
-                      {p}
-                    </SelectItem>
+                    <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <Label>Limiar de queda (%)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={threshold}
-                  onChange={(e) => setThreshold(Number(e.target.value))}
-                />
+                <Label>Limiar (%)</Label>
+                <Input type="number" min={1} max={100} value={threshold}
+                  onChange={(e) => setThreshold(Number(e.target.value))} />
               </div>
               <div>
                 <Label>Janela (dias)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={60}
-                  value={window}
-                  onChange={(e) => setWindow(Number(e.target.value))}
-                />
+                <Input type="number" min={1} max={60} value={windowDays}
+                  onChange={(e) => setWindowDays(Number(e.target.value))} />
+              </div>
+              <div>
+                <Label>Cooldown (min)</Label>
+                <Input type="number" min={0} max={10080} value={cooldownMin}
+                  onChange={(e) => setCooldownMin(Number(e.target.value))} />
               </div>
             </div>
-            <Button
-              className="w-full"
-              onClick={() =>
-                save.mutate({ platform, threshold_pct: threshold, window_days: window, enabled: true })
-              }
-              disabled={save.isPending}
-            >
+            <div className="rounded border p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="flex items-center gap-2"><Slack className="h-4 w-4" /> Notificar por Slack</Label>
+                <Switch checked={notifySlack} onCheckedChange={setNotifySlack} />
+              </div>
+              <div className="flex items-center justify-between">
+                <Label className="flex items-center gap-2"><Mail className="h-4 w-4" /> Notificar por email</Label>
+                <Switch checked={notifyEmail} onCheckedChange={setNotifyEmail} />
+              </div>
+              {notifyEmail && (
+                <Input placeholder="destino@dominio.com" type="email" value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)} />
+              )}
+              <p className="text-xs text-muted-foreground">
+                Slack usa o webhook configurado em <b>/admin/alert-destinations</b> (chave <code>marketplace_sales</code>).
+              </p>
+            </div>
+            <Button className="w-full" disabled={save.isPending}
+              onClick={() => save.mutate({
+                platform, threshold_pct: threshold, window_days: windowDays,
+                enabled: true, notify_slack: notifySlack, notify_email: notifyEmail,
+                email_to: emailTo || null, min_notify_interval_minutes: cooldownMin,
+              })}>
               Salvar regra
             </Button>
           </CardContent>
@@ -170,32 +169,18 @@ function AlertasVendasPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>
-              A avaliação compara o <b>faturamento bruto</b> da janela atual (ex: últimos 7 dias)
-              com a janela anterior de mesmo tamanho.
-            </p>
-            <p>
-              Se a queda for maior ou igual ao limiar configurado, a regra entra em{" "}
-              <Badge className="bg-destructive/15 text-destructive">alerta</Badge> e o horário é
-              registrado em <code className="text-xs">last_notified_at</code>.
-            </p>
-            <p>
-              Um cron diário pode chamar <code className="text-xs">evaluateSalesDrops</code> para
-              disparar notificações automáticas.
-            </p>
+            <p>Um cron diário (09:00) avalia todas as regras ativas comparando a janela atual com a anterior de mesmo tamanho.</p>
+            <p>Se a queda &ge; limiar, dispara Slack/email (respeitando o cooldown) e registra o evento no histórico abaixo.</p>
+            <p>Você também pode disparar manualmente pelo botão <b>Executar avaliação</b>.</p>
           </CardContent>
         </Card>
       </div>
 
       <Card className="mb-6">
-        <CardHeader>
-          <CardTitle className="text-base">Regras configuradas</CardTitle>
-        </CardHeader>
+        <CardHeader><CardTitle className="text-base">Regras configuradas</CardTitle></CardHeader>
         <CardContent className="p-0">
           {rules.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              Nenhuma regra ainda. Crie a primeira acima.
-            </p>
+            <p className="p-8 text-center text-sm text-muted-foreground">Nenhuma regra ainda.</p>
           ) : (
             <Table>
               <TableHeader>
@@ -203,8 +188,8 @@ function AlertasVendasPage() {
                   <TableHead>Marketplace</TableHead>
                   <TableHead className="text-right">Limiar</TableHead>
                   <TableHead className="text-right">Janela</TableHead>
+                  <TableHead>Canais</TableHead>
                   <TableHead>Ativa</TableHead>
-                  <TableHead>Última queda</TableHead>
                   <TableHead>Último alerta</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
@@ -215,28 +200,19 @@ function AlertasVendasPage() {
                     <TableCell className="font-medium capitalize">{r.platform}</TableCell>
                     <TableCell className="text-right">{Number(r.threshold_pct)}%</TableCell>
                     <TableCell className="text-right">{r.window_days}d</TableCell>
-                    <TableCell>
-                      <Switch
-                        checked={r.enabled}
-                        onCheckedChange={(v) =>
-                          save.mutate({ ...r, enabled: v })
-                        }
-                      />
-                    </TableCell>
                     <TableCell className="text-xs">
-                      {r.last_drop_pct ? `${Number(r.last_drop_pct).toFixed(1)}%` : "—"}
+                      {r.notify_slack && <Badge variant="outline" className="mr-1">Slack</Badge>}
+                      {r.notify_email && <Badge variant="outline">Email</Badge>}
+                    </TableCell>
+                    <TableCell>
+                      <Switch checked={r.enabled} onCheckedChange={(v) => save.mutate({ ...r, enabled: v })} />
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {r.last_notified_at
-                        ? new Date(r.last_notified_at).toLocaleString("pt-BR")
-                        : "nunca"}
+                      {r.last_notified_at ? new Date(r.last_notified_at).toLocaleString("pt-BR") : "nunca"}
+                      {r.last_drop_pct ? ` (${Number(r.last_drop_pct).toFixed(1)}%)` : ""}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => remove.mutate(r.id)}
-                      >
+                      <Button size="icon" variant="ghost" onClick={() => remove.mutate(r.id)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </TableCell>
@@ -248,49 +224,77 @@ function AlertasVendasPage() {
         </CardContent>
       </Card>
 
-      {evalResult && evalResult.length > 0 && (
-        <Card>
-          <CardHeader>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <TrendingDown className="h-4 w-4 text-destructive" /> Resultado da última avaliação
+              <History className="h-4 w-4" /> Histórico de avaliações
             </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
+            <div className="flex items-center gap-2">
+              {[7, 30, 90].map((d) => (
+                <Button key={d} size="sm" variant={historyDays === d ? "default" : "outline"}
+                  onClick={() => setHistoryDays(d)}>{d}d</Button>
+              ))}
+              <div className="ml-3 flex items-center gap-2 text-sm">
+                <Switch checked={onlyAlerts} onCheckedChange={setOnlyAlerts} />
+                <span>Só alertas</span>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {history.length === 0 ? (
+            <p className="p-8 text-center text-sm text-muted-foreground">
+              Nenhuma avaliação no período. Execute manualmente ou aguarde o cron diário.
+            </p>
+          ) : (
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Quando</TableHead>
                   <TableHead>Marketplace</TableHead>
+                  <TableHead>Origem</TableHead>
                   <TableHead className="text-right">Janela</TableHead>
                   <TableHead className="text-right">Anterior</TableHead>
                   <TableHead className="text-right">Atual</TableHead>
                   <TableHead className="text-right">Queda</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Alerta</TableHead>
+                  <TableHead>Canais</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {evalResult.map((r: any) => (
-                  <TableRow key={r.rule_id}>
-                    <TableCell className="font-medium capitalize">{r.platform}</TableCell>
-                    <TableCell className="text-right">{r.window_days}d</TableCell>
-                    <TableCell className="text-right">{fmt(r.previous)}</TableCell>
-                    <TableCell className="text-right">{fmt(r.current)}</TableCell>
-                    <TableCell className="text-right font-semibold">
-                      {r.drop_pct.toFixed(1)}%
+                {history.map((e: any) => (
+                  <TableRow key={e.id}>
+                    <TableCell className="text-xs">{new Date(e.evaluated_at).toLocaleString("pt-BR")}</TableCell>
+                    <TableCell className="capitalize">{e.platform}</TableCell>
+                    <TableCell className="text-xs">
+                      <Badge variant="outline">{e.source}</Badge>
                     </TableCell>
+                    <TableCell className="text-right">{e.window_days}d</TableCell>
+                    <TableCell className="text-right">{fmt(Number(e.previous_gross))}</TableCell>
+                    <TableCell className="text-right">{fmt(Number(e.current_gross))}</TableCell>
+                    <TableCell className="text-right font-semibold">{Number(e.drop_pct).toFixed(1)}%</TableCell>
                     <TableCell>
-                      {r.alert ? (
-                        <Badge className="bg-destructive/15 text-destructive">Em alerta</Badge>
-                      ) : (
-                        <Badge variant="secondary">OK</Badge>
-                      )}
+                      {e.alert ? (
+                        <Badge className="bg-destructive/15 text-destructive">
+                          <TrendingDown className="mr-1 h-3 w-3" /> Sim
+                        </Badge>
+                      ) : (<Badge variant="secondary">OK</Badge>)}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {(e.notification_channels ?? []).length === 0
+                        ? "—"
+                        : (e.notification_channels ?? []).map((c: string) => (
+                            <Badge key={c} variant="outline" className="mr-1">{c}</Badge>
+                          ))}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
-      )}
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -208,15 +208,65 @@ export const deleteSalesAlertRule = createServerFn({ method: "POST" })
 // ============================================================
 // Avaliação de queda: compara janela recente vs anterior
 // ============================================================
-export const evaluateSalesDrops = createServerFn({ method: "GET" })
+async function notifySalesDrop(opts: {
+  userSlackUrl?: string | null;
+  ruleEmail?: string | null;
+  platform: string;
+  windowDays: number;
+  dropPct: number;
+  current: number;
+  previous: number;
+  threshold: number;
+}): Promise<string[]> {
+  const channels: string[] = [];
+  const money = (n: number) =>
+    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
+  const text =
+    `🔻 *Queda de vendas — ${opts.platform}* (${opts.windowDays}d)\n` +
+    `Queda: *${opts.dropPct.toFixed(1)}%* (limite ${opts.threshold}%)\n` +
+    `Atual: ${money(opts.current)}  •  Anterior: ${money(opts.previous)}`;
+
+  if (opts.userSlackUrl) {
+    try {
+      const r = await fetch(opts.userSlackUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (r.ok) channels.push("slack");
+    } catch {
+      /* ignore */
+    }
+  }
+  if (opts.ruleEmail) {
+    // Registra o canal como pendente; envio real depende de template configurado.
+    channels.push("email_queued");
+  }
+  return channels;
+}
+
+export const evaluateSalesDrops = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) =>
+    z
+      .object({ source: z.enum(["manual", "cron"]).default("manual") })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
     const { data: rules, error } = await context.supabase
       .from("marketplace_sales_alert_rules")
       .select("*")
       .eq("user_id", context.userId)
       .eq("enabled", true);
     if (error) throw new Error(error.message);
+
+    // Slack global do usuário (integration_key = marketplace_sales)
+    const { data: dest } = await context.supabase
+      .from("alert_destinations")
+      .select("slack_webhook_url, enabled")
+      .eq("integration_key", "marketplace_sales")
+      .maybeSingle();
+    const slackUrl = dest?.enabled ? dest?.slack_webhook_url ?? null : null;
 
     const results: Array<{
       rule_id: string;
@@ -227,6 +277,8 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
       previous: number;
       drop_pct: number;
       alert: boolean;
+      notified: boolean;
+      channels: string[];
     }> = [];
 
     for (const r of rules ?? []) {
@@ -255,12 +307,52 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
       const dropPct = prev > 0 ? ((prev - curr) / prev) * 100 : 0;
       const alert = dropPct >= Number(r.threshold_pct);
 
+      // Respeita cooldown antes de notificar
+      let channels: string[] = [];
+      let notified = false;
       if (alert) {
-        await context.supabase
-          .from("marketplace_sales_alert_rules")
-          .update({ last_notified_at: new Date().toISOString(), last_drop_pct: dropPct })
-          .eq("id", r.id);
+        const cooldownMin = Number((r as any).min_notify_interval_minutes ?? 360);
+        const last = r.last_notified_at ? new Date(r.last_notified_at).getTime() : 0;
+        const canNotify = Date.now() - last >= cooldownMin * 60_000;
+        if (canNotify) {
+          channels = await notifySalesDrop({
+            userSlackUrl: (r as any).notify_slack !== false ? slackUrl : null,
+            ruleEmail: (r as any).notify_email !== false ? (r as any).email_to ?? null : null,
+            platform: r.platform,
+            windowDays: w,
+            dropPct,
+            current: curr,
+            previous: prev,
+            threshold: Number(r.threshold_pct),
+          });
+          notified = channels.length > 0;
+          if (notified) {
+            await context.supabase
+              .from("marketplace_sales_alert_rules")
+              .update({
+                last_notified_at: new Date().toISOString(),
+                last_drop_pct: dropPct,
+              })
+              .eq("id", r.id);
+          }
+        }
       }
+
+      await context.supabase.from("marketplace_sales_alert_evaluations").insert({
+        user_id: context.userId,
+        rule_id: r.id,
+        platform: r.platform,
+        connection_id: r.connection_id ?? null,
+        window_days: w,
+        threshold_pct: Number(r.threshold_pct),
+        current_gross: curr,
+        previous_gross: prev,
+        drop_pct: Number(dropPct.toFixed(2)),
+        alert,
+        notified,
+        notification_channels: channels,
+        source: data.source,
+      });
 
       results.push({
         rule_id: r.id,
@@ -271,41 +363,113 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
         previous: prev,
         drop_pct: Number(dropPct.toFixed(2)),
         alert,
+        notified,
+        channels,
       });
     }
     return results;
   });
 
+export const listAlertEvaluations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        days: z.number().int().min(1).max(365).default(30),
+        platform: z.string().optional(),
+        onlyAlerts: z.boolean().default(false),
+        limit: z.number().int().min(1).max(500).default(200),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
+    let q = context.supabase
+      .from("marketplace_sales_alert_evaluations")
+      .select("*")
+      .eq("user_id", context.userId)
+      .gte("evaluated_at", since)
+      .order("evaluated_at", { ascending: false })
+      .limit(data.limit);
+    if (data.platform) q = q.eq("platform", data.platform);
+    if (data.onlyAlerts) q = q.eq("alert", true);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+
 // ============================================================
 // DRE simplificado — Relatório financeiro
 // ============================================================
+const FinancialInput = z
+  .object({
+    days: z.number().int().min(1).max(365).default(30),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    platform: z.string().optional(),
+    connectionId: z.string().uuid().optional(),
+    limit: z.number().int().min(1).max(5000).default(500),
+  })
+  .default({ days: 30, limit: 500 });
+
 export const getFinancialReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => DaysInput.parse(d ?? {}))
+  .inputValidator((d: unknown) => FinancialInput.parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
-    const { data: rows, error } = await context.supabase
+    const from =
+      data.from ?? new Date(Date.now() - data.days * 86400_000).toISOString();
+    const to = data.to ?? new Date().toISOString();
+    let q = context.supabase
       .from("marketplace_orders")
       .select(
-        "id, platform, gross_amount, fees_amount, shipping_amount, net_amount, status, ordered_at, customer_name, items",
+        "id, platform, connection_id, gross_amount, fees_amount, shipping_amount, net_amount, status, ordered_at, customer_name, items",
       )
       .eq("user_id", context.userId)
-      .gte("ordered_at", since)
+      .gte("ordered_at", from)
+      .lte("ordered_at", to)
       .order("ordered_at", { ascending: false })
-      .limit(500);
+      .limit(data.limit);
+    if (data.platform) q = q.eq("platform", data.platform);
+    if (data.connectionId) q = q.eq("connection_id", data.connectionId);
+    const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
 
     let gross = 0;
     let fees = 0;
     let shipping = 0;
     let net = 0;
+    const byPlatform = new Map<
+      string,
+      { platform: string; orders: number; gross: number; fees: number; shipping: number; net: number }
+    >();
     for (const r of rows ?? []) {
-      gross += Number(r.gross_amount ?? 0);
-      fees += Number(r.fees_amount ?? 0);
-      shipping += Number(r.shipping_amount ?? 0);
-      net += Number(r.net_amount ?? 0);
+      const g = Number(r.gross_amount ?? 0);
+      const f = Number(r.fees_amount ?? 0);
+      const s = Number(r.shipping_amount ?? 0);
+      const n = Number(r.net_amount ?? 0);
+      gross += g;
+      fees += f;
+      shipping += s;
+      net += n;
+      const cur =
+        byPlatform.get(r.platform) ??
+        byPlatform.set(r.platform, {
+          platform: r.platform,
+          orders: 0,
+          gross: 0,
+          fees: 0,
+          shipping: 0,
+          net: 0,
+        }).get(r.platform)!;
+      cur.orders++;
+      cur.gross += g;
+      cur.fees += f;
+      cur.shipping += s;
+      cur.net += n;
     }
     return {
+      filters: { from, to, platform: data.platform ?? null, connectionId: data.connectionId ?? null },
       totals: {
         gross,
         fees,
@@ -314,9 +478,13 @@ export const getFinancialReport = createServerFn({ method: "POST" })
         margin_pct: gross > 0 ? (net / gross) * 100 : 0,
         orders: rows?.length ?? 0,
       },
+      by_platform: Array.from(byPlatform.values())
+        .map((p) => ({ ...p, margin_pct: p.gross > 0 ? (p.net / p.gross) * 100 : 0 }))
+        .sort((a, b) => b.gross - a.gross),
       orders: rows ?? [],
     };
   });
+
 
 // ============================================================
 // Previsão de demanda com IA (Lovable AI Gateway)
@@ -357,15 +525,56 @@ export const forecastDemand = createServerFn({ method: "POST" })
       m.set(day, (m.get(day) ?? 0) + Number(o.gross_amount ?? 0));
     }
 
-    const series = Array.from(daily.entries()).map(([platform, m]) => ({
-      platform,
-      days: Array.from(m.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([date, gross]) => ({ date, gross: Number(gross.toFixed(2)) })),
-    }));
+    // Preenche dias faltantes com 0 para série contínua
+    const allDaysSet = new Set<string>();
+    for (const m of daily.values()) for (const d of m.keys()) allDaysSet.add(d);
+    const allDays = Array.from(allDaysSet).sort();
 
-    if (series.length === 0) {
-      return { series: [], forecast: [], summary: "Sem dados de vendas suficientes para gerar previsão." };
+    const series = Array.from(daily.entries()).map(([platform, m]) => {
+      const days = allDays.map((date) => ({ date, gross: Number((m.get(date) ?? 0).toFixed(2)) }));
+      const values = days.map((d) => d.gross);
+      const mean = values.reduce((s, v) => s + v, 0) / (values.length || 1);
+      const variance =
+        values.reduce((s, v) => s + (v - mean) ** 2, 0) / (values.length || 1);
+      const stddev = Math.sqrt(variance);
+      // Regressão linear simples (dias como x)
+      const n = values.length;
+      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+      values.forEach((y, x) => {
+        sumX += x;
+        sumY += y;
+        sumXY += x * y;
+        sumXX += x * x;
+      });
+      const denom = n * sumXX - sumX * sumX;
+      const slope = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
+      const intercept = (sumY - slope * sumX) / (n || 1);
+
+      // Projeção pontual + banda de confiança (~1.96σ ≈ 95%)
+      const projection: Array<{ date: string; forecast: number; lower: number; upper: number }> = [];
+      const lastDate = allDays.length > 0 ? new Date(allDays[allDays.length - 1]) : new Date();
+      for (let i = 1; i <= data.forecastDays; i++) {
+        const point = Math.max(0, intercept + slope * (n - 1 + i));
+        const band = 1.96 * stddev * Math.sqrt(1 + i / (n || 1));
+        const d = new Date(lastDate);
+        d.setDate(d.getDate() + i);
+        projection.push({
+          date: d.toISOString().slice(0, 10),
+          forecast: Number(point.toFixed(2)),
+          lower: Number(Math.max(0, point - band).toFixed(2)),
+          upper: Number((point + band).toFixed(2)),
+        });
+      }
+      return { platform, days, projection, mean, stddev, slope };
+    });
+
+    if (series.length === 0 || allDays.length < 3) {
+      return {
+        series: [],
+        forecast: [],
+        summary: "Sem dados de vendas suficientes para gerar previsão.",
+        horizon_days: data.forecastDays,
+      };
     }
 
     const prompt = `Você é um analista de previsão de demanda para e-commerce brasileiro.
@@ -373,7 +582,7 @@ Analise a série diária de faturamento bruto por marketplace abaixo (últimos $
 e gere uma previsão para os próximos ${data.forecastDays} dias.
 
 DADOS:
-${JSON.stringify(series).slice(0, 12000)}
+${JSON.stringify(series.map((s) => ({ platform: s.platform, days: s.days }))).slice(0, 12000)}
 
 Responda APENAS com JSON válido no formato:
 {
@@ -383,31 +592,51 @@ Responda APENAS com JSON válido no formato:
   "summary": "resumo executivo em 1-2 frases"
 }`;
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [{ role: "user", content: prompt }],
-        response_format: { type: "json_object" },
-      }),
+    let aiForecast: any[] = [];
+    let summary = "";
+    try {
+      const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          messages: [{ role: "user", content: prompt }],
+          response_format: { type: "json_object" },
+        }),
+      });
+      if (resp.status === 429)
+        throw new Error("Limite de uso da IA atingido. Tente novamente em alguns minutos.");
+      if (resp.status === 402)
+        throw new Error("Créditos de IA esgotados. Adicione créditos ao workspace.");
+      if (!resp.ok) throw new Error(`IA retornou ${resp.status}: ${await resp.text()}`);
+      const json = await resp.json();
+      const content = json?.choices?.[0]?.message?.content ?? "{}";
+      const parsed = JSON.parse(content);
+      aiForecast = Array.isArray(parsed.forecast) ? parsed.forecast : [];
+      summary = String(parsed.summary ?? "");
+    } catch (e) {
+      summary = `Previsão estatística usada (IA indisponível: ${(e as Error).message}).`;
+    }
+
+    // Combina previsão estatística com insight da IA
+    const combined = series.map((s) => {
+      const sumProj = s.projection.reduce((a, b) => a + b.forecast, 0);
+      const ai = aiForecast.find((f: any) => f.platform === s.platform);
+      const trend = s.slope > s.mean * 0.02 ? "alta" : s.slope < -s.mean * 0.02 ? "baixa" : "estavel";
+      return {
+        platform: s.platform,
+        next_period_gross: ai?.next_period_gross ?? Number(sumProj.toFixed(2)),
+        trend: ai?.trend ?? trend,
+        confidence: ai?.confidence ?? Math.max(0.3, Math.min(0.95, 1 - (s.stddev / (s.mean || 1)) * 0.3)),
+        insight: ai?.insight ?? "Baseado em regressão linear da série histórica.",
+      };
     });
 
-    if (resp.status === 429) throw new Error("Limite de uso da IA atingido. Tente novamente em alguns minutos.");
-    if (resp.status === 402) throw new Error("Créditos de IA esgotados. Adicione créditos ao workspace.");
-    if (!resp.ok) throw new Error(`IA retornou ${resp.status}: ${await resp.text()}`);
-
-    const json = await resp.json();
-    const content = json?.choices?.[0]?.message?.content ?? "{}";
-    let parsed: any = {};
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      parsed = { forecast: [], summary: "IA retornou resposta em formato inesperado." };
-    }
     return {
       series,
-      forecast: Array.isArray(parsed.forecast) ? parsed.forecast : [],
-      summary: String(parsed.summary ?? ""),
+      forecast: combined,
+      summary,
+      horizon_days: data.forecastDays,
     };
+
   });

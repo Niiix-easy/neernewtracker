@@ -476,14 +476,80 @@ export type Database = {
           },
         ]
       }
+      marketplace_sales_alert_evaluations: {
+        Row: {
+          alert: boolean
+          connection_id: string | null
+          current_gross: number
+          drop_pct: number
+          evaluated_at: string
+          id: string
+          notification_channels: string[]
+          notified: boolean
+          platform: string
+          previous_gross: number
+          rule_id: string
+          source: string
+          threshold_pct: number
+          user_id: string
+          window_days: number
+        }
+        Insert: {
+          alert?: boolean
+          connection_id?: string | null
+          current_gross?: number
+          drop_pct?: number
+          evaluated_at?: string
+          id?: string
+          notification_channels?: string[]
+          notified?: boolean
+          platform: string
+          previous_gross?: number
+          rule_id: string
+          source?: string
+          threshold_pct: number
+          user_id: string
+          window_days: number
+        }
+        Update: {
+          alert?: boolean
+          connection_id?: string | null
+          current_gross?: number
+          drop_pct?: number
+          evaluated_at?: string
+          id?: string
+          notification_channels?: string[]
+          notified?: boolean
+          platform?: string
+          previous_gross?: number
+          rule_id?: string
+          source?: string
+          threshold_pct?: number
+          user_id?: string
+          window_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_sales_alert_evaluations_rule_id_fkey"
+            columns: ["rule_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_sales_alert_rules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       marketplace_sales_alert_rules: {
         Row: {
           connection_id: string | null
           created_at: string
+          email_to: string | null
           enabled: boolean
           id: string
           last_drop_pct: number | null
           last_notified_at: string | null
+          min_notify_interval_minutes: number
+          notify_email: boolean
+          notify_slack: boolean
           platform: string
           threshold_pct: number
           updated_at: string
@@ -493,10 +559,14 @@ export type Database = {
         Insert: {
           connection_id?: string | null
           created_at?: string
+          email_to?: string | null
           enabled?: boolean
           id?: string
           last_drop_pct?: number | null
           last_notified_at?: string | null
+          min_notify_interval_minutes?: number
+          notify_email?: boolean
+          notify_slack?: boolean
           platform: string
           threshold_pct?: number
           updated_at?: string
@@ -506,10 +576,14 @@ export type Database = {
         Update: {
           connection_id?: string | null
           created_at?: string
+          email_to?: string | null
           enabled?: boolean
           id?: string
           last_drop_pct?: number | null
           last_notified_at?: string | null
+          min_notify_interval_minutes?: number
+          notify_email?: boolean
+          notify_slack?: boolean
           platform?: string
           threshold_pct?: number
           updated_at?: string

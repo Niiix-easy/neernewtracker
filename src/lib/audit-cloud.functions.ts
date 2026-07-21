@@ -13,6 +13,7 @@ const ActionEnum = z.enum([
   "cross_user_access",
   "manual_replay",
   "plan_change",
+  "deep_link_rejected",
 ]);
 
 const LogInput = z.object({

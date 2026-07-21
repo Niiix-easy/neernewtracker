@@ -31,10 +31,11 @@ function DuplicateMonitorPage() {
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
   const listAudit = useServerFn(listMonitorSettingsAudit);
+  const loadSummary = useServerFn(getMonitorRunSummary);
 
   const summaryQuery = useQuery({
     queryKey: ["monitor-run-summary"],
-    queryFn: () => useServerFn(getMonitorRunSummary)(),
+    queryFn: () => loadSummary(),
     refetchInterval: 30_000,
   });
 

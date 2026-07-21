@@ -413,22 +413,24 @@ function Features() {
             Do clique à conversão. Do gasto ao lucro. Sem planilha, sem gambiarra.
           </p>
         </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {featureList.map((f) => (
-            <Card
-              key={f.title}
-              className="group relative overflow-hidden border-border/60 transition hover:border-primary/40"
-            >
-              <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/10 blur-2xl transition-opacity group-hover:opacity-100 opacity-50" />
-              <CardContent className="relative p-6">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <f.icon className="h-5 w-5" />
-                </div>
-                <div className="text-base font-semibold">{f.title}</div>
-                <div className="mt-2 text-sm text-muted-foreground">{f.desc}</div>
-              </CardContent>
-            </Card>
-          ))}
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/3">
+            {featureList.map((f) => (
+              <Card
+                key={f.title}
+                className="group relative h-full overflow-hidden border-border/60 transition hover:border-primary/40"
+              >
+                <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/10 blur-2xl opacity-50 transition-opacity group-hover:opacity-100" />
+                <CardContent className="relative p-6">
+                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                    <f.icon className="h-5 w-5" />
+                  </div>
+                  <div className="text-base font-semibold">{f.title}</div>
+                  <div className="mt-2 text-sm text-muted-foreground">{f.desc}</div>
+                </CardContent>
+              </Card>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

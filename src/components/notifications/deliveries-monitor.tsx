@@ -1,35 +1,71 @@
 /**
- * Aba "Entregas" e "Silêncio" adicionadas à página /notificacoes.
- * - Entregas: agrupamento por plataforma × regra × canal com contagem de
- *   sucesso/falha/pending, último erro e botão de reenvio manual.
- * - Silêncio: prévia dos próximos 7 dias no timezone do usuário destacando
- *   janelas suprimidas por quiet_days ou quiet_hours.
+ * Monitor de entregas com filtros (período, marketplace, regra, canal, status),
+ * exportação CSV/JSON, dialog de detalhes por tentativa (payload, resposta,
+ * timeline de retries) e polling automático para atualização quase em tempo real.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { RefreshCw, MoonStar } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RefreshCw, MoonStar, Download, Eye } from "lucide-react";
+import { toCsv } from "@/lib/csv";
 import {
   listDeliveryAttemptsGrouped,
+  listDeliveryAttemptsFiltered,
+  exportDeliveryAttempts,
   retryFailedDeliveries,
   previewSilenceWindow,
+  getDeliveryAttemptDetails,
 } from "@/lib/notification-prefs.functions";
+
+const POLL_MS = 15_000;
+
+type Filters = {
+  days: number;
+  platform: string;
+  ruleId: string;
+  channel: "all" | "slack" | "email" | "push";
+  status: "all" | "failed" | "pending" | "success";
+};
 
 export function DeliveriesMonitorPanel() {
   const qc = useQueryClient();
-  const [days, setDays] = useState(7);
-  const listFn = useServerFn(listDeliveryAttemptsGrouped);
+  const [filters, setFilters] = useState<Filters>({
+    days: 7, platform: "", ruleId: "", channel: "all", status: "all",
+  });
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+
+  const listGroupedFn = useServerFn(listDeliveryAttemptsGrouped);
+  const listFn = useServerFn(listDeliveryAttemptsFiltered);
+  const exportFn = useServerFn(exportDeliveryAttempts);
   const retryFn = useServerFn(retryFailedDeliveries);
 
-  const q = useQuery({
-    queryKey: ["notif-deliveries-grouped", days],
-    queryFn: () => listFn({ data: { days } }),
+  const serverFilters = useMemo(() => ({
+    days: filters.days,
+    platform: filters.platform || undefined,
+    ruleId: filters.ruleId || undefined,
+    channel: filters.channel,
+    status: filters.status,
+    limit: 1000,
+  }), [filters]);
+
+  const groupedQ = useQuery({
+    queryKey: ["notif-deliveries-grouped", serverFilters],
+    queryFn: () => listGroupedFn({ data: serverFilters }),
+    refetchInterval: POLL_MS,
+  });
+
+  const listQ = useQuery({
+    queryKey: ["notif-deliveries-list", serverFilters],
+    queryFn: () => listFn({ data: serverFilters }),
+    refetchInterval: POLL_MS,
   });
 
   const retryM = useMutation({
@@ -37,91 +73,328 @@ export function DeliveriesMonitorPanel() {
     onSuccess: (r) => {
       toast.success(`Reenviadas: ${r.ok}/${r.retried} (${r.failed} falharam)`);
       qc.invalidateQueries({ queryKey: ["notif-deliveries-grouped"] });
+      qc.invalidateQueries({ queryKey: ["notif-deliveries-list"] });
     },
     onError: (e: any) => toast.error(e.message),
   });
 
-  const groups = q.data?.groups ?? [];
+  const doExport = async (format: "csv" | "json") => {
+    try {
+      const r = await exportFn({ data: { ...serverFilters, format } });
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      if (format === "json") {
+        const blob = new Blob([JSON.stringify(r.rows, null, 2)], { type: "application/json" });
+        triggerDownload(blob, `deliveries-${stamp}.json`);
+      } else {
+        const csv = toCsv(r.rows as any[], [
+          { key: "created_at", header: "created_at", value: (r) => r.created_at },
+          { key: "channel", header: "channel", value: (r) => r.channel },
+          { key: "status", header: "status", value: (r) => r.status },
+          { key: "attempt", header: "attempt", value: (r) => r.attempt },
+          { key: "max_attempts", header: "max_attempts", value: (r) => r.max_attempts },
+          { key: "platform", header: "platform", value: (r) => r.payload?.platform ?? "" },
+          { key: "rule_id", header: "rule_id", value: (r) => r.payload?.rule_id ?? "" },
+          { key: "last_error", header: "last_error", value: (r) => r.last_error ?? "" },
+          { key: "next_retry_at", header: "next_retry_at", value: (r) => r.next_retry_at ?? "" },
+          { key: "evaluation_id", header: "evaluation_id", value: (r) => r.evaluation_id ?? "" },
+        ]);
+        triggerDownload(new Blob([csv], { type: "text/csv" }), `deliveries-${stamp}.csv`);
+      }
+      toast.success(`${r.count} registros exportados.`);
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  };
+
+  const groups = groupedQ.data?.groups ?? [];
+  const items = listQ.data ?? [];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center justify-between text-base">
-          <span>Entregas por regra × plataforma × canal</span>
-          <div className="flex items-center gap-2">
-            <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center justify-between text-base">
+            <span>Filtros</span>
+            <Badge variant="outline" className="text-[10px]">Auto-atualiza a cada {POLL_MS / 1000}s</Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-2 md:grid-cols-6">
+            <Select value={String(filters.days)} onValueChange={(v) => setFilters({ ...filters, days: Number(v) })}>
+              <SelectTrigger><SelectValue placeholder="Período" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="1">Últimas 24h</SelectItem>
-                <SelectItem value="7">Últimos 7d</SelectItem>
-                <SelectItem value="30">Últimos 30d</SelectItem>
-                <SelectItem value="90">Últimos 90d</SelectItem>
+                <SelectItem value="1">24h</SelectItem>
+                <SelectItem value="7">7d</SelectItem>
+                <SelectItem value="30">30d</SelectItem>
+                <SelectItem value="90">90d</SelectItem>
               </SelectContent>
             </Select>
-            <Button size="sm" variant="outline" onClick={() => q.refetch()}>
-              <RefreshCw className="h-4 w-4" />
-            </Button>
+            <Input placeholder="Marketplace (ex: shopify)"
+              value={filters.platform} onChange={(e) => setFilters({ ...filters, platform: e.target.value })} />
+            <Input placeholder="Rule ID (uuid)"
+              value={filters.ruleId} onChange={(e) => setFilters({ ...filters, ruleId: e.target.value })} />
+            <Select value={filters.channel} onValueChange={(v: any) => setFilters({ ...filters, channel: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos canais</SelectItem>
+                <SelectItem value="slack">Slack</SelectItem>
+                <SelectItem value="email">E-mail</SelectItem>
+                <SelectItem value="push">Push</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={filters.status} onValueChange={(v: any) => setFilters({ ...filters, status: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos status</SelectItem>
+                <SelectItem value="success">Sucesso</SelectItem>
+                <SelectItem value="failed">Falha</SelectItem>
+                <SelectItem value="pending">Pendente</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="flex gap-1">
+              <Button size="sm" variant="outline" onClick={() => { groupedQ.refetch(); listQ.refetch(); }}>
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => doExport("csv")}>
+                <Download className="h-4 w-4 mr-1" />CSV
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => doExport("json")}>
+                <Download className="h-4 w-4 mr-1" />JSON
+              </Button>
+            </div>
           </div>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Agrupado por regra × plataforma × canal</CardTitle></CardHeader>
+        <CardContent>
+          {groupedQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">Carregando…</p>
+          ) : groups.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhuma entrega no período.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Plataforma</TableHead>
+                  <TableHead>Regra</TableHead>
+                  <TableHead>Canal</TableHead>
+                  <TableHead className="text-center">Total</TableHead>
+                  <TableHead className="text-center">OK</TableHead>
+                  <TableHead className="text-center">Falha</TableHead>
+                  <TableHead className="text-center">Pending</TableHead>
+                  <TableHead>Último erro</TableHead>
+                  <TableHead className="text-right">Ações</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {groups.map((g, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-medium">{g.platform}</TableCell>
+                    <TableCell className="text-xs font-mono text-muted-foreground">
+                      {g.rule_id ? g.rule_id.slice(0, 8) : "—"}
+                    </TableCell>
+                    <TableCell><Badge variant="outline">{g.channel}</Badge></TableCell>
+                    <TableCell className="text-center">{g.total}</TableCell>
+                    <TableCell className="text-center text-emerald-600">{g.success}</TableCell>
+                    <TableCell className="text-center text-destructive">{g.failed}</TableCell>
+                    <TableCell className="text-center text-yellow-600">{g.pending}</TableCell>
+                    <TableCell className="max-w-[240px] truncate text-xs text-muted-foreground">
+                      {g.last_error ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="outline"
+                        disabled={g.failed + g.pending === 0 || retryM.isPending}
+                        onClick={() => retryM.mutate(g.ids)}>
+                        Reenviar
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center justify-between">
+            <span>Tentativas ({items.length})</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {listQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">Carregando…</p>
+          ) : items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Sem tentativas com esses filtros.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Data</TableHead>
+                  <TableHead>Canal</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-center">Tent.</TableHead>
+                  <TableHead>Plataforma</TableHead>
+                  <TableHead>Erro</TableHead>
+                  <TableHead className="text-right">Detalhes</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.slice(0, 200).map((r: any) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="text-xs">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
+                    <TableCell><Badge variant="outline">{r.channel}</Badge></TableCell>
+                    <TableCell>
+                      <Badge className={
+                        r.status === "success" ? "bg-emerald-500/15 text-emerald-600" :
+                        r.status === "failed" ? "bg-destructive/15 text-destructive" :
+                        "bg-yellow-500/15 text-yellow-600"
+                      }>{r.status}</Badge>
+                    </TableCell>
+                    <TableCell className="text-center text-xs">
+                      {r.attempt}/{r.max_attempts}
+                    </TableCell>
+                    <TableCell className="text-xs">{r.payload?.platform ?? "—"}</TableCell>
+                    <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">
+                      {r.last_error ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" variant="ghost" onClick={() => setDetailsId(r.id)}>
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <AttemptDetailsDialog
+        id={detailsId}
+        onClose={() => setDetailsId(null)}
+        onRetry={(id) => retryM.mutate([id])}
+        getDetailsFn={useServerFn(getDeliveryAttemptDetails)}
+      />
+    </div>
+  );
+}
+
+function AttemptDetailsDialog({
+  id, onClose, onRetry, getDetailsFn,
+}: {
+  id: string | null;
+  onClose: () => void;
+  onRetry: (id: string) => void;
+  getDetailsFn: (args: { data: { id: string } }) => Promise<any>;
+}) {
+  const q = useQuery({
+    queryKey: ["delivery-details", id],
+    queryFn: () => getDetailsFn({ data: { id: id! } }),
+    enabled: !!id,
+    refetchInterval: id ? POLL_MS : false,
+  });
+  const a = q.data?.attempt;
+  const timeline = q.data?.timeline ?? [];
+  return (
+    <Dialog open={!!id} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Detalhes da tentativa</DialogTitle>
+        </DialogHeader>
         {q.isLoading ? (
           <p className="text-sm text-muted-foreground">Carregando…</p>
-        ) : groups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhuma entrega no período.</p>
+        ) : !a ? (
+          <p className="text-sm text-muted-foreground">Sem dados.</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Plataforma</TableHead>
-                <TableHead>Regra</TableHead>
-                <TableHead>Canal</TableHead>
-                <TableHead className="text-center">Total</TableHead>
-                <TableHead className="text-center">OK</TableHead>
-                <TableHead className="text-center">Falha</TableHead>
-                <TableHead className="text-center">Pending</TableHead>
-                <TableHead>Último erro</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {groups.map((g, i) => (
-                <TableRow key={i}>
-                  <TableCell className="font-medium">{g.platform}</TableCell>
-                  <TableCell className="text-xs font-mono text-muted-foreground">
-                    {g.rule_id ? g.rule_id.slice(0, 8) : "—"}
-                  </TableCell>
-                  <TableCell><Badge variant="outline">{g.channel}</Badge></TableCell>
-                  <TableCell className="text-center">{g.total}</TableCell>
-                  <TableCell className="text-center text-emerald-600">{g.success}</TableCell>
-                  <TableCell className="text-center text-destructive">{g.failed}</TableCell>
-                  <TableCell className="text-center text-yellow-600">{g.pending}</TableCell>
-                  <TableCell className="max-w-[240px] truncate text-xs text-muted-foreground">
-                    {g.last_error ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={g.failed + g.pending === 0 || retryM.isPending}
-                      onClick={() => retryM.mutate(g.ids)}
-                    >
-                      Reenviar
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="ID" value={a.id} mono />
+              <Field label="Evaluation" value={a.evaluation_id ?? "—"} mono />
+              <Field label="Canal" value={a.channel} />
+              <Field label="Status" value={a.status} />
+              <Field label="Tentativa" value={`${a.attempt}/${a.max_attempts}`} />
+              <Field label="Próximo retry" value={a.next_retry_at ? new Date(a.next_retry_at).toLocaleString("pt-BR") : "—"} />
+              <Field label="Criado" value={new Date(a.created_at).toLocaleString("pt-BR")} />
+              <Field label="Atualizado" value={new Date(a.updated_at).toLocaleString("pt-BR")} />
+            </div>
+
+            {a.last_error && (
+              <div>
+                <div className="text-xs font-semibold mb-1 text-destructive">Último erro / resposta</div>
+                <pre className="rounded border bg-destructive/5 p-2 text-xs whitespace-pre-wrap">{a.last_error}</pre>
+              </div>
+            )}
+
+            <div>
+              <div className="text-xs font-semibold mb-1">Payload enviado ao provedor</div>
+              <pre className="rounded border bg-muted/40 p-2 text-xs overflow-auto max-h-64">
+                {JSON.stringify(a.payload, null, 2)}
+              </pre>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold mb-2">Timeline ({timeline.length})</div>
+              <div className="space-y-1">
+                {timeline.map((t: any) => (
+                  <div key={t.id} className={`flex items-center gap-2 rounded border p-2 text-xs ${t.id === a.id ? "border-primary" : ""}`}>
+                    <Badge variant="outline" className="text-[10px]">#{t.attempt}</Badge>
+                    <Badge className={
+                      t.status === "success" ? "bg-emerald-500/15 text-emerald-600" :
+                      t.status === "failed" ? "bg-destructive/15 text-destructive" :
+                      "bg-yellow-500/15 text-yellow-600"
+                    }>{t.status}</Badge>
+                    <span className="text-muted-foreground">{new Date(t.created_at).toLocaleString("pt-BR")}</span>
+                    <span className="text-muted-foreground truncate flex-1">{t.last_error ?? ""}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => onRetry(a.id)} disabled={a.status === "success"}>
+                Reenviar agora
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => {
+                navigator.clipboard.writeText(a.id);
+                toast.success("ID copiado");
+              }}>Copiar ID</Button>
+            </div>
+          </div>
         )}
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase text-muted-foreground">{label}</div>
+      <div className={mono ? "font-mono text-xs break-all" : "text-sm"}>{value}</div>
+    </div>
+  );
+}
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
 }
 
 export function SilencePreviewPanel() {
   const previewFn = useServerFn(previewSilenceWindow);
-  const q = useQuery({ queryKey: ["silence-preview"], queryFn: () => previewFn() });
+  const q = useQuery({
+    queryKey: ["silence-preview"],
+    queryFn: () => previewFn(),
+    refetchInterval: POLL_MS,
+  });
   const data = q.data;
 
   return (
@@ -162,7 +435,7 @@ export function SilencePreviewPanel() {
           </div>
         )}
         <p className="mt-3 text-xs text-muted-foreground">
-          Alertas gerados nas janelas em destaque serão suprimidos. Ajuste em "Preferências".
+          Auto-atualiza a cada {POLL_MS / 1000}s. Alertas gerados nas janelas em destaque serão suprimidos.
         </p>
       </CardContent>
     </Card>

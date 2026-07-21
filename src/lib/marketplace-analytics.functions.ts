@@ -214,7 +214,36 @@ export const deleteSalesAlertRule = createServerFn({ method: "POST" })
 // ============================================================
 // Avaliação de queda: compara janela recente vs anterior
 // ============================================================
+const DEFAULT_TEMPLATES: Record<string, { subject?: string; body: string }> = {
+  slack: {
+    body:
+      "🔻 *Queda de vendas — {{platform}}* ({{window_days}}d)\n" +
+      "Queda: *{{drop_pct}}%* (limite {{threshold_pct}}%)\n" +
+      "Atual: {{current_money}}  •  Anterior: {{previous_money}}\n" +
+      "{{top_products_block}}",
+  },
+  email: {
+    subject: "[NerTracker] Queda de {{drop_pct}}% em {{platform}}",
+    body:
+      "Sua regra detectou queda de {{drop_pct}}% em {{platform}} na janela de {{window_days}} dias.\n\n" +
+      "Faturamento atual: {{current_money}}\n" +
+      "Faturamento anterior: {{previous_money}}\n" +
+      "Limite configurado: {{threshold_pct}}%\n\n" +
+      "{{top_products_block}}",
+  },
+  push: {
+    subject: "Queda em {{platform}}",
+    body: "{{drop_pct}}% abaixo do período anterior ({{current_money}} vs {{previous_money}}).",
+  },
+};
+
+function renderTemplate(tpl: string, vars: Record<string, string>) {
+  return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vars[k] ?? "");
+}
+
 async function notifySalesDrop(opts: {
+  supabase: any;
+  userId: string;
   userSlackUrl?: string | null;
   ruleEmail?: string | null;
   platform: string;
@@ -223,33 +252,92 @@ async function notifySalesDrop(opts: {
   current: number;
   previous: number;
   threshold: number;
+  topProducts?: Array<{ title: string; qty: number }>;
 }): Promise<string[]> {
   const channels: string[] = [];
   const money = (n: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
-  const text =
-    `🔻 *Queda de vendas — ${opts.platform}* (${opts.windowDays}d)\n` +
-    `Queda: *${opts.dropPct.toFixed(1)}%* (limite ${opts.threshold}%)\n` +
-    `Atual: ${money(opts.current)}  •  Anterior: ${money(opts.previous)}`;
 
-  if (opts.userSlackUrl) {
+  // Preferências do usuário + templates customizados
+  const { data: prefs } = await opts.supabase
+    .from("user_notification_preferences")
+    .select("*")
+    .eq("user_id", opts.userId)
+    .maybeSingle();
+  const { data: tpls } = await opts.supabase
+    .from("alert_message_templates")
+    .select("*")
+    .eq("user_id", opts.userId)
+    .eq("kind", "sales_drop");
+  const tplBy = new Map<string, any>((tpls ?? []).map((t: any) => [t.channel, t]));
+
+  // Limite diário
+  if (prefs) {
+    const since = new Date(Date.now() - 86400_000).toISOString();
+    const { count } = await opts.supabase
+      .from("user_notification_send_log")
+      .select("id", { head: true, count: "exact" })
+      .eq("user_id", opts.userId)
+      .gte("sent_at", since);
+    if ((count ?? 0) >= Number(prefs.max_per_day ?? 20)) return ["rate_limited_daily"];
+  }
+
+  const topBlock =
+    (opts.topProducts ?? []).length > 0
+      ? "Top produtos:\n" +
+        (opts.topProducts ?? [])
+          .slice(0, 5)
+          .map((p, i) => `${i + 1}. ${p.title} — ${p.qty}`)
+          .join("\n")
+      : "";
+
+  const vars = {
+    platform: opts.platform,
+    window_days: String(opts.windowDays),
+    drop_pct: opts.dropPct.toFixed(1),
+    threshold_pct: String(opts.threshold),
+    current_money: money(opts.current),
+    previous_money: money(opts.previous),
+    top_products_block: topBlock,
+  };
+
+  const slackAllowed = !prefs || prefs.slack_enabled !== false;
+  if (opts.userSlackUrl && slackAllowed) {
+    const tpl = tplBy.get("slack") ?? DEFAULT_TEMPLATES.slack;
+    const text = renderTemplate(tpl.body_template ?? tpl.body, vars);
     try {
       const r = await fetch(opts.userSlackUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      if (r.ok) channels.push("slack");
+      if (r.ok) {
+        channels.push("slack");
+        await opts.supabase
+          .from("user_notification_send_log")
+          .insert({ user_id: opts.userId, channel: "slack", kind: "sales_drop" });
+      }
     } catch {
       /* ignore */
     }
   }
-  if (opts.ruleEmail) {
-    // Registra o canal como pendente; envio real depende de template configurado.
+
+  const emailDest = prefs?.email_address || opts.ruleEmail || null;
+  const emailAllowed = prefs?.email_enabled !== false;
+  if (emailDest && emailAllowed) {
+    // Registrado como enfileirado; envio real depende de scaffold de e-mail.
     channels.push("email_queued");
+    await opts.supabase
+      .from("user_notification_send_log")
+      .insert({ user_id: opts.userId, channel: "email", kind: "sales_drop" });
+  }
+
+  if (prefs?.push_enabled) {
+    channels.push("push_queued");
   }
   return channels;
 }
+
 
 export const evaluateSalesDrops = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

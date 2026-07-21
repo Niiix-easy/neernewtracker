@@ -102,6 +102,7 @@ function AdminPlanosPage() {
   const toggleFn = useServerFn(togglePlanActive);
   const deleteFn = useServerFn(deletePlan);
   const historyFn = useServerFn(listPlanHistory);
+  const exportHistoryFn = useServerFn(exportPlanHistory);
   const syncStateFn = useServerFn(getPlanSyncState);
   const syncFn = useServerFn(syncPlansWithStripe);
 
@@ -110,8 +111,11 @@ function AdminPlanosPage() {
   const [syncState, setSyncState] = useState<SyncState | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [exporting, setExporting] = useState<null | "csv" | "json">(null);
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyFrom, setHistoryFrom] = useState("");
+  const [historyTo, setHistoryTo] = useState("");
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";

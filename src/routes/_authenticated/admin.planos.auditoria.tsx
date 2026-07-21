@@ -453,6 +453,8 @@ function AuditoriaPage() {
     { key: "actor_email", header: "Ator (email)", value: (r) => (r.details as any)?.actor_email ?? "" },
     { key: "slug", header: "Plano (slug)", value: (r) => (r.details as any)?.slug ?? r.target_id ?? "" },
     { key: "env", header: "Env", value: (r) => (r.details as any)?.env ?? "" },
+    { key: "marketplace", header: "Marketplace", value: (r) => (r.details as any)?.marketplace ?? (r.details as any)?.marketplace_slug ?? "" },
+    { key: "adapter", header: "Adapter", value: (r) => (r.details as any)?.adapter ?? (r.details as any)?.adapter_name ?? "" },
     { key: "reason", header: "Motivo", value: (r) => (r.details as any)?.reason ?? "" },
     { key: "correlation_id", header: "Correlation ID", value: (r) => (r.details as any)?.correlation_id ?? "" },
     { key: "duration_ms", header: "Duração (ms)", value: (r) => (r.details as any)?.duration_ms ?? "" },

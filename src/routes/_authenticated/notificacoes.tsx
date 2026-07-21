@@ -55,6 +55,8 @@ function NotificacoesPage() {
     min_gap_minutes: 60,
     quiet_hours_start: null as number | null,
     quiet_hours_end: null as number | null,
+    quiet_days: [] as number[],
+    timezone: "America/Sao_Paulo",
   });
 
   useEffect(() => {
@@ -69,6 +71,8 @@ function NotificacoesPage() {
         min_gap_minutes: p.min_gap_minutes ?? 60,
         quiet_hours_start: p.quiet_hours_start,
         quiet_hours_end: p.quiet_hours_end,
+        quiet_days: Array.isArray(p.quiet_days) ? p.quiet_days : [],
+        timezone: p.timezone ?? "America/Sao_Paulo",
       });
     }
   }, [prefsQ.data]);

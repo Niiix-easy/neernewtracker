@@ -594,20 +594,63 @@ function StripeDeliveriesPage() {
           {batchResult && (
             <div className="mb-3 rounded-md border bg-card p-4 space-y-3">
               <div className="flex items-center gap-4 flex-wrap">
-                <div className="text-sm font-semibold">Resumo do lote</div>
-                <Badge variant="default">✔ {batchResult.summary.processed} reprocessadas</Badge>
-                <Badge variant="secondary">⏭ {batchResult.summary.skipped} puladas (idempotência)</Badge>
-                <Badge variant="destructive">✖ {batchResult.summary.failed} falhas</Badge>
-                <span className="text-xs text-muted-foreground">Total: {batchResult.summary.total}</span>
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setBatchResult(null); setItemStates({}); }}>
-                  Fechar
-                </Button>
-                {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
-                  <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
-                    Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
-                  </Button>
+                <div className="text-sm font-semibold">
+                  {batchResult.running ? "Lote em execução" : "Resumo do lote"}
+                  {batchResult.jobId && (
+                    <span className="ml-2 font-mono text-[10px] text-muted-foreground">#{String(batchResult.jobId).slice(0, 8)}</span>
+                  )}
+                </div>
+                {batchResult.running && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                {batchResult.summary ? (
+                  <>
+                    <Badge variant="default">✔ {batchResult.summary.processed} reprocessadas</Badge>
+                    <Badge variant="secondary">⏭ {batchResult.summary.skipped} puladas (idempotência)</Badge>
+                    <Badge variant="destructive">✖ {batchResult.summary.failed} falhas</Badge>
+                    <span className="text-xs text-muted-foreground">Total: {batchResult.summary.total}</span>
+                  </>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {batchResult.results.length} / {itemStates ? Object.keys(itemStates).length : "?"} processados
+                  </span>
                 )}
+                <div className="ml-auto flex gap-2 flex-wrap">
+                  {!batchResult.running && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={onExportBatchCsv}>
+                        <Download className="h-3 w-3 mr-1" /> CSV do lote
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={onExportBatchJson}>
+                        <FileJson className="h-3 w-3 mr-1" /> JSON do lote
+                      </Button>
+                    </>
+                  )}
+                  {batchResult.running && currentJobId && (
+                    <Button size="sm" variant="destructive" onClick={onCancelBatch}>
+                      Cancelar
+                    </Button>
+                  )}
+                  {!batchResult.running && (
+                    <Button size="sm" variant="ghost" onClick={() => { setBatchResult(null); setItemStates({}); setCurrentJobId(null); }}>
+                      Fechar
+                    </Button>
+                  )}
+                </div>
               </div>
+              {!batchResult.running && (
+                <div className="flex gap-2 flex-wrap">
+                  {batchResult.results.some((r: any) => !r.ok && !r.skipped) && (
+                    <Button size="sm" variant="outline" onClick={onBatchReprocessErrorsOnly}>
+                      <RotateCcw className="h-3 w-3 mr-1" />
+                      Reprocessar apenas erros ({batchResult.results.filter((r: any) => !r.ok && !r.skipped).length})
+                    </Button>
+                  )}
+                  {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
+                    <Button size="sm" variant="outline" onClick={onBatchReprocessForce}>
+                      Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+                    </Button>
+                  )}
+                </div>
+              )}
               <div className="max-h-56 overflow-y-auto border rounded">
                 <Table>
                   <TableHeader>

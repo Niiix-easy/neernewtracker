@@ -160,7 +160,9 @@ function AdminPlanosPage() {
   const [runsEnv, setRunsEnv] = useState<"all" | "sandbox" | "live">("all");
   const [runsSlug, setRunsSlug] = useState("");
   const [runsExporting, setRunsExporting] = useState<null | "csv" | "json">(null);
-  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback">("connecting");
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback" | "reconnecting">("connecting");
+  const [streamAttempt, setStreamAttempt] = useState(0);
+  const [streamNextRetryAt, setStreamNextRetryAt] = useState<number | null>(null);
   // Cooldown client-side por (slug|env), espelha rate limit servidor (15s / 5-per-min).
   const [singleSyncCooldowns, setSingleSyncCooldowns] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());

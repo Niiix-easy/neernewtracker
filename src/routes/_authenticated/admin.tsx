@@ -267,24 +267,22 @@ function AdminNavCard({
   desc: string;
 }) {
   return (
-    <Card className="transition-colors hover:border-primary/40">
-      <CardContent className="flex items-start justify-between gap-3 p-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
-            {icon}
+    <Link to={to} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+      <Card className="h-full cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/30">
+        <CardContent className="flex items-start justify-between gap-3 p-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
+              {icon}
+            </div>
+            <div>
+              <div className="text-sm font-medium">{title}</div>
+              <div className="text-xs text-muted-foreground">{desc}</div>
+            </div>
           </div>
-          <div>
-            <div className="text-sm font-medium">{title}</div>
-            <div className="text-xs text-muted-foreground">{desc}</div>
-          </div>
-        </div>
-        <Button asChild size="sm" variant="ghost">
-          <Link to={to}>
-            Abrir <ArrowRight className="ml-1 h-3.5 w-3.5" />
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
+          <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+        </CardContent>
+      </Card>
+    </Link>
   );
 }
 

@@ -526,3 +526,96 @@ export const getDeliveryExportContent = createServerFn({ method: "POST" })
     if (!job) throw new Error("Job não encontrado");
     return job;
   });
+
+export const cancelDeliveryExportJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: job, error: gErr } = await context.supabase
+      .from("notification_export_jobs")
+      .select("id, status, user_id")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (gErr) throw new Error(gErr.message);
+    if (!job) throw new Error("Job não encontrado");
+    if (job.status !== "running") {
+      throw new Error(`Job está com status "${job.status}" — só é possível cancelar jobs em execução.`);
+    }
+    const { error } = await context.supabase
+      .from("notification_export_jobs")
+      .update({
+        status: "canceled",
+        canceled_at: new Date().toISOString(),
+        finished_at: new Date().toISOString(),
+        error: "Cancelado pelo usuário",
+      } as any)
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const retryDeliveryExportJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: job, error: gErr } = await context.supabase
+      .from("notification_export_jobs")
+      .select("format, filters")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (gErr) throw new Error(gErr.message);
+    if (!job) throw new Error("Job não encontrado");
+    const { data: nu, error } = await context.supabase
+      .from("notification_export_jobs")
+      .insert({
+        user_id: context.userId,
+        format: job.format,
+        filters: job.filters as any,
+        status: "running",
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    // Reexecuta em background — o próprio startDeliveryExportJob espelha essa lógica.
+    void (async () => {
+      try {
+        const rows = await queryFilteredAttempts(
+          context.supabase, context.userId,
+          { ...(job.filters as any), limit: 2000 },
+        );
+        let content: string;
+        if (job.format === "json") content = JSON.stringify(rows, null, 2);
+        else {
+          const header = ["created_at","channel","status","attempt","max_attempts","platform","rule_id","last_error","next_retry_at","evaluation_id","id"];
+          const esc = (v: unknown) => {
+            const s = v == null ? "" : String(v);
+            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          };
+          const lines = [header.join(",")];
+          for (const r of rows as any[]) {
+            lines.push([
+              r.created_at, r.channel, r.status, r.attempt, r.max_attempts,
+              r.payload?.platform ?? "", r.payload?.rule_id ?? "",
+              r.last_error ?? "", r.next_retry_at ?? "", r.evaluation_id ?? "", r.id,
+            ].map(esc).join(","));
+          }
+          content = lines.join("\n");
+        }
+        if (content.length > 1_500_000) content = content.slice(0, 1_500_000);
+        await context.supabase.from("notification_export_jobs").update({
+          status: "done", row_count: rows.length, content,
+          finished_at: new Date().toISOString(),
+        }).eq("id", nu.id);
+      } catch (e: any) {
+        await context.supabase.from("notification_export_jobs").update({
+          status: "error",
+          error: String(e?.message ?? e),
+          error_stack: e?.stack ? String(e.stack).slice(0, 4000) : null,
+          finished_at: new Date().toISOString(),
+        } as any).eq("id", nu.id);
+      }
+    })();
+    return { id: nu.id };
+  });

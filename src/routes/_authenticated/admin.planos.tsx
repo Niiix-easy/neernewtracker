@@ -221,13 +221,35 @@ function AdminPlanosPage() {
 
 
   // Atualizações em tempo real via SSE (/api/public/plans-sync-stream).
-  // Fallback: se EventSource não existir ou fechar, cai para polling.
+  // Reconexão automática com backoff exponencial (1s → 2s → 4s → … máx 30s) e
+  // fallback para polling depois de 5 tentativas seguidas de falha.
   useEffect(() => {
     if (!allowed) return;
     let closed = false;
     let poll: ReturnType<typeof setInterval> | null = null;
     let es: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
     let prevStatus: string | undefined = syncState?.status;
+    let prevStreamStatus: "connecting" | "live" | "fallback" | "reconnecting" = "connecting";
+
+    const setStatus = (s: "connecting" | "live" | "fallback" | "reconnecting") => {
+      if (closed) return;
+      setStreamStatus(s);
+      // Notifica transições relevantes (sem alertar sobre a conexão inicial).
+      if (prevStreamStatus !== s) {
+        if (prevStreamStatus === "reconnecting" && s === "live") {
+          toast.success("Conexão em tempo real restabelecida (Live).");
+        } else if (prevStreamStatus === "reconnecting" && s === "fallback") {
+          toast.warning("Não foi possível reconectar SSE — usando polling (Fallback).");
+        } else if (prevStreamStatus === "live" && s === "reconnecting") {
+          toast.warning("Conexão em tempo real perdida — reconectando…");
+        } else if (prevStreamStatus === "fallback" && s === "live") {
+          toast.success("SSE reconectado — modo Live retomado.");
+        }
+      }
+      prevStreamStatus = s;
+    };
 
     const refetch = async () => {
       if (closed) return;
@@ -249,41 +271,86 @@ function AdminPlanosPage() {
 
     const startPolling = () => {
       if (poll) return;
-      setStreamStatus("fallback");
+      setStatus("fallback");
+      setStreamNextRetryAt(null);
       poll = setInterval(refetch, locked ? 3000 : 5000);
     };
 
-    try {
-      if (typeof window !== "undefined" && "EventSource" in window) {
-        setStreamStatus("connecting");
+    const stopPolling = () => {
+      if (poll) {
+        clearInterval(poll);
+        poll = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (closed) return;
+      attempt += 1;
+      setStreamAttempt(attempt);
+      // Backoff exponencial com jitter, cap em 30s.
+      const base = Math.min(30_000, 1000 * Math.pow(2, attempt - 1));
+      const jitter = Math.floor(Math.random() * 500);
+      const delay = base + jitter;
+      setStreamNextRetryAt(Date.now() + delay);
+      if (attempt >= 5) {
+        // Depois de 5 tentativas seguidas sem sucesso, cai para polling
+        // mas mantém tentativas periódicas de reabrir SSE.
+        startPolling();
+      } else {
+        setStatus("reconnecting");
+      }
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        openStream();
+      }, delay);
+    };
+
+    const openStream = () => {
+      if (closed) return;
+      try {
+        if (typeof window === "undefined" || !("EventSource" in window)) {
+          startPolling();
+          return;
+        }
+        if (attempt === 0) setStatus("connecting");
         es = new EventSource("/api/public/plans-sync-stream");
         es.addEventListener("hello", () => {
-          setStreamStatus("live");
+          attempt = 0;
+          setStreamAttempt(0);
+          setStreamNextRetryAt(null);
+          stopPolling();
+          setStatus("live");
           void refetch();
         });
         es.addEventListener("tick", () => {
-          setStreamStatus("live");
+          attempt = 0;
+          setStreamAttempt(0);
+          setStreamNextRetryAt(null);
+          stopPolling();
+          setStatus("live");
           void refetch();
         });
         es.onerror = () => {
           es?.close();
           es = null;
-          if (!closed) startPolling();
+          scheduleReconnect();
         };
-      } else {
-        startPolling();
+      } catch {
+        scheduleReconnect();
       }
-    } catch {
-      startPolling();
-    }
+    };
+
+    openStream();
 
     return () => {
       closed = true;
       es?.close();
-      if (poll) clearInterval(poll);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
+
 
   const historyArgs = () => {
     const args: any = { limit: PAGE_SIZE, offset: historyOffset };

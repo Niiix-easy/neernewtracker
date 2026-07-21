@@ -375,6 +375,7 @@ export const getMonitorRunDetails = createServerFn({ method: "POST" })
 const reprocessSchema = z.object({
   id: z.string().uuid(),
   force: z.boolean().default(false),
+  reason: z.string().trim().max(500).optional(),
 });
 
 /**
@@ -466,13 +467,14 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
       actor_id: (context as any).userId,
       route: "/admin/stripe-deliveries",
       target: `stripe_webhook_deliveries#${delivery.id}`,
-      details: `${delivery.stripe_event_id}${data.force ? " (force)" : ""}`,
+      details: `${delivery.stripe_event_id}${data.force ? " (force)" : ""}${data.reason ? ` — ${data.reason.slice(0, 80)}` : ""}`,
       payload: {
         originalDeliveryId: delivery.id,
         originalOutcome: delivery.outcome,
         originalCorrelationId: delivery.correlation_id,
         newCorrelationId: correlationId,
         force: data.force,
+        reason: data.reason ?? null,
         priorReprocessAt: prior?.created_at ?? null,
       } as never,
     });
@@ -489,6 +491,7 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
         outcome: "processed",
         metadata: {
           reason: "manual_reprocess",
+          adminReason: data.reason ?? null,
           originalDeliveryId: delivery.id,
           originalCorrelationId: delivery.correlation_id,
           originalOutcome: delivery.outcome,

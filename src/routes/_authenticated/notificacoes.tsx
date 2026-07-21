@@ -198,6 +198,37 @@ function NotificacoesPage() {
                 </div>
               </div>
 
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <Label>Fuso horário</Label>
+                  <Input
+                    placeholder="America/Sao_Paulo"
+                    value={form.timezone}
+                    onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Dias de silêncio (semana)</Label>
+                  <div className="flex flex-wrap gap-1 pt-2">
+                    {["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map((lbl, i) => {
+                      const active = form.quiet_days.includes(i);
+                      return (
+                        <Button
+                          key={i} type="button" size="sm"
+                          variant={active ? "default" : "outline"}
+                          onClick={() => setForm({
+                            ...form,
+                            quiet_days: active
+                              ? form.quiet_days.filter((d) => d !== i)
+                              : [...form.quiet_days, i].sort(),
+                          })}
+                        >{lbl}</Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <Button
                 disabled={savePrefsM.isPending}
                 onClick={() =>

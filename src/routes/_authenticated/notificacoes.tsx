@@ -283,6 +283,14 @@ function NotificacoesPage() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="deliveries">
+          <DeliveriesMonitorPanel />
+        </TabsContent>
+
+        <TabsContent value="silence">
+          <SilencePreviewPanel />
+        </TabsContent>
+
         <TabsContent value="browser">
           <Card>
             <CardHeader>

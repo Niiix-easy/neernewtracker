@@ -1,52 +1,95 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState, useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { PageHeader, MockNotice } from "@/components/page-parts";
+import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNotifications } from "@/lib/notifications";
+import {
+  getMyNotificationPrefs,
+  saveMyNotificationPrefs,
+  listMyAlertTemplates,
+  saveAlertTemplate,
+} from "@/lib/notification-prefs.functions";
 
 export const Route = createFileRoute("/_authenticated/notificacoes")({
   head: () => ({ meta: [{ title: "Notificações — NerTracker" }] }),
   component: NotificacoesPage,
 });
 
-const eventos = [
-  { key: "salePending", label: "Venda pendente", desc: "Notificar quando uma venda for criada mas ainda não paga." },
-  { key: "saleApproved", label: "Venda aprovada", desc: "Notificar quando o pagamento é confirmado." },
-  { key: "webhookError", label: "Falha em webhook", desc: "Notificar quando um webhook cair no dead letter." },
-  { key: "roasDrop", label: "Queda de ROAS", desc: "Notificar quando o ROAS cair mais de 30% no dia." },
-];
-
-const resumos = [
-  { key: "d8", label: "Resumo diário 08h" },
-  { key: "d12", label: "Resumo diário 12h" },
-  { key: "d18", label: "Resumo diário 18h" },
-  { key: "d23", label: "Resumo diário 23h" },
-];
+const CHANNELS = ["slack", "email", "push"] as const;
+const DEFAULT_BODIES: Record<string, string> = {
+  slack:
+    "🔻 *Queda em {{platform}}* ({{window_days}}d)\nQueda {{drop_pct}}% (limite {{threshold_pct}}%)\nAtual {{current_money}} vs {{previous_money}}\n{{top_products_block}}",
+  email:
+    "Sua regra detectou queda de {{drop_pct}}% em {{platform}} ({{window_days}}d).\nAtual: {{current_money}} · Anterior: {{previous_money}}\n\n{{top_products_block}}",
+  push: "{{platform}}: {{drop_pct}}% abaixo do período anterior.",
+};
 
 function NotificacoesPage() {
-  const { permission, supportsBrowserPush, requestBrowserPermission, notify } =
-    useNotifications();
+  const qc = useQueryClient();
+  const { permission, supportsBrowserPush, requestBrowserPermission, notify } = useNotifications();
 
-  async function handleEnableBrowser() {
-    const result = await requestBrowserPermission();
-    if (result === "granted") toast.success("Notificações do navegador ativadas.");
-    else if (result === "denied") toast.error("Permissão negada pelo navegador.");
-    else if (result === "unsupported") toast.error("Este navegador não suporta notificações.");
-  }
+  const getPrefs = useServerFn(getMyNotificationPrefs);
+  const savePrefs = useServerFn(saveMyNotificationPrefs);
+  const listTpl = useServerFn(listMyAlertTemplates);
+  const saveTpl = useServerFn(saveAlertTemplate);
 
-  function sendDemo() {
-    notify({
-      level: "success",
-      title: "Nova venda aprovada",
-      body: "Pedido #4213 · R$ 297,00 · Meta Ads / meta-conversao",
-      href: "/vendas",
-    });
-    toast.success("Notificação de teste enviada ao sino.");
-  }
+  const prefsQ = useQuery({ queryKey: ["notif-prefs"], queryFn: () => getPrefs() });
+  const tplsQ = useQuery({ queryKey: ["alert-tpls"], queryFn: () => listTpl() });
+
+  const [form, setForm] = useState({
+    email_enabled: true,
+    push_enabled: false,
+    slack_enabled: true,
+    email_address: "",
+    max_per_day: 20,
+    min_gap_minutes: 60,
+    quiet_hours_start: null as number | null,
+    quiet_hours_end: null as number | null,
+  });
+
+  useEffect(() => {
+    if (prefsQ.data) {
+      const p: any = prefsQ.data;
+      setForm({
+        email_enabled: p.email_enabled ?? true,
+        push_enabled: p.push_enabled ?? false,
+        slack_enabled: p.slack_enabled ?? true,
+        email_address: p.email_address ?? "",
+        max_per_day: p.max_per_day ?? 20,
+        min_gap_minutes: p.min_gap_minutes ?? 60,
+        quiet_hours_start: p.quiet_hours_start,
+        quiet_hours_end: p.quiet_hours_end,
+      });
+    }
+  }, [prefsQ.data]);
+
+  const savePrefsM = useMutation({
+    mutationFn: (d: any) => savePrefs({ data: d }),
+    onSuccess: () => {
+      toast.success("Preferências salvas");
+      qc.invalidateQueries({ queryKey: ["notif-prefs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const saveTplM = useMutation({
+    mutationFn: (d: any) => saveTpl({ data: d }),
+    onSuccess: () => {
+      toast.success("Template salvo");
+      qc.invalidateQueries({ queryKey: ["alert-tpls"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
 
   const permBadge =
     permission === "granted"
@@ -57,66 +100,216 @@ function NotificacoesPage() {
           ? { label: "pendente", cls: "bg-yellow-500/15 text-yellow-500" }
           : { label: "indisponível", cls: "bg-muted text-muted-foreground" };
 
+  const tplByChannel = new Map<string, any>((tplsQ.data ?? []).map((t: any) => [t.channel, t]));
+
   return (
     <div>
-      <PageHeader title="Notificações" description="Escolha o que receber e em que horário." />
-      <MockNotice />
+      <PageHeader title="Notificações" description="Preferências, templates e permissões do navegador." />
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between text-base">
-            <span>Notificações do navegador</span>
-            <Badge className={permBadge.cls}>{permBadge.label}</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <p>
-            Quando a aba estiver em segundo plano, o navegador exibe as
-            notificações do sino em uma bolha nativa. Push em background exige
-            servidor — será liberado assim que o Lovable Cloud for ativado.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              onClick={handleEnableBrowser}
-              disabled={!supportsBrowserPush || permission === "granted"}
-            >
-              {permission === "granted" ? "Ativas" : "Ativar notificações do navegador"}
-            </Button>
-            <Button size="sm" variant="outline" onClick={sendDemo}>
-              Enviar notificação de teste
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="prefs" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="prefs">Preferências</TabsTrigger>
+          <TabsTrigger value="templates">Templates</TabsTrigger>
+          <TabsTrigger value="browser">Navegador</TabsTrigger>
+        </TabsList>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader><CardTitle>Eventos de venda</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            {eventos.map((e) => (
-              <div key={e.key} className="flex items-start justify-between gap-4">
-                <div>
-                  <Label>{e.label}</Label>
-                  <p className="text-xs text-muted-foreground">{e.desc}</p>
+        <TabsContent value="prefs">
+          <Card>
+            <CardHeader><CardTitle className="text-base">Canais e limites</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="flex items-center justify-between rounded border p-3">
+                  <Label>Slack</Label>
+                  <Switch
+                    checked={form.slack_enabled}
+                    onCheckedChange={(v) => setForm({ ...form, slack_enabled: v })}
+                  />
                 </div>
-                <Switch defaultChecked={e.key === "saleApproved"} />
+                <div className="flex items-center justify-between rounded border p-3">
+                  <Label>E-mail</Label>
+                  <Switch
+                    checked={form.email_enabled}
+                    onCheckedChange={(v) => setForm({ ...form, email_enabled: v })}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded border p-3">
+                  <Label>Push (navegador)</Label>
+                  <Switch
+                    checked={form.push_enabled}
+                    onCheckedChange={(v) => setForm({ ...form, push_enabled: v })}
+                  />
+                </div>
               </div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Resumos diários</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            {resumos.map((r) => (
-              <div key={r.key} className="flex items-center justify-between">
-                <Label>{r.label}</Label>
-                <Switch />
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <Label>E-mail de destino</Label>
+                  <Input
+                    type="email"
+                    placeholder="voce@dominio.com"
+                    value={form.email_address ?? ""}
+                    onChange={(e) => setForm({ ...form, email_address: e.target.value })}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Máx. por dia</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={form.max_per_day}
+                      onChange={(e) => setForm({ ...form, max_per_day: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <Label>Intervalo mín. (min)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10080}
+                      value={form.min_gap_minutes}
+                      onChange={(e) => setForm({ ...form, min_gap_minutes: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
               </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <Label>Silêncio — início (0-23h)</Label>
+                  <Input
+                    type="number" min={0} max={23}
+                    value={form.quiet_hours_start ?? ""}
+                    onChange={(e) => setForm({ ...form, quiet_hours_start: e.target.value === "" ? null : Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <Label>Silêncio — fim (0-23h)</Label>
+                  <Input
+                    type="number" min={0} max={23}
+                    value={form.quiet_hours_end ?? ""}
+                    onChange={(e) => setForm({ ...form, quiet_hours_end: e.target.value === "" ? null : Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <Button
+                disabled={savePrefsM.isPending}
+                onClick={() =>
+                  savePrefsM.mutate({
+                    ...form,
+                    email_address: form.email_address || null,
+                  })
+                }
+              >
+                Salvar preferências
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="templates">
+          <div className="grid gap-4 lg:grid-cols-3">
+            {CHANNELS.map((ch) => {
+              const existing = tplByChannel.get(ch);
+              return (
+                <TemplateEditor
+                  key={ch}
+                  channel={ch}
+                  initialSubject={existing?.subject ?? ""}
+                  initialBody={existing?.body_template ?? DEFAULT_BODIES[ch]}
+                  onSave={(subject, body) =>
+                    saveTplM.mutate({
+                      id: existing?.id,
+                      kind: "sales_drop",
+                      channel: ch,
+                      subject: subject || null,
+                      body_template: body,
+                    })
+                  }
+                />
+              );
+            })}
+          </div>
+          <Card className="mt-4">
+            <CardHeader><CardTitle className="text-sm">Variáveis disponíveis</CardTitle></CardHeader>
+            <CardContent className="flex flex-wrap gap-2 text-xs">
+              {[
+                "platform","window_days","drop_pct","threshold_pct",
+                "current_money","previous_money","top_products_block",
+              ].map((v) => (
+                <Badge key={v} variant="outline">{`{{${v}}}`}</Badge>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="browser">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between text-base">
+                <span>Notificações do navegador</span>
+                <Badge className={permBadge.cls}>{permBadge.label}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm text-muted-foreground">
+              <p>Com a aba em segundo plano, o navegador mostra as notificações do sino em bolha nativa.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    const r = await requestBrowserPermission();
+                    if (r === "granted") toast.success("Ativadas.");
+                    else if (r === "denied") toast.error("Permissão negada.");
+                  }}
+                  disabled={!supportsBrowserPush || permission === "granted"}
+                >
+                  {permission === "granted" ? "Ativas" : "Ativar navegador"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() =>
+                  notify({ level: "success", title: "Teste", body: "Notificação de teste ✔", href: "/notificacoes" })
+                }>
+                  Enviar teste
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
+  );
+}
+
+function TemplateEditor({
+  channel, initialSubject, initialBody, onSave,
+}: {
+  channel: string;
+  initialSubject: string;
+  initialBody: string;
+  onSave: (subject: string, body: string) => void;
+}) {
+  const [subject, setSubject] = useState(initialSubject);
+  const [body, setBody] = useState(initialBody);
+  useEffect(() => { setSubject(initialSubject); setBody(initialBody); }, [initialSubject, initialBody]);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm capitalize">{channel}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {channel !== "slack" && (
+          <div>
+            <Label>Assunto</Label>
+            <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
+          </div>
+        )}
+        <div>
+          <Label>Corpo</Label>
+          <Textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
+        </div>
+        <Button size="sm" onClick={() => onSave(subject, body)}>Salvar</Button>
+      </CardContent>
+    </Card>
   );
 }

@@ -215,17 +215,245 @@ export const validateFiscalToken = createServerFn({ method: "POST" })
     return { ok: r.ok, statusCode: r.status_code, detail: r.detail, environment: data.environment };
   });
 
+const LogsQuerySchema = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(200).default(20),
+  search: z.string().trim().max(200).optional(),
+  environment: z.enum(["homologacao", "producao", "all"]).default("all"),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  onlyErrors: z.boolean().optional(),
+});
+
 export const listFiscalTestLogs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ limit: z.number().int().min(1).max(100).default(20) }).parse(d ?? {}))
+  .inputValidator((d: unknown) => LogsQuerySchema.parse(d ?? {}))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { data: rows, error } = await context.supabase
-      .from("fiscal_test_logs").select("*")
-      .order("created_at", { ascending: false }).limit(data.limit);
+    const from = (data.page - 1) * data.pageSize;
+    const to = from + data.pageSize - 1;
+    let q = context.supabase
+      .from("fiscal_test_logs")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    if (data.environment !== "all") q = q.eq("environment", data.environment);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.onlyErrors) q = q.eq("ok", false);
+    if (data.search) {
+      const s = data.search.replace(/[%_]/g, "\\$&");
+      // status_code é numérico; se search parece número, filtramos por igualdade também.
+      const asNumber = Number(s);
+      const filters = [`endpoint.ilike.%${s}%`, `detail.ilike.%${s}%`];
+      if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
+      q = q.or(filters.join(","));
+    }
+    const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
-    return rows ?? [];
+    return {
+      items: rows ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+      totalPages: Math.max(1, Math.ceil((count ?? 0) / data.pageSize)),
+    };
   });
+
+const FailureQuerySchema = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(200).default(20),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  environment: z.enum(["homologacao", "producao", "all"]).default("all"),
+});
+
+export const listFiscalFailureLogs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => FailureQuerySchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const from = (data.page - 1) * data.pageSize;
+    const to = from + data.pageSize - 1;
+    let q = context.supabase
+      .from("admin_sensitive_audit")
+      .select("id, created_at, action, actor_id, details, payload", { count: "exact" })
+      .eq("target", "focus_nfe")
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.environment !== "all") q = q.eq("payload->>environment", data.environment);
+    const { data: rows, error, count } = await q;
+    if (error) throw new Error(error.message);
+    return {
+      items: rows ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+      totalPages: Math.max(1, Math.ceil((count ?? 0) / data.pageSize)),
+    };
+  });
+
+const ExportSchema = z.object({
+  kind: z.enum(["test", "failure"]),
+  format: z.enum(["csv", "json"]),
+  environment: z.enum(["homologacao", "producao", "all"]).default("all"),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+});
+
+function csvEscape(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  let s = typeof v === "string" ? v : JSON.stringify(v);
+  if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+export const exportFiscalLogs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => ExportSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const MAX = 5000;
+
+    if (data.kind === "test") {
+      let q = context.supabase.from("fiscal_test_logs").select("*")
+        .order("created_at", { ascending: false }).limit(MAX);
+      if (data.environment !== "all") q = q.eq("environment", data.environment);
+      if (data.from) q = q.gte("created_at", data.from);
+      if (data.to) q = q.lte("created_at", data.to);
+      const { data: rows, error } = await q;
+      if (error) throw new Error(error.message);
+      const items = rows ?? [];
+      if (data.format === "json") {
+        return { filename: `fiscal-test-logs-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+      }
+      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "detail"];
+      const head = cols.join(",");
+      const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
+      return { filename: `fiscal-test-logs-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+    }
+
+    // failures
+    let q = context.supabase.from("admin_sensitive_audit")
+      .select("id, created_at, action, actor_id, details, payload")
+      .eq("target", "focus_nfe")
+      .order("created_at", { ascending: false }).limit(MAX);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.environment !== "all") q = q.eq("payload->>environment", data.environment);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    const items = rows ?? [];
+    if (data.format === "json") {
+      return { filename: `fiscal-failures-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+    }
+    const cols = ["created_at", "action", "environment", "endpoint", "status_code", "message", "actor_id"];
+    const head = cols.join(",");
+    const body = items.map((r: any) => {
+      const p = r.payload ?? {};
+      const flat: Record<string, unknown> = {
+        created_at: r.created_at, action: r.action, actor_id: r.actor_id,
+        environment: p.environment, endpoint: p.endpoint, status_code: p.status_code, message: p.message,
+      };
+      return cols.map((c) => csvEscape(flat[c])).join(",");
+    }).join("\n");
+    return { filename: `fiscal-failures-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+  });
+
+// Executa uma sincronização imediata: (1) verifica conexão, (2) atualiza
+// status de documentos ainda em processamento consultando a Focus NFe por
+// ref, (3) devolve resumo com processados/falhos/tempo. Também dispara
+// alerta no Slack se a taxa de erro passar do limite configurável.
+export const runFiscalSyncNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const started = Date.now();
+    const { data: cfg } = await context.supabase
+      .from("fiscal_config").select("*").limit(1).maybeSingle();
+    const env: Env = (cfg?.environment as Env) ?? "homologacao";
+
+    // Passo 1 — teste de conexão (também alimenta fiscal_test_logs).
+    const conn = await runTest(env);
+    await context.supabase.from("fiscal_test_logs").insert({
+      actor_id: context.userId, environment: env, endpoint: conn.endpoint + " (sync)",
+      status_code: conn.status_code, ok: conn.ok, latency_ms: conn.latency_ms, detail: conn.detail.slice(0, 1000),
+    });
+    if (!conn.ok) {
+      await auditFocusFailure(context.supabase, context.userId,
+        "fiscal_sync_connection_failed", env, conn.endpoint, conn.status_code, conn.detail);
+      return {
+        ok: false, environment: env, elapsedMs: Date.now() - started,
+        processed: 0, updated: 0, failed: 0, pending: 0,
+        detail: `Conexão falhou: ${conn.detail}`,
+      };
+    }
+
+    // Passo 2 — atualiza documentos em processamento (limite defensivo).
+    const { data: pending } = await context.supabase
+      .from("fiscal_documents").select("id, ref, kind, status")
+      .in("status", ["processando", "pendente", "enviado"])
+      .limit(50);
+    let updated = 0, failed = 0;
+    for (const doc of (pending ?? []) as any[]) {
+      const path = `/v2/${doc.kind ?? "nfe"}/${encodeURIComponent(doc.ref)}`;
+      try {
+        const r = await focusFetch(env, path);
+        const body: any = r.body ?? {};
+        const newStatus = body?.status_sefaz === "100" || body?.status === "autorizado"
+          ? "autorizado" : (body?.status ?? doc.status);
+        await context.supabase.from("fiscal_documents").update({
+          status: newStatus,
+          numero: body?.numero ?? undefined,
+          serie: body?.serie ?? undefined,
+          synced_at: new Date().toISOString(),
+        }).eq("id", doc.id);
+        if (r.ok) updated += 1;
+        else {
+          failed += 1;
+          await auditFocusFailure(context.supabase, context.userId,
+            "fiscal_sync_doc_failed", env, path, r.status, humanize(r.status, r.body));
+        }
+      } catch (e: any) {
+        failed += 1;
+        await auditFocusFailure(context.supabase, context.userId,
+          "fiscal_sync_doc_error", env, path, null, String(e?.message ?? e));
+      }
+    }
+
+    const processed = (pending ?? []).length;
+
+    if (cfg?.id) {
+      await context.supabase.from("fiscal_config").update({
+        last_test_at: new Date().toISOString(),
+        last_test_status: conn.ok ? "ok" : "error",
+        last_test_detail: `Sync: ${processed} docs (${failed} falhas)`,
+      }).eq("id", cfg.id);
+    }
+
+    // Alerta Slack se taxa de falha > limite (default 20%).
+    const threshold = Number(process.env.FISCAL_FAILURE_ALERT_THRESHOLD ?? "0.2");
+    if (processed > 0 && failed / processed >= threshold) {
+      void sendFiscalSlackAlert("Sincronização com alto índice de falhas", {
+        Ambiente: env,
+        Processados: processed,
+        Atualizados: updated,
+        Falhas: failed,
+        "Taxa": `${((failed / processed) * 100).toFixed(1)}%`,
+        "Limite": `${(threshold * 100).toFixed(1)}%`,
+      });
+    }
+
+    return {
+      ok: true, environment: env, elapsedMs: Date.now() - started,
+      processed, updated, failed, pending: Math.max(0, processed - updated - failed),
+      detail: `Sync concluído em ${Date.now() - started}ms · ${updated} atualizados · ${failed} falhas`,
+    };
+  });
+
 
 export const listFiscalDocuments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

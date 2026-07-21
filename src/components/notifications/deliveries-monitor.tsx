@@ -44,6 +44,9 @@ export function DeliveriesMonitorPanel() {
     days: 7, platform: "", ruleId: "", channel: "all", status: "all",
   });
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<"created_at" | "channel" | "status" | "attempt" | "platform" | "last_error">("created_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const listGroupedFn = useServerFn(listDeliveryAttemptsGrouped);
   const listFn = useServerFn(listDeliveryAttemptsFiltered);
@@ -110,7 +113,41 @@ export function DeliveriesMonitorPanel() {
   };
 
   const groups = groupedQ.data?.groups ?? [];
-  const items = listQ.data ?? [];
+  const rawItems = (listQ.data ?? []) as any[];
+
+  // Busca + ordenação client-side sobre a lista de tentativas
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let out = q
+      ? rawItems.filter((r) => {
+          const hay = [
+            r.channel, r.status, r.last_error,
+            r.payload?.platform, r.payload?.rule_id, r.id, r.evaluation_id,
+          ].map((v) => String(v ?? "").toLowerCase()).join(" ");
+          return hay.includes(q);
+        })
+      : rawItems;
+    const dir = sortDir === "asc" ? 1 : -1;
+    const getVal = (r: any): string | number => {
+      switch (sortKey) {
+        case "platform": return r.payload?.platform ?? "";
+        case "attempt": return Number(r.attempt ?? 0);
+        case "last_error": return r.last_error ?? "";
+        default: return r[sortKey] ?? "";
+      }
+    };
+    out = [...out].sort((a, b) => {
+      const va = getVal(a), vb = getVal(b);
+      if (va === vb) return 0;
+      return va > vb ? dir : -dir;
+    });
+    return out;
+  }, [rawItems, search, sortKey, sortDir]);
+
+  const toggleSort = (k: typeof sortKey) => {
+    if (k === sortKey) setSortDir(sortDir === "asc" ? "desc" : "asc");
+    else { setSortKey(k); setSortDir("desc"); }
+  };
 
   return (
     <div className="space-y-4">

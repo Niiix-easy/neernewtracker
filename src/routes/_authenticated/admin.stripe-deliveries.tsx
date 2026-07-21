@@ -563,14 +563,27 @@ function StripeDeliveriesPage() {
                     {q.isLoading ? "Carregando…" : "Nenhum registro para esses filtros."}
                   </TableCell></TableRow>
                 )}
-                {rows.map((r: any) => (
+                {rows.map((r: any) => {
+                  const live = itemStates[r.id];
+                  return (
                   <TableRow key={r.id} className={r.duplicate ? "bg-muted/40" : undefined}>
                     <TableCell>
-                      <Checkbox
-                        checked={selected.has(r.id)}
-                        onCheckedChange={() => toggleRow(r.id)}
-                        aria-label={`Selecionar ${r.stripe_event_id ?? r.id}`}
-                      />
+                      <div className="flex items-center gap-1">
+                        <Checkbox
+                          checked={selected.has(r.id)}
+                          onCheckedChange={() => toggleRow(r.id)}
+                          aria-label={`Selecionar ${r.stripe_event_id ?? r.id}`}
+                        />
+                        {live && (
+                          <span className="text-[10px] whitespace-nowrap" title={live.error ?? live.correlationId ?? ""}>
+                            {live.status === "queued" && <Badge variant="outline">enfileirado</Badge>}
+                            {live.status === "processing" && <Badge variant="secondary"><Loader2 className="h-2 w-2 animate-spin mr-1" />processando</Badge>}
+                            {live.status === "done" && <Badge>✔ ok</Badge>}
+                            {live.status === "skipped" && <Badge variant="secondary">⏭ pulado</Badge>}
+                            {live.status === "error" && <Badge variant="destructive">✖ erro</Badge>}
+                          </span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
                       {new Date(r.created_at).toLocaleString()}

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
 
 /* ─── carrossel reutilizável ─── */
 function AutoCarousel({

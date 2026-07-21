@@ -20,13 +20,17 @@ async function assertAdmin(context: { supabase: any; userId: string }) {
 /* ─────────── deliveries listing ─────────── */
 
 const listSchema = z.object({
-  limit: z.number().int().min(1).max(500).default(100),
+  limit: z.number().int().min(1).max(1000).default(100),
   outcome: z.enum(["processed", "duplicate", "failed", "all"]).default("all"),
   env: z.enum(["sandbox", "live", "all"]).default("all"),
   source: z.enum(["real", "mock", "all"]).default("all"),
   duplicateOnly: z.boolean().default(false),
   correlationIdPrefix: z.string().max(80).optional(),
   eventIdPrefix: z.string().max(80).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  sortBy: z.enum(["created_at", "outcome", "env", "source", "event_type"]).default("created_at"),
+  sortDir: z.enum(["asc", "desc"]).default("desc"),
 });
 
 export const listStripeDeliveries = createServerFn({ method: "POST" })
@@ -39,7 +43,7 @@ export const listStripeDeliveries = createServerFn({ method: "POST" })
     let q = (supabaseAdmin as any)
       .from("stripe_webhook_deliveries")
       .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, created_at")
-      .order("created_at", { ascending: false })
+      .order(data.sortBy, { ascending: data.sortDir === "asc" })
       .limit(data.limit);
     if (data.outcome !== "all") q = q.eq("outcome", data.outcome);
     if (data.env !== "all") q = q.eq("env", data.env);
@@ -47,9 +51,55 @@ export const listStripeDeliveries = createServerFn({ method: "POST" })
     if (data.duplicateOnly) q = q.eq("duplicate", true);
     if (data.correlationIdPrefix) q = q.like("correlation_id", `${data.correlationIdPrefix}%`);
     if (data.eventIdPrefix) q = q.like("stripe_event_id", `${data.eventIdPrefix}%`);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
     const { data: rows, error } = await q;
     if (error) throw error;
     return { rows: rows ?? [] };
+  });
+
+const detailSchema = z.object({ id: z.string().uuid() });
+
+export const getStripeDeliveryDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => detailSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = supabaseAdmin as any;
+    const { data: delivery, error } = await admin
+      .from("stripe_webhook_deliveries")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) throw new Error("Delivery not found");
+
+    let subscriptionEvent: any = null;
+    if (delivery.stripe_event_id) {
+      const { data: se } = await admin
+        .from("subscription_events")
+        .select("id, event_type, status, plan_slug, amount_cents, currency, reason, duplicate, stripe_customer_id, stripe_subscription_id, raw, created_at")
+        .eq("stripe_event_id", delivery.stripe_event_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      subscriptionEvent = se ?? null;
+    }
+
+    let relatedEvents: any[] = [];
+    if (delivery.correlation_id) {
+      const { data: we } = await admin
+        .from("webhook_events")
+        .select("id, provider, kind, message, ip, occurred_at, correlation_id")
+        .eq("correlation_id", delivery.correlation_id)
+        .order("occurred_at", { ascending: false })
+        .limit(20);
+      relatedEvents = we ?? [];
+    }
+
+    return { delivery, subscriptionEvent, relatedEvents };
   });
 
 /* ─────────── monitor settings ─────────── */

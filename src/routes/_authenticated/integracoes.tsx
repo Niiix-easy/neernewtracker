@@ -70,7 +70,41 @@ function IntegracoesDashboard() {
         />
       </div>
 
+      {comparison.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <BarChart3 className="h-4 w-4 text-primary" /> Comparação entre marketplaces (30d)
+            </CardTitle>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/vendas-mp">Ver dashboard completo →</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {comparison.map((c: any) => {
+                const max = Math.max(...comparison.map((x: any) => x.gross), 1);
+                return (
+                  <div key={c.platform} className="space-y-1">
+                    <div className="flex justify-between text-sm">
+                      <span className="font-medium capitalize">{c.platform}</span>
+                      <span className="text-muted-foreground">
+                        {c.orders} pedidos · <b className="text-foreground">{fmt(c.gross)}</b> · líquido {fmt(c.net)}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full bg-primary" style={{ width: `${(c.gross / max) * 100}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {isLoading && <p className="text-sm text-muted-foreground">Carregando conexões…</p>}
+
       {!isLoading && data.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center">

@@ -817,3 +817,62 @@ export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
     }
   });
 
+// Lista as re-sincronizações manuais individuais registradas em
+// admin_sensitive_audit para a tela /admin/planos/auditoria.
+export const listManualSyncAudits = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: {
+    env?: "sandbox" | "live" | "all";
+    slug?: string;
+    reasonQuery?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }) =>
+    z
+      .object({
+        env: z.enum(["sandbox", "live", "all"]).default("all"),
+        slug: z.string().trim().max(128).optional(),
+        reasonQuery: z.string().trim().max(256).optional(),
+        from: z.string().datetime().optional(),
+        to: z.string().datetime().optional(),
+        limit: z.number().int().min(1).max(1000).default(200),
+      })
+      .parse(raw)
+  )
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+    if (!isAdmin) throw new Error("Forbidden");
+
+    let q = (context.supabase as any)
+      .from("admin_sensitive_audit")
+      .select("id, actor_user_id, action, target_type, target_id, details, created_at")
+      .in("action", ["plan_manual_single_sync", "plan_manual_single_sync_blocked"])
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    // Filtro client-side em campos jsonb (env/slug/reason). Volume alcança
+    // no máximo `limit` linhas; a query já limita antes.
+    const list = (rows ?? []).filter((r: any) => {
+      const d = r.details ?? {};
+      if (data.env !== "all" && d.env !== data.env) return false;
+      if (data.slug && String(d.slug ?? "").toLowerCase() !== data.slug.toLowerCase()) return false;
+      if (data.reasonQuery) {
+        const rr = String(d.reason ?? "").toLowerCase();
+        if (!rr.includes(data.reasonQuery.toLowerCase())) return false;
+      }
+      return true;
+    });
+
+    return { rows: list };
+  });
+

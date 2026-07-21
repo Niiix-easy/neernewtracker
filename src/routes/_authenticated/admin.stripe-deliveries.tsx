@@ -161,7 +161,10 @@ function StripeDeliveriesPage() {
     enabled: !!detailId,
   });
 
-  const rawRows = q.data?.rows ?? [];
+  const offline = useOfflineSnapshot("stripe-deliveries", q.data, q.isError);
+  const rawRows = (offline.snapshot as any)?.rows ?? [];
+
+
 
   // Consulta quais entregas visíveis já têm auditoria de reprocesso — usado
   // pelo filtro "reprocessadas / não reprocessadas" e por um badge sutil na linha.

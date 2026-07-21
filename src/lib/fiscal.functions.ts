@@ -277,12 +277,13 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
       if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
       q = q.or(filters.join(","));
     }
-    if (data.deliveryId) {
+    const normalizedDelivery = normalizeDeliveryIdForQuery(data.deliveryId);
+    if (normalizedDelivery) {
       if (data.deliveryIdMode === "contains") {
-        const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+        const s = normalizedDelivery.replace(/[%_]/g, "\\$&");
         q = q.ilike("delivery_id", `%${s}%`);
       } else {
-        q = q.eq("delivery_id", data.deliveryId);
+        q = q.eq("delivery_id", normalizedDelivery);
       }
     }
     const { data: rows, error, count } = await q;
@@ -293,6 +294,7 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
       page: data.page,
       pageSize: data.pageSize,
       totalPages: Math.max(1, Math.ceil((count ?? 0) / data.pageSize)),
+      normalizedDeliveryId: normalizedDelivery || undefined,
     };
   });
 

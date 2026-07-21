@@ -1205,7 +1205,7 @@ export type Database = {
           id: string
           new_value: Json | null
           old_value: Json | null
-          plan_id: string
+          plan_id: string | null
           plan_slug: string
         }
         Insert: {
@@ -1217,7 +1217,7 @@ export type Database = {
           id?: string
           new_value?: Json | null
           old_value?: Json | null
-          plan_id: string
+          plan_id?: string | null
           plan_slug: string
         }
         Update: {
@@ -1229,7 +1229,7 @@ export type Database = {
           id?: string
           new_value?: Json | null
           old_value?: Json | null
-          plan_id?: string
+          plan_id?: string | null
           plan_slug?: string
         }
         Relationships: [

@@ -877,6 +877,45 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_export_jobs: {
+        Row: {
+          content: string | null
+          created_at: string
+          error: string | null
+          filters: Json
+          finished_at: string | null
+          format: string
+          id: string
+          row_count: number
+          status: string
+          user_id: string
+        }
+        Insert: {
+          content?: string | null
+          created_at?: string
+          error?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format: string
+          id?: string
+          row_count?: number
+          status?: string
+          user_id: string
+        }
+        Update: {
+          content?: string | null
+          created_at?: string
+          error?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          row_count?: number
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       pwa_settings: {
         Row: {
           background_color: string

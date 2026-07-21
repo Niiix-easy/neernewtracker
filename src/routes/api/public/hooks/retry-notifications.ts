@@ -89,18 +89,38 @@ export const Route = createFileRoute("/api/public/hooks/retry-notifications")({
 
         // Admin alert: fila com muitas falhas ou tentativas exauridas
         const failThreshold = Number(process.env.ADMIN_ALERT_FAILURE_THRESHOLD ?? 10);
-        const adminSlack = process.env.ADMIN_ALERT_SLACK_URL ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
-        if (adminSlack && (exhausted > 0 || (attempted - ok) >= failThreshold)) {
-          try {
-            await fetch(adminSlack, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                text: `⚠️ *Fila de notificações*: ${attempted - ok} falhas / ${exhausted} exauridas (limiar ${failThreshold}). Total processado: ${attempted}, sucesso: ${ok}.`,
-              }),
-            });
-          } catch {
-            /* ignore admin notify errors */
+        const shouldAlert = exhausted > 0 || (attempted - ok) >= failThreshold;
+        const alertText = `⚠️ *Fila de notificações*: ${attempted - ok} falhas / ${exhausted} exauridas (limiar ${failThreshold}). Total processado: ${attempted}, sucesso: ${ok}.`;
+
+        if (shouldAlert) {
+          const adminSlack = process.env.ADMIN_ALERT_SLACK_URL ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
+          if (adminSlack) {
+            try {
+              await fetch(adminSlack, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: alertText }),
+              });
+            } catch { /* ignore */ }
+          }
+          // Alerta admin por e-mail (ADMIN_ALERT_EMAILS = lista separada por vírgula)
+          const emailsCsv = process.env.ADMIN_ALERT_EMAILS ?? "";
+          const emails = emailsCsv.split(",").map((s) => s.trim()).filter(Boolean);
+          const apiKey = process.env.LOVABLE_API_KEY;
+          if (emails.length > 0 && apiKey) {
+            for (const to of emails) {
+              try {
+                await fetch("https://email.lovable.app/api/v1/send", {
+                  method: "POST",
+                  headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+                  body: JSON.stringify({
+                    to,
+                    subject: `[NerTracker] Fila de notificações: ${exhausted} exauridas, ${attempted - ok} falhas`,
+                    text: `${alertText}\n\nExecutado em: ${nowIso}\nAcompanhe em /notificacoes → aba Entregas.`,
+                  }),
+                });
+              } catch { /* ignore */ }
+            }
           }
         }
 

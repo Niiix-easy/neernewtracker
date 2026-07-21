@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { RefreshCw, MoonStar, Download, Eye } from "lucide-react";
+import { RefreshCw, MoonStar, Download, Eye, ArrowUpDown, Search } from "lucide-react";
 import { toCsv } from "@/lib/csv";
 import {
   listDeliveryAttemptsGrouped,
@@ -23,6 +23,9 @@ import {
   retryFailedDeliveries,
   previewSilenceWindow,
   getDeliveryAttemptDetails,
+  startDeliveryExportJob,
+  listDeliveryExportJobs,
+  getDeliveryExportContent,
 } from "@/lib/notification-prefs.functions";
 
 const POLL_MS = 15_000;
@@ -41,6 +44,9 @@ export function DeliveriesMonitorPanel() {
     days: 7, platform: "", ruleId: "", channel: "all", status: "all",
   });
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<"created_at" | "channel" | "status" | "attempt" | "platform" | "last_error">("created_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const listGroupedFn = useServerFn(listDeliveryAttemptsGrouped);
   const listFn = useServerFn(listDeliveryAttemptsFiltered);
@@ -107,7 +113,41 @@ export function DeliveriesMonitorPanel() {
   };
 
   const groups = groupedQ.data?.groups ?? [];
-  const items = listQ.data ?? [];
+  const rawItems = (listQ.data ?? []) as any[];
+
+  // Busca + ordenação client-side sobre a lista de tentativas
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let out = q
+      ? rawItems.filter((r) => {
+          const hay = [
+            r.channel, r.status, r.last_error,
+            r.payload?.platform, r.payload?.rule_id, r.id, r.evaluation_id,
+          ].map((v) => String(v ?? "").toLowerCase()).join(" ");
+          return hay.includes(q);
+        })
+      : rawItems;
+    const dir = sortDir === "asc" ? 1 : -1;
+    const getVal = (r: any): string | number => {
+      switch (sortKey) {
+        case "platform": return r.payload?.platform ?? "";
+        case "attempt": return Number(r.attempt ?? 0);
+        case "last_error": return r.last_error ?? "";
+        default: return r[sortKey] ?? "";
+      }
+    };
+    out = [...out].sort((a, b) => {
+      const va = getVal(a), vb = getVal(b);
+      if (va === vb) return 0;
+      return va > vb ? dir : -dir;
+    });
+    return out;
+  }, [rawItems, search, sortKey, sortDir]);
+
+  const toggleSort = (k: typeof sortKey) => {
+    if (k === sortKey) setSortDir(sortDir === "asc" ? "desc" : "asc");
+    else { setSortKey(k); setSortDir("desc"); }
+  };
 
   return (
     <div className="space-y-4">
@@ -220,8 +260,17 @@ export function DeliveriesMonitorPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base flex items-center justify-between">
+          <CardTitle className="text-base flex items-center justify-between gap-2">
             <span>Tentativas ({items.length})</span>
+            <div className="relative w-64">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                className="pl-7 h-8 text-xs"
+                placeholder="Buscar canal, status, erro, ID…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -233,12 +282,12 @@ export function DeliveriesMonitorPanel() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Canal</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-center">Tent.</TableHead>
-                  <TableHead>Plataforma</TableHead>
-                  <TableHead>Erro</TableHead>
+                  <SortHead label="Data" active={sortKey === "created_at"} dir={sortDir} onClick={() => toggleSort("created_at")} />
+                  <SortHead label="Canal" active={sortKey === "channel"} dir={sortDir} onClick={() => toggleSort("channel")} />
+                  <SortHead label="Status" active={sortKey === "status"} dir={sortDir} onClick={() => toggleSort("status")} />
+                  <SortHead label="Tent." align="center" active={sortKey === "attempt"} dir={sortDir} onClick={() => toggleSort("attempt")} />
+                  <SortHead label="Plataforma" active={sortKey === "platform"} dir={sortDir} onClick={() => toggleSort("platform")} />
+                  <SortHead label="Último erro" active={sortKey === "last_error"} dir={sortDir} onClick={() => toggleSort("last_error")} />
                   <TableHead className="text-right">Detalhes</TableHead>
                 </TableRow>
               </TableHeader>
@@ -273,6 +322,9 @@ export function DeliveriesMonitorPanel() {
           )}
         </CardContent>
       </Card>
+
+      <AsyncExportPanel filters={serverFilters} />
+
 
       <AttemptDetailsDialog
         id={detailsId}
@@ -437,6 +489,123 @@ export function SilencePreviewPanel() {
         <p className="mt-3 text-xs text-muted-foreground">
           Auto-atualiza a cada {POLL_MS / 1000}s. Alertas gerados nas janelas em destaque serão suprimidos.
         </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SortHead({
+  label, active, dir, onClick, align,
+}: { label: string; active: boolean; dir: "asc" | "desc"; onClick: () => void; align?: "center" | "right" }) {
+  return (
+    <TableHead className={align === "center" ? "text-center" : align === "right" ? "text-right" : ""}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`inline-flex items-center gap-1 hover:text-foreground ${active ? "text-foreground font-semibold" : "text-muted-foreground"}`}
+      >
+        {label}
+        <ArrowUpDown className={`h-3 w-3 ${active ? "opacity-100" : "opacity-40"}`} />
+        {active && <span className="text-[10px]">{dir === "asc" ? "↑" : "↓"}</span>}
+      </button>
+    </TableHead>
+  );
+}
+
+function AsyncExportPanel({ filters }: { filters: any }) {
+  const qc = useQueryClient();
+  const startFn = useServerFn(startDeliveryExportJob);
+  const listFn = useServerFn(listDeliveryExportJobs);
+  const getFn = useServerFn(getDeliveryExportContent);
+
+  const jobsQ = useQuery({
+    queryKey: ["export-jobs"],
+    queryFn: () => listFn(),
+    refetchInterval: 5_000,
+  });
+
+  const startM = useMutation({
+    mutationFn: (format: "csv" | "json") => startFn({ data: { ...filters, format } }),
+    onSuccess: (r) => {
+      toast.success(`Exportação ${r.status === "done" ? "concluída" : "iniciada"} (${r.row_count} linhas).`);
+      qc.invalidateQueries({ queryKey: ["export-jobs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const download = async (id: string, format: string) => {
+    try {
+      const job: any = await getFn({ data: { id } });
+      if (!job.content) { toast.error("Sem conteúdo disponível."); return; }
+      const mime = format === "json" ? "application/json" : "text/csv";
+      const blob = new Blob([job.content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `deliveries-${id.slice(0, 8)}.${format}`;
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+    } catch (e: any) { toast.error(e.message); }
+  };
+
+  const jobs = (jobsQ.data ?? []) as any[];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center justify-between">
+          <span>Exportações assíncronas</span>
+          <div className="flex gap-1">
+            <Button size="sm" variant="outline" onClick={() => startM.mutate("csv")} disabled={startM.isPending}>
+              <Download className="h-4 w-4 mr-1" />Novo CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => startM.mutate("json")} disabled={startM.isPending}>
+              <Download className="h-4 w-4 mr-1" />Novo JSON
+            </Button>
+          </div>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {jobs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nenhum job. Use os botões acima para gerar exports que ficam disponíveis mesmo depois de fechar a página.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Criado</TableHead>
+                <TableHead>Formato</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-center">Linhas</TableHead>
+                <TableHead>Erro</TableHead>
+                <TableHead className="text-right">Download</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {jobs.map((j) => (
+                <TableRow key={j.id}>
+                  <TableCell className="text-xs">{new Date(j.created_at).toLocaleString("pt-BR")}</TableCell>
+                  <TableCell><Badge variant="outline">{j.format}</Badge></TableCell>
+                  <TableCell>
+                    <Badge className={
+                      j.status === "done" ? "bg-emerald-500/15 text-emerald-600" :
+                      j.status === "error" ? "bg-destructive/15 text-destructive" :
+                      "bg-yellow-500/15 text-yellow-600"
+                    }>{j.status}</Badge>
+                  </TableCell>
+                  <TableCell className="text-center text-xs">{j.row_count ?? 0}</TableCell>
+                  <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">{j.error ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="ghost" disabled={j.status !== "done"} onClick={() => download(j.id, j.format)}>
+                      <Download className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </CardContent>
     </Card>
   );

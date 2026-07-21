@@ -6,7 +6,7 @@
  * baixar CSV/JSON do próprio job.
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -17,11 +17,12 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson } from "lucide-react";
+import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson, WifiOff } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import { listBatchReprocessJobsHistory, getBatchJobConsolidated } from "@/lib/monitor-admin.functions";
 import { toast } from "sonner";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { useOfflineSnapshot } from "@/hooks/use-offline-snapshot";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-batch-jobs")({
   head: () => ({ meta: [{ title: "Batch jobs — Stripe reprocess" }, { name: "robots", content: "noindex" }] }),
@@ -46,13 +47,28 @@ function toIsoOrUndef(local: string): string | undefined {
   return isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
+const FILTERS_KEY = "nertracker.batch-jobs.filters.v1";
+
+function loadFilters(): Filters | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(FILTERS_KEY);
+    return raw ? (JSON.parse(raw) as Filters) : null;
+  } catch { return null; }
+}
+
 function BatchJobsPage() {
   useRequireRole("admin");
-  const [f, setF] = useState<Filters>({
+  const [f, setF] = useState<Filters>(() => loadFilters() ?? {
     status: "all", rangePreset: "30d", from: "", to: "",
     correlationSearch: "", eventIdPrefix: "", limit: 25, offset: 0,
     pollMs: 15000,
   });
+  // Persiste filtros em sessionStorage pra sobreviver a reload / navegação.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try { window.sessionStorage.setItem(FILTERS_KEY, JSON.stringify(f)); } catch { /* quota */ }
+  }, [f]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [consolidatingJobId, setConsolidatingJobId] = useState<string | null>(null);
 

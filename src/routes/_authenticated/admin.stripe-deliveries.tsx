@@ -271,70 +271,165 @@ function StripeDeliveriesPage() {
       return new Set(visibleIds);
     });
   }
-  async function runBatch(ids: string[], force: boolean) {
+  function applyJobToState(job: any) {
+    if (!job) return;
+    setCurrentJobId(job.id);
+    const results = job.results ?? [];
+    const nextStates: Record<string, ItemState> = {};
+    for (const id of job.ids ?? []) nextStates[id] = { status: "queued" };
+    for (const r of results) {
+      if (r.skipped) nextStates[r.id] = { status: "skipped", priorAt: r.priorAt ?? null, correlationId: r.priorCorrelationId };
+      else if (r.ok) nextStates[r.id] = { status: "done", correlationId: r.correlationId };
+      else nextStates[r.id] = { status: "error", error: r.error, correlationId: r.correlationId };
+    }
+    setItemStates(nextStates);
+    if (job.status !== "running") {
+      const summary = job.summary ?? {
+        total: results.length,
+        processed: results.filter((r: any) => r.ok).length,
+        failed: results.filter((r: any) => !r.ok && !r.skipped).length,
+        skipped: results.filter((r: any) => r.skipped).length,
+      };
+      setBatchResult({ results, summary, jobId: job.id, force: job.force });
+    } else {
+      setBatchResult({ results, summary: null, jobId: job.id, force: job.force, running: true });
+    }
+  }
+
+  // Retoma automaticamente o job mais recente do usuário (running ou concluído nas últimas 24h)
+  // quando a página abre, sem sobrescrever se o admin já disparou um lote nesta sessão.
+  if (!currentJobId && !batchRunning && activeJobsQ.data?.jobs?.length) {
+    const running = activeJobsQ.data.jobs.find((j: any) => j.status === "running");
+    if (running) {
+      // Fire-and-forget: puxa o job completo e retoma.
+      getJob({ data: { jobId: running.id } })
+        .then((r: any) => {
+          applyJobToState(r.job);
+          // Retomar processamento dos itens pendentes
+          resumeJob(r.job).catch(() => {});
+        })
+        .catch(() => {});
+    }
+  }
+
+  async function resumeJob(job: any) {
+    if (!job || job.status !== "running") return;
+    setBatchRunning(true);
+    try {
+      const done = new Set((job.results ?? []).map((r: any) => r.id));
+      const pending = (job.ids ?? []).filter((id: string) => !done.has(id));
+      let latestJob = job;
+      for (const id of pending) {
+        setItemStates((prev) => ({ ...prev, [id]: { status: "processing" } }));
+        try {
+          const r: any = await processItem({ data: { jobId: job.id, deliveryId: id } });
+          latestJob = r.job ?? latestJob;
+          const result = r.result ?? r.skipped ? r.result : null;
+          if (result) {
+            if (result.skipped) setItemStates((prev) => ({ ...prev, [id]: { status: "skipped", priorAt: result.priorAt ?? null, correlationId: result.priorCorrelationId } }));
+            else if (result.ok) setItemStates((prev) => ({ ...prev, [id]: { status: "done", correlationId: result.correlationId } }));
+            else setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: result.error, correlationId: result.correlationId } }));
+          }
+        } catch (e: any) {
+          setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: String(e?.message ?? e) } }));
+        }
+      }
+      // Puxa job final para sincronizar summary
+      const fresh: any = await getJob({ data: { jobId: job.id } });
+      applyJobToState(fresh.job);
+      if (fresh.job?.summary) {
+        const s = fresh.job.summary;
+        toast.success(`Lote: ${s.processed} ok • ${s.failed} falhas • ${s.skipped} puladas`);
+      }
+    } finally {
+      setBatchRunning(false);
+      q.refetch();
+      activeJobsQ.refetch();
+    }
+  }
+
+  async function startNewBatch(ids: string[], force: boolean) {
     if (ids.length === 0) return;
     if (ids.length > 50) return toast.error("Máximo 50 por lote");
+    setBatchResult(null);
+    setItemStates(Object.fromEntries(ids.map((id) => [id, { status: "queued" as const }])));
     setBatchRunning(true);
-    // Marca todos como enfileirados de cara para dar feedback imediato
-    setItemStates((prev) => {
-      const next = { ...prev };
-      for (const id of ids) next[id] = { status: "queued" };
-      return next;
-    });
-
-    const results: any[] = [];
-    for (const id of ids) {
-      setItemStates((prev) => ({ ...prev, [id]: { status: "processing" } }));
-      try {
-        const r = await reprocess({ data: { id, force } });
-        if ("alreadyReprocessed" in r && r.alreadyReprocessed) {
-          setItemStates((prev) => ({
-            ...prev,
-            [id]: { status: "skipped", priorAt: r.priorAt ?? null, correlationId: r.priorCorrelationId },
-          }));
-          results.push({ id, ok: false, alreadyReprocessed: true, skipped: true, priorAt: r.priorAt, priorCorrelationId: r.priorCorrelationId });
-        } else if ("ok" in r && r.ok) {
-          setItemStates((prev) => ({ ...prev, [id]: { status: "done", correlationId: r.correlationId } }));
-          results.push({ id, ok: true, outcome: "processed", correlationId: r.correlationId });
-        } else {
-          const err = ("error" in r && r.error) || "erro";
-          const cid = "correlationId" in r ? r.correlationId : undefined;
-          setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err, correlationId: cid } }));
-          results.push({ id, ok: false, outcome: "failed", error: err, correlationId: cid });
-        }
-      } catch (e: any) {
-        const err = String(e?.message ?? e);
-        setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err } }));
-        results.push({ id, ok: false, outcome: "failed", error: err });
-      }
+    try {
+      const { job } = await createJob({ data: { ids, force } });
+      setCurrentJobId(job.id);
+      await resumeJob(job);
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+      setBatchRunning(false);
     }
-
-    const summary = {
-      total: results.length,
-      processed: results.filter((r) => r.outcome === "processed").length,
-      failed: results.filter((r) => r.outcome === "failed").length,
-      skipped: results.filter((r) => r.skipped).length,
-    };
-    setBatchResult({ results, summary });
-    setBatchRunning(false);
-    toast.success(`Lote: ${summary.processed} ok • ${summary.failed} falhas • ${summary.skipped} puladas`);
-    q.refetch();
   }
 
   async function onBatchReprocess() {
     const ids = Array.from(selected);
-    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
-    setBatchResult(null);
-    setItemStates({});
-    await runBatch(ids, false);
+    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nProgresso é salvo no backend — você pode recarregar a página sem perder.\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
+    await startNewBatch(ids, false);
     setSelected(new Set());
   }
   async function onBatchReprocessForce() {
     const skippedIds = (batchResult?.results ?? []).filter((r: any) => r.alreadyReprocessed).map((r: any) => r.id);
     if (skippedIds.length === 0) return;
     if (!confirm(`Forçar reprocessamento de ${skippedIds.length} entrega(s) já reprocessada(s) antes?`)) return;
-    await runBatch(skippedIds, true);
+    await startNewBatch(skippedIds, true);
   }
+  async function onBatchReprocessErrorsOnly() {
+    const errorIds = (batchResult?.results ?? [])
+      .filter((r: any) => !r.ok && !r.skipped)
+      .map((r: any) => r.id);
+    if (errorIds.length === 0) return toast.info("Nenhum item com erro no lote atual.");
+    if (!confirm(`Reprocessar somente os ${errorIds.length} item(ns) que falharam?\n\nSerá usado force=true para evitar puladas por idempotência (a auditoria de cada tentativa é preservada).`)) return;
+    await startNewBatch(errorIds, true);
+  }
+  async function onCancelBatch() {
+    if (!currentJobId) return;
+    if (!confirm("Cancelar este lote? Itens já processados permanecem persistidos.")) return;
+    try {
+      await cancelJob({ data: { jobId: currentJobId } });
+      toast.success("Lote cancelado");
+      activeJobsQ.refetch();
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    }
+  }
+
+  function onExportBatchCsv() {
+    if (!batchResult?.results?.length) return;
+    const cols: CsvColumn<any>[] = [
+      { key: "id", header: "delivery_id", value: (r) => r.id },
+      { key: "ok", header: "ok", value: (r) => (r.ok ? "true" : "false") },
+      { key: "status", header: "status", value: (r) => r.skipped ? "skipped" : r.ok ? "processed" : "failed" },
+      { key: "outcome", header: "outcome", value: (r) => r.outcome ?? "" },
+      { key: "correlation_id", header: "correlation_id", value: (r) => r.correlationId ?? "" },
+      { key: "prior_correlation_id", header: "prior_correlation_id", value: (r) => r.priorCorrelationId ?? "" },
+      { key: "prior_at", header: "prior_reprocessed_at", value: (r) => r.priorAt ?? "" },
+      { key: "error", header: "error", value: (r) => r.error ?? "" },
+      { key: "link", header: "admin_link", value: (r) => `/admin/stripe-deliveries?id=${r.id}` },
+    ];
+    // Prepend summary as first informational row via a header comment isn't standard CSV — so we
+    // instead include a summary CSV inline before the results.
+    const summary = batchResult.summary ?? {};
+    const meta = `# batch_id=${batchResult.jobId ?? ""} total=${summary.total ?? ""} processed=${summary.processed ?? ""} failed=${summary.failed ?? ""} skipped=${summary.skipped ?? ""}\n`;
+    const csv = meta + toCsv(batchResult.results, cols);
+    downloadCsv(`stripe-batch-${batchResult.jobId ?? Date.now()}.csv`, csv);
+  }
+  function onExportBatchJson() {
+    if (!batchResult) return;
+    const blob = new Blob([JSON.stringify(batchResult, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `stripe-batch-${batchResult.jobId ?? Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+
 
 
   return (

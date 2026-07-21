@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,9 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, RefreshCw, PlayCircle, Radio } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, RefreshCw, PlayCircle, Radio, ExternalLink, History } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listModuleHealth, runIsolationProbe } from "@/lib/module-health.functions";
+import { listModuleHealth, runIsolationProbe, listIsolationRuns } from "@/lib/module-health.functions";
 
 type ModuleStatus = "ok" | "degraded" | "down" | "unknown";
 type Report = {
@@ -21,6 +21,7 @@ type Report = {
   lastError: string | null;
   latencyMs: number | null;
   detail?: string;
+  lastDeliveryId?: string | null;
 };
 
 export const Route = createFileRoute("/_authenticated/admin/module-health")({
@@ -42,6 +43,7 @@ function ModuleHealthPage() {
   const qc = useQueryClient();
   const fetchHealth = useServerFn(listModuleHealth);
   const probe = useServerFn(runIsolationProbe);
+  const fetchRuns = useServerFn(listIsolationRuns);
 
   const [sseState, setSseState] = useState<"connecting" | "live" | "offline">("connecting");
   const [target, setTarget] = useState<string>("fiscal");
@@ -51,6 +53,13 @@ function ModuleHealthPage() {
   const q = useQuery({
     queryKey: ["module-health"],
     queryFn: () => fetchHealth() as Promise<Report[]>,
+    enabled: allowed,
+    refetchInterval: 30_000,
+  });
+
+  const runsQ = useQuery({
+    queryKey: ["isolation-runs"],
+    queryFn: () => fetchRuns({ data: { limit: 20 } }) as Promise<any[]>,
     enabled: allowed,
     refetchInterval: 30_000,
   });

@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -63,10 +64,8 @@ function AuthPage() {
         />
         <div className="relative flex h-full flex-col justify-between p-10">
           <Link to="/" className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-              N
-            </div>
-            <span className="text-lg font-semibold">NerTracker</span>
+            <img src={neroLogo.url} alt="NerTracker" className="h-9 w-auto drop-shadow-[0_0_18px_oklch(0.72_0.19_155/0.5)]" />
+            <span className="sr-only">NerTracker</span>
           </Link>
           <blockquote className="max-w-sm text-muted-foreground">
             <p className="text-lg text-foreground">
@@ -81,10 +80,8 @@ function AuthPage() {
       <div className="flex items-center justify-center p-6">
         <div className="w-full max-w-md">
           <Link to="/" className="mb-6 inline-flex items-center gap-2 lg:hidden">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-              N
-            </div>
-            <span className="font-semibold">NerTracker</span>
+            <img src={neroLogo.url} alt="NerTracker" className="h-8 w-auto" />
+            <span className="sr-only">NerTracker</span>
           </Link>
           <Tabs value={tab} onValueChange={(v) => navigate({ to: "/auth", search: { tab: v as Search["tab"] } })}>
             <TabsList className="grid w-full grid-cols-3">

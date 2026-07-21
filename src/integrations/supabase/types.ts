@@ -86,6 +86,42 @@ export type Database = {
         }
         Relationships: []
       }
+      alert_message_templates: {
+        Row: {
+          body_template: string
+          channel: string
+          created_at: string
+          enabled: boolean
+          id: string
+          kind: string
+          subject: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          body_template: string
+          channel: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind?: string
+          subject?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          body_template?: string
+          channel?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind?: string
+          subject?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       api_status_history: {
         Row: {
           detail: string | null
@@ -540,14 +576,17 @@ export type Database = {
       }
       marketplace_sales_alert_rules: {
         Row: {
+          check_interval_minutes: number
           connection_id: string | null
           created_at: string
           email_to: string | null
           enabled: boolean
           id: string
           last_drop_pct: number | null
+          last_evaluated_at: string | null
           last_notified_at: string | null
           min_notify_interval_minutes: number
+          next_run_at: string | null
           notify_email: boolean
           notify_slack: boolean
           platform: string
@@ -557,14 +596,17 @@ export type Database = {
           window_days: number
         }
         Insert: {
+          check_interval_minutes?: number
           connection_id?: string | null
           created_at?: string
           email_to?: string | null
           enabled?: boolean
           id?: string
           last_drop_pct?: number | null
+          last_evaluated_at?: string | null
           last_notified_at?: string | null
           min_notify_interval_minutes?: number
+          next_run_at?: string | null
           notify_email?: boolean
           notify_slack?: boolean
           platform: string
@@ -574,14 +616,17 @@ export type Database = {
           window_days?: number
         }
         Update: {
+          check_interval_minutes?: number
           connection_id?: string | null
           created_at?: string
           email_to?: string | null
           enabled?: boolean
           id?: string
           last_drop_pct?: number | null
+          last_evaluated_at?: string | null
           last_notified_at?: string | null
           min_notify_interval_minutes?: number
+          next_run_at?: string | null
           notify_email?: boolean
           notify_slack?: boolean
           platform?: string
@@ -1045,6 +1090,78 @@ export type Database = {
           last_status?: number | null
           ok?: boolean
           provider?: string
+        }
+        Relationships: []
+      }
+      user_notification_preferences: {
+        Row: {
+          created_at: string
+          email_address: string | null
+          email_enabled: boolean
+          id: string
+          max_per_day: number
+          min_gap_minutes: number
+          push_enabled: boolean
+          quiet_hours_end: number | null
+          quiet_hours_start: number | null
+          slack_enabled: boolean
+          timezone: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          email_address?: string | null
+          email_enabled?: boolean
+          id?: string
+          max_per_day?: number
+          min_gap_minutes?: number
+          push_enabled?: boolean
+          quiet_hours_end?: number | null
+          quiet_hours_start?: number | null
+          slack_enabled?: boolean
+          timezone?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email_address?: string | null
+          email_enabled?: boolean
+          id?: string
+          max_per_day?: number
+          min_gap_minutes?: number
+          push_enabled?: boolean
+          quiet_hours_end?: number | null
+          quiet_hours_start?: number | null
+          slack_enabled?: boolean
+          timezone?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_notification_send_log: {
+        Row: {
+          channel: string
+          id: string
+          kind: string
+          sent_at: string
+          user_id: string
+        }
+        Insert: {
+          channel: string
+          id?: string
+          kind?: string
+          sent_at?: string
+          user_id: string
+        }
+        Update: {
+          channel?: string
+          id?: string
+          kind?: string
+          sent_at?: string
+          user_id?: string
         }
         Relationships: []
       }

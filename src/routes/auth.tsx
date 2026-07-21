@@ -64,10 +64,8 @@ function AuthPage() {
         />
         <div className="relative flex h-full flex-col justify-between p-10">
           <Link to="/" className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-              N
-            </div>
-            <span className="text-lg font-semibold">NerTracker</span>
+            <img src={neroLogo.url} alt="NerTracker" className="h-9 w-auto drop-shadow-[0_0_18px_oklch(0.72_0.19_155/0.5)]" />
+            <span className="sr-only">NerTracker</span>
           </Link>
           <blockquote className="max-w-sm text-muted-foreground">
             <p className="text-lg text-foreground">

@@ -89,7 +89,16 @@ async function assertNotLocked(
 
 async function logAudit(
   ctx: { supabase: any; userId: string },
-  action: "plan_activated" | "plan_deactivated" | "plan_updated" | "plan_created" | "plan_deleted" | "plan_sync_started" | "plan_sync_finished",
+  action:
+    | "plan_activated"
+    | "plan_deactivated"
+    | "plan_updated"
+    | "plan_created"
+    | "plan_deleted"
+    | "plan_sync_started"
+    | "plan_sync_finished"
+    | "plan_manual_single_sync"
+    | "plan_manual_single_sync_blocked",
   targetId: string | null,
   details: Record<string, unknown>
 ) {
@@ -105,6 +114,7 @@ async function logAudit(
     // audit best-effort
   }
 }
+
 
 async function logHistory(
   ctx: { supabase: any; userId: string },

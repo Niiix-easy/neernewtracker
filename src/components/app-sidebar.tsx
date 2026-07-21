@@ -102,9 +102,7 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <div className="flex items-center gap-2 px-2 py-1.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-            N
-          </div>
+          <img src={neroLogo.url} alt="NerTracker" className="h-8 w-auto" />
           {!collapsed && (
             <div className="leading-tight">
               <div className="font-semibold text-sm">NerTracker</div>

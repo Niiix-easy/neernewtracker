@@ -176,7 +176,13 @@ const RuleInput = z.object({
   threshold_pct: z.number().min(1).max(100).default(30),
   window_days: z.number().int().min(1).max(60).default(7),
   enabled: z.boolean().default(true),
+  notify_slack: z.boolean().optional(),
+  notify_email: z.boolean().optional(),
+  email_to: z.string().email().nullable().optional(),
+  min_notify_interval_minutes: z.number().int().min(0).max(10080).optional(),
+  check_interval_minutes: z.number().int().min(15).max(43200).optional(),
 });
+
 
 export const saveSalesAlertRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

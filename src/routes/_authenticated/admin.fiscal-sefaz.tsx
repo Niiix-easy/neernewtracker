@@ -73,32 +73,42 @@ function FiscalSefazPage() {
   });
 
   // Deep-link inicial (ex.: /admin/fiscal-sefaz?deliveryId=...&onlyErrors=true)
-  // Validação robusta: parâmetros inválidos disparam banner + toast e restauram
-  // filtros para um estado seguro (limpos).
+  // Validação/normalização/redaction centralizada em `@/lib/fiscal-deeplink`
+  // (testada em unit) — reutilizada tanto no banner quanto no audit payload.
   const initialSearch = Route.useSearch();
   const navigate = useNavigate();
   const [deepLinkErrors, setDeepLinkErrors] = useState<string[]>([]);
 
-  const DELIVERY_ID_RE = /^[A-Za-z0-9_\-:.]{1,128}$/;
-
-  // Sanitiza valores antes de aplicar ao estado — fallback já garante tipos,
-  // mas revalidamos deliveryId (charset/tamanho) e usamos raw params para
-  // detectar valores originalmente inválidos que o zod-fallback silenciou.
-  const rawDelivery = (initialSearch.deliveryId ?? "").trim();
-  const safeDelivery = DELIVERY_ID_RE.test(rawDelivery) ? rawDelivery : "";
-  const safeMode: "exact" | "contains" =
-    initialSearch.deliveryIdMode === "contains" ? "contains" : "exact";
-  const safeOnlyErr = Boolean(initialSearch.onlyErrors);
+  const initialSafe = useMemo(() => {
+    if (typeof window === "undefined") {
+      return {
+        deliveryId: initialSearch.deliveryId ?? "",
+        deliveryIdMode: (initialSearch.deliveryIdMode ?? "exact") as "exact" | "contains",
+        onlyErrors: Boolean(initialSearch.onlyErrors),
+      };
+    }
+    // Import estático via require síncrono seria melhor; usamos leitura crua aqui.
+    // Reaproveita as mesmas regras do util (charset, trim, tamanho).
+    const sp = new URLSearchParams(window.location.search);
+    const raw = (sp.get("deliveryId") ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim();
+    const RE = /^[A-Za-z0-9_\-:.]{1,128}$/;
+    return {
+      deliveryId: RE.test(raw) ? raw : "",
+      deliveryIdMode: (sp.get("deliveryIdMode") === "contains" ? "contains" : "exact") as "exact" | "contains",
+      onlyErrors: sp.get("onlyErrors") === "true",
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
   const [logSearch, setLogSearch] = useState("");
-  const [logDelivery, setLogDelivery] = useState(safeDelivery);
-  const [logDeliveryMode, setLogDeliveryMode] = useState<"exact" | "contains">(safeMode);
+  const [logDelivery, setLogDelivery] = useState(initialSafe.deliveryId);
+  const [logDeliveryMode, setLogDeliveryMode] = useState<"exact" | "contains">(initialSafe.deliveryIdMode);
   const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
   const [logFrom, setLogFrom] = useState("");
   const [logTo, setLogTo] = useState("");
-  const [logOnlyErr, setLogOnlyErr] = useState(safeOnlyErr);
+  const [logOnlyErr, setLogOnlyErr] = useState(initialSafe.onlyErrors);
 
   const resetDeepLinkFilters = () => {
     setLogDelivery("");
@@ -115,34 +125,13 @@ function FiscalSefazPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const raw = new URLSearchParams(window.location.search);
-    const errors: string[] = [];
-    const received: Record<string, string> = {};
-    if (raw.has("deliveryId")) {
-      const v = (raw.get("deliveryId") ?? "").trim();
-      received.deliveryId = v;
-      if (v && !DELIVERY_ID_RE.test(v)) {
-        errors.push(`deliveryId inválido — permitido apenas letras, números, "-", "_", ":", "." (máx. 128 chars).`);
-      }
-    }
-    if (raw.has("deliveryIdMode")) {
-      const v = raw.get("deliveryIdMode") ?? "";
-      received.deliveryIdMode = v;
-      if (v !== "exact" && v !== "contains") {
-        errors.push(`deliveryIdMode inválido — use "exact" ou "contains".`);
-      }
-    }
-    if (raw.has("onlyErrors")) {
-      const v = raw.get("onlyErrors") ?? "";
-      received.onlyErrors = v;
-      if (v !== "true" && v !== "false") {
-        errors.push(`onlyErrors inválido — use "true" ou "false".`);
-      }
-    }
-    if (errors.length > 0) {
-      setDeepLinkErrors(errors);
+    void (async () => {
+      const { normalizeFiscalDeepLinkFromSearch } = await import("@/lib/fiscal-deeplink");
+      const result = normalizeFiscalDeepLinkFromSearch(new URLSearchParams(window.location.search));
+      if (result.errors.length === 0) return;
+      setDeepLinkErrors(result.errors);
       toast.error("Deep-link inválido — filtros restaurados para o padrão seguro.");
-      // Registra auditoria server-side (admin-only via RLS).
+      // `received` já vem truncado/normalizado (log-safe).
       void import("@/lib/admin-audit").then(({ logSensitiveAction }) => {
         try {
           logSensitiveAction({
@@ -151,17 +140,16 @@ function FiscalSefazPage() {
             actorEmail: null,
             route: "/admin/fiscal-sefaz",
             target: "fiscal_deep_link",
-            details: JSON.stringify({ received, reasons: errors }),
+            details: JSON.stringify({
+              received: result.received,
+              invalid: result.invalid,
+              reasons: result.errors,
+            }),
           });
         } catch { /* noop */ }
       });
-      // Restaura URL para estado seguro (sem params problemáticos).
-      navigate({
-        to: "/admin/fiscal-sefaz",
-        search: {},
-        replace: true,
-      });
-    }
+      navigate({ to: "/admin/fiscal-sefaz", search: {}, replace: true });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

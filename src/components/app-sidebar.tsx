@@ -1,4 +1,5 @@
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
 import {
   LayoutDashboard,
   Target,

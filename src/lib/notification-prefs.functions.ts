@@ -244,29 +244,57 @@ export const retryFailedDeliveries = createServerFn({ method: "POST" })
   });
 
 // ============================================================
-// Monitor de entregas — agrupado por regra/plataforma + prévia silêncio
+// Monitor de entregas — agrupado + filtros + export + detalhes
 // ============================================================
+const DeliveryFilterSchema = z.object({
+  days: z.number().int().min(1).max(90).default(7),
+  platform: z.string().optional(),
+  ruleId: z.string().uuid().optional(),
+  channel: z.enum(["all", "slack", "email", "push"]).default("all"),
+  status: z.enum(["all", "failed", "pending", "success"]).default("all"),
+  limit: z.number().int().min(1).max(2000).default(500),
+});
+
+async function queryFilteredAttempts(
+  supabase: any,
+  userId: string,
+  data: z.infer<typeof DeliveryFilterSchema>,
+) {
+  const since = new Date(Date.now() - data.days * 86400_000).toISOString();
+  let q = supabase
+    .from("notification_delivery_attempts")
+    .select("*")
+    .eq("user_id", userId)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(data.limit);
+  if (data.channel !== "all") q = q.eq("channel", data.channel);
+  if (data.status !== "all") q = q.eq("status", data.status);
+  const { data: rows, error } = await q;
+  if (error) throw new Error(error.message);
+  let out = (rows ?? []) as any[];
+  if (data.platform) out = out.filter((r) => (r.payload?.platform ?? "") === data.platform);
+  if (data.ruleId) out = out.filter((r) => (r.payload?.rule_id ?? "") === data.ruleId);
+  return out;
+}
+
 export const listDeliveryAttemptsGrouped = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({ days: z.number().int().min(1).max(90).default(7) }).parse(d ?? {}),
-  )
+  .inputValidator((d: unknown) => DeliveryFilterSchema.parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
-    const { data: rows, error } = await context.supabase
-      .from("notification_delivery_attempts")
-      .select("*")
-      .eq("user_id", context.userId)
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
-      .limit(1000);
-    if (error) throw new Error(error.message);
-
+    const rows = await queryFilteredAttempts(context.supabase, context.userId, {
+      ...data,
+      limit: Math.max(1000, data.limit),
+    });
     const groups = new Map<
       string,
-      { platform: string; rule_id: string | null; channel: string; total: number; success: number; failed: number; pending: number; last_error: string | null; last_at: string; ids: string[] }
+      {
+        platform: string; rule_id: string | null; channel: string;
+        total: number; success: number; failed: number; pending: number;
+        last_error: string | null; last_at: string; ids: string[];
+      }
     >();
-    for (const r of rows ?? []) {
+    for (const r of rows) {
       const payload = (r.payload ?? {}) as any;
       const platform = payload.platform ?? "unknown";
       const ruleId = payload.rule_id ?? null;
@@ -284,7 +312,63 @@ export const listDeliveryAttemptsGrouped = createServerFn({ method: "POST" })
       g.ids.push(r.id);
       groups.set(key, g);
     }
-    return { groups: Array.from(groups.values()), total: rows?.length ?? 0 };
+    return { groups: Array.from(groups.values()), total: rows.length };
+  });
+
+export const listDeliveryAttemptsFiltered = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => DeliveryFilterSchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    return await queryFilteredAttempts(context.supabase, context.userId, data);
+  });
+
+export const exportDeliveryAttempts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    DeliveryFilterSchema.extend({ format: z.enum(["csv", "json"]).default("json") }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const rows = await queryFilteredAttempts(context.supabase, context.userId, {
+      ...data,
+      limit: 2000,
+    });
+    return { rows, format: data.format, count: rows.length };
+  });
+
+export const getDeliveryAttemptDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: attempt, error } = await context.supabase
+      .from("notification_delivery_attempts")
+      .select("*")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!attempt) throw new Error("Tentativa não encontrada");
+
+    // Timeline: outras tentativas do mesmo evaluation_id OU mesmo (channel,payload.rule_id)
+    let timelineQ = context.supabase
+      .from("notification_delivery_attempts")
+      .select("*")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: true })
+      .limit(50);
+    if (attempt.evaluation_id) {
+      timelineQ = timelineQ.eq("evaluation_id", attempt.evaluation_id);
+    } else {
+      timelineQ = timelineQ.eq("channel", attempt.channel);
+    }
+    const { data: timeline } = await timelineQ;
+    const payload = (attempt.payload ?? {}) as any;
+    return {
+      attempt,
+      timeline: (timeline ?? []).filter((t: any) => {
+        if (attempt.evaluation_id) return true;
+        return (t.payload?.rule_id ?? null) === (payload.rule_id ?? null);
+      }),
+    };
   });
 
 export const previewSilenceWindow = createServerFn({ method: "GET" })

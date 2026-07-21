@@ -207,9 +207,41 @@ function ModuleHealthPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <History className="h-4 w-4" /> Histórico de probes
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {(runsQ.data ?? []).length === 0 && (
+            <p className="text-xs text-muted-foreground">Nenhum probe executado ainda.</p>
+          )}
+          {(runsQ.data ?? []).map((r: any) => (
+            <div key={r.id} className="rounded border p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">{new Date(r.created_at).toLocaleString("pt-BR")}</span>
+                <Badge variant="outline">{r.target}</Badge>
+                <Badge variant="secondary">{r.mode}</Badge>
+                {r.isolated
+                  ? <Badge className="bg-emerald-500/15 text-emerald-600">Isolado</Badge>
+                  : <Badge variant="destructive">Cascata: {(r.failed_others ?? []).join(", ") || "—"}</Badge>}
+                <Button
+                  size="sm" variant="ghost" className="ml-auto"
+                  onClick={() => { setTarget(r.target); setMode(r.mode); probeM.mutate(); }}
+                >
+                  <PlayCircle className="mr-1 h-3 w-3" /> Reexecutar
+                </Button>
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
     </div>
   );
 }
+
 
 function StatBox({ label, value, tone }: { label: string; value: number; tone?: "ok" | "warn" | "bad" }) {
   const cls = tone === "ok" ? "text-emerald-600" : tone === "warn" ? "text-amber-600" : tone === "bad" ? "text-destructive" : "";

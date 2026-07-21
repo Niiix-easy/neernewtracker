@@ -266,6 +266,44 @@ export type Database = {
         }
         Relationships: []
       }
+      marketplace_channel_mappings: {
+        Row: {
+          channel_id: string
+          channel_name: string
+          connection_id: string
+          created_at: string
+          enabled: boolean
+          id: string
+          user_id: string
+        }
+        Insert: {
+          channel_id: string
+          channel_name: string
+          connection_id: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          user_id: string
+        }
+        Update: {
+          channel_id?: string
+          channel_name?: string
+          connection_id?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_channel_mappings_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       marketplace_connections: {
         Row: {
           account_label: string
@@ -304,6 +342,254 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      marketplace_orders: {
+        Row: {
+          channel_id: string | null
+          connection_id: string
+          created_at: string
+          currency: string | null
+          customer_email: string | null
+          customer_name: string | null
+          external_id: string
+          fees_amount: number
+          gross_amount: number
+          id: string
+          items: Json
+          net_amount: number | null
+          ordered_at: string | null
+          platform: string
+          raw_payload: Json | null
+          shipping_amount: number
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          channel_id?: string | null
+          connection_id: string
+          created_at?: string
+          currency?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          external_id: string
+          fees_amount?: number
+          gross_amount?: number
+          id?: string
+          items?: Json
+          net_amount?: number | null
+          ordered_at?: string | null
+          platform: string
+          raw_payload?: Json | null
+          shipping_amount?: number
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          channel_id?: string | null
+          connection_id?: string
+          created_at?: string
+          currency?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          external_id?: string
+          fees_amount?: number
+          gross_amount?: number
+          id?: string
+          items?: Json
+          net_amount?: number | null
+          ordered_at?: string | null
+          platform?: string
+          raw_payload?: Json | null
+          shipping_amount?: number
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_orders_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketplace_products: {
+        Row: {
+          connection_id: string
+          created_at: string
+          external_id: string
+          id: string
+          image_url: string | null
+          platform: string
+          price: number
+          raw_payload: Json | null
+          sku: string | null
+          status: string
+          stock: number
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          connection_id: string
+          created_at?: string
+          external_id: string
+          id?: string
+          image_url?: string | null
+          platform: string
+          price?: number
+          raw_payload?: Json | null
+          sku?: string | null
+          status?: string
+          stock?: number
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string
+          created_at?: string
+          external_id?: string
+          id?: string
+          image_url?: string | null
+          platform?: string
+          price?: number
+          raw_payload?: Json | null
+          sku?: string | null
+          status?: string
+          stock?: number
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_products_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketplace_sync_runs: {
+        Row: {
+          connection_id: string
+          duration_ms: number | null
+          error_message: string | null
+          finished_at: string | null
+          id: string
+          kind: string
+          orders_new: number
+          orders_updated: number
+          platform: string
+          products_new: number
+          products_updated: number
+          started_at: string
+          status: string
+          user_id: string
+        }
+        Insert: {
+          connection_id: string
+          duration_ms?: number | null
+          error_message?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          orders_new?: number
+          orders_updated?: number
+          platform: string
+          products_new?: number
+          products_updated?: number
+          started_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string
+          duration_ms?: number | null
+          error_message?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          orders_new?: number
+          orders_updated?: number
+          platform?: string
+          products_new?: number
+          products_updated?: number
+          started_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_sync_runs_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketplace_webhook_events: {
+        Row: {
+          connection_id: string | null
+          error_message: string | null
+          external_id: string | null
+          headers: Json | null
+          id: string
+          payload: Json
+          platform: string
+          processed_at: string | null
+          received_at: string
+          signature_valid: boolean | null
+          status: string
+          topic: string | null
+          user_id: string | null
+        }
+        Insert: {
+          connection_id?: string | null
+          error_message?: string | null
+          external_id?: string | null
+          headers?: Json | null
+          id?: string
+          payload: Json
+          platform: string
+          processed_at?: string | null
+          received_at?: string
+          signature_valid?: boolean | null
+          status?: string
+          topic?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          connection_id?: string | null
+          error_message?: string | null
+          external_id?: string | null
+          headers?: Json | null
+          id?: string
+          payload?: Json
+          platform?: string
+          processed_at?: string | null
+          received_at?: string
+          signature_valid?: boolean | null
+          status?: string
+          topic?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_webhook_events_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       monitor_check_runs: {
         Row: {

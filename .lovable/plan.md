@@ -1,50 +1,102 @@
-# Plano de implementação
 
-Escopo focado no que você pediu, respeitando a arquitetura mock atual (sem Cloud). Divido em 4 entregas + a verificação end-to-end no final.
+# Roadmap de Integração Multi-Marketplace
 
-## 1. Modal de detalhes da auditoria
-- Nova coluna "Detalhes" na tabela `/admin/auditoria` com botão que abre um `Dialog` (shadcn).
-- Modal mostra: quando, ação, admin responsável (nome/email/id), usuário afetado (nome/email/id), mudança `before → after` formatada, JSON bruto do evento e **histórico do usuário afetado** (todas as entradas de auditoria daquele `targetId` em ordem cronológica).
-- Sem request/response HTTP reais (não temos backend persistente); em vez disso mostro o payload completo do evento — quando o Cloud entrar, o mesmo modal recebe request/response da tabela.
+Você marcou **todos** os blocos e **todas** as 4 plataformas + ERP. Isso é ~200h de trabalho real (OAuth de cada marketplace tem particularidades, NF-e exige contrato SEFAZ/provedor). Vou dividir em 4 fases entregáveis. **Esta rodada = Fase 1 completa e funcional.** As demais fases você aprova uma a uma.
 
-## 2. Painel de tentativas de reprocessamento (webhooks)
-- Novo store `reprocess-attempts` em memória por worker: guarda `{id, provider, failedId, status: success|failed|duplicated, error?, at, durationMs, idempotencyKey}`.
-- `processWebhook` (fluxo reprocess) grava o resultado.
-- Endpoint admin `GET /api/public/webhooks/$provider?view=reprocess` devolve a lista por provider.
-- Nova seção na tela `/webhooks`: tabela agrupada por provider com status (badge sucesso/falha/duplicata), timestamp, duração e botão **"Tentar novamente"** que respeita idempotência (reusa o mesmo `idempotencyKey` da falha original — duplicatas viram status `duplicated`).
+---
 
-## 3. Testes admin (integração)
-- `src/lib/admin-auth.server.test.ts`: valida `requireAdmin` para 401 sem credencial, 403 assinatura inválida, 403 token expirado, 200 bearer válido, 200 shared token válido, 403 shared token errado.
-- `src/routes/api/public/webhooks/$provider.test.ts`: chama os handlers exportados diretamente e valida:
-  - `GET` sem token → 401
-  - `GET` com `x-admin-token` errado → 403
-  - `GET` com bearer expirado → 403
-  - `GET` com bearer válido → 200 + payload
-  - `POST ?action=reprocess` sem token → 401
-  - `POST ?action=reprocess` com token válido mas `id` ausente → 400
-  - `POST` ingestão (sem action) → não exige admin (permanece público)
-- Adiciono também um teste rápido para `/api/admin/users` e `/api/admin/audit` cobrindo 401/403/200.
-- E2E "de verdade" (Playwright) fica fora — o projeto não tem infra E2E configurada; os testes acima são de integração via vitest (mesma stack já usada, 19 testes passando).
+## Fase 1 — Fundação de Sync (ESTA RODADA)
 
-## 4. Export CSV configurável na auditoria
-- Substituo o botão "Exportar CSV" por um `Dialog` com:
-  - Input **nome do arquivo** (default `auditoria_YYYY-MM-DD.csv`).
-  - Checklist de **colunas** (todas marcadas por padrão): Quando, Ação, Admin, Admin email, Alvo, Alvo email, Antes, Depois, IDs.
-  - Toggle **"Exportar só a página atual"** vs **"Todas as páginas filtradas"** (default: todas filtradas).
-  - Indicador do total de linhas que serão exportadas.
-- Mantém o `toCsvStream` já existente (chunked, memória controlada).
+Infraestrutura reutilizável por todas as plataformas + primeira integração ponta-a-ponta.
 
-## 5. Verificação end-to-end
-Ao final, faço uma passada linha-a-linha via leitura de código e checagens automáticas:
-- `bunx tsgo` (typecheck) + `bunx vitest run` (suíte completa incluindo os novos testes).
-- Confiro rotas registradas em `routeTree.gen.ts`.
-- Fluxos manuais documentados no chat: login/logout usuário, login/logout admin, navegação do painel admin (usuários, auditoria, webhooks), envio de webhook válido/inválido/duplicado/replay, reprocessamento com idempotência, export CSV com filtros.
-- Reporto qualquer inconsistência encontrada (não conserto fora de escopo sem confirmar).
+### Backend (migração Supabase)
+- `marketplace_orders` — pedidos normalizados (external_id, platform, connection_id, valor bruto, taxas, frete, lucro líquido, status, criado_em, produtos JSONB).
+- `marketplace_products` — catálogo unificado (SKU, título, estoque, preço, plataforma).
+- `marketplace_sync_runs` — histórico de sync por conexão (status, iniciado_em, itens_novos, itens_atualizados, erro).
+- `marketplace_webhook_events` — log de webhooks recebidos por conexão.
+- `marketplace_channel_mappings` — mapeamento loja/canal (ex: multi-store Shopify, categorias ML).
+- Índices por `user_id`, `platform`, `created_at`; RLS por usuário; grants padrão.
 
-## Detalhes técnicos
-- Sem mudanças em `src/lib/mock-auth.tsx`, `require-role`, nem no fluxo de sessão — o guard admin server-side já está pronto.
-- Modal usa `Dialog` de `@/components/ui/dialog` (já instalado).
-- Store de reprocessamentos vive junto de `webhook-store.ts` para reaproveitar o padrão sliding-window/limites.
-- Nenhum arquivo `.server.ts` novo é importado do cliente — respeita a guarda de bundle.
+### Server functions
+- `syncMarketplaceConnection({connectionId})` — pull incremental de pedidos/produtos (roteador por platform).
+- `validateMarketplaceCredentials({connectionId})` — ping ao endpoint de identidade da plataforma, retorna `{ok, shopName, error}`.
+- `listChannelsForConnection({connectionId})` — busca lojas/canais disponíveis.
+- `saveChannelMappings({connectionId, channels})`.
+- `listSyncRuns`, `retryWebhookEvent`, `getMarketplaceMetrics` (última sync, pedidos 30d, falhas, faturamento).
+- Adapters em `src/lib/marketplaces/{shopify,mercadolivre,woocommerce,hotmart,kiwify,eduzz}.ts` — Fase 1 implementa **WooCommerce completo** (já é connector Lovable = mais rápido) + stubs tipados dos outros com mensagem "em breve".
 
-Confirma esse plano? Assim que aprovar eu implemento em uma única passagem.
+### Rotas públicas (webhooks)
+- `/api/public/webhooks/marketplace/$platform` — recebe, valida assinatura (quando existe), persiste em `marketplace_webhook_events`, dispara sync incremental.
+
+### UI
+- `/marketplaces` — adiciona botão "Validar credenciais" com feedback verde/vermelho por conexão, botão "Sincronizar agora", "Mapear canais" (modal com seleção).
+- `/integracoes` — refatorado como **dashboard por conexão**: última sync, pedidos importados, falhas, ações rápidas.
+- `/admin/marketplace-webhooks` — nova tela admin: lista eventos por plataforma, status, botão reenviar, modal com payload.
+- Sidebar: novo item "Webhooks MP" (admin).
+
+### Cron
+- `pg_cron` chamando `/api/public/hooks/marketplace-sync` a cada 15min — itera conexões ativas e roda sync incremental.
+
+---
+
+## Fase 2 — Dashboards e Analytics (próxima rodada, ~1 rodada)
+
+Depende dos dados da Fase 1 populados.
+
+- `/vendas` refatorada: **dashboard unificado** com filtros por marketplace, período, canal.
+- **Comparação entre marketplaces** — gráfico de barras faturamento/margem por plataforma.
+- **Ranking produtos mais vendidos** (top 20 com filtro por período/plataforma).
+- **Detecção de estoque zerado** — badge vermelho + tela `/estoque-critico`.
+- **Alertas de queda** — server function que compara média móvel 7d vs 30d; envia notificação in-app + Slack se cair >30%.
+- **Cálculo de taxas/frete** — tabela `marketplace_fee_rules` editável no admin (% por plataforma) + coluna `net_profit` calculada.
+
+---
+
+## Fase 3 — Financeiro e IA (rodada 3)
+
+- `/relatorios-financeiros` — DRE simplificado (receita, taxas, frete, ads, lucro líquido) exportável CSV/PDF.
+- **Previsão de demanda com IA** via Lovable AI Gateway (`google/gemini-2.5-flash`) — analisa últimos 90d de vendas por SKU, retorna projeção 30d + nível de confiança.
+- **Lucro líquido por pedido** — coluna calculada + drill-down no modal.
+
+---
+
+## Fase 4 — ERP Bling/Tiny + OAuth adicionais (rodada 4)
+
+- OAuth real: **Mercado Livre** (fluxo `authorization_code`, refresh token) e **Shopify** (embedded app OAuth).
+- **Integração Bling**: API v3, sync bidirecional produtos/estoque, emissão de NF-e delegada ao Bling (usuário conecta conta Bling → Bling cuida da SEFAZ).
+- OAuth único por conta (armazenado criptografado em `marketplace_connections.credentials`) — refresh automático via cron.
+
+---
+
+## O que **NÃO** entra em nenhuma fase (fora de escopo Lovable)
+
+- Certificado digital A1/A3 e homologação SEFAZ direta — inviável sem contrato do usuário com AC/SEFAZ. Solução real = delegar ao ERP (Bling/Tiny) ou provedor SaaS (Focus NFe).
+- Apps oficiais nas lojas de app Shopify/ML — exige revisão do marketplace, contrato jurídico, política de privacidade certificada. O OAuth funciona, mas com "app privado".
+
+---
+
+## Detalhes técnicos da Fase 1
+
+**Adapter pattern:**
+```ts
+// src/lib/marketplaces/types.ts
+export interface MarketplaceAdapter {
+  validate(creds: Record<string,string>): Promise<{ok:boolean; account?:string; error?:string}>;
+  listChannels(creds): Promise<Array<{id:string; name:string}>>;
+  fetchOrders(creds, since:Date): Promise<NormalizedOrder[]>;
+  fetchProducts(creds): Promise<NormalizedProduct[]>;
+  verifyWebhook?(headers, body): boolean;
+}
+```
+
+**WooCommerce (Fase 1 completo):** usa connector gateway existente (`WOOCOMMERCE_API_KEY` já no projeto), endpoints `/products`, `/orders`, webhook HMAC-SHA256.
+
+**Segurança:** credenciais em `marketplace_connections.credentials` (JSONB) — Fase 4 migra para coluna criptografada com `APP_USER_CONNECTION_KEY_SECRET`. Nesta fase permanece como está (RLS + service_role only para leitura server-side).
+
+**RLS pattern:** todas as novas tabelas com `user_id uuid NOT NULL` + policy `auth.uid() = user_id` (admin vê tudo via `has_role`).
+
+---
+
+## Aprovação
+
+Confirme para eu executar a **Fase 1** agora. As Fases 2-4 você aciona depois com "vamos para a fase 2".

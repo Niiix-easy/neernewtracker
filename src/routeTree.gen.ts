@@ -54,6 +54,7 @@ import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
+import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
@@ -69,8 +70,10 @@ import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/publ
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
+import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
+import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -317,6 +320,12 @@ const AuthenticatedAdminPlanosRoute =
     path: '/planos',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminMarketplaceWebhooksRoute =
+  AuthenticatedAdminMarketplaceWebhooksRouteImport.update({
+    id: '/marketplace-webhooks',
+    path: '/marketplace-webhooks',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
@@ -406,6 +415,12 @@ const ApiPublicMonitorsDuplicateRateRoute =
     path: '/api/public/monitors/duplicate-rate',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksMarketplaceSyncRoute =
+  ApiPublicHooksMarketplaceSyncRouteImport.update({
+    id: '/api/public/hooks/marketplace-sync',
+    path: '/api/public/hooks/marketplace-sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksLgpdCleanupRoute =
   ApiPublicHooksLgpdCleanupRouteImport.update({
     id: '/api/public/hooks/lgpd-cleanup',
@@ -417,6 +432,12 @@ const AuthenticatedAdminDuplicateMonitorRunIdRoute =
     id: '/$runId',
     path: '/$runId',
     getParentRoute: () => AuthenticatedAdminDuplicateMonitorRoute,
+  } as any)
+const ApiPublicWebhooksMarketplacePlatformRoute =
+  ApiPublicWebhooksMarketplacePlatformRouteImport.update({
+    id: '/api/public/webhooks/marketplace/$platform',
+    path: '/api/public/webhooks/marketplace/$platform',
+    getParentRoute: () => rootRouteImport,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -453,6 +474,7 @@ export interface FileRoutesByFullPath {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -477,10 +499,12 @@ export interface FileRoutesByFullPath {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -516,6 +540,7 @@ export interface FileRoutesByTo {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -540,10 +565,12 @@ export interface FileRoutesByTo {
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -581,6 +608,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -605,10 +633,12 @@ export interface FileRoutesById {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
+  '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -646,6 +676,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-webhooks'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/stripe-batch-jobs'
@@ -670,10 +701,12 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/webhooks/marketplace/$platform'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -709,6 +742,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-webhooks'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/stripe-batch-jobs'
@@ -733,10 +767,12 @@ export interface FileRouteTypes {
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/webhooks/marketplace/$platform'
   id:
     | '__root__'
     | '/'
@@ -773,6 +809,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
     | '/_authenticated/admin/lgpd-cleanup'
+    | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/stripe-batch-jobs'
@@ -797,10 +834,12 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
+    | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/webhooks/marketplace/$platform'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -816,10 +855,12 @@ export interface RootRouteChildren {
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
+  ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
+  ApiPublicWebhooksMarketplacePlatformRoute: typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1139,6 +1180,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/marketplace-webhooks': {
+      id: '/_authenticated/admin/marketplace-webhooks'
+      path: '/marketplace-webhooks'
+      fullPath: '/admin/marketplace-webhooks'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceWebhooksRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/lgpd-cleanup': {
       id: '/_authenticated/admin/lgpd-cleanup'
       path: '/lgpd-cleanup'
@@ -1244,6 +1292,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMonitorsDuplicateRateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/marketplace-sync': {
+      id: '/api/public/hooks/marketplace-sync'
+      path: '/api/public/hooks/marketplace-sync'
+      fullPath: '/api/public/hooks/marketplace-sync'
+      preLoaderRoute: typeof ApiPublicHooksMarketplaceSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/lgpd-cleanup': {
       id: '/api/public/hooks/lgpd-cleanup'
       path: '/api/public/hooks/lgpd-cleanup'
@@ -1257,6 +1312,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/duplicate-monitor/$runId'
       preLoaderRoute: typeof AuthenticatedAdminDuplicateMonitorRunIdRouteImport
       parentRoute: typeof AuthenticatedAdminDuplicateMonitorRoute
+    }
+    '/api/public/webhooks/marketplace/$platform': {
+      id: '/api/public/webhooks/marketplace/$platform'
+      path: '/api/public/webhooks/marketplace/$platform'
+      fullPath: '/api/public/webhooks/marketplace/$platform'
+      preLoaderRoute: typeof ApiPublicWebhooksMarketplacePlatformRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -1288,6 +1350,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
+  AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1319,6 +1382,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
+  AuthenticatedAdminMarketplaceWebhooksRoute:
+    AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
@@ -1425,21 +1490,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
+  ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
+  ApiPublicWebhooksMarketplacePlatformRoute:
+    ApiPublicWebhooksMarketplacePlatformRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -908,6 +908,14 @@ function AuditoriaPage() {
               <Input id="a-to" type="date" value={draft.to} onChange={(e) => setDraft((s) => ({ ...s, to: e.target.value }))} className="h-9" />
             </div>
             <div>
+              <Label htmlFor="a-mk" className="text-xs">Marketplace</Label>
+              <Input id="a-mk" value={draft.marketplace} onChange={(e) => setDraft((s) => ({ ...s, marketplace: e.target.value }))} placeholder="ex.: shopee" className="h-9" />
+            </div>
+            <div>
+              <Label htmlFor="a-ad" className="text-xs">Adapter</Label>
+              <Input id="a-ad" value={draft.adapter} onChange={(e) => setDraft((s) => ({ ...s, adapter: e.target.value }))} placeholder="ex.: woocommerce" className="h-9" />
+            </div>
+            <div>
               <Label htmlFor="a-q" className="text-xs">Busca livre</Label>
               <Input
                 id="a-q"

@@ -368,20 +368,38 @@ function FiscalSefazPage() {
                 <li key={i}>{e}</li>
               ))}
             </ul>
-            <div className="mt-2 text-xs text-muted-foreground">
-              Os filtros foram restaurados para o padrão seguro. Verifique o link de origem.
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 h-7 px-2 text-xs"
-              onClick={() => setDeepLinkErrors([])}
+            <div
+              data-testid="fiscal-deeplink-rule"
+              className="mt-3 rounded-md bg-background/60 p-2 text-xs"
             >
-              Fechar
-            </Button>
+              <div className="mb-1 font-medium">Regras esperadas</div>
+              <ul className="ml-4 list-disc space-y-0.5 text-muted-foreground">
+                <li><code>deliveryId</code>: letras, números e <code>- _ : .</code> — 1 a 128 caracteres.</li>
+                <li><code>deliveryIdMode</code>: <code>exact</code> ou <code>contains</code>.</li>
+                <li><code>onlyErrors</code>: <code>true</code> ou <code>false</code>.</li>
+              </ul>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                data-testid="fiscal-deeplink-reset"
+                size="sm"
+                variant="default"
+                onClick={resetDeepLinkFilters}
+              >
+                Voltar aos filtros padrão
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeepLinkErrors([])}
+              >
+                Fechar
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
+
 
 
       {syncResult && (

@@ -67,6 +67,13 @@ function StripeSetupPage() {
   const validate = useServerFn(validateStripeLiveCredentials);
   const runTest = useServerFn(testWebhookValidation);
   const runScenarios = useServerFn(testWebhookScenarios);
+  const getStatus = useServerFn(getStripeLiveConfigStatus);
+  const statusQ = useQuery({
+    queryKey: ["stripe-live-config-status"],
+    queryFn: () => getStatus(),
+    refetchOnWindowFocus: true,
+  });
+  const liveReady = !!statusQ.data?.liveReady;
 
 
   const [apiKey, setApiKey] = useState("");

@@ -529,6 +529,173 @@ function AuditoriaPage() {
     }
   }
 
+  // Falhas visíveis (aplicando filtros atuais) que podem ser reexecutadas.
+  const failedRows = useMemo(() => {
+    return sorted.filter((r) => {
+      const d = (r.details ?? {}) as any;
+      const isBlocked = r.action === "plan_manual_single_sync_blocked";
+      const isError = d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
+      const slug = d.slug ?? r.target_id;
+      return (isBlocked || isError) && Boolean(slug);
+    });
+  }, [sorted]);
+
+  async function bulkRetry() {
+    const reason = bulkReason.trim();
+    if (!reason || reason.length < 5) {
+      toast.error("Motivo obrigatório (mín. 5 caracteres).");
+      return;
+    }
+    if (failedRows.length === 0) {
+      toast.error("Nenhuma falha visível para reexecutar.");
+      return;
+    }
+    setBulkRunning(true);
+    setBulkProgress({ done: 0, total: failedRows.length, ok: 0, fail: 0 });
+    let ok = 0;
+    let fail = 0;
+    for (let i = 0; i < failedRows.length; i++) {
+      const row = failedRows[i];
+      const d = (row.details ?? {}) as any;
+      const slug = d.slug ?? row.target_id ?? "";
+      const env = (d.env === "live" ? "live" : "sandbox") as "sandbox" | "live";
+      try {
+        await resyncFn({ data: { slug, env, reason: `bulk-retry: ${reason}` } });
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+      setBulkProgress({ done: i + 1, total: failedRows.length, ok, fail });
+      // pequena pausa para respeitar rate-limits do backend
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    toast.success(`Re-execução em lote concluída · ${ok} ok · ${fail} falha(s)`);
+    setBulkRunning(false);
+    setBulkOpen(false);
+    setBulkReason("");
+    await load(f);
+  }
+
+  function exportPdf() {
+    if (sorted.length === 0) {
+      toast.error("Nada para exportar com os filtros atuais.");
+      return;
+    }
+    const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+    doc.setFontSize(14);
+    doc.text("Auditoria — re-sincronizações manuais de planos", 40, 40);
+    doc.setFontSize(9);
+    doc.setTextColor(120);
+    doc.text(`Gerado em ${new Date().toLocaleString("pt-BR")}`, 40, 56);
+
+    const filtersLine = [
+      `env=${f.env}`,
+      f.slug && `slug=${f.slug}`,
+      f.marketplace && `marketplace=${f.marketplace}`,
+      f.adapter && `adapter=${f.adapter}`,
+      f.reasonQuery && `motivo~${f.reasonQuery}`,
+      f.from && `de=${f.from}`,
+      f.to && `até=${f.to}`,
+      f.q && `busca="${f.q}"`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    doc.text(`Filtros: ${filtersLine || "—"}`, 40, 70);
+
+    // Métricas agregadas
+    doc.setTextColor(0);
+    doc.setFontSize(11);
+    doc.text("Métricas agregadas", 40, 96);
+    doc.setFontSize(9);
+    const cards: [string, string][] = [
+      ["Total (filtrado)", String(metrics.total)],
+      ["Executadas (ok)", String(metrics.ok)],
+      ["Bloqueadas", String(metrics.blocked)],
+      ["Taxa de sucesso", `${metrics.successRate.toFixed(1)}%`],
+      ["Duração média", metrics.avgDuration ? `${Math.round(metrics.avgDuration)} ms` : "—"],
+    ];
+    let cx = 40;
+    for (const [k, v] of cards) {
+      doc.setDrawColor(200);
+      doc.rect(cx, 106, 140, 40);
+      doc.setTextColor(120);
+      doc.text(k, cx + 8, 120);
+      doc.setTextColor(0);
+      doc.setFontSize(12);
+      doc.text(v, cx + 8, 138);
+      doc.setFontSize(9);
+      cx += 148;
+    }
+
+    // Top motivos / planos
+    let topY = 160;
+    doc.setFontSize(11);
+    doc.text("Top motivos", 40, topY);
+    doc.text("Top planos", pageW / 2 + 20, topY);
+    doc.setFontSize(9);
+    topY += 14;
+    metrics.topReasons.forEach(([k, n], i) => {
+      doc.text(`• ${String(k).slice(0, 60)} — ${n}`, 40, topY + i * 12);
+    });
+    metrics.topPlans.forEach(([k, n], i) => {
+      doc.text(`• ${k} — ${n}`, pageW / 2 + 20, topY + i * 12);
+    });
+
+    // Destaques de erros (até 8)
+    const errorRows = sorted.filter((r) => {
+      const d = (r.details ?? {}) as any;
+      return r.action === "plan_manual_single_sync_blocked" || d.status === "error" || d.error;
+    });
+    let errY = topY + Math.max(metrics.topReasons.length, metrics.topPlans.length) * 12 + 20;
+    doc.setFontSize(11);
+    doc.text(`Destaques de erros (${errorRows.length})`, 40, errY);
+    doc.setFontSize(8);
+    errY += 12;
+    errorRows.slice(0, 8).forEach((r) => {
+      const d = (r.details ?? {}) as any;
+      const line = `${fmt(r.created_at)} · ${d.slug ?? r.target_id ?? "—"} · ${d.env ?? "—"} · ${String(d.error ?? d.block_reason ?? r.action).slice(0, 120)}`;
+      const wrapped = doc.splitTextToSize(line, pageW - 80);
+      doc.text(wrapped, 40, errY);
+      errY += wrapped.length * 10 + 2;
+    });
+
+    // Tabela
+    autoTable(doc, {
+      startY: errY + 10,
+      styles: { fontSize: 7, cellPadding: 3 },
+      headStyles: { fillColor: [40, 40, 40] },
+      head: [[
+        "Quando", "Ação", "Plano", "Env", "Marketplace", "Adapter",
+        "Ator", "Motivo", "Duração", "Correlation",
+      ]],
+      body: sorted.map((r) => {
+        const d = (r.details ?? {}) as any;
+        return [
+          fmt(r.created_at),
+          r.action === "plan_manual_single_sync_blocked" ? "bloqueado" : (d.status === "error" ? "erro" : "executado"),
+          d.slug ?? r.target_id ?? "—",
+          d.env ?? "—",
+          d.marketplace ?? d.marketplace_slug ?? "—",
+          d.adapter ?? d.adapter_name ?? "—",
+          d.actor_email ?? (r.actor_user_id ?? "").slice(0, 8),
+          String(d.reason ?? "").slice(0, 60),
+          d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—",
+          d.correlation_id ? String(d.correlation_id).slice(0, 10) : "—",
+        ];
+      }),
+      didDrawPage: () => {
+        const p = doc.internal.pages.length - 1;
+        doc.setFontSize(8);
+        doc.setTextColor(150);
+        doc.text(`Página ${p}`, pageW - 60, doc.internal.pageSize.getHeight() - 20);
+        doc.setTextColor(0);
+      },
+    });
+
+    doc.save(`auditoria-planos-${stamp}.pdf`);
+  }
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">

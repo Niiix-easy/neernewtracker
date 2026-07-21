@@ -51,15 +51,18 @@ import { useAuth } from "@/lib/mock-auth";
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
+  { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },
   { title: "Campanhas", url: "/campanhas", icon: Target },
   { title: "Gerador Ner", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
+  { title: "Alertas de vendas", url: "/alertas-vendas", icon: BellRing },
   { title: "Convidar amigos", url: "/convidar", icon: Users },
 ];
 
 const financeItems = [
   { title: "Despesas", url: "/despesas", icon: Wallet },
   { title: "Taxas", url: "/taxas", icon: Percent },
+  { title: "Relatórios financeiros", url: "/relatorios-financeiros", icon: Receipt },
   { title: "Assinatura", url: "/assinatura", icon: CreditCard },
 ];
 

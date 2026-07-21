@@ -21,6 +21,7 @@ import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
+import { Route as AuthenticatedRelatoriosFinanceirosRouteImport } from './routes/_authenticated/relatorios-financeiros'
 import { Route as AuthenticatedPrivacidadeRouteImport } from './routes/_authenticated/privacidade'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
 import { Route as AuthenticatedMarketplacesRouteImport } from './routes/_authenticated/marketplaces'
@@ -32,6 +33,7 @@ import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authen
 import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authenticated/campanhas'
 import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authenticated/assistente'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
+import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authenticated/alertas-vendas'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
@@ -135,6 +137,12 @@ const AuthenticatedResumoRoute = AuthenticatedResumoRouteImport.update({
   path: '/resumo',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRelatoriosFinanceirosRoute =
+  AuthenticatedRelatoriosFinanceirosRouteImport.update({
+    id: '/relatorios-financeiros',
+    path: '/relatorios-financeiros',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPrivacidadeRoute =
   AuthenticatedPrivacidadeRouteImport.update({
     id: '/privacidade',
@@ -195,6 +203,12 @@ const AuthenticatedAssinaturaRoute = AuthenticatedAssinaturaRouteImport.update({
   path: '/assinatura',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAlertasVendasRoute =
+  AuthenticatedAlertasVendasRouteImport.update({
+    id: '/alertas-vendas',
+    path: '/alertas-vendas',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -452,6 +466,7 @@ export interface FileRoutesByFullPath {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -463,6 +478,7 @@ export interface FileRoutesByFullPath {
   '/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
+  '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -519,6 +535,7 @@ export interface FileRoutesByTo {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -530,6 +547,7 @@ export interface FileRoutesByTo {
   '/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
+  '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -588,6 +606,7 @@ export interface FileRoutesById {
   '/lgpd': typeof LgpdRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRoute
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
   '/_authenticated/campanhas': typeof AuthenticatedCampanhasRoute
@@ -599,6 +618,7 @@ export interface FileRoutesById {
   '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
+  '/_authenticated/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
   '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
@@ -657,6 +677,7 @@ export interface FileRouteTypes {
     | '/lgpd'
     | '/sitemap.xml'
     | '/admin'
+    | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
     | '/campanhas'
@@ -668,6 +689,7 @@ export interface FileRouteTypes {
     | '/marketplaces'
     | '/notificacoes'
     | '/privacidade'
+    | '/relatorios-financeiros'
     | '/resumo'
     | '/taxas'
     | '/utm-builder'
@@ -724,6 +746,7 @@ export interface FileRouteTypes {
     | '/lgpd'
     | '/sitemap.xml'
     | '/admin'
+    | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
     | '/campanhas'
@@ -735,6 +758,7 @@ export interface FileRouteTypes {
     | '/marketplaces'
     | '/notificacoes'
     | '/privacidade'
+    | '/relatorios-financeiros'
     | '/resumo'
     | '/taxas'
     | '/utm-builder'
@@ -792,6 +816,7 @@ export interface FileRouteTypes {
     | '/lgpd'
     | '/sitemap.xml'
     | '/_authenticated/admin'
+    | '/_authenticated/alertas-vendas'
     | '/_authenticated/assinatura'
     | '/_authenticated/assistente'
     | '/_authenticated/campanhas'
@@ -803,6 +828,7 @@ export interface FileRouteTypes {
     | '/_authenticated/marketplaces'
     | '/_authenticated/notificacoes'
     | '/_authenticated/privacidade'
+    | '/_authenticated/relatorios-financeiros'
     | '/_authenticated/resumo'
     | '/_authenticated/taxas'
     | '/_authenticated/utm-builder'
@@ -961,6 +987,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedResumoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/relatorios-financeiros': {
+      id: '/_authenticated/relatorios-financeiros'
+      path: '/relatorios-financeiros'
+      fullPath: '/relatorios-financeiros'
+      preLoaderRoute: typeof AuthenticatedRelatoriosFinanceirosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/privacidade': {
       id: '/_authenticated/privacidade'
       path: '/privacidade'
@@ -1036,6 +1069,13 @@ declare module '@tanstack/react-router' {
       path: '/assinatura'
       fullPath: '/assinatura'
       preLoaderRoute: typeof AuthenticatedAssinaturaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/alertas-vendas': {
+      id: '/_authenticated/alertas-vendas'
+      path: '/alertas-vendas'
+      fullPath: '/alertas-vendas'
+      preLoaderRoute: typeof AuthenticatedAlertasVendasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/admin': {
@@ -1445,6 +1485,7 @@ const AuthenticatedAssinaturaRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
+  AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRoute
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
   AuthenticatedCampanhasRoute: typeof AuthenticatedCampanhasRoute
@@ -1456,6 +1497,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRoute
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
   AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
+  AuthenticatedRelatoriosFinanceirosRoute: typeof AuthenticatedRelatoriosFinanceirosRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
   AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
@@ -1466,6 +1508,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
+  AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRoute,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,
   AuthenticatedCampanhasRoute: AuthenticatedCampanhasRoute,
@@ -1477,6 +1520,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRoute,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
   AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
+  AuthenticatedRelatoriosFinanceirosRoute:
+    AuthenticatedRelatoriosFinanceirosRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
   AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,

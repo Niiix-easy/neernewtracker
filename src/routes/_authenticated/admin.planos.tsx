@@ -649,6 +649,9 @@ function AdminPlanosPage() {
             <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
               <History className="mr-2 h-4 w-4" /> Histórico
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setRunsExportOpen(true)}>
+              <FileJson className="mr-2 h-4 w-4" /> Exportar execuções
+            </Button>
             <Button size="sm" variant="outline" asChild>
               <a href="/planos" target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="mr-2 h-4 w-4" /> Prévia pública

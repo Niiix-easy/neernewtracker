@@ -22,6 +22,7 @@ import { useRequireRole } from "@/lib/require-role";
 import {
   validateStripeLiveCredentials,
   testWebhookValidation,
+  testWebhookScenarios,
 } from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-setup")({
@@ -48,10 +49,22 @@ type WebhookTestResult = {
   body?: string;
 } | null;
 
+type ScenarioRow = {
+  scenario: "valid" | "invalid_signature" | "duplicate";
+  correlationId: string;
+  status: number;
+  expected: number;
+  ok: boolean;
+  message: string;
+};
+type ScenariosResult = { results: ScenarioRow[] } | null;
+
 function StripeSetupPage() {
   useRequireRole("admin");
   const validate = useServerFn(validateStripeLiveCredentials);
   const runTest = useServerFn(testWebhookValidation);
+  const runScenarios = useServerFn(testWebhookScenarios);
+
 
   const [apiKey, setApiKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
@@ -59,6 +72,9 @@ function StripeSetupPage() {
   const [result, setResult] = useState<ValidationResult>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<WebhookTestResult>(null);
+  const [scenarios, setScenarios] = useState<ScenariosResult>(null);
+  const [scenariosLoading, setScenariosLoading] = useState(false);
+
 
   async function onValidate() {
     if (!apiKey && !webhookSecret) {
@@ -102,6 +118,24 @@ function StripeSetupPage() {
       setTesting(false);
     }
   }
+
+  async function onRunScenarios() {
+    setScenariosLoading(true);
+    setScenarios(null);
+    try {
+      const r = await runScenarios();
+      setScenarios(r);
+      const failed = r.results.filter((x) => !x.ok).length;
+      failed === 0
+        ? toast.success("Todos os 3 cenários bateram com o HTTP esperado")
+        : toast.warning(`${failed}/${r.results.length} cenários fora do esperado`);
+    } catch (e) {
+      toast.error(String((e as Error)?.message ?? e));
+    } finally {
+      setScenariosLoading(false);
+    }
+  }
+
 
   function StatusRow({ label, r }: { label: string; r: { ok: boolean; message: string } }) {
     return (
@@ -229,6 +263,68 @@ function StripeSetupPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Play className="h-5 w-5" /> Testar 3 cenários no endpoint sandbox
+          </CardTitle>
+          <CardDescription>
+            Dispara três chamadas assinadas com <code>PAYMENTS_SANDBOX_WEBHOOK_SECRET</code> contra{" "}
+            <code>/api/public/payments/webhook?env=sandbox</code>. Mostra o HTTP esperado, o recebido e o
+            <code>correlation_id</code> gerado em cada caso.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-2 text-sm md:grid-cols-3">
+            <div className="border rounded p-3">
+              <div className="font-medium">✔ Assinatura válida</div>
+              <div className="text-xs text-muted-foreground mt-1">Payload assinado corretamente. Esperado <b>HTTP 200</b>.</div>
+            </div>
+            <div className="border rounded p-3">
+              <div className="font-medium">✖ Assinatura inválida</div>
+              <div className="text-xs text-muted-foreground mt-1">HMAC adulterado. Esperado <b>HTTP 400</b>.</div>
+            </div>
+            <div className="border rounded p-3">
+              <div className="font-medium">♻️ Payload duplicado</div>
+              <div className="text-xs text-muted-foreground mt-1">Reenvia o mesmo <code>event.id</code>. Esperado <b>HTTP 200</b> com <code>duplicate:true</code>.</div>
+            </div>
+          </div>
+
+          <Button variant="outline" onClick={onRunScenarios} disabled={scenariosLoading}>
+            {scenariosLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Play className="h-4 w-4 mr-2" />}
+            Executar os 3 cenários
+          </Button>
+
+          {scenarios && (
+            <div className="rounded-md border divide-y">
+              {scenarios.results.map((r, i) => {
+                const label = r.scenario === "valid"
+                  ? "Assinatura válida"
+                  : r.scenario === "invalid_signature"
+                    ? "Assinatura inválida"
+                    : "Payload duplicado";
+                return (
+                  <div key={i} className="p-3 space-y-1 text-sm">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {r.ok
+                        ? <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                        : <XCircle className="h-4 w-4 text-destructive" />}
+                      <b>{label}</b>
+                      <Badge variant="outline">esperado HTTP {r.expected}</Badge>
+                      <Badge variant={r.ok ? "default" : "destructive"}>recebido HTTP {r.status || "erro"}</Badge>
+                      <code className="font-mono text-xs break-all ml-auto">{r.correlationId}</code>
+                    </div>
+                    <div className="text-xs text-muted-foreground">{r.message}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+
 
       <Card>
         <CardHeader>

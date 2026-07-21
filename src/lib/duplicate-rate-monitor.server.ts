@@ -82,22 +82,46 @@ async function defaultNotify(res: DuplicateRateResult): Promise<void> {
   if (!url) return;
   const pct = (res.rate * 100).toFixed(1);
   const thr = (res.threshold * 100).toFixed(1);
+  const appUrl = process.env.PUBLIC_APP_URL ?? "https://nertracker.lovable.app";
+  // Janela de ±1h ao redor da execução — abre a página do monitor já filtrada
+  // pelo intervalo em que os eventos foram avaliados.
+  const now = Date.now();
+  const from = new Date(now - 60 * 60_000).toISOString();
+  const to = new Date(now + 5 * 60_000).toISOString();
+  const monitorLink = `${appUrl}/admin/duplicate-monitor?runFrom=${encodeURIComponent(from)}&runTo=${encodeURIComponent(to)}&status=triggered`;
+  const deliveriesLink = `${appUrl}/admin/stripe-deliveries?duplicateOnly=1&from=${encodeURIComponent(from)}`;
+
   const body = {
     text: `♻️ Stripe webhook — taxa de duplicatas ${pct}% (limite ${thr}%)`,
     blocks: [
-      { type: "header", text: { type: "plain_text", text: `♻️ Duplicatas Stripe acima do limite (${pct}%)` } },
+      { type: "header", text: { type: "plain_text", text: `♻️ Duplicatas Stripe ${pct}% > limite ${thr}%` } },
       {
         type: "section",
-        text: {
-          type: "mrkdwn",
-          text: [
-            `*Janela:* últimos *${res.window}* eventos`,
-            res.correlationFilter ? `*Filtro:* \`correlation_id LIKE '${res.correlationFilter}%'\`` : null,
-            `*Duplicatas:* ${res.duplicates}  •  *Taxa:* ${pct}% (limite ${thr}%)`,
-            res.sampleEventIds.length ? `*Últimos event ids:*\n\`${res.sampleEventIds.join("`, `")}\`` : null,
-            res.sampleCorrelationIds.length ? `*Correlation ids:*\n\`${res.sampleCorrelationIds.join("`, `")}\`` : null,
-          ].filter(Boolean).join("\n"),
-        },
+        fields: [
+          { type: "mrkdwn", text: `*Janela avaliada:*\n${res.window} eventos` },
+          { type: "mrkdwn", text: `*Duplicatas:*\n${res.duplicates} (${pct}%)` },
+          { type: "mrkdwn", text: `*Limite configurado:*\n${thr}%` },
+          { type: "mrkdwn", text: `*Filtro:*\n${res.correlationFilter ? `\`${res.correlationFilter}%\`` : "—"}` },
+        ],
+      },
+      ...(res.sampleEventIds.length
+        ? [{
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: [
+                `*Últimos event ids:*\n\`${res.sampleEventIds.join("`, `")}\``,
+                res.sampleCorrelationIds.length ? `*Correlation ids:*\n\`${res.sampleCorrelationIds.join("`, `")}\`` : null,
+              ].filter(Boolean).join("\n"),
+            },
+          }]
+        : []),
+      {
+        type: "actions",
+        elements: [
+          { type: "button", text: { type: "plain_text", text: "Abrir monitor (filtrado)" }, url: monitorLink, style: "primary" },
+          { type: "button", text: { type: "plain_text", text: "Ver entregas duplicadas" }, url: deliveriesLink },
+        ],
       },
     ],
   };

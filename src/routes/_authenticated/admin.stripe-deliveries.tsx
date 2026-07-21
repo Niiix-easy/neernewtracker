@@ -28,9 +28,10 @@ import {
   ArrowDown,
   Copy,
   Eye,
+  RotateCcw,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listStripeDeliveries, getStripeDeliveryDetails } from "@/lib/monitor-admin.functions";
+import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery } from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({
@@ -85,6 +86,8 @@ function StripeDeliveriesPage() {
 
   const call = useServerFn(listStripeDeliveries);
   const details = useServerFn(getStripeDeliveryDetails);
+  const reprocess = useServerFn(reprocessStripeDelivery);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
 
   const range = resolveRange(f);
   const q = useQuery({
@@ -191,6 +194,21 @@ function StripeDeliveriesPage() {
       toast.success(`${label} copiado`);
     } catch {
       toast.error("Falha ao copiar");
+    }
+  }
+
+  async function onReprocess(id: string) {
+    if (!confirm("Reprocessar esta entrega? Um novo registro será criado em stripe_webhook_deliveries com o resultado.")) return;
+    setReprocessingId(id);
+    try {
+      const r = await reprocess({ data: { id } });
+      if (r.ok) toast.success(`Reprocessado (${r.correlationId})`);
+      else toast.error(`Falhou: ${r.error ?? "erro"} — ${r.correlationId}`);
+      q.refetch();
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setReprocessingId(null);
     }
   }
 
@@ -381,10 +399,27 @@ function StripeDeliveriesPage() {
                       {r.error ?? "—"}
                     </TableCell>
                     <TableCell>
-                      <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
-                        <Eye className="h-4 w-4 mr-1" /> Detalhes
-                      </Button>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
+                          <Eye className="h-4 w-4 mr-1" /> Detalhes
+                        </Button>
+                        {r.outcome === "failed" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={reprocessingId === r.id}
+                            onClick={() => onReprocess(r.id)}
+                            title="Reprocessa este evento chamando novamente o handler; gera nova linha em stripe_webhook_deliveries."
+                          >
+                            {reprocessingId === r.id
+                              ? <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                              : <RotateCcw className="h-4 w-4 mr-1" />}
+                            Reprocessar
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
+
                   </TableRow>
                 ))}
               </TableBody>

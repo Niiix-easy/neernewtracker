@@ -1,16 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { z } from "zod";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Save, Play, ShieldCheck, History, RefreshCw } from "lucide-react";
+import { Loader2, Save, Play, ShieldCheck, History, RefreshCw, ListChecks, ExternalLink } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   getMonitorSettings,
@@ -18,20 +20,43 @@ import {
   runDuplicateCheck,
   listMonitorSettingsAudit,
   getMonitorRunSummary,
+  listMonitorCheckRuns,
 } from "@/lib/monitor-admin.functions";
+
+const searchSchema = z.object({
+  runFrom: z.string().optional(),
+  runTo: z.string().optional(),
+  status: z.enum(["all", "triggered", "ok"]).optional(),
+});
 
 export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
   head: () => ({ meta: [{ title: "Duplicate monitor — NerTracker" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: (s) => searchSchema.parse(s),
   component: DuplicateMonitorPage,
 });
 
+function toLocalInput(iso?: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const off = d.getTimezoneOffset() * 60_000;
+  return new Date(d.getTime() - off).toISOString().slice(0, 16);
+}
+function toIso(local: string): string | undefined {
+  if (!local) return undefined;
+  const d = new Date(local);
+  return isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 function DuplicateMonitorPage() {
   useRequireRole("admin");
+  const search = useSearch({ from: "/_authenticated/admin/duplicate-monitor" });
   const load = useServerFn(getMonitorSettings);
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
   const listAudit = useServerFn(listMonitorSettingsAudit);
   const loadSummary = useServerFn(getMonitorRunSummary);
+  const listRuns = useServerFn(listMonitorCheckRuns);
 
   const summaryQuery = useQuery({
     queryKey: ["monitor-run-summary"],
@@ -43,6 +68,33 @@ function DuplicateMonitorPage() {
     queryKey: ["monitor-settings-audit"],
     queryFn: () => listAudit({ data: { limit: 50 } }),
   });
+
+  const [runFilters, setRunFilters] = useState({
+    from: toLocalInput(search.runFrom),
+    to: toLocalInput(search.runTo),
+    status: (search.status ?? "all") as "all" | "triggered" | "ok",
+    limit: 100,
+  });
+
+  const runsQuery = useQuery({
+    queryKey: ["monitor-check-runs", runFilters],
+    queryFn: () => listRuns({
+      data: {
+        from: toIso(runFilters.from),
+        to: toIso(runFilters.to),
+        status: runFilters.status,
+        limit: runFilters.limit,
+      },
+    }),
+    refetchInterval: 30_000,
+  });
+
+  const historyStats = useMemo(() => {
+    const rows = runsQuery.data?.rows ?? [];
+    const triggered = rows.filter((r: any) => r.triggered).length;
+    return { total: rows.length, triggered };
+  }, [runsQuery.data]);
+
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -300,6 +352,116 @@ function DuplicateMonitorPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card id="history">
+        <CardHeader className="flex flex-row items-start justify-between space-y-0">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <ListChecks className="h-4 w-4" /> Histórico de execuções do check
+            </CardTitle>
+            <CardDescription>
+              Entradas de <code>monitor_check_runs</code>. Total: <b>{historyStats.total}</b> •
+              Com alerta: <b>{historyStats.triggered}</b>.
+              {(search.runFrom || search.runTo) && (
+                <> Filtrado pelo link do alerta Slack.</>
+              )}
+            </CardDescription>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => runsQuery.refetch()} disabled={runsQuery.isFetching}>
+            {runsQuery.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-4">
+            <div>
+              <Label>De</Label>
+              <Input type="datetime-local" value={runFilters.from}
+                onChange={(e) => setRunFilters({ ...runFilters, from: e.target.value })} />
+            </div>
+            <div>
+              <Label>Até</Label>
+              <Input type="datetime-local" value={runFilters.to}
+                onChange={(e) => setRunFilters({ ...runFilters, to: e.target.value })} />
+            </div>
+            <div>
+              <Label>Status</Label>
+              <Select value={runFilters.status} onValueChange={(v) => setRunFilters({ ...runFilters, status: v as any })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="triggered">⚠️ Com alerta</SelectItem>
+                  <SelectItem value="ok">✔ Dentro do limite</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Limit</Label>
+              <Input type="number" min={10} max={500} value={runFilters.limit}
+                onChange={(e) => setRunFilters({ ...runFilters, limit: Number(e.target.value) || 100 })} />
+            </div>
+            <div className="md:col-span-4 flex gap-2">
+              <Button size="sm" variant="ghost"
+                onClick={() => setRunFilters({ from: "", to: "", status: "all", limit: 100 })}>
+                Limpar filtros
+              </Button>
+            </div>
+          </div>
+
+          {runsQuery.isLoading ? (
+            <div className="py-6 text-center"><Loader2 className="h-5 w-5 animate-spin inline" /></div>
+          ) : (runsQuery.data?.rows ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhuma execução para estes filtros.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Quando</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Janela</TableHead>
+                    <TableHead className="text-right">Duplicatas</TableHead>
+                    <TableHead className="text-right">Taxa</TableHead>
+                    <TableHead className="text-right">Limite</TableHead>
+                    <TableHead>Filtro</TableHead>
+                    <TableHead>Entregas</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(runsQuery.data?.rows ?? []).map((r: any) => {
+                    const created = new Date(r.created_at);
+                    const from = new Date(created.getTime() - 60 * 60_000).toISOString();
+                    const to = new Date(created.getTime() + 5 * 60_000).toISOString();
+                    const link = `/admin/stripe-deliveries?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&duplicateOnly=1${r.correlation_filter ? `&cid=${encodeURIComponent(r.correlation_filter)}` : ""}`;
+                    return (
+                      <TableRow key={r.id} id={`run-${r.id}`}>
+                        <TableCell className="whitespace-nowrap text-xs">{created.toLocaleString()}</TableCell>
+                        <TableCell>
+                          <Badge variant={r.triggered ? "destructive" : "secondary"}>
+                            {r.triggered ? "⚠️ alerta" : "✔ ok"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right text-xs">{r.window_evaluated}</TableCell>
+                        <TableCell className="text-right text-xs">{r.duplicates}</TableCell>
+                        <TableCell className="text-right text-xs">{(Number(r.rate) * 100).toFixed(1)}%</TableCell>
+                        <TableCell className="text-right text-xs">{(Number(r.threshold) * 100).toFixed(1)}%</TableCell>
+                        <TableCell className="font-mono text-[10px]">
+                          {r.correlation_filter ? <code>{r.correlation_filter}</code> : "—"}
+                        </TableCell>
+                        <TableCell>
+                          <a href={link} className="text-primary text-xs inline-flex items-center gap-1 hover:underline">
+                            Ver <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
+

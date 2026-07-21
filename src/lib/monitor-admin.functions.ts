@@ -266,6 +266,305 @@ export const getMonitorRunSummary = createServerFn({ method: "GET" })
     return { last: last ?? null, runs24h, triggered24h };
   });
 
+/* ─────────── monitor_check_runs history ─────────── */
+
+const runsSchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  status: z.enum(["all", "triggered", "ok"]).default("all"),
+  limit: z.number().int().min(1).max(500).default(100),
+});
+
+export const listMonitorCheckRuns = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => runsSchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (supabaseAdmin as any)
+      .from("monitor_check_runs")
+      .select("id, actor_id, window_evaluated, duplicates, rate, threshold, triggered, correlation_filter, sample_event_ids, sample_correlation_ids, created_at")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.status === "triggered") q = q.eq("triggered", true);
+    else if (data.status === "ok") q = q.eq("triggered", false);
+    const { data: rows, error } = await q;
+    if (error) throw error;
+    return { rows: rows ?? [] };
+  });
+
+/* ─────────── reprocess failed delivery ─────────── */
+
+const reprocessSchema = z.object({ id: z.string().uuid() });
+
+export const reprocessStripeDelivery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => reprocessSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = supabaseAdmin as any;
+
+    const { data: delivery, error: dErr } = await admin
+      .from("stripe_webhook_deliveries")
+      .select("id, stripe_event_id, event_type, env, outcome, correlation_id")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (dErr) throw dErr;
+    if (!delivery) throw new Error("Delivery não encontrada");
+    if (!delivery.stripe_event_id) throw new Error("Delivery sem stripe_event_id — não é possível reprocessar");
+
+    // Payload original vem do `subscription_events.raw` (persistido quando o
+    // handler chegou a inserir). Se não existir, informamos ao operador —
+    // sem payload não há como replay determinístico.
+    const { data: se } = await admin
+      .from("subscription_events")
+      .select("raw, event_type")
+      .eq("stripe_event_id", delivery.stripe_event_id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const { newCorrelationId, reportStripeWebhook } = await import("@/lib/stripe-webhook-telemetry.server");
+    const correlationId = newCorrelationId("swh_replay");
+
+    if (!se?.raw) {
+      await reportStripeWebhook({
+        correlationId,
+        eventId: delivery.stripe_event_id,
+        eventType: delivery.event_type ?? "unknown",
+        env: delivery.env as any,
+        source: "mock",
+        outcome: "failed",
+        error: "no_payload_stored",
+        metadata: {
+          reason: "reprocess_no_payload",
+          originalDeliveryId: delivery.id,
+          originalCorrelationId: delivery.correlation_id,
+        },
+      });
+      throw new Error("Sem payload em subscription_events.raw — reprocessamento não possível");
+    }
+
+    const event = {
+      id: delivery.stripe_event_id,
+      type: delivery.event_type ?? se.event_type ?? "unknown",
+      data: { object: se.raw as Record<string, unknown> },
+    };
+
+    // Auditoria da tentativa (antes de rodar)
+    await admin.from("admin_sensitive_audit").insert({
+      action: "stripe_delivery_reprocess",
+      actor_id: (context as any).userId,
+      route: "/admin/stripe-deliveries",
+      target: `stripe_webhook_deliveries#${delivery.id}`,
+      details: `${delivery.stripe_event_id}`,
+      payload: {
+        originalDeliveryId: delivery.id,
+        originalOutcome: delivery.outcome,
+        newCorrelationId: correlationId,
+      } as never,
+    });
+
+    try {
+      const { processStripeWebhookEvent } = await import("@/lib/stripe-webhook-handler");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await processStripeWebhookEvent(event as any, delivery.env as any, admin);
+      await reportStripeWebhook({
+        correlationId,
+        eventId: event.id,
+        eventType: event.type,
+        env: delivery.env as any,
+        source: "mock",
+        outcome: "processed",
+        metadata: {
+          reason: "manual_reprocess",
+          originalDeliveryId: delivery.id,
+          originalCorrelationId: delivery.correlation_id,
+          originalOutcome: delivery.outcome,
+        },
+      });
+      return { ok: true, correlationId, outcome: "processed" as const };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await reportStripeWebhook({
+        correlationId,
+        eventId: event.id,
+        eventType: event.type,
+        env: delivery.env as any,
+        source: "mock",
+        outcome: "failed",
+        error: message,
+        metadata: {
+          reason: "manual_reprocess_failed",
+          originalDeliveryId: delivery.id,
+          originalCorrelationId: delivery.correlation_id,
+        },
+      });
+      return { ok: false, correlationId, outcome: "failed" as const, error: message };
+    }
+  });
+
+/* ─────────── three-scenario webhook probe ─────────── */
+
+type ScenarioResult = {
+  scenario: "valid" | "invalid_signature" | "duplicate";
+  correlationId: string;
+  status: number;
+  expected: number;
+  ok: boolean;
+  message: string;
+};
+
+async function signStripePayload(body: string, secret: string): Promise<string> {
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${ts}.${body}`));
+  const hex = Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `t=${ts},v1=${hex}`;
+}
+
+export const testWebhookScenarios = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const { newCorrelationId } = await import("@/lib/stripe-webhook-telemetry.server");
+    const secret = process.env.PAYMENTS_SANDBOX_WEBHOOK_SECRET;
+    const origin =
+      process.env.PUBLIC_APP_URL ??
+      process.env.VITE_APP_URL ??
+      "http://localhost:8080";
+
+    if (!secret) {
+      const cid = newCorrelationId("swh_probe");
+      return {
+        results: [
+          { scenario: "valid", correlationId: cid, status: 0, expected: 200, ok: false, message: "PAYMENTS_SANDBOX_WEBHOOK_SECRET não configurado" },
+          { scenario: "invalid_signature", correlationId: cid, status: 0, expected: 400, ok: false, message: "PAYMENTS_SANDBOX_WEBHOOK_SECRET não configurado" },
+          { scenario: "duplicate", correlationId: cid, status: 0, expected: 200, ok: false, message: "PAYMENTS_SANDBOX_WEBHOOK_SECRET não configurado" },
+        ] as ScenarioResult[],
+      };
+    }
+
+    const url = `${origin}/api/public/payments/webhook?env=sandbox`;
+    const results: ScenarioResult[] = [];
+
+    async function run(scenario: ScenarioResult["scenario"], event: any, sig: string, expected: number): Promise<ScenarioResult> {
+      const correlationId = newCorrelationId("swh_probe");
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "stripe-signature": sig,
+            "x-test-correlation-id": correlationId,
+          },
+          body: JSON.stringify(event),
+        });
+        const returned = res.headers.get("x-correlation-id") ?? correlationId;
+        return {
+          scenario,
+          correlationId: returned,
+          status: res.status,
+          expected,
+          ok: res.status === expected,
+          message: res.status === expected
+            ? "Status conforme esperado"
+            : `Esperado ${expected}, recebido ${res.status}`,
+        };
+      } catch (e) {
+        return {
+          scenario, correlationId, status: 0, expected, ok: false,
+          message: `Falha ao conectar: ${(e as Error).message}`,
+        };
+      }
+    }
+
+    // 1) Assinatura válida — evento sintético "ping" que o handler ignora
+    const validEvent = {
+      id: `evt_probe_valid_${Date.now()}`,
+      type: "ping",
+      data: { object: { probe: "valid" } },
+    };
+    const validBody = JSON.stringify(validEvent);
+    const validSig = await signStripePayload(validBody, secret);
+    // Precisamos assinar o body EXATO que enviamos; então repetimos JSON.stringify no fetch para preservar bytes.
+    // (Passamos `event` por conveniência; o teste garante que os bytes batem.)
+    results.push(await (async () => {
+      const correlationId = newCorrelationId("swh_probe");
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "stripe-signature": validSig,
+            "x-test-correlation-id": correlationId,
+          },
+          body: validBody,
+        });
+        return {
+          scenario: "valid" as const,
+          correlationId: res.headers.get("x-correlation-id") ?? correlationId,
+          status: res.status,
+          expected: 200,
+          ok: res.status === 200,
+          message: res.status === 200 ? "Endpoint aceitou a assinatura." : `Esperado 200, recebeu ${res.status}`,
+        };
+      } catch (e) {
+        return { scenario: "valid" as const, correlationId, status: 0, expected: 200, ok: false, message: `Falha: ${(e as Error).message}` };
+      }
+    })());
+
+    // 2) Assinatura inválida — mesma payload, HMAC tampered
+    const badSig = validSig.replace(/v1=[0-9a-f]+/, "v1=" + "0".repeat(64));
+    results.push(await run("invalid_signature", validEvent, badSig, 400));
+
+    // 3) Payload duplicado — reenvia o mesmo event.id assinado com timestamp novo
+    const dupEvent = validEvent; // mesmo id!
+    const dupBody = JSON.stringify(dupEvent);
+    const dupSig = await signStripePayload(dupBody, secret);
+    results.push(await (async () => {
+      const correlationId = newCorrelationId("swh_probe");
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "stripe-signature": dupSig,
+            "x-test-correlation-id": correlationId,
+          },
+          body: dupBody,
+        });
+        const bodyText = await res.text().catch(() => "");
+        const isDup = /"duplicate"\s*:\s*true/.test(bodyText);
+        return {
+          scenario: "duplicate" as const,
+          correlationId: res.headers.get("x-correlation-id") ?? correlationId,
+          status: res.status,
+          expected: 200,
+          ok: res.status === 200 && isDup,
+          message: res.status === 200
+            ? isDup ? "Endpoint reconheceu como duplicata (200)." : "Status 200 mas duplicate=false — evento não estava em subscription_events."
+            : `Esperado 200, recebeu ${res.status}`,
+        };
+      } catch (e) {
+        return { scenario: "duplicate" as const, correlationId, status: 0, expected: 200, ok: false, message: `Falha: ${(e as Error).message}` };
+      }
+    })());
+
+    return { results };
+  });
+
 const stripeCredsSchema = z.object({
   apiKey: z.string().min(8).max(200).optional().or(z.literal("")),
   webhookSecret: z.string().min(8).max(200).optional().or(z.literal("")),

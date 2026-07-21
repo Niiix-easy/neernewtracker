@@ -31,7 +31,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery, reprocessStripeDeliveriesBatch } from "@/lib/monitor-admin.functions";
+import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery } from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({
@@ -87,11 +87,19 @@ function StripeDeliveriesPage() {
   const call = useServerFn(listStripeDeliveries);
   const details = useServerFn(getStripeDeliveryDetails);
   const reprocess = useServerFn(reprocessStripeDelivery);
-  const batchReprocess = useServerFn(reprocessStripeDeliveriesBatch);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchResult, setBatchResult] = useState<any | null>(null);
+  // Estado por item para exibir enfileirado / processando / concluído / erro
+  // durante o lote. Chaves = delivery id.
+  type ItemState = {
+    status: "queued" | "processing" | "done" | "error" | "skipped";
+    correlationId?: string;
+    error?: string;
+    priorAt?: string | null;
+  };
+  const [itemStates, setItemStates] = useState<Record<string, ItemState>>({});
 
   const range = resolveRange(f);
   const q = useQuery({
@@ -241,41 +249,69 @@ function StripeDeliveriesPage() {
       return new Set(visibleIds);
     });
   }
-  async function onBatchReprocess() {
-    const ids = Array.from(selected);
+  async function runBatch(ids: string[], force: boolean) {
     if (ids.length === 0) return;
     if (ids.length > 50) return toast.error("Máximo 50 por lote");
-    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
     setBatchRunning(true);
-    setBatchResult(null);
-    try {
-      const r = await batchReprocess({ data: { ids, force: false } });
-      setBatchResult(r);
-      const { summary } = r;
-      toast.success(`Lote: ${summary.processed} ok • ${summary.failed} falhas • ${summary.skipped} puladas`);
-      setSelected(new Set());
-      q.refetch();
-    } catch (e: any) {
-      toast.error(String(e?.message ?? e));
-    } finally {
-      setBatchRunning(false);
+    // Marca todos como enfileirados de cara para dar feedback imediato
+    setItemStates((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = { status: "queued" };
+      return next;
+    });
+
+    const results: any[] = [];
+    for (const id of ids) {
+      setItemStates((prev) => ({ ...prev, [id]: { status: "processing" } }));
+      try {
+        const r = await reprocess({ data: { id, force } });
+        if ("alreadyReprocessed" in r && r.alreadyReprocessed) {
+          setItemStates((prev) => ({
+            ...prev,
+            [id]: { status: "skipped", priorAt: r.priorAt ?? null, correlationId: r.priorCorrelationId },
+          }));
+          results.push({ id, ok: false, alreadyReprocessed: true, skipped: true, priorAt: r.priorAt, priorCorrelationId: r.priorCorrelationId });
+        } else if ("ok" in r && r.ok) {
+          setItemStates((prev) => ({ ...prev, [id]: { status: "done", correlationId: r.correlationId } }));
+          results.push({ id, ok: true, outcome: "processed", correlationId: r.correlationId });
+        } else {
+          const err = ("error" in r && r.error) || "erro";
+          const cid = "correlationId" in r ? r.correlationId : undefined;
+          setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err, correlationId: cid } }));
+          results.push({ id, ok: false, outcome: "failed", error: err, correlationId: cid });
+        }
+      } catch (e: any) {
+        const err = String(e?.message ?? e);
+        setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err } }));
+        results.push({ id, ok: false, outcome: "failed", error: err });
+      }
     }
+
+    const summary = {
+      total: results.length,
+      processed: results.filter((r) => r.outcome === "processed").length,
+      failed: results.filter((r) => r.outcome === "failed").length,
+      skipped: results.filter((r) => r.skipped).length,
+    };
+    setBatchResult({ results, summary });
+    setBatchRunning(false);
+    toast.success(`Lote: ${summary.processed} ok • ${summary.failed} falhas • ${summary.skipped} puladas`);
+    q.refetch();
+  }
+
+  async function onBatchReprocess() {
+    const ids = Array.from(selected);
+    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
+    setBatchResult(null);
+    setItemStates({});
+    await runBatch(ids, false);
+    setSelected(new Set());
   }
   async function onBatchReprocessForce() {
     const skippedIds = (batchResult?.results ?? []).filter((r: any) => r.alreadyReprocessed).map((r: any) => r.id);
     if (skippedIds.length === 0) return;
     if (!confirm(`Forçar reprocessamento de ${skippedIds.length} entrega(s) já reprocessada(s) antes?`)) return;
-    setBatchRunning(true);
-    try {
-      const r = await batchReprocess({ data: { ids: skippedIds, force: true } });
-      setBatchResult(r);
-      toast.success(`Force: ${r.summary.processed} ok • ${r.summary.failed} falhas`);
-      q.refetch();
-    } catch (e: any) {
-      toast.error(String(e?.message ?? e));
-    } finally {
-      setBatchRunning(false);
-    }
+    await runBatch(skippedIds, true);
   }
 
 
@@ -431,23 +467,72 @@ function StripeDeliveriesPage() {
             )}
           </div>
           {selected.size > 0 && (
-            <div className="flex items-center gap-3 flex-wrap bg-muted/50 border rounded-md p-3">
+            <div className="flex items-center gap-3 flex-wrap bg-muted/50 border rounded-md p-3 mb-3">
               <span className="text-sm font-medium">{selected.size} selecionada(s)</span>
               <Button size="sm" onClick={onBatchReprocess} disabled={batchRunning}>
                 {batchRunning ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RotateCcw className="h-3 w-3 mr-1" />}
                 Reprocessar selecionadas (max 50)
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar</Button>
-              {batchResult && (
-                <span className="text-xs text-muted-foreground">
-                  Último lote: {batchResult.summary.processed} ok • {batchResult.summary.failed} falhas • {batchResult.summary.skipped} puladas
-                </span>
-              )}
-              {batchResult?.results?.some((r: any) => r.alreadyReprocessed) && (
-                <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
-                  Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
+            </div>
+          )}
+          {batchResult && (
+            <div className="mb-3 rounded-md border bg-card p-4 space-y-3">
+              <div className="flex items-center gap-4 flex-wrap">
+                <div className="text-sm font-semibold">Resumo do lote</div>
+                <Badge variant="default">✔ {batchResult.summary.processed} reprocessadas</Badge>
+                <Badge variant="secondary">⏭ {batchResult.summary.skipped} puladas (idempotência)</Badge>
+                <Badge variant="destructive">✖ {batchResult.summary.failed} falhas</Badge>
+                <span className="text-xs text-muted-foreground">Total: {batchResult.summary.total}</span>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setBatchResult(null); setItemStates({}); }}>
+                  Fechar
                 </Button>
-              )}
+                {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
+                  <Button size="sm" variant="outline" onClick={onBatchReprocessForce} disabled={batchRunning}>
+                    Forçar reprocesso das {batchResult.results.filter((r: any) => r.alreadyReprocessed).length} puladas
+                  </Button>
+                )}
+              </div>
+              <div className="max-h-56 overflow-y-auto border rounded">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Delivery</TableHead>
+                      <TableHead className="text-xs">Status</TableHead>
+                      <TableHead className="text-xs">Correlation</TableHead>
+                      <TableHead className="text-xs">Detalhe</TableHead>
+                      <TableHead className="text-xs">Ver</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {batchResult.results.map((r: any) => {
+                      const st = itemStates[r.id];
+                      const badge = r.ok
+                        ? <Badge variant="default">✔ concluído</Badge>
+                        : r.alreadyReprocessed
+                          ? <Badge variant="secondary">⏭ pulado</Badge>
+                          : <Badge variant="destructive">✖ erro</Badge>;
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.id}>{r.id}</TableCell>
+                          <TableCell>{badge}</TableCell>
+                          <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.correlationId ?? st?.correlationId ?? ""}>
+                            {r.correlationId ?? st?.correlationId ?? "—"}
+                          </TableCell>
+                          <TableCell className="text-xs max-w-[240px] truncate" title={r.error ?? (r.priorAt ? `Reprocessado antes em ${new Date(r.priorAt).toLocaleString()}` : "")}>
+                            {r.error ?? (r.priorAt ? `antes em ${new Date(r.priorAt).toLocaleString()}` : "—")}
+                          </TableCell>
+                          <TableCell>
+                            <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
+                              <Eye className="h-3 w-3" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           )}
           <div className="overflow-x-auto">
@@ -478,14 +563,27 @@ function StripeDeliveriesPage() {
                     {q.isLoading ? "Carregando…" : "Nenhum registro para esses filtros."}
                   </TableCell></TableRow>
                 )}
-                {rows.map((r: any) => (
+                {rows.map((r: any) => {
+                  const live = itemStates[r.id];
+                  return (
                   <TableRow key={r.id} className={r.duplicate ? "bg-muted/40" : undefined}>
                     <TableCell>
-                      <Checkbox
-                        checked={selected.has(r.id)}
-                        onCheckedChange={() => toggleRow(r.id)}
-                        aria-label={`Selecionar ${r.stripe_event_id ?? r.id}`}
-                      />
+                      <div className="flex items-center gap-1">
+                        <Checkbox
+                          checked={selected.has(r.id)}
+                          onCheckedChange={() => toggleRow(r.id)}
+                          aria-label={`Selecionar ${r.stripe_event_id ?? r.id}`}
+                        />
+                        {live && (
+                          <span className="text-[10px] whitespace-nowrap" title={live.error ?? live.correlationId ?? ""}>
+                            {live.status === "queued" && <Badge variant="outline">enfileirado</Badge>}
+                            {live.status === "processing" && <Badge variant="secondary"><Loader2 className="h-2 w-2 animate-spin mr-1" />processando</Badge>}
+                            {live.status === "done" && <Badge>✔ ok</Badge>}
+                            {live.status === "skipped" && <Badge variant="secondary">⏭ pulado</Badge>}
+                            {live.status === "error" && <Badge variant="destructive">✖ erro</Badge>}
+                          </span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
                       {new Date(r.created_at).toLocaleString()}
@@ -521,7 +619,8 @@ function StripeDeliveriesPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -50,6 +50,33 @@ function actionVariant(a: string): "default" | "secondary" | "destructive" | "ou
   if (a === "monitor_shared_secret_update") return "destructive";
   return "secondary";
 }
+
+/**
+ * Transforma o campo `target` ("<tabela>#<uuid>") num link direto para
+ * a tela correspondente (delivery, run, etc.). Também considera IDs
+ * relevantes no `payload` (ex.: newCorrelationId → filtro na tela de
+ * deliveries).
+ */
+function TargetLink({ target, payload }: { target: string | null; payload: any }) {
+  if (!target) return <>—</>;
+  const [table, id] = target.split("#");
+  if (table === "stripe_webhook_deliveries" && id) {
+    const cid = payload?.newCorrelationId as string | undefined;
+    const href = cid
+      ? `/admin/stripe-deliveries?cid=${encodeURIComponent(cid)}`
+      : `/admin/stripe-deliveries?deliveryId=${encodeURIComponent(id)}`;
+    return <a href={href} className="text-primary hover:underline">{target}</a>;
+  }
+  if (table === "monitor_check_runs" && id) {
+    return <Link to="/admin/duplicate-monitor/$runId" params={{ runId: id }} className="text-primary hover:underline">{target}</Link>;
+  }
+  if (table === "monitor_settings") {
+    return <Link to="/admin/duplicate-monitor" className="text-primary hover:underline">{target}</Link>;
+  }
+  return <>{target}</>;
+}
+
+
 
 function AuditActionsPage() {
   useRequireRole("admin");
@@ -214,7 +241,9 @@ function AuditActionsPage() {
                       <TableCell className="whitespace-nowrap text-xs">{new Date(r.created_at).toLocaleString()}</TableCell>
                       <TableCell><Badge variant={actionVariant(r.action)}>{r.action}</Badge></TableCell>
                       <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.actor_id ?? ""}>{r.actor_id ?? "—"}</TableCell>
-                      <TableCell className="font-mono text-[10px] max-w-[220px] truncate" title={r.target ?? ""}>{r.target ?? "—"}</TableCell>
+                      <TableCell className="font-mono text-[10px] max-w-[220px] truncate" title={r.target ?? ""}>
+                        <TargetLink target={r.target} payload={r.payload} />
+                      </TableCell>
                       <TableCell className="text-xs max-w-[240px] truncate" title={r.details ?? ""}>{r.details ?? "—"}</TableCell>
                       <TableCell className="text-xs">{r.route ?? "—"}</TableCell>
                       <TableCell>

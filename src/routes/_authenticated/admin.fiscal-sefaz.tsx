@@ -127,25 +127,47 @@ function FiscalSefazPage() {
     if (typeof window === "undefined") return;
     void (async () => {
       const { normalizeFiscalDeepLinkFromSearch } = await import("@/lib/fiscal-deeplink");
+      const { recordAttempt } = await import("@/lib/fiscal-deeplink-ratelimit");
       const result = normalizeFiscalDeepLinkFromSearch(new URLSearchParams(window.location.search));
       if (result.errors.length === 0) return;
       setDeepLinkErrors(result.errors);
       toast.error("Deep-link inválido — filtros restaurados para o padrão seguro.");
-      // `received` já vem truncado/normalizado (log-safe).
+
+      // Rate limit: em rajada, agrega auditoria em UMA entrada por janela.
+      const decision = recordAttempt(result.errors, result.received);
       void import("@/lib/admin-audit").then(({ logSensitiveAction }) => {
         try {
-          logSensitiveAction({
-            action: "deep_link_rejected",
-            actorId: null,
-            actorEmail: null,
-            route: "/admin/fiscal-sefaz",
-            target: "fiscal_deep_link",
-            details: JSON.stringify({
-              received: result.received,
-              invalid: result.invalid,
-              reasons: result.errors,
-            }),
-          });
+          if (decision.action === "suppress") return;
+          if (decision.action === "log-individual") {
+            logSensitiveAction({
+              action: "deep_link_rejected",
+              actorId: null,
+              actorEmail: null,
+              route: "/admin/fiscal-sefaz",
+              target: "fiscal_deep_link",
+              details: JSON.stringify({
+                received: result.received,
+                invalid: result.invalid,
+                reasons: result.errors,
+              }),
+            });
+          } else {
+            logSensitiveAction({
+              action: "deep_link_rejected",
+              actorId: null,
+              actorEmail: null,
+              route: "/admin/fiscal-sefaz",
+              target: "fiscal_deep_link",
+              details: JSON.stringify({
+                aggregated: true,
+                count: decision.count,
+                firstAt: decision.firstAt,
+                lastAt: decision.lastAt,
+                sampleReasons: decision.sampleReasons,
+                sampleReceived: decision.sampleReceived,
+              }),
+            });
+          }
         } catch { /* noop */ }
       });
       navigate({ to: "/admin/fiscal-sefaz", search: {}, replace: true });

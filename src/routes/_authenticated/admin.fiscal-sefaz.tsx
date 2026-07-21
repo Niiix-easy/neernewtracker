@@ -700,6 +700,111 @@ function FiscalSefazPage() {
         </CardContent>
       </Card>
 
+      {/* Painel de tendências: contagem por status e Delivery IDs com mais falhas */}
+      <Card className="mt-4">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle className="text-base">Tendências (últimos {trendDays} dias)</CardTitle>
+          <div className="flex items-center gap-2">
+            <Select value={String(trendDays)} onValueChange={(v) => setTrendDays(Number(v))}>
+              <SelectTrigger className="h-8 w-[110px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">7 dias</SelectItem>
+                <SelectItem value="14">14 dias</SelectItem>
+                <SelectItem value="30">30 dias</SelectItem>
+                <SelectItem value="60">60 dias</SelectItem>
+                <SelectItem value="90">90 dias</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button size="sm" variant="outline" onClick={() => trendQ.refetch()} disabled={trendQ.isFetching}>
+              <RefreshCw className={`mr-1 h-3 w-3 ${trendQ.isFetching ? "animate-spin" : ""}`} /> Atualizar
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">Sucessos</p>
+              <p className="text-2xl font-semibold text-emerald-600">{trendQ.data?.totals.ok ?? "—"}</p>
+            </div>
+            <div className="rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">Falhas</p>
+              <p className="text-2xl font-semibold text-destructive">{trendQ.data?.totals.error ?? "—"}</p>
+            </div>
+            <div className="rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">Taxa de erro</p>
+              <p className="text-2xl font-semibold">
+                {trendQ.data
+                  ? `${(((trendQ.data.totals.error) / Math.max(1, trendQ.data.totals.ok + trendQ.data.totals.error)) * 100).toFixed(1)}%`
+                  : "—"}
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Por dia</p>
+            <div className="flex items-end gap-1 overflow-x-auto rounded-md border p-2" style={{ minHeight: 90 }}>
+              {(trendQ.data?.byDayStatus ?? []).length === 0 ? (
+                <span className="text-xs text-muted-foreground">Sem dados no período.</span>
+              ) : (trendQ.data!.byDayStatus.map((d) => {
+                const total = d.ok + d.error;
+                const max = Math.max(...trendQ.data!.byDayStatus.map((x) => x.ok + x.error), 1);
+                const h = Math.round((total / max) * 70) + 4;
+                const errPct = total ? Math.round((d.error / total) * 100) : 0;
+                return (
+                  <div key={d.day} className="flex flex-col items-center gap-1" title={`${d.day} · ok=${d.ok} · erro=${d.error}`}>
+                    <div className="flex w-6 flex-col overflow-hidden rounded-sm bg-emerald-500/30" style={{ height: h }}>
+                      <div className="w-full bg-destructive/70" style={{ height: `${errPct}%` }} />
+                    </div>
+                    <span className="text-[10px] text-muted-foreground">{d.day.slice(5)}</span>
+                  </div>
+                );
+              }))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Top Delivery IDs com falhas</p>
+            {(trendQ.data?.topDeliveries ?? []).length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhuma falha correlacionada a Delivery ID no período.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Delivery ID</TableHead>
+                    <TableHead>Falhas</TableHead>
+                    <TableHead>Último status</TableHead>
+                    <TableHead>Última ocorrência</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {trendQ.data!.topDeliveries.map((d) => (
+                    <TableRow key={d.delivery_id}>
+                      <TableCell className="font-mono text-xs">{d.delivery_id}</TableCell>
+                      <TableCell><Badge className="bg-destructive/15 text-destructive">{d.failures}</Badge></TableCell>
+                      <TableCell className="text-xs">{d.last_status ?? "—"}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{new Date(d.last_at).toLocaleString("pt-BR")}</TableCell>
+                      <TableCell className="text-right">
+                        <Button size="sm" variant="outline" onClick={() => {
+                          setLogDelivery(d.delivery_id);
+                          setLogDeliveryMode("exact");
+                          setLogOnlyErr(true);
+                          setLogPage(1);
+                        }}>
+                          Filtrar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+
+
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Documentos recentes</CardTitle></CardHeader>
         <CardContent className="p-0">

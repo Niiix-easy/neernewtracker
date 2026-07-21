@@ -669,6 +669,16 @@ function AdminPlanosPage() {
                 ) : streamStatus === "fallback" ? (
                   <>
                     <Radio className="h-3 w-3 text-amber-500" /> fallback: polling
+                    {streamAttempt > 0 && <span className="text-[10px] text-muted-foreground">(retry #{streamAttempt})</span>}
+                  </>
+                ) : streamStatus === "reconnecting" ? (
+                  <>
+                    <Radio className="h-3 w-3 animate-pulse text-amber-500" /> reconectando SSE… tentativa {streamAttempt}
+                    {streamNextRetryAt && (
+                      <span className="text-[10px] text-muted-foreground">
+                        (em {Math.max(0, Math.ceil((streamNextRetryAt - now) / 1000))}s)
+                      </span>
+                    )}
                   </>
                 ) : (
                   <>

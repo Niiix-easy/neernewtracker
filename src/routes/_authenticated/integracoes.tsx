@@ -1,48 +1,154 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { PageHeader, MockNotice } from "@/components/page-parts";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+/**
+ * /integracoes — dashboard consolidado por conexão de marketplace.
+ * Mostra última sync, contagem de pedidos 30d, faturamento bruto/líquido,
+ * falhas e estoque crítico. Substitui a tela anterior mock por dados reais.
+ */
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, CheckCircle2, Package, RefreshCcw, Store, TrendingUp } from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { mockIntegrations } from "@/lib/mock-data";
+import { Button } from "@/components/ui/button";
+import { getMarketplaceMetrics } from "@/lib/marketplace-sync.functions";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
   head: () => ({ meta: [{ title: "Integrações — NerTracker" }] }),
-  component: IntegracoesPage,
+  component: IntegracoesDashboard,
 });
 
-function IntegracoesPage() {
+const fmt = (v: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+
+function IntegracoesDashboard() {
+  const metricsFn = useServerFn(getMarketplaceMetrics);
+  const { data = [], isLoading, refetch } = useQuery({
+    queryKey: ["mp-metrics"],
+    queryFn: () => metricsFn(),
+    refetchInterval: 60_000,
+  });
+
+  const totals = data.reduce(
+    (acc, c: any) => {
+      acc.orders += c.metrics.orders;
+      acc.gross += c.metrics.gross;
+      acc.net += c.metrics.net;
+      acc.failures += c.metrics.failures;
+      return acc;
+    },
+    { orders: 0, gross: 0, net: 0, failures: 0 },
+  );
+
   return (
     <div>
-      <PageHeader title="Integrações de anúncio" description="Conecte suas contas de mídia para sincronizar gasto." />
-      <MockNotice />
+      <PageHeader
+        title="Integrações"
+        description="Status de cada marketplace conectado — última sync, pedidos e alertas."
+      />
+
+      <div className="mb-6 flex justify-end">
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          <RefreshCcw className="mr-2 h-4 w-4" /> Atualizar
+        </Button>
+      </div>
+
+      <div className="mb-6 grid gap-4 md:grid-cols-4">
+        <StatCard label="Pedidos (30d)" value={String(totals.orders)} icon={<Package className="h-4 w-4" />} />
+        <StatCard label="Faturamento bruto" value={fmt(totals.gross)} icon={<TrendingUp className="h-4 w-4" />} />
+        <StatCard label="Líquido estimado" value={fmt(totals.net)} icon={<TrendingUp className="h-4 w-4 text-primary" />} />
+        <StatCard
+          label="Falhas de sync"
+          value={String(totals.failures)}
+          icon={<AlertTriangle className="h-4 w-4 text-destructive" />}
+        />
+      </div>
+
+      {isLoading && <p className="text-sm text-muted-foreground">Carregando conexões…</p>}
+      {!isLoading && data.length === 0 && (
+        <Card>
+          <CardContent className="p-8 text-center">
+            <Store className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+            <p className="mb-4 text-muted-foreground">Nenhum marketplace conectado ainda.</p>
+            <Button asChild>
+              <Link to="/marketplaces">Conectar meu primeiro marketplace</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-4 md:grid-cols-2">
-        {mockIntegrations.map((i) => (
-          <Card key={i.platform}>
-            <CardContent className="flex items-center justify-between p-6">
-              <div>
-                <div className="font-medium">{i.platform}</div>
-                <div className="mt-1 flex items-center gap-2 text-sm">
-                  <Badge
-                    className={
-                      i.status === "conectado"
-                        ? "bg-primary/15 text-primary"
-                        : i.status === "erro"
-                        ? "bg-destructive/15 text-destructive"
-                        : "bg-muted text-muted-foreground"
-                    }
-                  >
-                    {i.status}
-                  </Badge>
-                  {i.account && <span className="text-xs text-muted-foreground">{i.account}</span>}
+        {data.map((c: any) => (
+          <Card key={c.id}>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Store className="h-4 w-4 text-primary" />
+                {c.account_label}
+                <Badge variant="secondary" className="ml-auto capitalize">
+                  {c.platform}
+                </Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex items-center gap-2 text-sm">
+                {c.status === "connected" ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-primary" />
+                    <span>Conectado</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="h-4 w-4 text-destructive" />
+                    <span className="text-destructive">{c.error_message ?? c.status}</span>
+                  </>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <div className="text-xs text-muted-foreground">Pedidos 30d</div>
+                  <div className="font-semibold">{c.metrics.orders}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Faturamento</div>
+                  <div className="font-semibold">{fmt(c.metrics.gross)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Falhas</div>
+                  <div className={c.metrics.failures > 0 ? "font-semibold text-destructive" : "font-semibold"}>
+                    {c.metrics.failures}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Estoque crítico</div>
+                  <div className={c.metrics.low_stock > 0 ? "font-semibold text-destructive" : "font-semibold"}>
+                    {c.metrics.low_stock}
+                  </div>
                 </div>
               </div>
-              <Button variant="outline" size="sm">
-                {i.status === "conectado" ? "Reconfigurar" : "Conectar"}
+              <div className="text-xs text-muted-foreground">
+                Última sync: {c.last_sync_at ? new Date(c.last_sync_at).toLocaleString("pt-BR") : "nunca"}
+              </div>
+              <Button asChild variant="outline" size="sm" className="w-full">
+                <Link to="/marketplaces">Gerenciar conexão</Link>
               </Button>
             </CardContent>
           </Card>
         ))}
       </div>
     </div>
+  );
+}
+
+function StatCard({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between">
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+          {icon}
+        </div>
+        <div className="mt-2 text-2xl font-semibold">{value}</div>
+      </CardContent>
+    </Card>
   );
 }

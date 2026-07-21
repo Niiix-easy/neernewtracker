@@ -483,9 +483,8 @@ export const getFinancialReport = createServerFn({ method: "POST" })
         .sort((a, b) => b.gross - a.gross),
       orders: rows ?? [],
     };
-
-    };
   });
+
 
 // ============================================================
 // Previsão de demanda com IA (Lovable AI Gateway)

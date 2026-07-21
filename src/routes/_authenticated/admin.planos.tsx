@@ -160,6 +160,55 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
 
+  const historyDateArgs = () => {
+    const args: { from?: string; to?: string } = {};
+    if (historyFrom) args.from = new Date(`${historyFrom}T00:00:00`).toISOString();
+    if (historyTo) args.to = new Date(`${historyTo}T23:59:59.999`).toISOString();
+    return args;
+  };
+
+  const reloadHistory = async () => {
+    try {
+      const h = (await historyFn({
+        data: { limit: 200, ...historyDateArgs() },
+      })) as HistoryRow[];
+      setHistory(h);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    if (!historyOpen || !allowed) return;
+    void reloadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyOpen, historyFrom, historyTo, allowed]);
+
+  const runExport = async (format: "csv" | "json") => {
+    setExporting(format);
+    try {
+      const res = (await exportHistoryFn({
+        data: { format, limit: 5000, ...historyDateArgs() },
+      })) as { filename: string; content: string; rowCount: number };
+      const blob = new Blob([res.content], {
+        type: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exportado — ${res.rowCount} registro(s).`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setExporting(null);
+    }
+  };
+
   if (gateLoading || !allowed)
     return (
       <div className="flex min-h-[40vh] items-center justify-center">

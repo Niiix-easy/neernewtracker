@@ -724,7 +724,25 @@ function AuditoriaPage() {
           </Button>
           <h1 className="text-xl font-semibold">Auditoria · re-sincronizações manuais</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant={liveEnabled ? "default" : "outline"}
+            onClick={() => updateSearch({ live: liveEnabled ? 0 : 1 })}
+            title={liveEnabled ? "Atualizando a cada 5s — clique para pausar" : "Pausado — clique para retomar"}
+          >
+            <Radio className={`mr-1.5 h-3.5 w-3.5 ${liveEnabled ? "animate-pulse" : ""}`} />
+            {liveEnabled ? "Ao vivo" : "Pausado"}
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => setBulkOpen(true)}
+            disabled={loadingList || failedRows.length === 0}
+            title={failedRows.length === 0 ? "Nenhuma falha visível" : `Reexecutar ${failedRows.length} falha(s)`}
+          >
+            <Zap className="mr-1.5 h-3.5 w-3.5" /> Reexecutar falhas ({failedRows.length})
+          </Button>
           <Button size="sm" variant="outline" onClick={shareLink}>
             <Link2 className="mr-1.5 h-3.5 w-3.5" /> Copiar link
           </Button>
@@ -734,11 +752,19 @@ function AuditoriaPage() {
           <Button size="sm" variant="outline" onClick={exportJson} disabled={loadingList}>
             <Download className="mr-1.5 h-3.5 w-3.5" /> JSON
           </Button>
+          <Button size="sm" variant="outline" onClick={exportPdf} disabled={loadingList}>
+            <FileDown className="mr-1.5 h-3.5 w-3.5" /> PDF
+          </Button>
           <Button size="sm" variant="outline" onClick={() => load(f)} disabled={loadingList}>
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} /> Atualizar
           </Button>
         </div>
       </div>
+      {liveEnabled && (
+        <p className="mb-3 text-[10px] text-muted-foreground">
+          Atualização automática ativa · última sincronização {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
+        </p>
+      )}
 
       {/* Métricas agregadas */}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">

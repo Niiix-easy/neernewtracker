@@ -373,12 +373,13 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       if (data.from) q = q.gte("created_at", data.from);
       if (data.to) q = q.lte("created_at", data.to);
       if (onlyErrors) q = q.eq("ok", false);
-      if (data.deliveryId) {
+      const normalizedDelivery = normalizeDeliveryIdForQuery(data.deliveryId);
+      if (normalizedDelivery) {
         if (data.deliveryIdMode === "contains") {
-          const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+          const s = normalizedDelivery.replace(/[%_]/g, "\\$&");
           q = q.ilike("delivery_id", `%${s}%`);
         } else {
-          q = q.eq("delivery_id", data.deliveryId);
+          q = q.eq("delivery_id", normalizedDelivery);
         }
       }
       const { data: rows, error } = await q;
@@ -386,12 +387,20 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       const items = rows ?? [];
       const filename = buildFilename("test", data.format, onlyErrors, data.environment);
       if (data.format === "json") {
-        return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+        return {
+          filename, contentType: "application/json",
+          body: JSON.stringify(items, null, 2),
+          normalizedDeliveryId: normalizedDelivery || undefined,
+        };
       }
-      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "delivery_id", "job_id", "detail"];
+      const cols = FISCAL_TEST_CSV_HEADERS;
       const head = cols.join(",");
       const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
-      return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+      return {
+        filename, contentType: "text/csv;charset=utf-8",
+        body: `${head}\n${body}\n`,
+        normalizedDeliveryId: normalizedDelivery || undefined,
+      };
     }
 
     // failures — "only errors" é implícito (todas as linhas já são falhas).

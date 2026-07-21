@@ -115,6 +115,8 @@ function NotificacoesPage() {
         <TabsList>
           <TabsTrigger value="prefs">Preferências</TabsTrigger>
           <TabsTrigger value="templates">Templates</TabsTrigger>
+          <TabsTrigger value="deliveries">Entregas</TabsTrigger>
+          <TabsTrigger value="silence">Silêncio</TabsTrigger>
           <TabsTrigger value="browser">Navegador</TabsTrigger>
         </TabsList>
 

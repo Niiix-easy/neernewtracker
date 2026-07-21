@@ -199,9 +199,8 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
-  // Tick global de 1s para animar contagem regressiva dos cooldowns e limpar entradas expiradas.
+  // Tick global de 1s — alimenta cooldowns, backoff SSE e contagem regressiva de reconexão.
   useEffect(() => {
-    if (!runDetail) return;
     const t = setInterval(() => {
       setNow(Date.now());
       setSingleSyncCooldowns((prev) => {
@@ -216,7 +215,8 @@ function AdminPlanosPage() {
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [runDetail]);
+  }, []);
+
 
 
 

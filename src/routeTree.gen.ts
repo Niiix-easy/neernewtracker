@@ -75,6 +75,7 @@ import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/p
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
+import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
@@ -450,6 +451,12 @@ const ApiPublicHooksRetryNotificationsRoute =
     path: '/api/public/hooks/retry-notifications',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRetentionCleanupRoute =
+  ApiPublicHooksRetentionCleanupRouteImport.update({
+    id: '/api/public/hooks/retention-cleanup',
+    path: '/api/public/hooks/retention-cleanup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksMarketplaceSyncRoute =
   ApiPublicHooksMarketplaceSyncRouteImport.update({
     id: '/api/public/hooks/marketplace-sync',
@@ -546,6 +553,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -618,6 +626,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -692,6 +701,7 @@ export interface FileRoutesById {
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -766,6 +776,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -838,6 +849,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -911,6 +923,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -934,6 +947,7 @@ export interface RootRouteChildren {
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
+  ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
@@ -1406,6 +1420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksRetryNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/retention-cleanup': {
+      id: '/api/public/hooks/retention-cleanup'
+      path: '/api/public/hooks/retention-cleanup'
+      fullPath: '/api/public/hooks/retention-cleanup'
+      preLoaderRoute: typeof ApiPublicHooksRetentionCleanupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/marketplace-sync': {
       id: '/api/public/hooks/marketplace-sync'
       path: '/api/public/hooks/marketplace-sync'
@@ -1636,6 +1657,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksEvaluateSalesAlertsRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
+  ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,

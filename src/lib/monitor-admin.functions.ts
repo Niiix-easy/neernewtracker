@@ -973,3 +973,299 @@ export const listActionAudit = createServerFn({ method: "POST" })
     if (error) throw error;
     return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
   });
+
+/* ─────────── Stripe LIVE config status ─────────── */
+
+/**
+ * Reporta se as credenciais LIVE estão presentes no runtime, sem revelar valores.
+ * Usado no /admin/stripe-setup para bloquear/ avisar antes de testes reais.
+ */
+export const getStripeLiveConfigStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const apiKey = process.env.STRIPE_LIVE_API_KEY ?? "";
+    const whSecret = process.env.PAYMENTS_LIVE_WEBHOOK_SECRET ?? "";
+    const sandboxKey = process.env.STRIPE_SANDBOX_API_KEY ?? "";
+    const sandboxWh = process.env.PAYMENTS_SANDBOX_WEBHOOK_SECRET ?? "";
+    return {
+      apiKey: {
+        present: apiKey.length > 0,
+        formatOk: /^sk_live_[A-Za-z0-9]{16,}$/.test(apiKey),
+        preview: apiKey ? `${apiKey.slice(0, 8)}…${apiKey.slice(-4)}` : null,
+      },
+      webhookSecret: {
+        present: whSecret.length > 0,
+        formatOk: /^whsec_[A-Za-z0-9]{16,}$/.test(whSecret),
+        preview: whSecret ? `${whSecret.slice(0, 6)}…${whSecret.slice(-4)}` : null,
+      },
+      sandbox: {
+        apiKey: sandboxKey.length > 0,
+        webhookSecret: sandboxWh.length > 0,
+      },
+      liveReady:
+        apiKey.length > 0 &&
+        whSecret.length > 0 &&
+        /^sk_live_[A-Za-z0-9]{16,}$/.test(apiKey) &&
+        /^whsec_[A-Za-z0-9]{16,}$/.test(whSecret),
+    };
+  });
+
+/* ─────────── batch reprocess jobs (persistent) ─────────── */
+
+async function reprocessOneDelivery(
+  admin: any,
+  id: string,
+  force: boolean,
+  actorId: string,
+  batch: boolean,
+) {
+  const { newCorrelationId, reportStripeWebhook } = await import("@/lib/stripe-webhook-telemetry.server");
+
+  const { data: delivery, error: dErr } = await admin
+    .from("stripe_webhook_deliveries")
+    .select("id, stripe_event_id, event_type, env, outcome, correlation_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (dErr || !delivery) {
+    return { id, ok: false as const, error: dErr?.message ?? "delivery não encontrada" };
+  }
+  if (!delivery.stripe_event_id) {
+    return { id, ok: false as const, error: "sem stripe_event_id" };
+  }
+
+  const prior = await findPriorReprocess(admin, id);
+  if (prior && !force) {
+    return {
+      id,
+      ok: false as const,
+      alreadyReprocessed: true as const,
+      skipped: true as const,
+      priorAt: prior.created_at,
+      priorCorrelationId: (prior.payload as any)?.newCorrelationId ?? null,
+    };
+  }
+
+  const { data: se } = await admin
+    .from("subscription_events")
+    .select("raw, event_type")
+    .eq("stripe_event_id", delivery.stripe_event_id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const correlationId = newCorrelationId("swh_replay");
+  if (!se?.raw) {
+    await reportStripeWebhook({
+      correlationId,
+      eventId: delivery.stripe_event_id,
+      eventType: delivery.event_type ?? "unknown",
+      env: delivery.env as any,
+      source: "mock",
+      outcome: "failed",
+      error: "no_payload_stored",
+      metadata: { reason: batch ? "batch_reprocess_no_payload" : "reprocess_no_payload", originalDeliveryId: id },
+    });
+    return { id, ok: false as const, correlationId, outcome: "failed" as const, error: "sem payload" };
+  }
+
+  const event = {
+    id: delivery.stripe_event_id,
+    type: delivery.event_type ?? se.event_type ?? "unknown",
+    data: { object: se.raw as Record<string, unknown> },
+  };
+
+  await admin.from("admin_sensitive_audit").insert({
+    action: "stripe_delivery_reprocess",
+    actor_id: actorId,
+    route: "/admin/stripe-deliveries",
+    target: `stripe_webhook_deliveries#${id}`,
+    details: `${delivery.stripe_event_id}${force ? " (force)" : ""}${batch ? " (batch)" : ""}`,
+    payload: {
+      originalDeliveryId: id,
+      originalOutcome: delivery.outcome,
+      originalCorrelationId: delivery.correlation_id,
+      newCorrelationId: correlationId,
+      force,
+      batch,
+      priorReprocessAt: prior?.created_at ?? null,
+    } as never,
+  });
+
+  try {
+    const { processStripeWebhookEvent } = await import("@/lib/stripe-webhook-handler");
+    await processStripeWebhookEvent(event as any, delivery.env as any, admin);
+    await reportStripeWebhook({
+      correlationId,
+      eventId: event.id,
+      eventType: event.type,
+      env: delivery.env as any,
+      source: "mock",
+      outcome: "processed",
+      metadata: {
+        reason: batch ? "batch_reprocess" : "manual_reprocess",
+        originalDeliveryId: id,
+        originalCorrelationId: delivery.correlation_id,
+      },
+    });
+    return { id, ok: true as const, correlationId, outcome: "processed" as const };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await reportStripeWebhook({
+      correlationId,
+      eventId: event.id,
+      eventType: event.type,
+      env: delivery.env as any,
+      source: "mock",
+      outcome: "failed",
+      error: message,
+      metadata: {
+        reason: batch ? "batch_reprocess_failed" : "manual_reprocess_failed",
+        originalDeliveryId: id,
+        originalCorrelationId: delivery.correlation_id,
+      },
+    });
+    return { id, ok: false as const, correlationId, outcome: "failed" as const, error: message };
+  }
+}
+
+const createJobSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50),
+  force: z.boolean().default(false),
+});
+
+export const createBatchReprocessJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => createJobSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { data: job, error } = await admin
+      .from("stripe_batch_reprocess_jobs")
+      .insert({
+        actor_id: (context as any).userId,
+        ids: data.ids,
+        force: data.force,
+        total_count: data.ids.length,
+        status: "running",
+      })
+      .select("id, ids, force, total_count, processed_count, status, results, created_at")
+      .single();
+    if (error) throw error;
+    return { job };
+  });
+
+const processItemSchema = z.object({
+  jobId: z.string().uuid(),
+  deliveryId: z.string().uuid(),
+});
+
+export const processBatchJobItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => processItemSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { data: job, error: jErr } = await admin
+      .from("stripe_batch_reprocess_jobs")
+      .select("id, ids, force, results, processed_count, total_count, status")
+      .eq("id", data.jobId)
+      .maybeSingle();
+    if (jErr || !job) throw new Error("Job não encontrado");
+    if (job.status !== "running") return { alreadyDone: true, job };
+
+    // Idempotência: se este delivery já tem resultado, não reprocessa.
+    const existing = (job.results ?? []).find((r: any) => r.id === data.deliveryId);
+    if (existing) return { skipped: true, result: existing, job };
+
+    const result = await reprocessOneDelivery(
+      admin,
+      data.deliveryId,
+      job.force,
+      (context as any).userId,
+      true,
+    );
+
+    const newResults = [...(job.results ?? []), result];
+    const processedCount = newResults.length;
+    const isDone = processedCount >= job.total_count;
+    const summary = isDone
+      ? {
+          total: newResults.length,
+          processed: newResults.filter((r: any) => r.outcome === "processed").length,
+          failed: newResults.filter((r: any) => r.outcome === "failed" || (!r.ok && !r.skipped)).length,
+          skipped: newResults.filter((r: any) => r.skipped).length,
+        }
+      : null;
+
+    const { data: updated, error: uErr } = await admin
+      .from("stripe_batch_reprocess_jobs")
+      .update({
+        results: newResults,
+        processed_count: processedCount,
+        status: isDone ? "done" : "running",
+        summary,
+        updated_at: new Date().toISOString(),
+        finished_at: isDone ? new Date().toISOString() : null,
+      })
+      .eq("id", data.jobId)
+      .select("*")
+      .single();
+    if (uErr) throw uErr;
+
+    return { result, job: updated };
+  });
+
+const jobIdSchema = z.object({ jobId: z.string().uuid() });
+
+export const getBatchReprocessJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => jobIdSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: job, error } = await (supabaseAdmin as any)
+      .from("stripe_batch_reprocess_jobs")
+      .select("*")
+      .eq("id", data.jobId)
+      .maybeSingle();
+    if (error) throw error;
+    return { job };
+  });
+
+export const listActiveBatchReprocessJobs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { data, error } = await (supabaseAdmin as any)
+      .from("stripe_batch_reprocess_jobs")
+      .select("id, status, processed_count, total_count, created_at, updated_at, force")
+      .eq("actor_id", (context as any).userId)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (error) throw error;
+    return { jobs: data ?? [] };
+  });
+
+const cancelJobSchema = z.object({ jobId: z.string().uuid() });
+
+export const cancelBatchReprocessJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => cancelJobSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as any)
+      .from("stripe_batch_reprocess_jobs")
+      .update({ status: "canceled", finished_at: new Date().toISOString() })
+      .eq("id", data.jobId)
+      .eq("status", "running");
+    if (error) throw error;
+    return { ok: true };
+  });

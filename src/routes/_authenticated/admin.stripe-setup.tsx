@@ -91,7 +91,7 @@ function StripeSetupPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      const r = await runTest({ data: {} });
+      const r = await runTest();
       setTestResult(r);
       if (r.ok) toast.success(`200 — ${r.correlationId}`);
       else if (r.status === 401) toast.error(`401 — token inválido (${r.correlationId})`);

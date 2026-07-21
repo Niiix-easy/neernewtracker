@@ -411,7 +411,7 @@ export const syncPlansWithStripe = createServerFn({ method: "POST" })
     z.object({ env: z.enum(["sandbox", "live"]).default("sandbox") }).parse(input ?? {})
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "syncPlansWithStripe");
 
     // Acquire lock: only if idle
     const { data: state } = await (context.supabase as any)

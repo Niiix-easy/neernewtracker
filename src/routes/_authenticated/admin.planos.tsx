@@ -1303,47 +1303,234 @@ function DiffPanel({ row }: { row: HistoryRow }) {
   );
 }
 
+function fmtDurationMs(ms: number | null | undefined): string {
+  if (!ms || ms <= 0) return "—";
+  if (ms < 1000) return `${ms}ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(1)}s`;
+  const m = Math.floor(s / 60);
+  const rest = Math.round(s - m * 60);
+  return `${m}m ${rest}s`;
+}
+
+function ResyncButton({
+  slug,
+  env,
+  reason,
+  cooldowns,
+  nowMs,
+  onSyncSingle,
+  variant = "outline",
+  label,
+}: {
+  slug: string;
+  env: "sandbox" | "live";
+  reason: string;
+  cooldowns: Record<string, number>;
+  nowMs: number;
+  onSyncSingle: (slug: string, env: "sandbox" | "live", reason?: string) => Promise<void>;
+  variant?: "default" | "outline";
+  label?: string;
+}) {
+  const key = `${slug}|${env}`;
+  const until = cooldowns[key] ?? 0;
+  const remaining = Math.max(0, Math.ceil((until - nowMs) / 1000));
+  const disabled = remaining > 0;
+  return (
+    <Button
+      size="sm"
+      variant={variant}
+      disabled={disabled}
+      onClick={() => void onSyncSingle(slug, env, reason.trim() || undefined)}
+      title={disabled ? `Aguarde ${remaining}s (cooldown anti-spam)` : `Re-sincronizar ${slug} (${env})`}
+      className="gap-1"
+    >
+      <RefreshCw className="h-3.5 w-3.5" />
+      {label ?? `Re-sync ${slug} (${env})`}
+      {disabled && <span className="ml-1 rounded bg-background/60 px-1 text-[10px] font-mono">{remaining}s</span>}
+    </Button>
+  );
+}
+
+function findCorrelatedRun(row: HistoryRow, history: HistoryRow[]): HistoryRow | null {
+  const isCron = row.action === "cron_run_summary";
+  const isWebhook = row.action === "webhook_run_summary";
+  if (!isCron && !isWebhook) return null;
+  const otherAction = isCron ? "webhook_run_summary" : "cron_run_summary";
+  const val = (row.new_value ?? row.old_value) as any;
+  const corrId = val?.correlation_id ?? val?.correlationId ?? null;
+  const ts = new Date(row.created_at).getTime();
+
+  const candidates = history.filter((h) => h.action === otherAction);
+  if (corrId) {
+    const byId = candidates.find((h) => {
+      const v = (h.new_value ?? h.old_value) as any;
+      return (v?.correlation_id ?? v?.correlationId) === corrId;
+    });
+    if (byId) return byId;
+  }
+  // Fallback: same env + within ±120s.
+  const env = val?.env;
+  let best: { row: HistoryRow; diff: number } | null = null;
+  for (const c of candidates) {
+    const cv = (c.new_value ?? c.old_value) as any;
+    if (env && cv?.env && cv.env !== env) continue;
+    const diff = Math.abs(new Date(c.created_at).getTime() - ts);
+    if (diff > 120_000) continue;
+    if (!best || diff < best.diff) best = { row: c, diff };
+  }
+  return best?.row ?? null;
+}
+
 function RunDetailBody({
   row,
-  fmtDate,
+  history,
+  cooldowns,
+  nowMs,
   onSyncSingle,
 }: {
   row: HistoryRow;
-  fmtDate: (s: string) => string;
-  onSyncSingle: (slug: string, env: "sandbox" | "live") => Promise<void>;
+  history: HistoryRow[];
+  cooldowns: Record<string, number>;
+  nowMs: number;
+  onSyncSingle: (slug: string, env: "sandbox" | "live", reason?: string) => Promise<void>;
 }) {
   const value = (row.new_value ?? row.old_value) as any;
-  const rawPayload = { row_id: row.id, created_at: row.created_at, action: row.action, plan_slug: row.plan_slug, plan_id: row.plan_id, field: row.field, old_value: row.old_value, new_value: row.new_value, delta_cents: row.delta_cents };
+  const rawPayload = {
+    row_id: row.id,
+    created_at: row.created_at,
+    action: row.action,
+    plan_slug: row.plan_slug,
+    plan_id: row.plan_id,
+    field: row.field,
+    old_value: row.old_value,
+    new_value: row.new_value,
+    delta_cents: row.delta_cents,
+  };
   const stamp = row.id.slice(0, 8);
+  const [reason, setReason] = useState("");
 
-  // --- Branch: tentativa bloqueada ---
-  if (row.action === "blocked_attempt") {
+  const isRunSummary = row.action === "cron_run_summary" || row.action === "webhook_run_summary";
+  const isBlocked = row.action === "blocked_attempt" || row.action === "manual_single_sync_blocked";
+
+  // ── Cabeçalho de resumo visual (status/duração/planos/bloqueios) ─────────────
+  const startedAt = value?.started_at ? new Date(value.started_at).getTime() : new Date(row.created_at).getTime();
+  const finishedAt = value?.finished_at ? new Date(value.finished_at).getTime() : (isRunSummary && value?.duration_ms ? startedAt + Number(value.duration_ms) : null);
+  const durationMs = value?.duration_ms ?? (finishedAt ? finishedAt - startedAt : null);
+
+  const total = Number(value?.total ?? (Array.isArray(value?.results) ? value.results.length : 0));
+  const errors = Number(value?.errors ?? 0);
+  const finalStatus: "ok" | "error" | "partial" | "blocked" | "info" = isBlocked
+    ? "blocked"
+    : errors > 0 && total > 0
+    ? (errors === total ? "error" : "partial")
+    : isRunSummary
+    ? "ok"
+    : "info";
+
+  // Conta bloqueios correlatos: mesmas janela ±120s.
+  const blockedNearby = React.useMemo(() => {
+    const ts = new Date(row.created_at).getTime();
+    return history.filter((h) => {
+      if (h.action !== "blocked_attempt" && h.action !== "manual_single_sync_blocked") return false;
+      const diff = Math.abs(new Date(h.created_at).getTime() - ts);
+      return diff <= 120_000;
+    }).length;
+  }, [history, row.created_at]);
+
+  const statusStyles: Record<typeof finalStatus, string> = {
+    ok: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30",
+    error: "bg-red-500/10 text-red-600 border-red-500/30",
+    partial: "bg-amber-500/10 text-amber-600 border-amber-500/30",
+    blocked: "bg-amber-500/10 text-amber-600 border-amber-500/30",
+    info: "bg-muted text-foreground border-input",
+  };
+  const statusLabel: Record<typeof finalStatus, string> = {
+    ok: "Concluída com sucesso",
+    error: "Falhou",
+    partial: "Parcial (com erros)",
+    blocked: "Bloqueada",
+    info: "Registro",
+  };
+
+  const SummaryHeader = (
+    <div className="grid grid-cols-2 gap-2 rounded-md border p-3 sm:grid-cols-4">
+      <div className={`col-span-2 rounded-md border px-3 py-2 sm:col-span-1 ${statusStyles[finalStatus]}`}>
+        <div className="text-[10px] uppercase tracking-wide opacity-70">Status final</div>
+        <div className="text-sm font-semibold">{statusLabel[finalStatus]}</div>
+      </div>
+      <div className="rounded-md border p-2">
+        <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Duração total</div>
+        <div className="text-sm font-semibold">{fmtDurationMs(durationMs)}</div>
+      </div>
+      <div className="rounded-md border p-2">
+        <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Planos afetados</div>
+        <div className="text-sm font-semibold">
+          {total} {errors > 0 && <span className="text-red-600 text-xs">({errors} erros)</span>}
+        </div>
+      </div>
+      <div className="rounded-md border p-2">
+        <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Bloqueios (±2min)</div>
+        <div className="text-sm font-semibold">{blockedNearby}</div>
+      </div>
+    </div>
+  );
+
+  // Motivo/parâmetros (input para re-sync manual, sempre disponível para trilha de auditoria).
+  const ReasonInput = row.plan_slug && !row.plan_slug.startsWith("__") ? (
+    <div>
+      <Label htmlFor={`reason-${stamp}`} className="text-xs">
+        Motivo / parâmetros para re-sincronização manual (registrado na trilha de auditoria)
+      </Label>
+      <Textarea
+        id={`reason-${stamp}`}
+        value={reason}
+        onChange={(e) => setReason(e.target.value.slice(0, 500))}
+        rows={2}
+        placeholder="ex.: corrigir drift após alteração manual no dashboard do Stripe"
+        className="mt-1 text-xs"
+      />
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        Cooldown anti-spam: 15s por plano/ambiente, máx. 5 re-sincronizações manuais por minuto.
+      </p>
+    </div>
+  ) : null;
+
+  // ── Branch: tentativa bloqueada / manual_single_sync_blocked ─────────────────
+  if (isBlocked) {
     return (
       <div className="space-y-3 text-sm">
+        {SummaryHeader}
         <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
           <div className="font-medium">Motivo: {row.field ?? "—"}</div>
           <div className="text-xs text-muted-foreground">
-            Endpoint: <code className="rounded bg-muted px-1">{value?.endpoint ?? "—"}</code>
+            Endpoint: <code className="rounded bg-muted px-1">{value?.endpoint ?? value?.block_reason ?? "—"}</code>
           </div>
         </div>
         <DiffPanel row={row} />
+        {ReasonInput}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`blocked-${stamp}.json`, rawPayload)}>
             <Download className="mr-2 h-3.5 w-3.5" /> Baixar registro (JSON)
           </Button>
           {row.plan_slug && !row.plan_slug.startsWith("__") && (
-            <Button size="sm" onClick={() => onSyncSingle(row.plan_slug, "sandbox")}>
-              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Re-sincronizar {row.plan_slug} (sandbox)
-            </Button>
+            <ResyncButton
+              slug={row.plan_slug}
+              env={(value?.env as "sandbox" | "live") ?? "sandbox"}
+              reason={reason}
+              cooldowns={cooldowns}
+              nowMs={nowMs}
+              onSyncSingle={onSyncSingle}
+              variant="default"
+              label={`Re-sync ${row.plan_slug} (${value?.env ?? "sandbox"})`}
+            />
           )}
         </div>
       </div>
     );
   }
 
-  // --- Branch: cron/webhook run summary ---
-  const isRunSummary = row.action === "cron_run_summary" || row.action === "webhook_run_summary";
-
+  // ── Branch: cron/webhook run summary ─────────────────────────────────────────
   if (isRunSummary) {
     const results: Array<{ slug: string; status: string; stripe_price_id?: string | null; error?: string }> = Array.isArray(value?.results) ? value.results : [];
     const summary = [
@@ -1360,8 +1547,12 @@ function RunDetailBody({
       if (s === "error") return <Badge variant="destructive">error</Badge>;
       return <Badge variant="secondary">{s}</Badge>;
     };
+    const runEnv = (value?.env as "sandbox" | "live") ?? "sandbox";
+    const correlated = findCorrelatedRun(row, history);
+
     return (
       <div className="space-y-3 text-sm">
+        {SummaryHeader}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {summary.map((s) => (
             <div key={s.label} className="rounded-md border p-2">
@@ -1373,8 +1564,15 @@ function RunDetailBody({
         {value?.env && (
           <div className="text-xs text-muted-foreground">
             Ambiente: <code className="rounded bg-muted px-1">{value.env}</code>
+            {value?.correlation_id && (
+              <>
+                {" · "}Correlation:{" "}
+                <code className="rounded bg-muted px-1 font-mono text-[10px]">{value.correlation_id}</code>
+              </>
+            )}
           </div>
         )}
+        {ReasonInput}
         <div className="max-h-64 overflow-auto rounded border">
           <Table>
             <TableHeader>
@@ -1383,7 +1581,7 @@ function RunDetailBody({
                 <TableHead>Status</TableHead>
                 <TableHead>stripe_price_id</TableHead>
                 <TableHead>Motivo / Erro</TableHead>
-                <TableHead className="w-[110px]">Ações</TableHead>
+                <TableHead className="w-[140px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1401,15 +1599,15 @@ function RunDetailBody({
                   <TableCell className="font-mono text-[10px]">{r.stripe_price_id ?? "—"}</TableCell>
                   <TableCell className="text-xs text-red-600">{r.error ?? "—"}</TableCell>
                   <TableCell>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 px-2 text-xs"
-                      onClick={() => onSyncSingle(r.slug, (value?.env as "sandbox" | "live") ?? "sandbox")}
-                      title={`Re-sincronizar apenas ${r.slug}`}
-                    >
-                      <RefreshCw className="h-3 w-3" /> Re-sync
-                    </Button>
+                    <ResyncButton
+                      slug={r.slug}
+                      env={runEnv}
+                      reason={reason}
+                      cooldowns={cooldowns}
+                      nowMs={nowMs}
+                      onSyncSingle={onSyncSingle}
+                      label="Re-sync"
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -1423,6 +1621,28 @@ function RunDetailBody({
           <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`row-${stamp}.json`, rawPayload)}>
             <FileJson className="mr-2 h-3.5 w-3.5" /> Baixar registro bruto
           </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              const bundle = {
+                bundle_generated_at: new Date().toISOString(),
+                bundle_version: "1",
+                correlation: {
+                  correlation_id: value?.correlation_id ?? null,
+                  matched_by: value?.correlation_id ? "correlation_id" : correlated ? "time_window_120s" : "none",
+                  env: value?.env ?? null,
+                },
+                cron_run_summary: row.action === "cron_run_summary" ? { row: rawPayload, payload: value } : (correlated && correlated.action === "cron_run_summary" ? { row: { id: correlated.id, created_at: correlated.created_at, action: correlated.action, plan_slug: correlated.plan_slug }, payload: correlated.new_value ?? correlated.old_value } : null),
+                webhook_run_summary: row.action === "webhook_run_summary" ? { row: rawPayload, payload: value } : (correlated && correlated.action === "webhook_run_summary" ? { row: { id: correlated.id, created_at: correlated.created_at, action: correlated.action, plan_slug: correlated.plan_slug }, payload: correlated.new_value ?? correlated.old_value } : null),
+              };
+              downloadJsonPayload(`plan-run-bundle-${stamp}.json`, bundle);
+            }}
+            title={correlated ? "Baixa o par correlacionado cron+webhook" : "Baixa apenas esta execução (nenhum par correlacionado encontrado)"}
+          >
+            <Download className="mr-2 h-3.5 w-3.5" />
+            Baixar pacote correlacionado (.json)
+            {!correlated && <Badge variant="outline" className="ml-2 text-[10px]">sem par</Badge>}
+          </Button>
         </div>
         <details className="rounded border p-2">
           <summary className="cursor-pointer text-xs text-muted-foreground">Payload agregado</summary>
@@ -1432,29 +1652,28 @@ function RunDetailBody({
     );
   }
 
-  // --- Branch: linhas regulares (edição, drift, price_updated, single_sync…) ---
+  // ── Branch: linhas regulares (edição, drift, price_updated, single_sync…) ────
   const showResync = !!row.plan_slug && !row.plan_slug.startsWith("__") && !!row.plan_id;
   return (
     <div className="space-y-3 text-sm">
+      {SummaryHeader}
       <DiffPanel row={row} />
+      {ReasonInput}
       <div className="flex flex-wrap gap-2 border-t pt-3">
         <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`row-${stamp}.json`, rawPayload)}>
           <Download className="mr-2 h-3.5 w-3.5" /> Baixar registro (JSON)
         </Button>
         {showResync && (
           <>
-            <Button size="sm" onClick={() => onSyncSingle(row.plan_slug, "sandbox")}>
-              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Re-sync {row.plan_slug} (sandbox)
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => onSyncSingle(row.plan_slug, "live")}>
-              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Live
-            </Button>
+            <ResyncButton slug={row.plan_slug} env="sandbox" reason={reason} cooldowns={cooldowns} nowMs={nowMs} onSyncSingle={onSyncSingle} variant="default" />
+            <ResyncButton slug={row.plan_slug} env="live" reason={reason} cooldowns={cooldowns} nowMs={nowMs} onSyncSingle={onSyncSingle} label={`Re-sync ${row.plan_slug} (live)`} />
           </>
         )}
       </div>
     </div>
   );
 }
+
 
 function formatVal(v: unknown): string {
   if (v === null || v === undefined) return "—";

@@ -75,6 +75,7 @@ import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/publi
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
+import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 
@@ -447,6 +448,12 @@ const ApiPublicHooksLgpdCleanupRoute =
     path: '/api/public/hooks/lgpd-cleanup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksEvaluateSalesAlertsRoute =
+  ApiPublicHooksEvaluateSalesAlertsRouteImport.update({
+    id: '/api/public/hooks/evaluate-sales-alerts',
+    path: '/api/public/hooks/evaluate-sales-alerts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRunIdRoute =
   AuthenticatedAdminDuplicateMonitorRunIdRouteImport.update({
     id: '/$runId',
@@ -521,6 +528,7 @@ export interface FileRoutesByFullPath {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -590,6 +598,7 @@ export interface FileRoutesByTo {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -661,6 +670,7 @@ export interface FileRoutesById {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -732,6 +742,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
+    | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
@@ -801,6 +812,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
+    | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
@@ -871,6 +883,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
+    | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/monitors/duplicate-rate'
@@ -892,6 +905,7 @@ export interface RootRouteChildren {
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
+  ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
@@ -1365,6 +1379,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksLgpdCleanupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/evaluate-sales-alerts': {
+      id: '/api/public/hooks/evaluate-sales-alerts'
+      path: '/api/public/hooks/evaluate-sales-alerts'
+      fullPath: '/api/public/hooks/evaluate-sales-alerts'
+      preLoaderRoute: typeof ApiPublicHooksEvaluateSalesAlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/duplicate-monitor/$runId': {
       id: '/_authenticated/admin/duplicate-monitor/$runId'
       path: '/$runId'
@@ -1555,6 +1576,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
+  ApiPublicHooksEvaluateSalesAlertsRoute:
+    ApiPublicHooksEvaluateSalesAlertsRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,

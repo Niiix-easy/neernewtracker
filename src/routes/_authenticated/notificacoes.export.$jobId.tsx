@@ -79,7 +79,7 @@ function ExportJobDetailsPage() {
       <PageHeader title="Detalhes do export" description={`Job ${jobId}`} />
 
       <div className="grid gap-4 md:grid-cols-4">
-        <StatCard label="Status" value={<Badge className={statusColor[job.status] ?? "bg-muted"}>{job.status}</Badge>} />
+        <StatCard label="Status" value={<Badge className={statusColor[job.status] ?? "bg-muted"} data-testid="export-status">{job.status}</Badge>} />
         <StatCard label="Formato" value={<Badge variant="outline">{job.format?.toUpperCase()}</Badge>} />
         <StatCard label="Linhas processadas" value={<strong>{job.row_count ?? job.progress ?? 0}</strong>} sub={job.total ? `de ${job.total}` : undefined} />
         <StatCard label="Criado" value={<span className="text-xs">{new Date(job.created_at).toLocaleString("pt-BR")}</span>} sub={job.finished_at ? `Terminou: ${new Date(job.finished_at).toLocaleString("pt-BR")}` : undefined} />

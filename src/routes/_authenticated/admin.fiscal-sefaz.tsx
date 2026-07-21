@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound } from "lucide-react";
+import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound, Download, PlayCircle, Search } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import {
   getFiscalConfig, saveFiscalConfig, testFiscalConnection,
   listFiscalDocuments, getFiscalSyncStatus,
   validateFiscalToken, listFiscalTestLogs,
+  runFiscalSyncNow, exportFiscalLogs,
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -35,11 +36,35 @@ function FiscalSefazPage() {
   const getStatus = useServerFn(getFiscalSyncStatus);
   const validateToken = useServerFn(validateFiscalToken);
   const listLogs = useServerFn(listFiscalTestLogs);
+  const runSync = useServerFn(runFiscalSyncNow);
+  const exportLogs = useServerFn(exportFiscalLogs);
+
+  // Filtros/paginação dos logs
+  const [logPage, setLogPage] = useState(1);
+  const [logSearch, setLogSearch] = useState("");
+  const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
+  const [logFrom, setLogFrom] = useState("");
+  const [logTo, setLogTo] = useState("");
+  const [logOnlyErr, setLogOnlyErr] = useState(false);
+
+  const logQueryInput = useMemo(() => ({
+    page: logPage, pageSize: 20,
+    search: logSearch.trim() || undefined,
+    environment: logEnv,
+    from: logFrom ? new Date(logFrom).toISOString() : undefined,
+    to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
+    onlyErrors: logOnlyErr || undefined,
+  }), [logPage, logSearch, logEnv, logFrom, logTo, logOnlyErr]);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });
   const statusQ = useQuery({ queryKey: ["fiscal-status"], queryFn: () => getStatus(), enabled: allowed, refetchInterval: 15_000 });
-  const logsQ = useQuery({ queryKey: ["fiscal-logs"], queryFn: () => listLogs({ data: { limit: 20 } }), enabled: allowed, refetchInterval: 15_000 });
+  const logsQ = useQuery({
+    queryKey: ["fiscal-logs", logQueryInput],
+    queryFn: () => listLogs({ data: logQueryInput }),
+    enabled: allowed, refetchInterval: 15_000,
+  });
+
 
   const [form, setForm] = useState({
     environment: "homologacao" as "homologacao" | "producao",

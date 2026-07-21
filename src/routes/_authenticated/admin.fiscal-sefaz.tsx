@@ -758,7 +758,7 @@ function FiscalSefazPage() {
             <Input type="date" value={logFrom} onChange={(e) => { setLogFrom(e.target.value); setLogPage(1); }} />
             <Input type="date" value={logTo} onChange={(e) => { setLogTo(e.target.value); setLogPage(1); }} />
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
+              <input data-testid="fiscal-log-only-errors" type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
               Só erros
             </label>
           </div>

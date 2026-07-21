@@ -254,17 +254,6 @@ export const deletePlan = createServerFn({ method: "POST" })
   });
 
 
-const historyFilterSchema = z.object({
-  planId: z.string().uuid().optional(),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
-  limit: z.number().int().min(1).max(5000).default(50),
-});
-
-export const listPlanHistory = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => historyFilterSchema.parse(input ?? {}))
-  .handler(async ({ data, context }) => {
 // Categoria de action → tipos filtráveis na UI
 const TYPE_FILTERS: Record<string, string[]> = {
   drift: ["drift_detected"],

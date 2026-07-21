@@ -630,6 +630,31 @@ function FiscalSefazPage() {
             </label>
           </div>
 
+          {/* Resumo de filtros ativos + prévia de registros */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2 text-xs">
+            <span className="text-muted-foreground">Filtros ativos:</span>
+            {logSearch && <Badge variant="secondary">busca: “{logSearch}”</Badge>}
+            {logDelivery && <Badge variant="secondary">delivery {logDeliveryMode === "exact" ? "=" : "~"} {logDelivery}</Badge>}
+            {logEnv !== "all" && <Badge variant="secondary">ambiente: {logEnv}</Badge>}
+            {logFrom && <Badge variant="secondary">de {logFrom}</Badge>}
+            {logTo && <Badge variant="secondary">até {logTo}</Badge>}
+            {logOnlyErr && <Badge className="bg-destructive/15 text-destructive">somente falhas</Badge>}
+            {!logSearch && !logDelivery && logEnv === "all" && !logFrom && !logTo && !logOnlyErr && (
+              <span className="text-muted-foreground">nenhum</span>
+            )}
+            <span className="ml-auto font-medium">
+              Prévia: {logsQ.isFetching ? "…" : (logsQ.data?.total ?? 0)} registro(s) — a exportação usará estes filtros
+            </span>
+            {(logSearch || logDelivery || logEnv !== "all" || logFrom || logTo || logOnlyErr) && (
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs"
+                onClick={() => { setLogSearch(""); setLogDelivery(""); setLogEnv("all"); setLogFrom(""); setLogTo(""); setLogOnlyErr(false); setLogPage(1); }}>
+                Limpar
+              </Button>
+            )}
+          </div>
+
+
+
 
           <Table>
             <TableHeader>

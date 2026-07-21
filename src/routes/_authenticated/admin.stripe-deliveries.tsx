@@ -250,41 +250,69 @@ function StripeDeliveriesPage() {
       return new Set(visibleIds);
     });
   }
-  async function onBatchReprocess() {
-    const ids = Array.from(selected);
+  async function runBatch(ids: string[], force: boolean) {
     if (ids.length === 0) return;
     if (ids.length > 50) return toast.error("Máximo 50 por lote");
-    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
     setBatchRunning(true);
-    setBatchResult(null);
-    try {
-      const r = await batchReprocess({ data: { ids, force: false } });
-      setBatchResult(r);
-      const { summary } = r;
-      toast.success(`Lote: ${summary.processed} ok • ${summary.failed} falhas • ${summary.skipped} puladas`);
-      setSelected(new Set());
-      q.refetch();
-    } catch (e: any) {
-      toast.error(String(e?.message ?? e));
-    } finally {
-      setBatchRunning(false);
+    // Marca todos como enfileirados de cara para dar feedback imediato
+    setItemStates((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = { status: "queued" };
+      return next;
+    });
+
+    const results: any[] = [];
+    for (const id of ids) {
+      setItemStates((prev) => ({ ...prev, [id]: { status: "processing" } }));
+      try {
+        const r = await reprocess({ data: { id, force } });
+        if ("alreadyReprocessed" in r && r.alreadyReprocessed) {
+          setItemStates((prev) => ({
+            ...prev,
+            [id]: { status: "skipped", priorAt: r.priorAt ?? null, correlationId: r.priorCorrelationId },
+          }));
+          results.push({ id, ok: false, alreadyReprocessed: true, skipped: true, priorAt: r.priorAt, priorCorrelationId: r.priorCorrelationId });
+        } else if ("ok" in r && r.ok) {
+          setItemStates((prev) => ({ ...prev, [id]: { status: "done", correlationId: r.correlationId } }));
+          results.push({ id, ok: true, outcome: "processed", correlationId: r.correlationId });
+        } else {
+          const err = ("error" in r && r.error) || "erro";
+          const cid = "correlationId" in r ? r.correlationId : undefined;
+          setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err, correlationId: cid } }));
+          results.push({ id, ok: false, outcome: "failed", error: err, correlationId: cid });
+        }
+      } catch (e: any) {
+        const err = String(e?.message ?? e);
+        setItemStates((prev) => ({ ...prev, [id]: { status: "error", error: err } }));
+        results.push({ id, ok: false, outcome: "failed", error: err });
+      }
     }
+
+    const summary = {
+      total: results.length,
+      processed: results.filter((r) => r.outcome === "processed").length,
+      failed: results.filter((r) => r.outcome === "failed").length,
+      skipped: results.filter((r) => r.skipped).length,
+    };
+    setBatchResult({ results, summary });
+    setBatchRunning(false);
+    toast.success(`Lote: ${summary.processed} ok • ${summary.failed} falhas • ${summary.skipped} puladas`);
+    q.refetch();
+  }
+
+  async function onBatchReprocess() {
+    const ids = Array.from(selected);
+    if (!confirm(`Reprocessar ${ids.length} entrega(s) selecionada(s)?\n\nEntregas já reprocessadas serão puladas (idempotência por entrega).`)) return;
+    setBatchResult(null);
+    setItemStates({});
+    await runBatch(ids, false);
+    setSelected(new Set());
   }
   async function onBatchReprocessForce() {
     const skippedIds = (batchResult?.results ?? []).filter((r: any) => r.alreadyReprocessed).map((r: any) => r.id);
     if (skippedIds.length === 0) return;
     if (!confirm(`Forçar reprocessamento de ${skippedIds.length} entrega(s) já reprocessada(s) antes?`)) return;
-    setBatchRunning(true);
-    try {
-      const r = await batchReprocess({ data: { ids: skippedIds, force: true } });
-      setBatchResult(r);
-      toast.success(`Force: ${r.summary.processed} ok • ${r.summary.failed} falhas`);
-      q.refetch();
-    } catch (e: any) {
-      toast.error(String(e?.message ?? e));
-    } finally {
-      setBatchRunning(false);
-    }
+    await runBatch(skippedIds, true);
   }
 
 

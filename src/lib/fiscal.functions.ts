@@ -335,7 +335,7 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       if (data.format === "json") {
         return { filename: `fiscal-test-logs-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
       }
-      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "detail"];
+      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "delivery_id", "job_id", "detail"];
       const head = cols.join(",");
       const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
       return { filename: `fiscal-test-logs-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };

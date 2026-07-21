@@ -274,7 +274,7 @@ export const listDeliveryAttemptsGrouped = createServerFn({ method: "POST" })
       const g = groups.get(key) ?? {
         platform, rule_id: ruleId, channel: r.channel,
         total: 0, success: 0, failed: 0, pending: 0,
-        last_error: null, last_at: r.created_at, ids: [],
+        last_error: null as string | null, last_at: r.created_at, ids: [] as string[],
       };
       g.total++;
       if (r.status === "success") g.success++;

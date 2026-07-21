@@ -1195,6 +1195,83 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_change_history: {
+        Row: {
+          action: string
+          actor_user_id: string | null
+          created_at: string
+          delta_cents: number | null
+          field: string | null
+          id: string
+          new_value: Json | null
+          old_value: Json | null
+          plan_id: string
+          plan_slug: string
+        }
+        Insert: {
+          action: string
+          actor_user_id?: string | null
+          created_at?: string
+          delta_cents?: number | null
+          field?: string | null
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          plan_id: string
+          plan_slug: string
+        }
+        Update: {
+          action?: string
+          actor_user_id?: string | null
+          created_at?: string
+          delta_cents?: number | null
+          field?: string | null
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          plan_id?: string
+          plan_slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_change_history_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      plan_sync_state: {
+        Row: {
+          id: number
+          last_error: string | null
+          last_result: Json | null
+          last_run_at: string | null
+          locked_at: string | null
+          locked_by: string | null
+          status: string
+        }
+        Insert: {
+          id?: number
+          last_error?: string | null
+          last_result?: Json | null
+          last_run_at?: string | null
+          locked_at?: string | null
+          locked_by?: string | null
+          status?: string
+        }
+        Update: {
+          id?: number
+          last_error?: string | null
+          last_result?: Json | null
+          last_run_at?: string | null
+          locked_at?: string | null
+          locked_by?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       pwa_settings: {
         Row: {
           background_color: string

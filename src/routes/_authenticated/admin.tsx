@@ -156,6 +156,12 @@ function AdminPage() {
           title="Monitor de duplicatas"
           desc="Janela, threshold e secret do monitor."
         />
+        <AdminNavCard
+          to="/admin/audit-actions"
+          icon={<Bell className="h-5 w-5" />}
+          title="Auditoria de ações"
+          desc="Reprocessos e mudanças de config, com filtros e paginação."
+        />
       </div>
 
       <AlertSettingsPanel />

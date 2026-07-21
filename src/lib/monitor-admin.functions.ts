@@ -272,6 +272,13 @@ const runsSchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   status: z.enum(["all", "triggered", "ok"]).default("all"),
+  /**
+   * Busca livre por correlation id — casa tanto contra `correlation_filter`
+   * (prefixo persistido na tabela) quanto contra qualquer item de
+   * `sample_correlation_ids`. Extraído para eu conseguir "puxar o run que
+   * viu esse caso específico" sem ter que abrir cada linha.
+   */
+  correlationSearch: z.string().trim().max(200).optional(),
   limit: z.number().int().min(1).max(500).default(50),
   offset: z.number().int().min(0).max(100_000).default(0),
 });
@@ -293,6 +300,16 @@ export const listMonitorCheckRuns = createServerFn({ method: "POST" })
     if (data.to) q = q.lte("created_at", data.to);
     if (data.status === "triggered") q = q.eq("triggered", true);
     else if (data.status === "ok") q = q.eq("triggered", false);
+    if (data.correlationSearch && data.correlationSearch.length > 0) {
+      const needle = data.correlationSearch;
+      // Postgres arrays: usa `cs` (contains) contra array e ilike no prefixo.
+      // OR combinado: correlation_filter ILIKE %needle% OU sample_correlation_ids
+      // contém uma string que começa com needle (aproximação, evita quebras
+      // de tipagem do PostgREST — text[] só aceita contains exato).
+      q = q.or(
+        `correlation_filter.ilike.%${needle}%,sample_correlation_ids.cs.{${needle}}`,
+      );
+    }
     const { data: rows, error, count } = await q;
     if (error) throw error;
     return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
@@ -747,4 +764,212 @@ export const testWebhookValidation = createServerFn({ method: "POST" })
         message: `falha ao conectar: ${(e as Error).message}`,
       };
     }
+  });
+
+/* ─────────── batch reprocess Stripe deliveries ─────────── */
+
+const batchReprocessSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50),
+  force: z.boolean().default(false),
+});
+
+/**
+ * Reprocessa uma lista de entregas em série (respeitando a idempotência
+ * por entrega). Cada item retorna seu próprio status para eu montar um
+ * relatório na UI — o loop não aborta em falha isolada.
+ */
+export const reprocessStripeDeliveriesBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => batchReprocessSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { newCorrelationId, reportStripeWebhook } = await import("@/lib/stripe-webhook-telemetry.server");
+
+    const results: Array<{
+      id: string;
+      ok: boolean;
+      skipped?: boolean;
+      alreadyReprocessed?: boolean;
+      priorAt?: string | null;
+      correlationId?: string;
+      outcome?: "processed" | "failed";
+      error?: string;
+    }> = [];
+
+    for (const id of data.ids) {
+      const { data: delivery, error: dErr } = await admin
+        .from("stripe_webhook_deliveries")
+        .select("id, stripe_event_id, event_type, env, outcome, correlation_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (dErr || !delivery) {
+        results.push({ id, ok: false, error: dErr?.message ?? "delivery não encontrada" });
+        continue;
+      }
+      if (!delivery.stripe_event_id) {
+        results.push({ id, ok: false, error: "sem stripe_event_id" });
+        continue;
+      }
+
+      const prior = await findPriorReprocess(admin, id);
+      if (prior && !data.force) {
+        results.push({
+          id,
+          ok: false,
+          alreadyReprocessed: true,
+          priorAt: prior.created_at,
+          skipped: true,
+        });
+        continue;
+      }
+
+      const { data: se } = await admin
+        .from("subscription_events")
+        .select("raw, event_type")
+        .eq("stripe_event_id", delivery.stripe_event_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const correlationId = newCorrelationId("swh_replay");
+      if (!se?.raw) {
+        await reportStripeWebhook({
+          correlationId,
+          eventId: delivery.stripe_event_id,
+          eventType: delivery.event_type ?? "unknown",
+          env: delivery.env as any,
+          source: "mock",
+          outcome: "failed",
+          error: "no_payload_stored",
+          metadata: { reason: "batch_reprocess_no_payload", originalDeliveryId: id },
+        });
+        results.push({ id, ok: false, correlationId, error: "sem payload" });
+        continue;
+      }
+
+      const event = {
+        id: delivery.stripe_event_id,
+        type: delivery.event_type ?? se.event_type ?? "unknown",
+        data: { object: se.raw as Record<string, unknown> },
+      };
+
+      await admin.from("admin_sensitive_audit").insert({
+        action: "stripe_delivery_reprocess",
+        actor_id: (context as any).userId,
+        route: "/admin/stripe-deliveries",
+        target: `stripe_webhook_deliveries#${id}`,
+        details: `${delivery.stripe_event_id}${data.force ? " (force,batch)" : " (batch)"}`,
+        payload: {
+          originalDeliveryId: id,
+          originalOutcome: delivery.outcome,
+          originalCorrelationId: delivery.correlation_id,
+          newCorrelationId: correlationId,
+          force: data.force,
+          batch: true,
+          priorReprocessAt: prior?.created_at ?? null,
+        } as never,
+      });
+
+      try {
+        const { processStripeWebhookEvent } = await import("@/lib/stripe-webhook-handler");
+        await processStripeWebhookEvent(event as any, delivery.env as any, admin);
+        await reportStripeWebhook({
+          correlationId,
+          eventId: event.id,
+          eventType: event.type,
+          env: delivery.env as any,
+          source: "mock",
+          outcome: "processed",
+          metadata: {
+            reason: "batch_reprocess",
+            originalDeliveryId: id,
+            originalCorrelationId: delivery.correlation_id,
+          },
+        });
+        results.push({ id, ok: true, correlationId, outcome: "processed" });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        await reportStripeWebhook({
+          correlationId,
+          eventId: event.id,
+          eventType: event.type,
+          env: delivery.env as any,
+          source: "mock",
+          outcome: "failed",
+          error: message,
+          metadata: {
+            reason: "batch_reprocess_failed",
+            originalDeliveryId: id,
+            originalCorrelationId: delivery.correlation_id,
+          },
+        });
+        results.push({ id, ok: false, correlationId, outcome: "failed", error: message });
+      }
+    }
+
+    const summary = {
+      total: results.length,
+      processed: results.filter((r) => r.outcome === "processed").length,
+      failed: results.filter((r) => r.outcome === "failed").length,
+      skipped: results.filter((r) => r.skipped).length,
+    };
+    return { results, summary };
+  });
+
+/* ─────────── consolidated action audit ─────────── */
+
+const actionAuditSchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  /** filtro por ação — vazio = todas as ações administrativas relevantes */
+  action: z.enum([
+    "all",
+    "stripe_delivery_reprocess",
+    "monitor_settings_update",
+    "duplicate_alert_threshold_update",
+    "duplicate_alert_window_update",
+    "monitor_shared_secret_update",
+    "webhook_settings_update",
+  ]).default("all"),
+  actorSearch: z.string().trim().max(200).optional(),
+  targetSearch: z.string().trim().max(200).optional(),
+  limit: z.number().int().min(1).max(500).default(50),
+  offset: z.number().int().min(0).max(100_000).default(0),
+});
+
+const AUDIT_ACTION_FILTER = [
+  "stripe_delivery_reprocess",
+  "monitor_settings_update",
+  "duplicate_alert_threshold_update",
+  "duplicate_alert_window_update",
+  "monitor_shared_secret_update",
+  "webhook_settings_update",
+];
+
+export const listActionAudit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => actionAuditSchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    let q = admin
+      .from("admin_sensitive_audit")
+      .select("id, actor_id, action, route, target, details, payload, created_at", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(data.offset, data.offset + data.limit - 1);
+
+    if (data.action === "all") q = q.in("action", AUDIT_ACTION_FILTER);
+    else q = q.eq("action", data.action);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    if (data.actorSearch) q = q.ilike("actor_id", `%${data.actorSearch}%`);
+    if (data.targetSearch) q = q.ilike("target", `%${data.targetSearch}%`);
+
+    const { data: rows, error, count } = await q;
+    if (error) throw error;
+    return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
   });

@@ -6,7 +6,7 @@
  * baixar CSV/JSON do próprio job.
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -17,11 +17,12 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson } from "lucide-react";
+import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson, WifiOff } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import { listBatchReprocessJobsHistory, getBatchJobConsolidated } from "@/lib/monitor-admin.functions";
 import { toast } from "sonner";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import { useOfflineSnapshot } from "@/hooks/use-offline-snapshot";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-batch-jobs")({
   head: () => ({ meta: [{ title: "Batch jobs — Stripe reprocess" }, { name: "robots", content: "noindex" }] }),
@@ -46,13 +47,28 @@ function toIsoOrUndef(local: string): string | undefined {
   return isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
+const FILTERS_KEY = "nertracker.batch-jobs.filters.v1";
+
+function loadFilters(): Filters | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(FILTERS_KEY);
+    return raw ? (JSON.parse(raw) as Filters) : null;
+  } catch { return null; }
+}
+
 function BatchJobsPage() {
   useRequireRole("admin");
-  const [f, setF] = useState<Filters>({
+  const [f, setF] = useState<Filters>(() => loadFilters() ?? {
     status: "all", rangePreset: "30d", from: "", to: "",
     correlationSearch: "", eventIdPrefix: "", limit: 25, offset: 0,
     pollMs: 15000,
   });
+  // Persiste filtros em sessionStorage pra sobreviver a reload / navegação.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try { window.sessionStorage.setItem(FILTERS_KEY, JSON.stringify(f)); } catch { /* quota */ }
+  }, [f]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [consolidatingJobId, setConsolidatingJobId] = useState<string | null>(null);
 
@@ -73,7 +89,8 @@ function BatchJobsPage() {
     refetchInterval: f.pollMs || false,
   });
 
-  const allRows = q.data?.rows ?? [];
+  const offline = useOfflineSnapshot("batch-jobs-history", q.data, q.isError);
+  const allRows = (offline.snapshot as any)?.rows ?? [];
   // Filtro client-side por correlation_id: qualquer result do job cujo
   // correlationId (ou priorCorrelationId) contenha a substring digitada.
   const rows = useMemo(() => {
@@ -86,7 +103,7 @@ function BatchJobsPage() {
       ),
     );
   }, [allRows, f.correlationSearch]);
-  const total = q.data?.total ?? 0;
+  const total = (offline.snapshot as any)?.total ?? 0;
   const page = Math.floor(f.offset / f.limit) + 1;
   const totalPages = Math.max(1, Math.ceil(total / f.limit));
 
@@ -127,8 +144,17 @@ function BatchJobsPage() {
 
   async function exportConsolidated(jobId: string, format: "csv" | "json") {
     setConsolidatingJobId(jobId);
+    const toastId = toast.loading("Buscando dados consolidados…");
     try {
       const { job, items } = await consolidated({ data: { jobId } });
+      // Validação: contabiliza deliveries faltantes/erros para exibir no feedback.
+      const missing = items.filter((r: any) => !r.delivery).length;
+      const failed = items.filter((r: any) => r.delivery?.outcome === "failed").length;
+      const withAudit = items.filter((r: any) => (r.audit ?? []).length > 0).length;
+      if (items.length === 0) {
+        toast.error("Job sem itens consolidados.", { id: toastId });
+        return;
+      }
       if (format === "json") {
         const blob = new Blob([JSON.stringify({ job, items }, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
@@ -137,7 +163,11 @@ function BatchJobsPage() {
         a.download = `stripe-batch-${String(jobId).slice(0, 8)}-consolidated.json`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        toast.success(`JSON consolidado exportado (${items.length} itens)`);
+        toast.success(
+          `JSON consolidado: ${items.length} itens • ${withAudit} c/ auditoria • ${failed} falha(s)` +
+            (missing ? ` • ⚠ ${missing} sem delivery` : ""),
+          { id: toastId, duration: 6000 },
+        );
         return;
       }
       const cols: CsvColumn<any>[] = [
@@ -164,11 +194,15 @@ function BatchJobsPage() {
         { key: "audit_last_reason", header: "audit_last_reason", value: (r) => (r.audit?.[0]?.payload as any)?.reason ?? "" },
         { key: "audit_json", header: "audit_json", value: (r) => JSON.stringify(r.audit ?? []) },
       ];
-      const meta = `# job_id=${job.id} status=${job.status} total=${job.total_count} processed=${job.processed_count} force=${job.force} created_at=${job.created_at}\n`;
+      const meta = `# job_id=${job.id} status=${job.status} total=${job.total_count} processed=${job.processed_count} force=${job.force} created_at=${job.created_at} missing_delivery=${missing} failed=${failed}\n`;
       downloadCsv(`stripe-batch-${String(jobId).slice(0, 8)}-consolidated.csv`, meta + toCsv(items, cols));
-      toast.success(`CSV consolidado exportado (${items.length} entregas)`);
+      toast.success(
+        `CSV consolidado: ${items.length} entregas • ${withAudit} c/ auditoria • ${failed} falha(s)` +
+          (missing ? ` • ⚠ ${missing} sem delivery` : ""),
+        { id: toastId, duration: 6000 },
+      );
     } catch (e: any) {
-      toast.error(String(e?.message ?? e));
+      toast.error(`Falha ao exportar consolidado: ${String(e?.message ?? e)}`, { id: toastId });
     } finally {
       setConsolidatingJobId(null);
     }
@@ -185,6 +219,13 @@ function BatchJobsPage() {
           ou correlation id, exporte o lote em CSV/JSON e abra as entregas diretamente.
         </p>
       </div>
+
+      {offline.isFromCache && (
+        <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+          <WifiOff className="h-4 w-4 text-warning" />
+          <span>Sem conexão — mostrando snapshot local salvo {offline.savedAt ? new Date(offline.savedAt).toLocaleString() : "recentemente"}.</span>
+        </div>
+      )}
 
       <Card>
         <CardHeader>

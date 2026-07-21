@@ -536,7 +536,7 @@ function AuditoriaPage() {
                           <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
                         </td>
                         <td className="py-2 pr-3 font-mono" title={d.actor_email ?? r.actor_user_id ?? ""}>
-                          {d.actor_email ?? (r.actor_user_id ?? "").slice(0, 8) || "—"}
+                          {d.actor_email ?? ((r.actor_user_id ?? "").slice(0, 8) || "—")}
                         </td>
                         <td className="py-2 pr-3 max-w-[220px] truncate" title={d.reason ?? ""}>
                           {d.reason ?? <span className="text-muted-foreground">—</span>}

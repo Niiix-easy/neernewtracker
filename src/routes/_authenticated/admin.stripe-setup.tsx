@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,12 +18,14 @@ import {
   XCircle,
   Loader2,
   Play,
+  AlertTriangle,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   validateStripeLiveCredentials,
   testWebhookValidation,
   testWebhookScenarios,
+  getStripeLiveConfigStatus,
 } from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-setup")({

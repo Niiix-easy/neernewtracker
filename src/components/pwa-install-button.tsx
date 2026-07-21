@@ -126,7 +126,7 @@ export function PwaInstallButton({
             el?.scrollIntoView({ behavior: "smooth", block: "center" });
           }}
         >
-          <Download className="mr-2 h-4 w-4" /> {label}
+          <LogoIcon /> {label}
         </Button>
         <div
           id="pwa-ios-instructions"
@@ -180,7 +180,7 @@ export function PwaInstallButton({
           }
         }}
       >
-        <Download className="mr-2 h-4 w-4" /> {label}
+        <LogoIcon /> {label}
       </Button>
     );
   }
@@ -201,12 +201,12 @@ export function PwaInstallButton({
         toast.info(`Instalar ${appName}`, {
           description:
             "Abra o menu do navegador (⋮ ou ⋯) e escolha “Instalar app” ou “Adicionar à Tela de Início”. No iPhone/iPad, use o botão Compartilhar do Safari.",
-          icon: <Download className="h-4 w-4" />,
+          icon: <LogoIcon className="h-4 w-4" />,
           duration: 8000,
         })
       }
     >
-      <Download className="mr-2 h-4 w-4" /> {label}
+      <LogoIcon /> {label}
     </Button>
   );
 }

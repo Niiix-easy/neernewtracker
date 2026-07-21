@@ -266,6 +266,48 @@ export type Database = {
         }
         Relationships: []
       }
+      monitor_check_runs: {
+        Row: {
+          actor_id: string | null
+          correlation_filter: string | null
+          created_at: string
+          duplicates: number
+          id: string
+          rate: number
+          sample_correlation_ids: Json | null
+          sample_event_ids: Json | null
+          threshold: number
+          triggered: boolean
+          window_evaluated: number
+        }
+        Insert: {
+          actor_id?: string | null
+          correlation_filter?: string | null
+          created_at?: string
+          duplicates: number
+          id?: string
+          rate: number
+          sample_correlation_ids?: Json | null
+          sample_event_ids?: Json | null
+          threshold: number
+          triggered: boolean
+          window_evaluated: number
+        }
+        Update: {
+          actor_id?: string | null
+          correlation_filter?: string | null
+          created_at?: string
+          duplicates?: number
+          id?: string
+          rate?: number
+          sample_correlation_ids?: Json | null
+          sample_event_ids?: Json | null
+          threshold?: number
+          triggered?: boolean
+          window_evaluated?: number
+        }
+        Relationships: []
+      }
       monitor_settings: {
         Row: {
           duplicate_threshold: number
@@ -337,7 +379,9 @@ export type Database = {
           env: string
           error: string | null
           event_type: string | null
+          headers: Json | null
           id: string
+          metadata: Json | null
           outcome: string
           source: string
           stripe_event_id: string | null
@@ -349,7 +393,9 @@ export type Database = {
           env: string
           error?: string | null
           event_type?: string | null
+          headers?: Json | null
           id?: string
+          metadata?: Json | null
           outcome: string
           source: string
           stripe_event_id?: string | null
@@ -361,7 +407,9 @@ export type Database = {
           env?: string
           error?: string | null
           event_type?: string | null
+          headers?: Json | null
           id?: string
+          metadata?: Json | null
           outcome?: string
           source?: string
           stripe_event_id?: string | null

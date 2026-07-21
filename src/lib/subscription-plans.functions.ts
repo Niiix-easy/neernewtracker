@@ -574,17 +574,104 @@ export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
       .object({
         slug: z.string().min(1),
         env: z.enum(["sandbox", "live"]).default("sandbox"),
+        reason: z.string().trim().max(500).optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context, "syncSinglePlanWithStripe");
+
+    // ── Anti-spam / rate limit por administrador ─────────────────────────────
+    // Regras (janela deslizante, contadas em admin_sensitive_audit):
+    //   • cooldown por plano+env: 15s
+    //   • máximo global por ator: 5 execuções por minuto
+    const now = new Date();
+    const cooldownMs = 15_000;
+    const windowMs = 60_000;
+    const cooldownSince = new Date(now.getTime() - cooldownMs).toISOString();
+    const windowSince = new Date(now.getTime() - windowMs).toISOString();
+
+    const { data: recentSame } = await (context.supabase as any)
+      .from("admin_sensitive_audit")
+      .select("id, created_at, details")
+      .eq("actor_user_id", context.userId)
+      .eq("action", "plan_manual_single_sync")
+      .gte("created_at", cooldownSince)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    const conflict = (recentSame ?? []).find(
+      (r: any) => r.details?.slug === data.slug && r.details?.env === data.env,
+    );
+    if (conflict) {
+      const nextAllowedAt = new Date(new Date(conflict.created_at).getTime() + cooldownMs).toISOString();
+      await logAudit(context, "plan_manual_single_sync_blocked", null, {
+        slug: data.slug,
+        env: data.env,
+        reason_input: data.reason ?? null,
+        block_reason: "cooldown",
+        cooldown_ms: cooldownMs,
+        next_allowed_at: nextAllowedAt,
+      });
+      await logHistory(
+        context,
+        conflict.details?.plan_id ?? "",
+        data.slug,
+        "manual_single_sync_blocked",
+        "rate_limit",
+        null,
+        { env: data.env, block_reason: "cooldown", next_allowed_at: nextAllowedAt, reason: data.reason ?? null },
+        null,
+      );
+      const secs = Math.max(1, Math.ceil((new Date(nextAllowedAt).getTime() - now.getTime()) / 1000));
+      const err = new Error(`Aguarde ${secs}s antes de re-sincronizar '${data.slug}' (${data.env}) novamente.`);
+      (err as any).nextAllowedAt = nextAllowedAt;
+      throw err;
+    }
+
+    const { count: perMinute } = await (context.supabase as any)
+      .from("admin_sensitive_audit")
+      .select("id", { count: "exact", head: true })
+      .eq("actor_user_id", context.userId)
+      .eq("action", "plan_manual_single_sync")
+      .gte("created_at", windowSince);
+    const maxPerMinute = 5;
+    if ((perMinute ?? 0) >= maxPerMinute) {
+      await logAudit(context, "plan_manual_single_sync_blocked", null, {
+        slug: data.slug,
+        env: data.env,
+        reason_input: data.reason ?? null,
+        block_reason: "rate_limit_per_minute",
+        limit: maxPerMinute,
+        window_ms: windowMs,
+      });
+      await logHistory(
+        context,
+        "",
+        data.slug,
+        "manual_single_sync_blocked",
+        "rate_limit",
+        null,
+        { env: data.env, block_reason: "rate_limit_per_minute", limit: maxPerMinute, reason: data.reason ?? null },
+        null,
+      );
+      throw new Error(
+        `Limite de ${maxPerMinute} re-sincronizações manuais por minuto atingido. Aguarde e tente novamente.`,
+      );
+    }
+
+    // ── Bloqueio se sync global rodando ──────────────────────────────────────
     const { data: state } = await (context.supabase as any)
       .from("plan_sync_state")
       .select("status")
       .eq("id", 1)
       .maybeSingle();
     if (state?.status === "running") {
+      await logAudit(context, "plan_manual_single_sync_blocked", null, {
+        slug: data.slug,
+        env: data.env,
+        reason_input: data.reason ?? null,
+        block_reason: "global_sync_running",
+      });
       throw new Error(
         "Sincronização global em andamento — aguarde o término para re-sincronizar um plano individual.",
       );
@@ -598,6 +685,7 @@ export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
     if (!planRow) throw new Error(`Plano '${data.slug}' não encontrado.`);
     const plan = planRow as PlanRow;
 
+    const startedAt = new Date();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { createStripeClient, getStripeErrorMessage } = await import("@/lib/stripe.server");
     const stripe = createStripeClient(data.env);
@@ -625,8 +713,26 @@ export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
         productId = created.id;
       }
 
+      const commonDetails = {
+        env: data.env,
+        reason: data.reason ?? null,
+        started_at: startedAt.toISOString(),
+        actor_user_id: context.userId,
+      };
+
       if (plan.price_cents <= 0) {
-        await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "skipped", null, { env: data.env, reason: "free" }, null);
+        const finishedAt = new Date();
+        await logHistory(context, plan.id, plan.slug, "manual_single_sync", "outcome", null, {
+          ...commonDetails,
+          finished_at: finishedAt.toISOString(),
+          duration_ms: finishedAt.getTime() - startedAt.getTime(),
+          outcome: "skipped_free",
+        }, null);
+        await logAudit(context, "plan_manual_single_sync", plan.id, {
+          ...commonDetails,
+          outcome: "skipped_free",
+          finished_at: finishedAt.toISOString(),
+        });
         return { ok: true, slug: plan.slug, status: "skipped_free" as const };
       }
 
@@ -663,33 +769,50 @@ export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
           .from("subscription_plans")
           .update({ stripe_price_id: priceId })
           .eq("id", plan.id);
-        await logHistory(
-          context,
-          plan.id,
-          plan.slug,
-          "stripe_single_sync",
-          "stripe_price_id",
-          (plan as any).stripe_price_id ?? null,
-          priceId,
-          null,
-        );
-      } else {
-        await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "unchanged", null, { env: data.env, stripe_price_id: priceId }, null);
       }
-      await logAudit(context, "plan_updated", plan.id, {
-        slug: plan.slug,
-        source: "single_sync",
-        env: data.env,
+      const finishedAt = new Date();
+      const outcome = needsNew ? "created" : "unchanged";
+      await logHistory(context, plan.id, plan.slug, "manual_single_sync", "outcome", (plan as any).stripe_price_id ?? null, {
+        ...commonDetails,
+        finished_at: finishedAt.toISOString(),
+        duration_ms: finishedAt.getTime() - startedAt.getTime(),
+        outcome,
+        stripe_price_id: priceId,
+      }, null);
+      await logAudit(context, "plan_manual_single_sync", plan.id, {
+        ...commonDetails,
+        outcome,
+        finished_at: finishedAt.toISOString(),
+        stripe_price_id: priceId,
       });
       return {
         ok: true,
         slug: plan.slug,
-        status: needsNew ? ("created" as const) : ("unchanged" as const),
+        status: outcome as "created" | "unchanged",
         stripe_price_id: priceId,
       };
     } catch (e) {
       const msg = getStripeErrorMessage(e);
-      await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "error", null, { error: msg, env: data.env }, null);
+      const finishedAt = new Date();
+      await logHistory(context, plan.id, plan.slug, "manual_single_sync", "outcome", null, {
+        env: data.env,
+        reason: data.reason ?? null,
+        started_at: startedAt.toISOString(),
+        finished_at: finishedAt.toISOString(),
+        duration_ms: finishedAt.getTime() - startedAt.getTime(),
+        outcome: "error",
+        error: msg,
+        actor_user_id: context.userId,
+      }, null);
+      await logAudit(context, "plan_manual_single_sync", plan.id, {
+        slug: plan.slug,
+        env: data.env,
+        reason: data.reason ?? null,
+        outcome: "error",
+        error: msg,
+        finished_at: finishedAt.toISOString(),
+      });
       throw new Error(msg);
     }
   });
+

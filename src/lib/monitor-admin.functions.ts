@@ -345,7 +345,29 @@ export const getMonitorRunDetails = createServerFn({ method: "POST" })
 
 /* ─────────── reprocess failed delivery ─────────── */
 
-const reprocessSchema = z.object({ id: z.string().uuid() });
+const reprocessSchema = z.object({
+  id: z.string().uuid(),
+  force: z.boolean().default(false),
+});
+
+/**
+ * Verifica se a delivery já foi reprocessada com sucesso antes. Consulta
+ * `admin_sensitive_audit` filtrando por action e originalDeliveryId no
+ * payload. Retorna a última entrada de auditoria de reprocesso (se houver).
+ * Extraído para poder ser testado sem tocar Stripe/Supabase reais.
+ */
+export async function findPriorReprocess(admin: any, deliveryId: string) {
+  const { data, error } = await admin
+    .from("admin_sensitive_audit")
+    .select("id, actor_id, payload, details, created_at")
+    .eq("action", "stripe_delivery_reprocess")
+    .contains("payload", { originalDeliveryId: deliveryId })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return data ?? null;
+}
 
 export const reprocessStripeDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -353,7 +375,6 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as any);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const admin = supabaseAdmin as any;
 
     const { data: delivery, error: dErr } = await admin
@@ -365,9 +386,19 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
     if (!delivery) throw new Error("Delivery não encontrada");
     if (!delivery.stripe_event_id) throw new Error("Delivery sem stripe_event_id — não é possível reprocessar");
 
-    // Payload original vem do `subscription_events.raw` (persistido quando o
-    // handler chegou a inserir). Se não existir, informamos ao operador —
-    // sem payload não há como replay determinístico.
+    // Idempotência: se já houver auditoria de reprocesso desta delivery,
+    // exigir `force:true` para evitar disparo acidental duplo (double-click,
+    // aba aberta, etc.).
+    const prior = await findPriorReprocess(admin, delivery.id);
+    if (prior && !data.force) {
+      return {
+        ok: false as const,
+        alreadyReprocessed: true as const,
+        priorCorrelationId: (prior.payload as any)?.newCorrelationId ?? null,
+        priorAt: prior.created_at,
+      };
+    }
+
     const { data: se } = await admin
       .from("subscription_events")
       .select("raw, event_type")
@@ -403,23 +434,24 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
       data: { object: se.raw as Record<string, unknown> },
     };
 
-    // Auditoria da tentativa (antes de rodar)
     await admin.from("admin_sensitive_audit").insert({
       action: "stripe_delivery_reprocess",
       actor_id: (context as any).userId,
       route: "/admin/stripe-deliveries",
       target: `stripe_webhook_deliveries#${delivery.id}`,
-      details: `${delivery.stripe_event_id}`,
+      details: `${delivery.stripe_event_id}${data.force ? " (force)" : ""}`,
       payload: {
         originalDeliveryId: delivery.id,
         originalOutcome: delivery.outcome,
+        originalCorrelationId: delivery.correlation_id,
         newCorrelationId: correlationId,
+        force: data.force,
+        priorReprocessAt: prior?.created_at ?? null,
       } as never,
     });
 
     try {
       const { processStripeWebhookEvent } = await import("@/lib/stripe-webhook-handler");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await processStripeWebhookEvent(event as any, delivery.env as any, admin);
       await reportStripeWebhook({
         correlationId,
@@ -435,7 +467,7 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
           originalOutcome: delivery.outcome,
         },
       });
-      return { ok: true, correlationId, outcome: "processed" as const };
+      return { ok: true as const, correlationId, outcome: "processed" as const };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await reportStripeWebhook({
@@ -452,9 +484,10 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
           originalCorrelationId: delivery.correlation_id,
         },
       });
-      return { ok: false, correlationId, outcome: "failed" as const, error: message };
+      return { ok: false as const, correlationId, outcome: "failed" as const, error: message };
     }
   });
+
 
 /* ─────────── three-scenario webhook probe ─────────── */
 

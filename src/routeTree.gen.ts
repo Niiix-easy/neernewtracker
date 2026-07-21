@@ -80,6 +80,7 @@ import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/a
 import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
+import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/public/hooks/fiscal-sync'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
@@ -484,6 +485,12 @@ const ApiPublicHooksLgpdCleanupRoute =
     path: '/api/public/hooks/lgpd-cleanup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksFiscalSyncRoute =
+  ApiPublicHooksFiscalSyncRouteImport.update({
+    id: '/api/public/hooks/fiscal-sync',
+    path: '/api/public/hooks/fiscal-sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksEvaluateSalesAlertsRoute =
   ApiPublicHooksEvaluateSalesAlertsRouteImport.update({
     id: '/api/public/hooks/evaluate-sales-alerts',
@@ -575,6 +582,7 @@ export interface FileRoutesByFullPath {
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
@@ -651,6 +659,7 @@ export interface FileRoutesByTo {
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
@@ -729,6 +738,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
@@ -807,6 +817,7 @@ export interface FileRouteTypes {
     | '/admin/duplicate-monitor/$runId'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/retention-cleanup'
@@ -883,6 +894,7 @@ export interface FileRouteTypes {
     | '/admin/duplicate-monitor/$runId'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/retention-cleanup'
@@ -960,6 +972,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/duplicate-monitor/$runId'
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/retention-cleanup'
@@ -984,6 +997,7 @@ export interface RootRouteChildren {
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  ApiPublicHooksFiscalSyncRoute: typeof ApiPublicHooksFiscalSyncRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
   ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
@@ -1494,6 +1508,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksLgpdCleanupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/fiscal-sync': {
+      id: '/api/public/hooks/fiscal-sync'
+      path: '/api/public/hooks/fiscal-sync'
+      fullPath: '/api/public/hooks/fiscal-sync'
+      preLoaderRoute: typeof ApiPublicHooksFiscalSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/evaluate-sales-alerts': {
       id: '/api/public/hooks/evaluate-sales-alerts'
       path: '/api/public/hooks/evaluate-sales-alerts'
@@ -1734,6 +1755,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
     ApiPublicHooksEvaluateSalesAlertsRoute,
+  ApiPublicHooksFiscalSyncRoute: ApiPublicHooksFiscalSyncRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
   ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,

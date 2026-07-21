@@ -1359,6 +1359,63 @@ function downloadJsonPayload(name: string, value: unknown) {
   URL.revokeObjectURL(url);
 }
 
+function downloadTextContent(name: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Escape RFC-4180 CSV; envolve com aspas quando necessário.
+function csvEscape(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  const s = typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+// Reduz um payload JSON de export (linhas de plan_change_history de cron/webhook)
+// a um CSV configurável, aceitando o conjunto de colunas escolhido pelo usuário.
+function buildRunsCsvFromJson(
+  json: string,
+  cols: readonly { key: string; label: string }[],
+): { content: string; rowCount: number } {
+  let rows: any[];
+  try {
+    const parsed = JSON.parse(json);
+    rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+  } catch {
+    return { content: cols.map((c) => csvEscape(c.label)).join(",") + "\r\n", rowCount: 0 };
+  }
+  const header = cols.map((c) => csvEscape(c.label)).join(",");
+  const lines = rows.map((r: any) => {
+    const v = r?.new_value ?? r?.old_value ?? {};
+    const kind = r?.action === "cron_run_summary" ? "cron" : r?.action === "webhook_run_summary" ? "webhook" : (r?.action ?? "");
+    const total = Number(v?.total ?? 0);
+    const errors = Number(v?.errors ?? 0);
+    const status = errors > 0 && total > 0 ? (errors === total ? "error" : "partial") : "ok";
+    const map: Record<string, unknown> = {
+      created_at: r?.created_at ?? "",
+      kind,
+      env: v?.env ?? "",
+      status,
+      duration_ms: v?.duration_ms ?? "",
+      total,
+      errors,
+      blocked: v?.blocked_nearby ?? "",
+      reason: v?.correlation_id ?? v?.reason ?? "",
+      actor: r?.actor_user_id ?? "",
+      plan_slug: r?.plan_slug ?? "",
+    };
+    return cols.map((c) => csvEscape(map[c.key])).join(",");
+  });
+  return { content: [header, ...lines].join("\r\n") + "\r\n", rowCount: rows.length };
+}
+
+
 function DiffPanel({ row }: { row: HistoryRow }) {
   const fmtCents = (v: unknown) => {
     if (typeof v === "number") {

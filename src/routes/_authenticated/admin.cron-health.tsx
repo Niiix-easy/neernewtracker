@@ -97,10 +97,14 @@ function CronHealthPage() {
   }
 
   useEffect(() => {
+    if (!allowed) return;
     void reload();
     const id = setInterval(reload, 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [allowed]);
+
+  if (gateLoading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+
 
   async function openDetails(job: CronJob) {
     setSelected(job);

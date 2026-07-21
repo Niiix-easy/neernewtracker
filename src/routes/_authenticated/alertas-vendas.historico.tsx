@@ -30,6 +30,7 @@ const fmt = (v: number) =>
 
 function HistPage() {
   const listFn = useServerFn(listAlertEvaluationsPaged);
+  const rulesFn = useServerFn(listSalesAlertRules);
   const exportFn = useServerFn(exportAlertEvaluations);
 
   const [page, setPage] = useState(1);

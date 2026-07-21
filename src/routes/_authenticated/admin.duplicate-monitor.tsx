@@ -412,6 +412,9 @@ function DuplicateMonitorPage() {
               <FileJson className="h-3 w-3 mr-1" /> JSON
             </Button>
           </div>
+          <div className="grid gap-3 md:grid-cols-4">
+            <div>
+              <Label>De</Label>
               <Input type="datetime-local" value={runFilters.from}
                 onChange={(e) => setRunFilters({ ...runFilters, from: e.target.value })} />
             </div>

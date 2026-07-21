@@ -1508,6 +1508,18 @@ function buildRunsCsvFromJson(
     const total = Number(v?.total ?? 0);
     const errors = Number(v?.errors ?? 0);
     const status = errors > 0 && total > 0 ? (errors === total ? "error" : "partial") : "ok";
+    // Coleta resumida do erro/stack: prioriza `error`/`error_summary` no topo,
+    // depois varre `results[]` extraindo mensagens de falha (limitando tamanho).
+    let errorSummary = "";
+    const topErr = v?.error_summary ?? v?.error ?? r?.new_value?.error ?? "";
+    if (topErr) errorSummary = String(topErr);
+    if (!errorSummary && Array.isArray(v?.results)) {
+      const msgs = v.results
+        .filter((x: any) => x && (x.status === "error" || x.error))
+        .map((x: any) => `${x.slug ?? x.plan_slug ?? "?"}: ${String(x.error ?? x.message ?? "erro").slice(0, 160)}`);
+      errorSummary = msgs.slice(0, 5).join(" | ");
+    }
+    if (errorSummary.length > 500) errorSummary = errorSummary.slice(0, 497) + "…";
     const map: Record<string, unknown> = {
       created_at: r?.created_at ?? "",
       kind,
@@ -1520,6 +1532,7 @@ function buildRunsCsvFromJson(
       reason: v?.correlation_id ?? v?.reason ?? "",
       actor: r?.actor_user_id ?? "",
       plan_slug: r?.plan_slug ?? "",
+      error_summary: errorSummary,
     };
     return cols.map((c) => csvEscape(map[c.key])).join(",");
   });

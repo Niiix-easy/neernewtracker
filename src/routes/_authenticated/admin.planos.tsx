@@ -60,6 +60,7 @@ const empty = {
 };
 
 function AdminPlanosPage() {
+  const { allowed, loading: gateLoading } = useRequireRole("admin");
   const router = useRouter();
   const listFn = useServerFn(listAllPlans);
   const upsertFn = useServerFn(upsertPlan);

@@ -158,7 +158,7 @@ function AuditoriaPage() {
   function updateSearch(next: Partial<z.infer<typeof searchSchema>>) {
     navigate({
       to: "/admin/planos/auditoria",
-      search: (prev) => ({ ...prev, ...next }) as any,
+      search: (prev: any) => ({ ...prev, ...next }) as any,
       replace: false,
     });
   }

@@ -40,6 +40,8 @@ import {
   getBatchReprocessJob,
   listActiveBatchReprocessJobs,
   cancelBatchReprocessJob,
+  listReprocessedDeliveryIds,
+  autoRetryFailedDeliveries,
 } from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
@@ -56,6 +58,7 @@ type Filters = {
   env: "all" | "sandbox" | "live";
   source: "all" | "real" | "mock";
   duplicateOnly: boolean;
+  reprocessedFilter: "all" | "reprocessed" | "not_reprocessed";
   correlationIdPrefix: string;
   eventIdPrefix: string;
   limit: number;
@@ -87,7 +90,8 @@ function StripeDeliveriesPage() {
   useRequireRole("admin");
   const [f, setF] = useState<Filters>({
     outcome: "all", env: "all", source: "all",
-    duplicateOnly: false, correlationIdPrefix: "", eventIdPrefix: "", limit: 100,
+    duplicateOnly: false, reprocessedFilter: "all",
+    correlationIdPrefix: "", eventIdPrefix: "", limit: 100,
     rangePreset: "7d", from: "", to: "",
     sortBy: "created_at", sortDir: "desc",
   });

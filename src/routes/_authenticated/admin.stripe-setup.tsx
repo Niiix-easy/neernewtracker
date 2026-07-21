@@ -1,20 +1,123 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { KeyRound, ShieldCheck, Webhook, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+  KeyRound,
+  ShieldCheck,
+  Webhook,
+  ExternalLink,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Play,
+} from "lucide-react";
+import { useRequireRole } from "@/lib/require-role";
+import {
+  validateStripeLiveCredentials,
+  testWebhookValidation,
+} from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-setup")({
   head: () => ({
     meta: [
       { title: "Configurar Stripe LIVE — NerTracker" },
       { name: "description", content: "Passo a passo para colocar a chave Stripe em produção com segurança." },
+      { name: "robots", content: "noindex" },
     ],
   }),
   component: StripeSetupPage,
 });
 
+type ValidationResult = {
+  apiKey: { ok: boolean; message: string };
+  webhookSecret: { ok: boolean; message: string };
+} | null;
+
+type WebhookTestResult = {
+  status: number;
+  correlationId: string;
+  ok: boolean;
+  message: string;
+  body?: string;
+} | null;
+
 function StripeSetupPage() {
+  useRequireRole("admin");
+  const validate = useServerFn(validateStripeLiveCredentials);
+  const runTest = useServerFn(testWebhookValidation);
+
+  const [apiKey, setApiKey] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [validating, setValidating] = useState(false);
+  const [result, setResult] = useState<ValidationResult>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<WebhookTestResult>(null);
+
+  async function onValidate() {
+    if (!apiKey && !webhookSecret) {
+      toast.error("Cole ao menos uma das duas chaves para validar.");
+      return;
+    }
+    setValidating(true);
+    setResult(null);
+    try {
+      const r = await validate({
+        data: { apiKey: apiKey || undefined, webhookSecret: webhookSecret || undefined },
+      });
+      setResult(r);
+      const allOk = (!apiKey || r.apiKey.ok) && (!webhookSecret || r.webhookSecret.ok);
+      allOk ? toast.success("Validação concluída") : toast.warning("Problemas na validação — veja abaixo");
+    } catch (e) {
+      toast.error(String((e as Error)?.message ?? e));
+    } finally {
+      setValidating(false);
+    }
+  }
+
+  async function onClearForm() {
+    setApiKey("");
+    setWebhookSecret("");
+    setResult(null);
+  }
+
+  async function onTestWebhook() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const r = await runTest({ data: {} });
+      setTestResult(r);
+      if (r.ok) toast.success(`200 — ${r.correlationId}`);
+      else if (r.status === 401) toast.error(`401 — token inválido (${r.correlationId})`);
+      else toast.warning(`${r.status || "erro"} — ${r.message}`);
+    } catch (e) {
+      toast.error(String((e as Error)?.message ?? e));
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  function StatusRow({ label, r }: { label: string; r: { ok: boolean; message: string } }) {
+    return (
+      <div className="flex items-start gap-2 text-sm">
+        {r.ok ? (
+          <CheckCircle2 className="h-4 w-4 text-emerald-500 mt-0.5" />
+        ) : (
+          <XCircle className="h-4 w-4 text-destructive mt-0.5" />
+        )}
+        <div>
+          <b>{label}:</b> {r.message}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container max-w-3xl py-8 space-y-6">
       <div>
@@ -31,10 +134,101 @@ function StripeSetupPage() {
         <ShieldCheck className="h-4 w-4" />
         <AlertTitle>Nunca cole as chaves em código, chat ou logs</AlertTitle>
         <AlertDescription>
-          As chaves são armazenadas com segurança no Lovable (runtime) e no GitHub (workflow).
-          O gate de produção falha automaticamente com instruções detalhadas se qualquer uma faltar.
+          O formulário abaixo <b>valida</b> as chaves mas <b>não as armazena</b>. Para persistir, cole em{" "}
+          <b>Project Settings → Secrets</b> (runtime) e em <b>Repo → Environments → production</b> (CI).
         </AlertDescription>
       </Alert>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Formulário seguro — validar antes de salvar</CardTitle>
+          <CardDescription>
+            Cole aqui, clique <b>Validar</b>, confira o resultado, então copie os valores para o secrets manager.
+            Nada é persistido no banco.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label>STRIPE_LIVE_API_KEY (<code>sk_live_...</code>)</Label>
+            <Input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="sk_live_..."
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value.trim())}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              A validação faz uma requisição <code>GET /v1/balance</code> na Stripe usando a chave.
+            </p>
+          </div>
+          <div>
+            <Label>PAYMENTS_LIVE_WEBHOOK_SECRET (<code>whsec_...</code>)</Label>
+            <Input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="whsec_..."
+              value={webhookSecret}
+              onChange={(e) => setWebhookSecret(e.target.value.trim())}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Validamos apenas o formato — o valor real é conferido no primeiro evento entregue.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button onClick={onValidate} disabled={validating}>
+              {validating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ShieldCheck className="h-4 w-4 mr-2" />}
+              Validar
+            </Button>
+            <Button variant="outline" onClick={onClearForm} disabled={validating}>
+              Limpar
+            </Button>
+          </div>
+          {result && (
+            <div className="rounded-md border p-3 space-y-2 bg-muted/40">
+              <StatusRow label="API key" r={result.apiKey} />
+              <StatusRow label="Webhook secret" r={result.webhookSecret} />
+              <p className="text-xs text-muted-foreground pt-1">
+                Depois de <b>ok</b>: cole os valores em <b>Project Settings → Secrets</b> (runtime) e
+                em <b>Repo → Environments → production → Environment secrets</b> (CI).
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Play className="h-5 w-5" /> Testar endpoint do webhook agora
+          </CardTitle>
+          <CardDescription>
+            Dispara um evento sintético para <code>/api/public/payments/webhook-mock</code> e mostra o
+            status (200/401) com o <code>correlation_id</code> gerado.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Button variant="outline" onClick={onTestWebhook} disabled={testing}>
+            {testing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Play className="h-4 w-4 mr-2" />}
+            Disparar teste
+          </Button>
+          {testResult && (
+            <div className="rounded-md border p-3 space-y-1 text-sm bg-muted/40">
+              <div className="flex items-center gap-2">
+                <Badge variant={testResult.ok ? "default" : testResult.status === 401 ? "destructive" : "secondary"}>
+                  HTTP {testResult.status || "erro"}
+                </Badge>
+                <code className="font-mono text-xs break-all">{testResult.correlationId}</code>
+              </div>
+              <div>{testResult.message}</div>
+              {testResult.body && (
+                <pre className="text-xs bg-background rounded p-2 overflow-x-auto">{testResult.body}</pre>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -87,14 +281,14 @@ function StripeSetupPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Webhook className="h-5 w-5" /> 3. Verificação
+            <Webhook className="h-5 w-5" /> 3. Verificação em produção
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <ul className="list-disc ml-5 space-y-1">
             <li>Envie um evento de teste em <b>Stripe → Webhooks → Send test webhook</b>.</li>
             <li>Confira o header <code>x-correlation-id</code> na resposta.</li>
-            <li>Abra <code>/admin/webhook-events</code> para ver a entrega registrada.</li>
+            <li>Abra <code>/admin/stripe-deliveries</code> para ver a entrega registrada.</li>
             <li>
               Runbook detalhado é gerado automaticamente como artifact do workflow (
               <code>stripe-webhook-runbook-&lt;run_id&gt;</code>).

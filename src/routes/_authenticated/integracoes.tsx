@@ -24,10 +24,15 @@ const fmt = (v: number) =>
 
 function IntegracoesDashboard() {
   const metricsFn = useServerFn(getMarketplaceMetrics);
+  const compareFn = useServerFn(getSalesComparison);
   const { data = [], isLoading, refetch } = useQuery({
     queryKey: ["mp-metrics"],
     queryFn: () => metricsFn(),
     refetchInterval: 60_000,
+  });
+  const { data: comparison = [] } = useQuery({
+    queryKey: ["mp-comparison-30"],
+    queryFn: () => compareFn({ data: { days: 30 } }),
   });
 
   const totals = data.reduce(

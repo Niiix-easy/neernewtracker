@@ -162,6 +162,18 @@ function AdminPage() {
           title="Auditoria de ações"
           desc="Reprocessos e mudanças de config, com filtros e paginação."
         />
+        <AdminNavCard
+          to="/admin/fiscal-sefaz"
+          icon={<Webhook className="h-5 w-5" />}
+          title="Fiscal / SEFAZ"
+          desc="Focus NFe — configuração, teste e documentos."
+        />
+        <AdminNavCard
+          to="/admin/retention"
+          icon={<Trash2 className="h-5 w-5" />}
+          title="Retenção e limpeza"
+          desc="Períodos automáticos de expiração por tabela."
+        />
       </div>
 
       <AlertSettingsPanel />

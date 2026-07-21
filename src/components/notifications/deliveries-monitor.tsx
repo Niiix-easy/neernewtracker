@@ -584,21 +584,25 @@ function AsyncExportPanel({ filters }: { filters: any }) {
             </TableHeader>
             <TableBody>
               {jobs.map((j) => (
-                <TableRow key={j.id}>
+                <TableRow key={j.id} data-testid={`export-job-${j.id}`} data-status={j.status}>
                   <TableCell className="text-xs">{new Date(j.created_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell><Badge variant="outline">{j.format}</Badge></TableCell>
                   <TableCell>
                     <Badge className={
                       j.status === "done" ? "bg-emerald-500/15 text-emerald-600" :
                       j.status === "error" ? "bg-destructive/15 text-destructive" :
+                      j.status === "canceled" ? "bg-muted" :
                       "bg-yellow-500/15 text-yellow-600"
                     }>{j.status}</Badge>
                   </TableCell>
                   <TableCell className="text-center text-xs">{j.row_count ?? 0}</TableCell>
                   <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">{j.error ?? "—"}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right space-x-1">
                     <Button size="sm" variant="ghost" disabled={j.status !== "done"} onClick={() => download(j.id, j.format)}>
                       <Download className="h-4 w-4" />
+                    </Button>
+                    <Button asChild size="sm" variant="ghost">
+                      <a href={`/notificacoes/export/${j.id}`}>Abrir</a>
                     </Button>
                   </TableCell>
                 </TableRow>

@@ -363,96 +363,340 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
     return { filename: `fiscal-failures-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
   });
 
-// Executa uma sincronização imediata: (1) verifica conexão, (2) atualiza
-// status de documentos ainda em processamento consultando a Focus NFe por
-// ref, (3) devolve resumo com processados/falhos/tempo. Também dispara
-// alerta no Slack se a taxa de erro passar do limite configurável.
+// Cria um job de sincronização, executa em foreground (workers Cloudflare
+// não podem tarefas destacadas após o response), atualizando o registro em
+// fiscal_sync_jobs e verificando cancel_requested entre documentos para
+// permitir cancelar pela UI.
+async function executeSync(
+  supabase: any,
+  userId: string | null,
+  opts: { scheduled?: boolean } = {},
+) {
+  const started = Date.now();
+  const { data: cfg } = await supabase
+    .from("fiscal_config").select("*").limit(1).maybeSingle();
+  const env: Env = (cfg?.environment as Env) ?? "homologacao";
+  const threshold = Number(cfg?.failure_alert_threshold ?? process.env.FISCAL_FAILURE_ALERT_THRESHOLD ?? "0.2");
+  const minEvents = Number(cfg?.failure_alert_min_events ?? 5);
+
+  // 1) cria job
+  const { data: jobIns, error: jobErr } = await supabase
+    .from("fiscal_sync_jobs").insert({
+      status: "running",
+      scheduled: !!opts.scheduled,
+      triggered_by: userId,
+      environment: env,
+      started_at: new Date().toISOString(),
+    }).select("id").single();
+  if (jobErr) throw new Error(jobErr.message);
+  const jobId: string = jobIns.id;
+
+  // 2) teste de conexão
+  const conn = await runTest(env);
+  await supabase.from("fiscal_test_logs").insert({
+    actor_id: userId, environment: env, endpoint: conn.endpoint + " (sync)",
+    status_code: conn.status_code, ok: conn.ok, latency_ms: conn.latency_ms,
+    detail: conn.detail.slice(0, 1000), job_id: jobId,
+    response_payload: (conn as any).body ?? null,
+  });
+  if (!conn.ok) {
+    await auditFocusFailure(supabase, userId ?? "system",
+      "fiscal_sync_connection_failed", env, conn.endpoint, conn.status_code, conn.detail);
+    const finished = { status: "failed", finished_at: new Date().toISOString(),
+      elapsed_ms: Date.now() - started, detail: `Conexão falhou: ${conn.detail}` };
+    await supabase.from("fiscal_sync_jobs").update(finished).eq("id", jobId);
+    return { jobId, ok: false, environment: env, elapsedMs: finished.elapsed_ms,
+      processed: 0, updated: 0, failed: 0, pending: 0, detail: finished.detail };
+  }
+
+  // 3) atualiza pendentes
+  const { data: pending } = await supabase
+    .from("fiscal_documents").select("id, ref, kind, status")
+    .in("status", ["processando", "pendente", "enviado"]).limit(50);
+  let updated = 0, failed = 0, canceled = false;
+  const totalPending = (pending ?? []).length;
+  await supabase.from("fiscal_sync_jobs").update({ pending: totalPending }).eq("id", jobId);
+
+  for (const doc of (pending ?? []) as any[]) {
+    // Checa cancelamento antes de cada doc
+    const { data: cur } = await supabase.from("fiscal_sync_jobs")
+      .select("cancel_requested").eq("id", jobId).maybeSingle();
+    if (cur?.cancel_requested) { canceled = true; break; }
+
+    const path = `/v2/${doc.kind ?? "nfe"}/${encodeURIComponent(doc.ref)}`;
+    try {
+      const r = await focusFetch(env, path);
+      const body: any = r.body ?? {};
+      const newStatus = body?.status_sefaz === "100" || body?.status === "autorizado"
+        ? "autorizado" : (body?.status ?? doc.status);
+      await supabase.from("fiscal_documents").update({
+        status: newStatus,
+        numero: body?.numero ?? undefined,
+        serie: body?.serie ?? undefined,
+        synced_at: new Date().toISOString(),
+      }).eq("id", doc.id);
+      if (r.ok) updated += 1;
+      else {
+        failed += 1;
+        await auditFocusFailure(supabase, userId ?? "system",
+          "fiscal_sync_doc_failed", env, path, r.status, humanize(r.status, r.body));
+        await supabase.from("fiscal_test_logs").insert({
+          actor_id: userId, environment: env, endpoint: path + " (doc)",
+          status_code: r.status, ok: false, latency_ms: r.latency,
+          detail: humanize(r.status, r.body).slice(0, 1000),
+          job_id: jobId, delivery_id: doc.ref,
+          response_payload: r.body ?? null,
+        });
+      }
+    } catch (e: any) {
+      failed += 1;
+      await auditFocusFailure(supabase, userId ?? "system",
+        "fiscal_sync_doc_error", env, path, null, String(e?.message ?? e));
+      await supabase.from("fiscal_test_logs").insert({
+        actor_id: userId, environment: env, endpoint: path + " (doc)",
+        status_code: null, ok: false, latency_ms: null,
+        detail: String(e?.message ?? e).slice(0, 1000),
+        job_id: jobId, delivery_id: doc.ref, stack: String(e?.stack ?? "").slice(0, 4000),
+      });
+    }
+    // Progresso incremental
+    await supabase.from("fiscal_sync_jobs").update({
+      updated, failed, processed: updated + failed,
+    }).eq("id", jobId);
+  }
+
+  const processed = updated + failed;
+  const elapsedMs = Date.now() - started;
+  const finalStatus: "done" | "canceled" | "failed" = canceled ? "canceled"
+    : (failed > 0 && updated === 0 ? "failed" : "done");
+  const detail = canceled
+    ? `Cancelado após ${processed}/${totalPending} docs`
+    : `Sync ${finalStatus} em ${elapsedMs}ms · ${updated} atualizados · ${failed} falhas`;
+
+  await supabase.from("fiscal_sync_jobs").update({
+    status: finalStatus, processed, updated, failed,
+    pending: Math.max(0, totalPending - processed),
+    elapsed_ms: elapsedMs, detail, finished_at: new Date().toISOString(),
+  }).eq("id", jobId);
+
+  if (cfg?.id) {
+    await supabase.from("fiscal_config").update({
+      last_test_at: new Date().toISOString(),
+      last_test_status: canceled ? "canceled" : (failed === 0 ? "ok" : "error"),
+      last_test_detail: detail.slice(0, 500),
+      ...(opts.scheduled ? { last_scheduled_run_at: new Date().toISOString() } : {}),
+    }).eq("id", cfg.id);
+  }
+
+  // Slack alerta se taxa acima do threshold configurável e volume mínimo
+  if (!canceled && processed >= minEvents && processed > 0 && failed / processed >= threshold) {
+    void sendFiscalSlackAlert("Sincronização com alto índice de falhas", {
+      Ambiente: env,
+      Processados: processed,
+      Atualizados: updated,
+      Falhas: failed,
+      "Taxa": `${((failed / processed) * 100).toFixed(1)}%`,
+      "Limite": `${(threshold * 100).toFixed(1)}%`,
+      "Mín. eventos": String(minEvents),
+      "Job": jobId,
+    });
+  }
+
+  return { jobId, ok: !canceled && failed === 0, environment: env, elapsedMs,
+    processed, updated, failed, pending: Math.max(0, totalPending - processed), detail };
+}
+
 export const runFiscalSyncNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const started = Date.now();
-    const { data: cfg } = await context.supabase
-      .from("fiscal_config").select("*").limit(1).maybeSingle();
-    const env: Env = (cfg?.environment as Env) ?? "homologacao";
+    return executeSync(context.supabase, context.userId);
+  });
 
-    // Passo 1 — teste de conexão (também alimenta fiscal_test_logs).
-    const conn = await runTest(env);
-    await context.supabase.from("fiscal_test_logs").insert({
-      actor_id: context.userId, environment: env, endpoint: conn.endpoint + " (sync)",
-      status_code: conn.status_code, ok: conn.ok, latency_ms: conn.latency_ms, detail: conn.detail.slice(0, 1000),
+export const cancelFiscalSyncJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ jobId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: job } = await context.supabase.from("fiscal_sync_jobs")
+      .select("status").eq("id", data.jobId).maybeSingle();
+    if (!job) throw new Error("Job não encontrado");
+    if (job.status !== "running" && job.status !== "queued") {
+      return { ok: true, alreadyDone: true };
+    }
+    await context.supabase.from("fiscal_sync_jobs")
+      .update({ cancel_requested: true }).eq("id", data.jobId);
+    await context.supabase.from("admin_sensitive_audit").insert({
+      actor_id: context.userId, action: "fiscal_sync_cancel_requested",
+      route: "/admin/fiscal-sefaz", target: "fiscal_sync_jobs",
+      details: `job=${data.jobId}`, payload: { job_id: data.jobId } as any,
     });
-    if (!conn.ok) {
-      await auditFocusFailure(context.supabase, context.userId,
-        "fiscal_sync_connection_failed", env, conn.endpoint, conn.status_code, conn.detail);
-      return {
-        ok: false, environment: env, elapsedMs: Date.now() - started,
-        processed: 0, updated: 0, failed: 0, pending: 0,
-        detail: `Conexão falhou: ${conn.detail}`,
-      };
-    }
+    return { ok: true };
+  });
 
-    // Passo 2 — atualiza documentos em processamento (limite defensivo).
-    const { data: pending } = await context.supabase
-      .from("fiscal_documents").select("id, ref, kind, status")
-      .in("status", ["processando", "pendente", "enviado"])
-      .limit(50);
-    let updated = 0, failed = 0;
-    for (const doc of (pending ?? []) as any[]) {
-      const path = `/v2/${doc.kind ?? "nfe"}/${encodeURIComponent(doc.ref)}`;
-      try {
-        const r = await focusFetch(env, path);
-        const body: any = r.body ?? {};
-        const newStatus = body?.status_sefaz === "100" || body?.status === "autorizado"
-          ? "autorizado" : (body?.status ?? doc.status);
-        await context.supabase.from("fiscal_documents").update({
-          status: newStatus,
-          numero: body?.numero ?? undefined,
-          serie: body?.serie ?? undefined,
-          synced_at: new Date().toISOString(),
-        }).eq("id", doc.id);
-        if (r.ok) updated += 1;
-        else {
-          failed += 1;
-          await auditFocusFailure(context.supabase, context.userId,
-            "fiscal_sync_doc_failed", env, path, r.status, humanize(r.status, r.body));
-        }
-      } catch (e: any) {
-        failed += 1;
-        await auditFocusFailure(context.supabase, context.userId,
-          "fiscal_sync_doc_error", env, path, null, String(e?.message ?? e));
-      }
-    }
-
-    const processed = (pending ?? []).length;
-
-    if (cfg?.id) {
-      await context.supabase.from("fiscal_config").update({
-        last_test_at: new Date().toISOString(),
-        last_test_status: conn.ok ? "ok" : "error",
-        last_test_detail: `Sync: ${processed} docs (${failed} falhas)`,
-      }).eq("id", cfg.id);
-    }
-
-    // Alerta Slack se taxa de falha > limite (default 20%).
-    const threshold = Number(process.env.FISCAL_FAILURE_ALERT_THRESHOLD ?? "0.2");
-    if (processed > 0 && failed / processed >= threshold) {
-      void sendFiscalSlackAlert("Sincronização com alto índice de falhas", {
-        Ambiente: env,
-        Processados: processed,
-        Atualizados: updated,
-        Falhas: failed,
-        "Taxa": `${((failed / processed) * 100).toFixed(1)}%`,
-        "Limite": `${(threshold * 100).toFixed(1)}%`,
-      });
-    }
-
+export const listFiscalSyncJobs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    page: z.number().int().min(1).default(1),
+    pageSize: z.number().int().min(1).max(100).default(20),
+    status: z.string().optional(),
+  }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const from = (data.page - 1) * data.pageSize;
+    const to = from + data.pageSize - 1;
+    let q = context.supabase.from("fiscal_sync_jobs")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false }).range(from, to);
+    if (data.status) q = q.eq("status", data.status);
+    const { data: rows, error, count } = await q;
+    if (error) throw new Error(error.message);
     return {
-      ok: true, environment: env, elapsedMs: Date.now() - started,
-      processed, updated, failed, pending: Math.max(0, processed - updated - failed),
-      detail: `Sync concluído em ${Date.now() - started}ms · ${updated} atualizados · ${failed} falhas`,
+      items: rows ?? [], total: count ?? 0, page: data.page, pageSize: data.pageSize,
+      totalPages: Math.max(1, Math.ceil((count ?? 0) / data.pageSize)),
     };
   });
+
+export const getFiscalTestLog = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: row, error } = await context.supabase
+      .from("fiscal_test_logs").select("*").eq("id", data.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+// Configuração de alertas (threshold + mínimo de eventos + teste manual)
+export const saveFiscalAlertSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    threshold: z.number().min(0).max(1),
+    minEvents: z.number().int().min(1).max(1000),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: existing } = await context.supabase.from("fiscal_config")
+      .select("id").limit(1).maybeSingle();
+    const patch = {
+      failure_alert_threshold: data.threshold,
+      failure_alert_min_events: data.minEvents,
+      updated_by: context.userId,
+    };
+    if (existing?.id) {
+      const { error } = await context.supabase.from("fiscal_config").update(patch).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await context.supabase.from("fiscal_config").insert(patch);
+      if (error) throw new Error(error.message);
+    }
+    await context.supabase.from("admin_sensitive_audit").insert({
+      actor_id: context.userId, action: "fiscal_alert_settings_updated",
+      route: "/admin/fiscal-sefaz", target: "fiscal_config",
+      details: `threshold=${data.threshold} minEvents=${data.minEvents}`,
+      payload: patch as any,
+    });
+    return { ok: true };
+  });
+
+export const testFiscalAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const url = process.env.FISCAL_ALERTS_SLACK_WEBHOOK_URL ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
+    if (!url) return { ok: false, detail: "Nenhum webhook Slack configurado (FISCAL_ALERTS_SLACK_WEBHOOK_URL ou SECURITY_SLACK_WEBHOOK_URL)." };
+    await sendFiscalSlackAlert("Teste manual de alerta (admin)", {
+      Origem: "/admin/fiscal-sefaz",
+      Ator: context.userId,
+      Timestamp: new Date().toISOString(),
+    });
+    return { ok: true, detail: "Alerta de teste enviado ao Slack." };
+  });
+
+// Feature flag: bloqueia emissão de NF até o admin liberar.
+export const getNfFeatureFlag = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase.from("fiscal_config")
+      .select("nf_feature_enabled").limit(1).maybeSingle();
+    return { enabled: Boolean(data?.nf_feature_enabled) };
+  });
+
+export const setNfFeatureFlag = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ enabled: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: existing } = await context.supabase.from("fiscal_config")
+      .select("id").limit(1).maybeSingle();
+    const patch = { nf_feature_enabled: data.enabled, updated_by: context.userId };
+    if (existing?.id) {
+      const { error } = await context.supabase.from("fiscal_config").update(patch).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await context.supabase.from("fiscal_config").insert(patch);
+      if (error) throw new Error(error.message);
+    }
+    await context.supabase.from("admin_sensitive_audit").insert({
+      actor_id: context.userId,
+      action: data.enabled ? "fiscal_nf_feature_enabled" : "fiscal_nf_feature_disabled",
+      route: "/admin/fiscal-sefaz", target: "fiscal_config",
+      details: `enabled=${data.enabled}`, payload: patch as any,
+    });
+    return { ok: true };
+  });
+
+// Agendamento (habilitação, intervalo em horas, próximo run calculado)
+export const saveFiscalSchedule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    enabled: z.boolean(),
+    intervalHours: z.number().int().min(1).max(168),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const nextRun = data.enabled
+      ? new Date(Date.now() + data.intervalHours * 3600_000).toISOString()
+      : null;
+    const patch = {
+      schedule_enabled: data.enabled,
+      schedule_interval_hours: data.intervalHours,
+      next_run_at: nextRun,
+      updated_by: context.userId,
+    };
+    const { data: existing } = await context.supabase.from("fiscal_config")
+      .select("id").limit(1).maybeSingle();
+    if (existing?.id) {
+      const { error } = await context.supabase.from("fiscal_config").update(patch).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await context.supabase.from("fiscal_config").insert(patch);
+      if (error) throw new Error(error.message);
+    }
+    await context.supabase.from("admin_sensitive_audit").insert({
+      actor_id: context.userId, action: "fiscal_schedule_updated",
+      route: "/admin/fiscal-sefaz", target: "fiscal_config",
+      details: `enabled=${data.enabled} interval=${data.intervalHours}h`,
+      payload: patch as any,
+    });
+    return { ok: true, nextRunAt: nextRun };
+  });
+
+// Chamado pelo cron hook (`/api/public/hooks/fiscal-sync`) via service role.
+export async function runScheduledFiscalSync(supabaseAdmin: any) {
+  const { data: cfg } = await supabaseAdmin
+    .from("fiscal_config").select("*").limit(1).maybeSingle();
+  if (!cfg?.schedule_enabled) return { skipped: "schedule_disabled" as const };
+  if (cfg.next_run_at && new Date(cfg.next_run_at).getTime() > Date.now()) {
+    return { skipped: "not_due" as const, nextRunAt: cfg.next_run_at };
+  }
+  const result = await executeSync(supabaseAdmin, null, { scheduled: true });
+  const nextRun = new Date(Date.now() + (cfg.schedule_interval_hours ?? 24) * 3600_000).toISOString();
+  await supabaseAdmin.from("fiscal_config").update({ next_run_at: nextRun }).eq("id", cfg.id);
+  return { ...result, nextRunAt: nextRun };
+}
+
 
 
 export const listFiscalDocuments = createServerFn({ method: "GET" })

@@ -9,7 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound, Download, PlayCircle, Search } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import {
+  Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound,
+  Download, PlayCircle, Search, Ban, Bell, CalendarClock, Lock, Unlock, Copy,
+} from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import {
@@ -17,6 +22,9 @@ import {
   listFiscalDocuments, getFiscalSyncStatus,
   validateFiscalToken, listFiscalTestLogs,
   runFiscalSyncNow, exportFiscalLogs,
+  cancelFiscalSyncJob, listFiscalSyncJobs, getFiscalTestLog,
+  saveFiscalAlertSettings, testFiscalAlert,
+  getNfFeatureFlag, setNfFeatureFlag, saveFiscalSchedule,
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -37,7 +45,15 @@ function FiscalSefazPage() {
   const validateToken = useServerFn(validateFiscalToken);
   const listLogs = useServerFn(listFiscalTestLogs);
   const runSync = useServerFn(runFiscalSyncNow);
+  const cancelJob = useServerFn(cancelFiscalSyncJob);
+  const listJobs = useServerFn(listFiscalSyncJobs);
+  const getLog = useServerFn(getFiscalTestLog);
   const exportLogs = useServerFn(exportFiscalLogs);
+  const saveAlerts = useServerFn(saveFiscalAlertSettings);
+  const testAlert = useServerFn(testFiscalAlert);
+  const getFlag = useServerFn(getNfFeatureFlag);
+  const setFlag = useServerFn(setNfFeatureFlag);
+  const saveSchedule = useServerFn(saveFiscalSchedule);
 
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
@@ -64,7 +80,12 @@ function FiscalSefazPage() {
     queryFn: () => listLogs({ data: logQueryInput }),
     enabled: allowed, refetchInterval: 15_000,
   });
-
+  const jobsQ = useQuery({
+    queryKey: ["fiscal-jobs"],
+    queryFn: () => listJobs({ data: { page: 1, pageSize: 10 } }),
+    enabled: allowed, refetchInterval: 5_000,
+  });
+  const flagQ = useQuery({ queryKey: ["fiscal-nf-flag"], queryFn: () => getFlag(), enabled: allowed });
 
   const [form, setForm] = useState({
     environment: "homologacao" as "homologacao" | "producao",
@@ -76,14 +97,29 @@ function FiscalSefazPage() {
   const [tokenEnv, setTokenEnv] = useState<"homologacao" | "producao">("homologacao");
   const [tokenResult, setTokenResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // Alertas
+  const [threshold, setThreshold] = useState(20); // %
+  const [minEvents, setMinEvents] = useState(5);
+  // Agendamento
+  const [schedEnabled, setSchedEnabled] = useState(false);
+  const [schedHours, setSchedHours] = useState(24);
+  // Modal detalhe
+  const [detailId, setDetailId] = useState<string | null>(null);
+
   useEffect(() => {
     const c: any = cfgQ.data?.config;
-    if (c) setForm({
-      environment: c.environment ?? "homologacao",
-      cnpj: c.cnpj ?? "", razao_social: c.razao_social ?? "",
-      certificate_uploaded: c.certificate_uploaded ?? false,
-      certificate_expires_at: c.certificate_expires_at ? String(c.certificate_expires_at).slice(0, 10) : "",
-    });
+    if (c) {
+      setForm({
+        environment: c.environment ?? "homologacao",
+        cnpj: c.cnpj ?? "", razao_social: c.razao_social ?? "",
+        certificate_uploaded: c.certificate_uploaded ?? false,
+        certificate_expires_at: c.certificate_expires_at ? String(c.certificate_expires_at).slice(0, 10) : "",
+      });
+      setThreshold(Math.round(Number(c.failure_alert_threshold ?? 0.2) * 100));
+      setMinEvents(Number(c.failure_alert_min_events ?? 5));
+      setSchedEnabled(Boolean(c.schedule_enabled));
+      setSchedHours(Number(c.schedule_interval_hours ?? 24));
+    }
   }, [cfgQ.data]);
 
   const saveM = useMutation({
@@ -106,14 +142,11 @@ function FiscalSefazPage() {
     mutationFn: (d: { token: string; environment: "homologacao" | "producao" }) => validateToken({ data: d }),
     onSuccess: (r: any) => {
       setTokenResult({ ok: r.ok, message: r.detail });
-      if (r.ok) toast.success(`Token válido · ${r.environment}. Agora salve como FOCUS_NFE_TOKEN nos Secrets.`);
+      if (r.ok) toast.success(`Token válido · ${r.environment}. Salve como FOCUS_NFE_TOKEN nos Secrets.`);
       else toast.error(`Token inválido (HTTP ${r.statusCode ?? "n/a"})`);
       qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
     },
-    onError: (e: any) => {
-      setTokenResult({ ok: false, message: e.message });
-      toast.error(e.message);
-    },
+    onError: (e: any) => { setTokenResult({ ok: false, message: e.message }); toast.error(e.message); },
   });
 
   const [syncResult, setSyncResult] = useState<any>(null);
@@ -122,11 +155,50 @@ function FiscalSefazPage() {
     onSuccess: (r: any) => {
       setSyncResult(r);
       if (r.ok) toast.success(`Sync OK · ${r.updated} atualizados · ${r.failed} falhas`);
-      else toast.error(`Sync falhou: ${r.detail}`);
+      else toast.error(`Sync falhou/cancelado: ${r.detail}`);
       qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
       qc.invalidateQueries({ queryKey: ["fiscal-status"] });
       qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
       qc.invalidateQueries({ queryKey: ["fiscal-docs"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-jobs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const cancelM = useMutation({
+    mutationFn: (jobId: string) => cancelJob({ data: { jobId } }),
+    onSuccess: () => { toast.success("Cancelamento solicitado."); qc.invalidateQueries({ queryKey: ["fiscal-jobs"] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const alertM = useMutation({
+    mutationFn: () => saveAlerts({ data: { threshold: threshold / 100, minEvents } }),
+    onSuccess: () => { toast.success("Configuração de alertas salva."); qc.invalidateQueries({ queryKey: ["fiscal-cfg"] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const testAlertM = useMutation({
+    mutationFn: () => testAlert(),
+    onSuccess: (r: any) => { r.ok ? toast.success(r.detail) : toast.error(r.detail); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const scheduleM = useMutation({
+    mutationFn: () => saveSchedule({ data: { enabled: schedEnabled, intervalHours: schedHours } }),
+    onSuccess: (r: any) => {
+      toast.success(schedEnabled
+        ? `Agendamento ativo · próximo: ${new Date(r.nextRunAt).toLocaleString("pt-BR")}`
+        : "Agendamento desativado.");
+      qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const flagM = useMutation({
+    mutationFn: (enabled: boolean) => setFlag({ data: { enabled } }),
+    onSuccess: (_r, enabled) => {
+      toast.success(enabled ? "Emissão de NF liberada para usuários." : "Emissão de NF bloqueada.");
+      qc.invalidateQueries({ queryKey: ["fiscal-nf-flag"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -152,17 +224,18 @@ function FiscalSefazPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
-
   if (loading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
 
   const hasToken = cfgQ.data?.hasToken;
   const status = statusQ.data;
+  const cfg: any = cfgQ.data?.config ?? {};
+  const nfEnabled = Boolean(flagQ.data?.enabled);
 
   return (
     <div>
       <PageHeader
         title="Fiscal / SEFAZ"
-        description="Integração Focus NFe — configuração, teste e sincronização."
+        description="Integração Focus NFe — configuração, agendamento, alertas e emissão de NF."
         actions={
           <Button data-testid="fiscal-sync-now" onClick={() => syncM.mutate()} disabled={syncM.isPending || !hasToken}>
             {syncM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
@@ -175,6 +248,7 @@ function FiscalSefazPage() {
         <Card className={`mb-4 ${syncResult.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}>
           <CardContent className="flex flex-wrap items-center gap-4 p-4 text-xs">
             {syncResult.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-destructive" />}
+            <span><strong>Job:</strong> <code className="font-mono">{String(syncResult.jobId ?? "").slice(0, 8)}…</code></span>
             <span><strong>Ambiente:</strong> {syncResult.environment}</span>
             <span><strong>Processados:</strong> {syncResult.processed}</span>
             <span><strong>Atualizados:</strong> {syncResult.updated}</span>
@@ -185,12 +259,11 @@ function FiscalSefazPage() {
         </Card>
       )}
 
-
       <Card className="mb-4 border-primary/30 bg-primary/5">
         <CardContent className="p-4 text-xs text-muted-foreground">
           <strong className="text-foreground">Sobre a API oficial da SEFAZ:</strong> integração direta com as 27 SEFAZs
           exige assinatura XMLDSig com certificado A1/A3 via SOAP — não é executável no runtime do Lovable Cloud (Cloudflare Worker,
-          sem libs nativas de crypto XML). O caminho suportado é gateway fiscal <strong>Focus NFe</strong>, que faz a
+          sem libs nativas de crypto XML). O caminho suportado é o gateway fiscal <strong>Focus NFe</strong>, que faz a
           assinatura, comunicação com cada UF e contingência SVC automaticamente.
         </CardContent>
       </Card>
@@ -206,13 +279,15 @@ function FiscalSefazPage() {
         </Card>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* Cards de status */}
+      <div className="grid gap-4 md:grid-cols-4">
         <StatusCard label="Ambiente" value={status?.environment ?? "—"} />
+        <StatusCard label="Emissão NF" value={nfEnabled ? "Liberada" : "Bloqueada"}
+          badge={nfEnabled ? "ON" : "OFF"} badgeVariant={nfEnabled ? "default" : "destructive"} />
         <StatusCard label="Último teste"
           value={status?.lastTestAt ? new Date(status.lastTestAt).toLocaleString("pt-BR") : "—"}
           badge={status?.lastTestStatus === "ok" ? "OK" : status?.lastTestStatus === "error" ? "Erro" : undefined}
-          badgeVariant={status?.lastTestStatus === "ok" ? "default" : "destructive"}
-        />
+          badgeVariant={status?.lastTestStatus === "ok" ? "default" : "destructive"} />
         <StatusCard label="Documentos" value={`${status?.total ?? 0} · ${status?.errored ?? 0} c/ erro`}
           sub={status?.lastSyncAt ? `Última sync: ${new Date(status.lastSyncAt).toLocaleString("pt-BR")}` : "Sem sync"} />
       </div>
@@ -231,6 +306,27 @@ function FiscalSefazPage() {
         </Card>
       )}
 
+      {/* Feature flag NF */}
+      <Card className="mt-4 border-2">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            {nfEnabled ? <Unlock className="h-4 w-4 text-emerald-600" /> : <Lock className="h-4 w-4 text-destructive" />}
+            Emissão de nota fiscal (usuário final)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
+          <p className="max-w-xl text-xs text-muted-foreground">
+            Enquanto <strong>bloqueado</strong>, os usuários não conseguem emitir NF em nenhuma tela.
+            Libere apenas após validar token, certificado A1 e ao menos um teste de conexão OK em produção.
+          </p>
+          <div className="flex items-center gap-3">
+            <span className="text-xs">{nfEnabled ? "Liberada" : "Bloqueada"}</span>
+            <Switch checked={nfEnabled} onCheckedChange={(v) => flagM.mutate(v)} disabled={flagM.isPending} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Configuração básica */}
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Configuração</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -276,15 +372,16 @@ function FiscalSefazPage() {
               Reexecutar teste
             </Button>
           </div>
-          {cfgQ.data?.config?.last_test_detail && (
-            <div className={`rounded border p-2 text-xs ${cfgQ.data.config.last_test_status === "ok" ? "border-emerald-500/40 bg-emerald-500/10" : "border-destructive/40 bg-destructive/10"}`}>
-              {cfgQ.data.config.last_test_status === "ok" ? <CheckCircle2 className="mr-1 inline h-3 w-3" /> : <XCircle className="mr-1 inline h-3 w-3" />}
-              {cfgQ.data.config.last_test_detail}
+          {cfg?.last_test_detail && (
+            <div className={`rounded border p-2 text-xs ${cfg.last_test_status === "ok" ? "border-emerald-500/40 bg-emerald-500/10" : "border-destructive/40 bg-destructive/10"}`}>
+              {cfg.last_test_status === "ok" ? <CheckCircle2 className="mr-1 inline h-3 w-3" /> : <XCircle className="mr-1 inline h-3 w-3" />}
+              {cfg.last_test_detail}
             </div>
           )}
         </CardContent>
       </Card>
 
+      {/* Token */}
       <Card className="mt-4">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -327,6 +424,135 @@ function FiscalSefazPage() {
         </CardContent>
       </Card>
 
+      {/* Agendamento + Alertas lado a lado */}
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CalendarClock className="h-4 w-4" /> Agendamento
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="sched">Sincronização automática</Label>
+              <Switch id="sched" checked={schedEnabled} onCheckedChange={setSchedEnabled} />
+            </div>
+            <div>
+              <Label>Intervalo (horas)</Label>
+              <Input type="number" min={1} max={168} value={schedHours}
+                onChange={(e) => setSchedHours(Math.max(1, Math.min(168, Number(e.target.value) || 24)))} />
+              <p className="mt-1 text-[11px] text-muted-foreground">Entre 1h e 168h (7 dias).</p>
+            </div>
+            <div className="rounded border bg-muted/30 p-2 text-xs">
+              <div><strong>Próximo run:</strong> {cfg?.next_run_at ? new Date(cfg.next_run_at).toLocaleString("pt-BR") : "—"}</div>
+              <div><strong>Última execução agendada:</strong> {cfg?.last_scheduled_run_at ? new Date(cfg.last_scheduled_run_at).toLocaleString("pt-BR") : "—"}</div>
+            </div>
+            <Button size="sm" onClick={() => scheduleM.mutate()} disabled={scheduleM.isPending}>
+              {scheduleM.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Salvar agendamento
+            </Button>
+            <p className="text-[11px] text-muted-foreground">
+              O cron externo aciona o hook <code>/api/public/hooks/fiscal-sync</code> a cada hora; se o próximo run
+              já venceu e o agendamento está ativo, a sincronização executa.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Bell className="h-4 w-4" /> Alertas de falha (Slack)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <Label>Limite de falhas (%)</Label>
+              <Input type="number" min={0} max={100} value={threshold}
+                onChange={(e) => setThreshold(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+              <p className="mt-1 text-[11px] text-muted-foreground">Dispara quando <em>failed / processed</em> ≥ limite.</p>
+            </div>
+            <div>
+              <Label>Mínimo de eventos por run</Label>
+              <Input type="number" min={1} max={1000} value={minEvents}
+                onChange={(e) => setMinEvents(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))} />
+              <p className="mt-1 text-[11px] text-muted-foreground">Ignora alerta em runs pequenos (ruído).</p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => alertM.mutate()} disabled={alertM.isPending}>
+                {alertM.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Salvar
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => testAlertM.mutate()} disabled={testAlertM.isPending}>
+                {testAlertM.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Testar alerta
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Jobs de sincronização */}
+      <Card className="mt-4">
+        <CardHeader><CardTitle className="text-base">Jobs de sincronização (últimos 10)</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Job</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Origem</TableHead>
+                <TableHead>Ambiente</TableHead>
+                <TableHead className="text-right">Proc/OK/Falhas</TableHead>
+                <TableHead>Tempo</TableHead>
+                <TableHead>Início</TableHead>
+                <TableHead>Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(jobsQ.data?.items ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">Nenhum job registrado.</TableCell></TableRow>
+              ) : (jobsQ.data!.items as any[]).map((j) => {
+                const active = j.status === "running" || j.status === "queued";
+                return (
+                  <TableRow key={j.id}>
+                    <TableCell className="font-mono text-xs">{String(j.id).slice(0, 8)}…</TableCell>
+                    <TableCell>
+                      <Badge className={
+                        j.status === "done" ? "bg-emerald-500/15 text-emerald-600"
+                          : j.status === "running" ? "bg-blue-500/15 text-blue-600"
+                            : j.status === "canceled" ? "bg-amber-500/15 text-amber-600"
+                              : j.status === "failed" ? "bg-destructive/15 text-destructive"
+                                : "bg-muted"
+                      }>{j.status}{j.cancel_requested && j.status === "running" ? " (cancelando…)" : ""}</Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">{j.scheduled ? "agendado" : "manual"}</TableCell>
+                    <TableCell className="text-xs"><Badge variant="outline">{j.environment}</Badge></TableCell>
+                    <TableCell className="text-right text-xs">
+                      {j.processed}/{j.updated}/<span className={j.failed > 0 ? "text-destructive" : ""}>{j.failed}</span>
+                    </TableCell>
+                    <TableCell className="text-xs">{j.elapsed_ms ? `${j.elapsed_ms}ms` : "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{j.started_at ? new Date(j.started_at).toLocaleString("pt-BR") : "—"}</TableCell>
+                    <TableCell className="flex gap-2">
+                      {active && (
+                        <Button size="sm" variant="outline" onClick={() => cancelM.mutate(j.id)} disabled={cancelM.isPending}>
+                          <Ban className="mr-1 h-3 w-3" /> Cancelar
+                        </Button>
+                      )}
+                      {!active && (
+                        <Button size="sm" variant="outline" onClick={() => syncM.mutate()} disabled={syncM.isPending || !hasToken}>
+                          <RefreshCw className="mr-1 h-3 w-3" /> Reexecutar
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* Logs de teste (linhas clicáveis abrem modal de detalhe) */}
       <Card className="mt-4">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="text-base">Logs de teste de conexão</CardTitle>
@@ -349,12 +575,8 @@ function FiscalSefazPage() {
           <div className="grid gap-2 md:grid-cols-[1fr_160px_160px_160px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-7"
-                placeholder="Buscar por endpoint, status, mensagem…"
-                value={logSearch}
-                onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }}
-              />
+              <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem…"
+                value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
             <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
@@ -380,14 +602,15 @@ function FiscalSefazPage() {
                 <TableHead>Endpoint</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Latência</TableHead>
+                <TableHead>Delivery</TableHead>
                 <TableHead>Resposta</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {(logsQ.data?.items ?? []).length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum registro para os filtros atuais.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">Nenhum registro para os filtros atuais.</TableCell></TableRow>
               ) : (logsQ.data!.items as any[]).map((l) => (
-                <TableRow key={l.id}>
+                <TableRow key={l.id} className="cursor-pointer hover:bg-muted/40" onClick={() => setDetailId(l.id)}>
                   <TableCell className="text-xs text-muted-foreground">{new Date(l.created_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell className="text-xs"><Badge variant="outline">{l.environment}</Badge></TableCell>
                   <TableCell className="font-mono text-xs">{l.endpoint}</TableCell>
@@ -397,26 +620,23 @@ function FiscalSefazPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-xs">{l.latency_ms ? `${l.latency_ms}ms` : "—"}</TableCell>
-                  <TableCell className="max-w-[380px] truncate text-xs text-muted-foreground" title={l.detail ?? ""}>{l.detail ?? "—"}</TableCell>
+                  <TableCell className="font-mono text-xs">{l.delivery_id ?? "—"}</TableCell>
+                  <TableCell className="max-w-[320px] truncate text-xs text-muted-foreground" title={l.detail ?? ""}>{l.detail ?? "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
 
           <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-            <span>
-              {logsQ.data ? `${logsQ.data.total} registros · página ${logsQ.data.page}/${logsQ.data.totalPages}` : "—"}
-            </span>
+            <span>{logsQ.data ? `${logsQ.data.total} registros · página ${logsQ.data.page}/${logsQ.data.totalPages}` : "—"}</span>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={logPage <= 1} onClick={() => setLogPage((p) => Math.max(1, p - 1))}>Anterior</Button>
-              <Button size="sm" variant="outline"
-                disabled={!logsQ.data || logPage >= (logsQ.data.totalPages ?? 1)}
+              <Button size="sm" variant="outline" disabled={!logsQ.data || logPage >= (logsQ.data.totalPages ?? 1)}
                 onClick={() => setLogPage((p) => p + 1)}>Próxima</Button>
             </div>
           </div>
         </CardContent>
       </Card>
-
 
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Documentos recentes</CardTitle></CardHeader>
@@ -424,12 +644,8 @@ function FiscalSefazPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Ref</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Número/Série</TableHead>
-                <TableHead className="text-right">Valor</TableHead>
-                <TableHead>Data</TableHead>
+                <TableHead>Ref</TableHead><TableHead>Tipo</TableHead><TableHead>Status</TableHead>
+                <TableHead>Número/Série</TableHead><TableHead className="text-right">Valor</TableHead><TableHead>Data</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -453,6 +669,92 @@ function FiscalSefazPage() {
       <p className="mt-4 text-xs text-muted-foreground">
         Retenção: veja <Link to="/admin/retention" className="text-primary underline">/admin/retention</Link>.
       </p>
+
+      <LogDetailDialog id={detailId} onClose={() => setDetailId(null)} fetcher={getLog} />
+    </div>
+  );
+}
+
+function LogDetailDialog({ id, onClose, fetcher }: { id: string | null; onClose: () => void; fetcher: any }) {
+  const q = useQuery({
+    queryKey: ["fiscal-log", id],
+    queryFn: () => fetcher({ data: { id } }),
+    enabled: !!id,
+  });
+  const copy = (text: string) => { navigator.clipboard.writeText(text); toast.success("Copiado."); };
+  const row: any = q.data;
+  return (
+    <Dialog open={!!id} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Detalhe do log fiscal</DialogTitle>
+          <DialogDescription>Request/response resumidos, stack e correlação com Delivery ID / Job.</DialogDescription>
+        </DialogHeader>
+        {q.isLoading || !row ? (
+          <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin" /></div>
+        ) : (
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <Info label="Quando">{new Date(row.created_at).toLocaleString("pt-BR")}</Info>
+              <Info label="Ambiente"><Badge variant="outline">{row.environment}</Badge></Info>
+              <Info label="Endpoint"><code className="font-mono">{row.endpoint}</code></Info>
+              <Info label="Status">
+                <Badge className={row.ok ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/15 text-destructive"}>
+                  {row.ok ? "OK" : (row.status_code ?? "erro")}
+                </Badge>
+              </Info>
+              <Info label="Latência">{row.latency_ms ? `${row.latency_ms}ms` : "—"}</Info>
+              <Info label="Ator">{row.actor_id ?? "sistema"}</Info>
+              <Info label="Delivery ID">
+                {row.delivery_id
+                  ? <button className="inline-flex items-center gap-1 font-mono hover:underline" onClick={() => copy(row.delivery_id)}>{row.delivery_id}<Copy className="h-3 w-3" /></button>
+                  : "—"}
+              </Info>
+              <Info label="Job ID">
+                {row.job_id
+                  ? <button className="inline-flex items-center gap-1 font-mono hover:underline" onClick={() => copy(row.job_id)}>{String(row.job_id).slice(0, 8)}…<Copy className="h-3 w-3" /></button>
+                  : "—"}
+              </Info>
+            </div>
+            {row.detail && (
+              <div>
+                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Mensagem</div>
+                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{row.detail}</pre>
+              </div>
+            )}
+            {row.request_payload && (
+              <div>
+                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Request</div>
+                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.request_payload, null, 2)}</pre>
+              </div>
+            )}
+            {row.response_payload && (
+              <div>
+                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Response</div>
+                <pre className="max-h-60 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.response_payload, null, 2)}</pre>
+              </div>
+            )}
+            {row.stack && (
+              <div>
+                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Stack</div>
+                <pre className="max-h-40 overflow-auto rounded border bg-destructive/10 p-2 text-[11px]">{row.stack}</pre>
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Info({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase text-muted-foreground">{label}</div>
+      <div>{children}</div>
     </div>
   );
 }

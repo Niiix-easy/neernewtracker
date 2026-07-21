@@ -237,12 +237,19 @@ export type Database = {
           cnpj: string | null
           created_at: string
           environment: string
+          failure_alert_min_events: number
+          failure_alert_threshold: number
           id: string
+          last_scheduled_run_at: string | null
           last_test_at: string | null
           last_test_detail: string | null
           last_test_status: string | null
+          next_run_at: string | null
+          nf_feature_enabled: boolean
           provider: string
           razao_social: string | null
+          schedule_enabled: boolean
+          schedule_interval_hours: number
           updated_at: string
           updated_by: string | null
         }
@@ -252,12 +259,19 @@ export type Database = {
           cnpj?: string | null
           created_at?: string
           environment?: string
+          failure_alert_min_events?: number
+          failure_alert_threshold?: number
           id?: string
+          last_scheduled_run_at?: string | null
           last_test_at?: string | null
           last_test_detail?: string | null
           last_test_status?: string | null
+          next_run_at?: string | null
+          nf_feature_enabled?: boolean
           provider?: string
           razao_social?: string | null
+          schedule_enabled?: boolean
+          schedule_interval_hours?: number
           updated_at?: string
           updated_by?: string | null
         }
@@ -267,12 +281,19 @@ export type Database = {
           cnpj?: string | null
           created_at?: string
           environment?: string
+          failure_alert_min_events?: number
+          failure_alert_threshold?: number
           id?: string
+          last_scheduled_run_at?: string | null
           last_test_at?: string | null
           last_test_detail?: string | null
           last_test_status?: string | null
+          next_run_at?: string | null
+          nf_feature_enabled?: boolean
           provider?: string
           razao_social?: string | null
+          schedule_enabled?: boolean
+          schedule_interval_hours?: number
           updated_at?: string
           updated_by?: string | null
         }
@@ -335,38 +356,110 @@ export type Database = {
         }
         Relationships: []
       }
+      fiscal_sync_jobs: {
+        Row: {
+          cancel_requested: boolean
+          created_at: string
+          detail: string | null
+          elapsed_ms: number | null
+          environment: string
+          failed: number
+          finished_at: string | null
+          id: string
+          pending: number
+          processed: number
+          scheduled: boolean
+          started_at: string | null
+          status: string
+          triggered_by: string | null
+          updated: number
+          updated_at: string
+        }
+        Insert: {
+          cancel_requested?: boolean
+          created_at?: string
+          detail?: string | null
+          elapsed_ms?: number | null
+          environment?: string
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          pending?: number
+          processed?: number
+          scheduled?: boolean
+          started_at?: string | null
+          status?: string
+          triggered_by?: string | null
+          updated?: number
+          updated_at?: string
+        }
+        Update: {
+          cancel_requested?: boolean
+          created_at?: string
+          detail?: string | null
+          elapsed_ms?: number | null
+          environment?: string
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          pending?: number
+          processed?: number
+          scheduled?: boolean
+          started_at?: string | null
+          status?: string
+          triggered_by?: string | null
+          updated?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       fiscal_test_logs: {
         Row: {
           actor_id: string | null
           created_at: string
+          delivery_id: string | null
           detail: string | null
           endpoint: string
           environment: string
           id: string
+          job_id: string | null
           latency_ms: number | null
           ok: boolean
+          request_payload: Json | null
+          response_payload: Json | null
+          stack: string | null
           status_code: number | null
         }
         Insert: {
           actor_id?: string | null
           created_at?: string
+          delivery_id?: string | null
           detail?: string | null
           endpoint: string
           environment: string
           id?: string
+          job_id?: string | null
           latency_ms?: number | null
           ok?: boolean
+          request_payload?: Json | null
+          response_payload?: Json | null
+          stack?: string | null
           status_code?: number | null
         }
         Update: {
           actor_id?: string | null
           created_at?: string
+          delivery_id?: string | null
           detail?: string | null
           endpoint?: string
           environment?: string
           id?: string
+          job_id?: string | null
           latency_ms?: number | null
           ok?: boolean
+          request_payload?: Json | null
+          response_payload?: Json | null
+          stack?: string | null
           status_code?: number | null
         }
         Relationships: []

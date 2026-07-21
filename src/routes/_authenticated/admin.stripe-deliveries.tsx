@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,14 +11,35 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Search, Webhook } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Loader2,
+  Search,
+  Webhook,
+  Download,
+  FileJson,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  Eye,
+} from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listStripeDeliveries } from "@/lib/monitor-admin.functions";
+import { listStripeDeliveries, getStripeDeliveryDetails } from "@/lib/monitor-admin.functions";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({
   head: () => ({ meta: [{ title: "Stripe deliveries — NerTracker" }, { name: "robots", content: "noindex" }] }),
   component: StripeDeliveriesPage,
 });
+
+type SortBy = "created_at" | "outcome" | "env" | "source" | "event_type";
+type SortDir = "asc" | "desc";
 
 type Filters = {
   outcome: "all" | "processed" | "duplicate" | "failed";
@@ -27,17 +49,46 @@ type Filters = {
   correlationIdPrefix: string;
   eventIdPrefix: string;
   limit: number;
+  rangePreset: "7d" | "30d" | "90d" | "custom" | "all";
+  from: string; // datetime-local
+  to: string;   // datetime-local
+  sortBy: SortBy;
+  sortDir: SortDir;
 };
+
+function toIsoOrUndef(local: string): string | undefined {
+  if (!local) return undefined;
+  const d = new Date(local);
+  if (isNaN(d.getTime())) return undefined;
+  return d.toISOString();
+}
+
+function resolveRange(f: Filters): { from?: string; to?: string } {
+  if (f.rangePreset === "all") return {};
+  if (f.rangePreset === "custom") {
+    return { from: toIsoOrUndef(f.from), to: toIsoOrUndef(f.to) };
+  }
+  const days = f.rangePreset === "7d" ? 7 : f.rangePreset === "30d" ? 30 : 90;
+  const from = new Date(Date.now() - days * 86400_000).toISOString();
+  return { from };
+}
 
 function StripeDeliveriesPage() {
   useRequireRole("admin");
   const [f, setF] = useState<Filters>({
     outcome: "all", env: "all", source: "all",
     duplicateOnly: false, correlationIdPrefix: "", eventIdPrefix: "", limit: 100,
+    rangePreset: "7d", from: "", to: "",
+    sortBy: "created_at", sortDir: "desc",
   });
+  const [detailId, setDetailId] = useState<string | null>(null);
+
   const call = useServerFn(listStripeDeliveries);
+  const details = useServerFn(getStripeDeliveryDetails);
+
+  const range = resolveRange(f);
   const q = useQuery({
-    queryKey: ["stripe-deliveries", f],
+    queryKey: ["stripe-deliveries", f, range],
     queryFn: () => call({
       data: {
         limit: f.limit,
@@ -47,9 +98,19 @@ function StripeDeliveriesPage() {
         duplicateOnly: f.duplicateOnly,
         correlationIdPrefix: f.correlationIdPrefix || undefined,
         eventIdPrefix: f.eventIdPrefix || undefined,
+        from: range.from,
+        to: range.to,
+        sortBy: f.sortBy,
+        sortDir: f.sortDir,
       },
     }),
     refetchInterval: 15_000,
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ["stripe-delivery-details", detailId],
+    queryFn: () => details({ data: { id: detailId! } }),
+    enabled: !!detailId,
   });
 
   const rows = q.data?.rows ?? [];
@@ -63,6 +124,68 @@ function StripeDeliveriesPage() {
     if (o === "duplicate") return <Badge variant="secondary">♻️ duplicate</Badge>;
     if (o === "failed") return <Badge variant="destructive">✖ failed</Badge>;
     return <Badge>✔ processed</Badge>;
+  }
+
+  function toggleSort(col: SortBy) {
+    setF((s) => s.sortBy === col
+      ? { ...s, sortDir: s.sortDir === "asc" ? "desc" : "asc" }
+      : { ...s, sortBy: col, sortDir: "desc" });
+  }
+
+  function SortHead({ col, label }: { col: SortBy; label: string }) {
+    const active = f.sortBy === col;
+    return (
+      <button
+        type="button"
+        onClick={() => toggleSort(col)}
+        className="inline-flex items-center gap-1 hover:text-foreground"
+      >
+        {label}
+        {active && (f.sortDir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+      </button>
+    );
+  }
+
+  const csvColumns: CsvColumn<any>[] = [
+    { key: "created_at", header: "created_at", value: (r) => r.created_at },
+    { key: "outcome", header: "outcome", value: (r) => r.outcome },
+    { key: "duplicate", header: "duplicate", value: (r) => (r.duplicate ? "true" : "false") },
+    { key: "env", header: "env", value: (r) => r.env },
+    { key: "source", header: "source", value: (r) => r.source },
+    { key: "event_type", header: "event_type", value: (r) => r.event_type ?? "" },
+    { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
+    { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
+    { key: "error", header: "error", value: (r) => r.error ?? "" },
+  ];
+
+  function onExportCsv() {
+    if (!rows.length) return toast.error("Nada para exportar com os filtros atuais.");
+    downloadCsv(`stripe-deliveries-${Date.now()}.csv`, toCsv(rows, csvColumns));
+    toast.success(`Exportadas ${rows.length} linhas em CSV`);
+  }
+
+  function onExportJson() {
+    if (!rows.length) return toast.error("Nada para exportar com os filtros atuais.");
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `stripe-deliveries-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`Exportadas ${rows.length} linhas em JSON`);
+  }
+
+  async function copy(text: string, label: string) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado`);
+    } catch {
+      toast.error("Falha ao copiar");
+    }
   }
 
   return (
@@ -121,9 +244,49 @@ function StripeDeliveriesPage() {
           </div>
           <div>
             <Label>Limit</Label>
-            <Input type="number" min={10} max={500} value={f.limit}
+            <Input type="number" min={10} max={1000} value={f.limit}
               onChange={(e) => setF({ ...f, limit: Number(e.target.value) || 100 })} />
           </div>
+
+          <div>
+            <Label>Intervalo</Label>
+            <Select value={f.rangePreset} onValueChange={(v) => setF({ ...f, rangePreset: v as any })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7d">Últimos 7 dias</SelectItem>
+                <SelectItem value="30d">Últimos 30 dias</SelectItem>
+                <SelectItem value="90d">Últimos 90 dias</SelectItem>
+                <SelectItem value="custom">Personalizado</SelectItem>
+                <SelectItem value="all">Todos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>De</Label>
+            <Input
+              type="datetime-local"
+              disabled={f.rangePreset !== "custom"}
+              value={f.from}
+              onChange={(e) => setF({ ...f, from: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Até</Label>
+            <Input
+              type="datetime-local"
+              disabled={f.rangePreset !== "custom"}
+              value={f.to}
+              onChange={(e) => setF({ ...f, to: e.target.value })}
+            />
+          </div>
+          <div className="flex items-end">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={f.duplicateOnly}
+                onCheckedChange={(v) => setF({ ...f, duplicateOnly: !!v })} />
+              Somente duplicatas
+            </label>
+          </div>
+
           <div className="md:col-span-2">
             <Label>Correlation id (prefixo)</Label>
             <Input placeholder="swh_real_..." value={f.correlationIdPrefix}
@@ -134,14 +297,16 @@ function StripeDeliveriesPage() {
             <Input placeholder="evt_..." value={f.eventIdPrefix}
               onChange={(e) => setF({ ...f, eventIdPrefix: e.target.value })} />
           </div>
-          <div className="flex items-end gap-2 md:col-span-4">
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={f.duplicateOnly}
-                onCheckedChange={(v) => setF({ ...f, duplicateOnly: !!v })} />
-              Somente duplicatas
-            </label>
+
+          <div className="flex items-center gap-2 md:col-span-4">
+            <Button variant="outline" onClick={onExportCsv} disabled={!rows.length}>
+              <Download className="h-4 w-4 mr-2" /> Exportar CSV
+            </Button>
+            <Button variant="outline" onClick={onExportJson} disabled={!rows.length}>
+              <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
+            </Button>
             <Button variant="outline" onClick={() => q.refetch()} className="ml-auto">
-              {q.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              {q.isFetching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Search className="h-4 w-4 mr-2" />}
               Atualizar
             </Button>
           </div>
@@ -155,19 +320,20 @@ function StripeDeliveriesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quando</TableHead>
-                  <TableHead>Outcome</TableHead>
-                  <TableHead>Env</TableHead>
-                  <TableHead>Source</TableHead>
+                  <TableHead><SortHead col="created_at" label="Quando" /></TableHead>
+                  <TableHead><SortHead col="outcome" label="Outcome" /></TableHead>
+                  <TableHead><SortHead col="env" label="Env" /></TableHead>
+                  <TableHead><SortHead col="source" label="Source" /></TableHead>
                   <TableHead>Event id</TableHead>
                   <TableHead>Correlation id</TableHead>
-                  <TableHead>Tipo</TableHead>
+                  <TableHead><SortHead col="event_type" label="Tipo" /></TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead>Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6">
+                  <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-6">
                     {q.isLoading ? "Carregando…" : "Nenhum registro para esses filtros."}
                   </TableCell></TableRow>
                 )}
@@ -182,7 +348,14 @@ function StripeDeliveriesPage() {
                     <TableCell className="font-mono text-xs">{r.stripe_event_id ?? "—"}</TableCell>
                     <TableCell className="font-mono text-xs">{r.correlation_id}</TableCell>
                     <TableCell className="text-xs">{r.event_type ?? "—"}</TableCell>
-                    <TableCell className="text-xs text-destructive">{r.error ?? "—"}</TableCell>
+                    <TableCell className="text-xs text-destructive max-w-[240px] truncate" title={r.error ?? ""}>
+                      {r.error ?? "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
+                        <Eye className="h-4 w-4 mr-1" /> Detalhes
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -190,6 +363,134 @@ function StripeDeliveriesPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={!!detailId} onOpenChange={(o) => !o && setDetailId(null)}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Detalhes do webhook</DialogTitle>
+            <DialogDescription>
+              Payload e eventos relacionados. Use os botões para copiar os IDs.
+            </DialogDescription>
+          </DialogHeader>
+          {detailQuery.isLoading && (
+            <div className="py-8 text-center"><Loader2 className="h-5 w-5 animate-spin inline" /></div>
+          )}
+          {detailQuery.data && (() => {
+            const d = detailQuery.data.delivery;
+            const se = detailQuery.data.subscriptionEvent;
+            const rel = detailQuery.data.relatedEvents;
+            return (
+              <div className="space-y-4 text-sm">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {outcomeBadge(d.outcome)}
+                  <Badge variant="outline">{d.env}</Badge>
+                  <Badge variant="outline">{d.source}</Badge>
+                  {d.duplicate && <Badge variant="secondary">♻️ duplicate</Badge>}
+                  <span className="text-xs text-muted-foreground ml-auto">
+                    {new Date(d.created_at).toLocaleString()}
+                  </span>
+                </div>
+
+                <div className="grid gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-32">correlation_id</span>
+                    <code className="font-mono text-xs bg-muted rounded px-2 py-1 flex-1 break-all">
+                      {d.correlation_id}
+                    </code>
+                    <Button size="sm" variant="outline" onClick={() => copy(d.correlation_id, "correlation_id")}>
+                      <Copy className="h-3 w-3" />
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-32">stripe_event_id</span>
+                    <code className="font-mono text-xs bg-muted rounded px-2 py-1 flex-1 break-all">
+                      {d.stripe_event_id ?? "—"}
+                    </code>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!d.stripe_event_id}
+                      onClick={() => copy(d.stripe_event_id ?? "", "event id")}
+                    >
+                      <Copy className="h-3 w-3" />
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-32">event_type</span>
+                    <code className="font-mono text-xs bg-muted rounded px-2 py-1 flex-1 break-all">
+                      {d.event_type ?? "—"}
+                    </code>
+                  </div>
+                  {d.error && (
+                    <div>
+                      <div className="text-muted-foreground mb-1">Erro</div>
+                      <pre className="text-xs bg-destructive/10 text-destructive rounded p-3 whitespace-pre-wrap break-all">
+                        {d.error}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="font-medium mb-2">
+                    Evento de assinatura {se ? "vinculado" : "(não encontrado)"}
+                  </div>
+                  {se ? (
+                    <pre className="text-xs bg-muted rounded p-3 overflow-x-auto max-h-64">
+                      {JSON.stringify(
+                        {
+                          event_type: se.event_type,
+                          status: se.status,
+                          plan_slug: se.plan_slug,
+                          amount_cents: se.amount_cents,
+                          currency: se.currency,
+                          reason: se.reason,
+                          duplicate: se.duplicate,
+                          stripe_customer_id: se.stripe_customer_id,
+                          stripe_subscription_id: se.stripe_subscription_id,
+                          raw: se.raw,
+                        },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Nenhum <code>subscription_events</code> encontrado para este event id.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <div className="font-medium mb-2">
+                    Eventos relacionados por correlation_id ({rel.length})
+                  </div>
+                  {rel.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">Nenhum evento em <code>webhook_events</code>.</p>
+                  ) : (
+                    <div className="space-y-1 max-h-56 overflow-y-auto">
+                      {rel.map((e: any) => (
+                        <div key={e.id} className="text-xs border rounded p-2">
+                          <div className="flex justify-between">
+                            <span>
+                              <Badge variant="outline" className="mr-2">{e.provider}</Badge>
+                              <Badge variant="secondary">{e.kind}</Badge>
+                            </span>
+                            <span className="text-muted-foreground">
+                              {new Date(e.occurred_at).toLocaleString()}
+                            </span>
+                          </div>
+                          {e.message && <div className="mt-1 text-muted-foreground">{e.message}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

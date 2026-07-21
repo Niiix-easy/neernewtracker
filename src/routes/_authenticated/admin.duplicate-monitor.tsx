@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -8,9 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Save, Play, ShieldCheck } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Loader2, Save, Play, ShieldCheck, History, RefreshCw } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { getMonitorSettings, setMonitorSettings, runDuplicateCheck } from "@/lib/monitor-admin.functions";
+import {
+  getMonitorSettings,
+  setMonitorSettings,
+  runDuplicateCheck,
+  listMonitorSettingsAudit,
+} from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
   head: () => ({ meta: [{ title: "Duplicate monitor — NerTracker" }, { name: "robots", content: "noindex" }] }),
@@ -22,6 +29,12 @@ function DuplicateMonitorPage() {
   const load = useServerFn(getMonitorSettings);
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
+  const listAudit = useServerFn(listMonitorSettingsAudit);
+
+  const auditQuery = useQuery({
+    queryKey: ["monitor-settings-audit"],
+    queryFn: () => listAudit({ data: { limit: 50 } }),
+  });
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -55,6 +68,7 @@ function DuplicateMonitorPage() {
       setSecret("");
       const s = await load();
       setMeta({ has_secret: s.has_secret, secret_preview: s.secret_preview, updated_at: s.updated_at });
+      auditQuery.refetch();
     } catch (e: any) {
       toast.error(String(e?.message ?? e));
     } finally { setSaving(false); }
@@ -74,7 +88,7 @@ function DuplicateMonitorPage() {
   if (loading) return <div className="container py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>;
 
   return (
-    <div className="container max-w-3xl py-8 space-y-6">
+    <div className="container max-w-4xl py-8 space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Monitor de duplicatas — configuração</h1>
         <p className="text-muted-foreground mt-1">
@@ -142,6 +156,87 @@ function DuplicateMonitorPage() {
           </Button>
           {lastRun && (
             <pre className="text-xs bg-muted rounded p-3 overflow-x-auto">{JSON.stringify(lastRun, null, 2)}</pre>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between space-y-0">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <History className="h-4 w-4" /> Histórico de alterações
+            </CardTitle>
+            <CardDescription>
+              Auditoria de mudanças em <code>DUPLICATE_ALERT_WINDOW</code>,{" "}
+              <code>DUPLICATE_ALERT_THRESHOLD</code> e <code>MONITOR_SHARED_SECRET</code>.
+              Revise antes de rodar “Executar check”.
+            </CardDescription>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => auditQuery.refetch()}
+            disabled={auditQuery.isFetching}
+          >
+            {auditQuery.isFetching
+              ? <Loader2 className="h-4 w-4 animate-spin" />
+              : <RefreshCw className="h-4 w-4" />}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {auditQuery.isLoading ? (
+            <div className="py-6 text-center"><Loader2 className="h-5 w-5 animate-spin inline" /></div>
+          ) : (auditQuery.data?.rows ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">Sem alterações registradas ainda.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Quando</TableHead>
+                    <TableHead>Ator</TableHead>
+                    <TableHead>Campos</TableHead>
+                    <TableHead>Diff</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(auditQuery.data?.rows ?? []).map((r: any) => {
+                    const changed = (r.payload && (r.payload as any).changed) || {};
+                    return (
+                      <TableRow key={r.id}>
+                        <TableCell className="whitespace-nowrap text-xs">
+                          {new Date(r.created_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{r.actor_email ?? "—"}</div>
+                          <div className="font-mono text-[10px] text-muted-foreground">
+                            {r.actor_id ?? "—"}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {(r.details ?? "").split(",").filter(Boolean).map((f: string) => (
+                              <Badge key={f} variant="outline" className="text-[10px]">{f}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1 text-xs">
+                            {Object.entries(changed).map(([k, v]: any) => (
+                              <div key={k} className="font-mono">
+                                <span className="text-muted-foreground">{k}:</span>{" "}
+                                <span className="line-through opacity-60">{JSON.stringify(v.before)}</span>
+                                {" → "}
+                                <span>{JSON.stringify(v.after)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>

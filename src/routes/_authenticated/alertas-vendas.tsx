@@ -179,9 +179,11 @@ function AlertasVendasPage() {
                 platform, threshold_pct: threshold, window_days: windowDays,
                 enabled: true, notify_slack: notifySlack, notify_email: notifyEmail,
                 email_to: emailTo || null, min_notify_interval_minutes: cooldownMin,
+                check_interval_minutes: intervalMin,
               })}>
               Salvar regra
             </Button>
+
           </CardContent>
         </Card>
 

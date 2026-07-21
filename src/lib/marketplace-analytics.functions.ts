@@ -497,8 +497,7 @@ export const evaluateSalesDrops = createServerFn({ method: "POST" })
         dry_run: data.dryRun,
       });
 
-        channels,
-      });
+
     }
     return results;
   });

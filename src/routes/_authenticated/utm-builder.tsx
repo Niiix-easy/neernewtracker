@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/_authenticated/utm-builder")({
-  head: () => ({ meta: [{ title: "Gerador de UTM — NerTracker" }] }),
+  head: () => ({ meta: [{ title: "Gerador Ner — NerTracker" }] }),
   component: UtmBuilderPage,
 });
 
@@ -105,8 +105,8 @@ function UtmBuilderPage() {
   return (
     <div>
       <PageHeader
-        title="Gerador de UTM"
-        description="Crie links rastreáveis padronizados por canal — copie ou salve no histórico."
+        title="Gerador Ner"
+        description="Crie links rastreáveis padronizados por canal — copie ou salve no histórico. (Parâmetros padrão utm_* mantidos por compatibilidade universal.)"
       />
       <MockNotice />
 

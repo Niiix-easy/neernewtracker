@@ -51,7 +51,7 @@ const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Campanhas", url: "/campanhas", icon: Target },
-  { title: "Gerador UTM", url: "/utm-builder", icon: Link2 },
+  { title: "Gerador Ner", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
   { title: "Convidar amigos", url: "/convidar", icon: Users },
 ];
@@ -109,7 +109,7 @@ export function AppSidebar() {
             <div className="leading-tight">
               <div className="font-semibold text-sm">NerTracker</div>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-                UTM · Atribuição · ROAS
+                Ner · Atribuição · ROAS
               </div>
             </div>
           )}

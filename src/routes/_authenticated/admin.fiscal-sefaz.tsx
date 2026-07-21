@@ -328,8 +328,50 @@ function FiscalSefazPage() {
       </Card>
 
       <Card className="mt-4">
-        <CardHeader><CardTitle className="text-base">Logs de teste de conexão</CardTitle></CardHeader>
-        <CardContent className="p-0">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle className="text-base">Logs de teste de conexão</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "csv" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "test", format: "json" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> JSON
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "csv" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> Falhas CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportM.mutate({ kind: "failure", format: "json" })} disabled={exportM.isPending}>
+              <Download className="mr-1 h-3 w-3" /> Falhas JSON
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-2 md:grid-cols-[1fr_160px_160px_160px_auto]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-7"
+                placeholder="Buscar por endpoint, status, mensagem…"
+                value={logSearch}
+                onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }}
+              />
+            </div>
+            <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
+              <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos ambientes</SelectItem>
+                <SelectItem value="homologacao">Homologação</SelectItem>
+                <SelectItem value="producao">Produção</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input type="date" value={logFrom} onChange={(e) => { setLogFrom(e.target.value); setLogPage(1); }} />
+            <Input type="date" value={logTo} onChange={(e) => { setLogTo(e.target.value); setLogPage(1); }} />
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={logOnlyErr} onChange={(e) => { setLogOnlyErr(e.target.checked); setLogPage(1); }} />
+              Só erros
+            </label>
+          </div>
+
           <Table>
             <TableHeader>
               <TableRow>
@@ -342,9 +384,9 @@ function FiscalSefazPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(logsQ.data ?? []).length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum teste registrado.</TableCell></TableRow>
-              ) : (logsQ.data as any[]).map((l) => (
+              {(logsQ.data?.items ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum registro para os filtros atuais.</TableCell></TableRow>
+              ) : (logsQ.data!.items as any[]).map((l) => (
                 <TableRow key={l.id}>
                   <TableCell className="text-xs text-muted-foreground">{new Date(l.created_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell className="text-xs"><Badge variant="outline">{l.environment}</Badge></TableCell>
@@ -360,8 +402,21 @@ function FiscalSefazPage() {
               ))}
             </TableBody>
           </Table>
+
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <span>
+              {logsQ.data ? `${logsQ.data.total} registros · página ${logsQ.data.page}/${logsQ.data.totalPages}` : "—"}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={logPage <= 1} onClick={() => setLogPage((p) => Math.max(1, p - 1))}>Anterior</Button>
+              <Button size="sm" variant="outline"
+                disabled={!logsQ.data || logPage >= (logsQ.data.totalPages ?? 1)}
+                onClick={() => setLogPage((p) => p + 1)}>Próxima</Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
+
 
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Documentos recentes</CardTitle></CardHeader>

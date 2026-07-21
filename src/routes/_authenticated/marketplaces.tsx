@@ -55,6 +55,7 @@ export const Route = createFileRoute("/_authenticated/marketplaces")({
 
 function MarketplacesPage() {
   const qc = useQueryClient();
+  const { notify } = useNotifications();
   const listFn = useServerFn(listMarketplaceConnections);
   const upsertFn = useServerFn(upsertMarketplaceConnection);
   const deleteFn = useServerFn(deleteMarketplaceConnection);

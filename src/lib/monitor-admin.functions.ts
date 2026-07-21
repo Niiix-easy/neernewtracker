@@ -1321,6 +1321,7 @@ const jobsHistorySchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   status: z.enum(["all", "running", "done", "canceled"]).default("all"),
+  eventIdPrefix: z.string().trim().max(80).optional(),
   limit: z.number().int().min(1).max(200).default(50),
   offset: z.number().int().min(0).max(100_000).default(0),
 });
@@ -1332,17 +1333,93 @@ export const listBatchReprocessJobsHistory = createServerFn({ method: "POST" })
     await assertAdmin(context as any);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
+
+    // Se filtro por stripe_event_id: descobrir delivery ids que casam com o prefixo
+    // e depois listar jobs cujo array `ids` sobreponha com esses delivery ids.
+    let restrictIds: string[] | null = null;
+    if (data.eventIdPrefix) {
+      const { data: matched } = await admin
+        .from("stripe_webhook_deliveries")
+        .select("id")
+        .like("stripe_event_id", `${data.eventIdPrefix}%`)
+        .limit(500);
+      restrictIds = (matched ?? []).map((r: any) => r.id);
+      if (restrictIds!.length === 0) {
+        return { rows: [], total: 0, limit: data.limit, offset: data.offset };
+      }
+    }
+
     let q = admin
       .from("stripe_batch_reprocess_jobs")
-      .select("id, actor_id, ids, force, total_count, processed_count, status, summary, created_at, updated_at, finished_at", { count: "exact" })
+      .select("id, actor_id, ids, results, force, total_count, processed_count, status, summary, created_at, updated_at, finished_at", { count: "exact" })
       .order("created_at", { ascending: false })
       .range(data.offset, data.offset + data.limit - 1);
     if (data.status !== "all") q = q.eq("status", data.status);
     if (data.from) q = q.gte("created_at", data.from);
     if (data.to) q = q.lte("created_at", data.to);
+    if (restrictIds) q = q.overlaps("ids", restrictIds);
     const { data: rows, error, count } = await q;
     if (error) throw error;
     return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
+  });
+
+/**
+ * Retorna, para um job específico, o dataset consolidado por delivery:
+ * delivery completa (headers/metadata), subscription_event correspondente e
+ * toda a auditoria de reprocesso (inclusive tentativas de auto-retry).
+ * Usado para exportar CSV/JSON detalhado de auditoria por lote.
+ */
+const consolidatedSchema = z.object({ jobId: z.string().uuid() });
+export const getBatchJobConsolidated = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => consolidatedSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { data: job, error } = await admin
+      .from("stripe_batch_reprocess_jobs")
+      .select("*")
+      .eq("id", data.jobId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!job) throw new Error("Job não encontrado");
+
+    const ids: string[] = job.ids ?? [];
+    if (ids.length === 0) return { job, items: [] };
+
+    const [{ data: deliveries }, { data: audit }] = await Promise.all([
+      admin
+        .from("stripe_webhook_deliveries")
+        .select("id, stripe_event_id, event_type, env, source, outcome, duplicate, error, headers, metadata, correlation_id, created_at")
+        .in("id", ids),
+      admin
+        .from("admin_sensitive_audit")
+        .select("id, actor_id, details, payload, created_at")
+        .eq("action", "stripe_delivery_reprocess")
+        .in("target", ids.map((id) => `stripe_webhook_deliveries#${id}`))
+        .order("created_at", { ascending: false }),
+    ]);
+
+    const auditByDelivery = new Map<string, any[]>();
+    for (const a of audit ?? []) {
+      const pid = (a.payload as any)?.originalDeliveryId;
+      if (!pid) continue;
+      if (!auditByDelivery.has(pid)) auditByDelivery.set(pid, []);
+      auditByDelivery.get(pid)!.push(a);
+    }
+    const dByid = new Map<string, any>();
+    for (const d of deliveries ?? []) dByid.set(d.id, d);
+
+    const results = (job.results ?? []) as any[];
+    const items = ids.map((id) => ({
+      delivery_id: id,
+      delivery: dByid.get(id) ?? null,
+      result: results.find((r) => r.id === id) ?? null,
+      audit: auditByDelivery.get(id) ?? [],
+    }));
+
+    return { job, items };
   });
 
 /* ─────────── auto retry with exponential backoff ─────────── */

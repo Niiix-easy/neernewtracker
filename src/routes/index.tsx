@@ -601,28 +601,30 @@ function Testimonials() {
             Times que já param de adivinhar
           </h2>
         </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {items.map((t) => (
-            <Card key={t.author} className="border-border/60 bg-card/60">
-              <CardContent className="p-6">
-                <div className="mb-3 flex gap-0.5 text-primary">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-primary" />
-                  ))}
-                </div>
-                <p className="text-sm leading-relaxed">"{t.quote}"</p>
-                <div className="mt-4 flex items-center gap-3 border-t border-border/60 pt-4">
-                  <div className="grid h-9 w-9 place-items-center rounded-full bg-primary/15 text-primary font-bold">
-                    {t.author[0]}
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/3">
+            {items.map((t) => (
+              <Card key={t.author} className="h-full border-border/60 bg-card/60">
+                <CardContent className="p-6">
+                  <div className="mb-3 flex gap-0.5 text-primary">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Star key={i} className="h-4 w-4 fill-primary" />
+                    ))}
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold">{t.author}</div>
-                    <div className="text-xs text-muted-foreground">{t.role}</div>
+                  <p className="text-sm leading-relaxed">"{t.quote}"</p>
+                  <div className="mt-4 flex items-center gap-3 border-t border-border/60 pt-4">
+                    <div className="grid h-9 w-9 place-items-center rounded-full bg-primary/15 text-primary font-bold">
+                      {t.author[0]}
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">{t.author}</div>
+                      <div className="text-xs text-muted-foreground">{t.role}</div>
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

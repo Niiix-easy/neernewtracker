@@ -58,6 +58,8 @@ const searchSchema = z.object({
   env: fallback(z.string(), "all").default("all"),
   slug: fallback(z.string(), "").default(""),
   reasonQuery: fallback(z.string(), "").default(""),
+  marketplace: fallback(z.string(), "").default(""),
+  adapter: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),
   q: fallback(z.string(), "").default(""),
@@ -66,6 +68,7 @@ const searchSchema = z.object({
   page: fallback(z.number().int(), 1).default(1),
   pageSize: fallback(z.number().int(), 25).default(25),
   detail: fallback(z.string(), "").default(""),
+  live: fallback(z.number().int(), 1).default(1),
 });
 
 export const Route = createFileRoute("/_authenticated/admin/planos/auditoria")({
@@ -93,6 +96,8 @@ type Filters = {
   env: "all" | "sandbox" | "live";
   slug: string;
   reasonQuery: string;
+  marketplace: string;
+  adapter: string;
   from: string;
   to: string;
   q: string;
@@ -101,7 +106,7 @@ type Filters = {
 type SortKey = "created_at" | "action" | "duration_ms" | "reason";
 type SortDir = "asc" | "desc";
 
-const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", from: "", to: "", q: "" };
+const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", marketplace: "", adapter: "", from: "", to: "", q: "" };
 const PRESETS_KEY = "admin.planos.auditoria.presets.v1";
 
 function normEnv(v: string): Filters["env"] {

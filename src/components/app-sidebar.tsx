@@ -64,6 +64,7 @@ const financeItems = [
 
 const configItems = [
   { title: "Integrações", url: "/integracoes", icon: Plug },
+  { title: "Marketplaces", url: "/marketplaces", icon: Store },
   { title: "Notificações", url: "/notificacoes", icon: Bell },
   { title: "Webhooks", url: "/webhooks", icon: Webhook },
   { title: "Assistente IA", url: "/assistente", icon: Bot },

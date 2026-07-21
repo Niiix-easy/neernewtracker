@@ -410,6 +410,43 @@ function StripeDeliveriesPage() {
     if (!confirm(`Reprocessar somente os ${errorIds.length} item(ns) que falharam?\n\nSerá usado force=true para evitar puladas por idempotência (a auditoria de cada tentativa é preservada).`)) return;
     await startNewBatch(errorIds, true);
   }
+  async function onAutoRetryErrors() {
+    const errorIds = (batchResult?.results ?? [])
+      .filter((r: any) => !r.ok && !r.skipped)
+      .map((r: any) => r.id)
+      .slice(0, 10);
+    if (errorIds.length === 0) return toast.info("Nenhum item com erro no lote atual.");
+    if (!confirm(`Retry automático com backoff exponencial (500ms → 1s → 2s) em ${errorIds.length} item(ns), até 3 tentativas cada.\n\nA auditoria registra cada tentativa. OK?`)) return;
+    setAutoRetrying(true);
+    try {
+      const r: any = await autoRetry({ data: { ids: errorIds, maxAttempts: 3, baseDelayMs: 500 } });
+      const s = r.summary;
+      toast.success(`Auto-retry: ${s.recovered}/${s.total} recuperadas em ${s.totalAttempts} tentativas`);
+      // Atualiza estado local dos itens no batchResult pra refletir o novo status
+      setBatchResult((prev: any) => {
+        if (!prev) return prev;
+        const nextResults = prev.results.map((row: any) => {
+          const rr = r.results.find((x: any) => x.id === row.id);
+          if (!rr) return row;
+          return rr.finalOk
+            ? { ...row, ok: true, outcome: "processed", correlationId: rr.finalCorrelationId, error: undefined }
+            : { ...row, ok: false, outcome: "failed", correlationId: rr.finalCorrelationId, error: rr.finalError };
+        });
+        const summary = {
+          total: nextResults.length,
+          processed: nextResults.filter((x: any) => x.ok).length,
+          failed: nextResults.filter((x: any) => !x.ok && !x.skipped).length,
+          skipped: nextResults.filter((x: any) => x.skipped).length,
+        };
+        return { ...prev, results: nextResults, summary };
+      });
+      q.refetch();
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setAutoRetrying(false);
+    }
+  }
   async function onCancelBatch() {
     if (!currentJobId) return;
     if (!confirm("Cancelar este lote? Itens já processados permanecem persistidos.")) return;

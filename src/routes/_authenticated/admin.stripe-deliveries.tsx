@@ -31,7 +31,16 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listStripeDeliveries, getStripeDeliveryDetails, reprocessStripeDelivery } from "@/lib/monitor-admin.functions";
+import {
+  listStripeDeliveries,
+  getStripeDeliveryDetails,
+  reprocessStripeDelivery,
+  createBatchReprocessJob,
+  processBatchJobItem,
+  getBatchReprocessJob,
+  listActiveBatchReprocessJobs,
+  cancelBatchReprocessJob,
+} from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({

@@ -15,6 +15,7 @@ import { processStripeWebhookEvent } from "@/lib/stripe-webhook-handler";
 import {
   reportStripeWebhook,
   newCorrelationId,
+  sanitizeStripeHeaders,
 } from "@/lib/stripe-webhook-telemetry.server";
 
 let _supabase: ReturnType<typeof createClient> | null = null;

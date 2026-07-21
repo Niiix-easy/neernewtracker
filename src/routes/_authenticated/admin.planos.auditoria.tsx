@@ -1,18 +1,60 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { listManualSyncAudits } from "@/lib/subscription-plans.functions";
+import { z } from "zod";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import {
+  listManualSyncAudits,
+  syncSinglePlanWithStripe,
+} from "@/lib/subscription-plans.functions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useRequireRole } from "@/lib/require-role";
 import { toast } from "sonner";
-import { ArrowLeft, Filter, Loader2, RefreshCw, Search, Save, Download, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Filter,
+  Loader2,
+  RefreshCw,
+  Search,
+  Save,
+  Download,
+  Trash2,
+  Copy,
+  Link2,
+  PlayCircle,
+} from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
+const searchSchema = z.object({
+  env: fallback(z.string(), "all").default("all"),
+  slug: fallback(z.string(), "").default(""),
+  reasonQuery: fallback(z.string(), "").default(""),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  q: fallback(z.string(), "").default(""),
+  sortBy: fallback(z.string(), "created_at").default("created_at"),
+  sortDir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+  pageSize: fallback(z.number().int(), 25).default(25),
+  detail: fallback(z.string(), "").default(""),
+});
+
 export const Route = createFileRoute("/_authenticated/admin/planos/auditoria")({
+  validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
       { title: "Auditoria de re-sincronizações manuais · Admin" },
@@ -41,8 +83,23 @@ type Filters = {
   q: string;
 };
 
+type SortKey = "created_at" | "action" | "duration_ms" | "reason";
+type SortDir = "asc" | "desc";
+
 const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", from: "", to: "", q: "" };
 const PRESETS_KEY = "admin.planos.auditoria.presets.v1";
+
+function normEnv(v: string): Filters["env"] {
+  return v === "sandbox" || v === "live" ? v : "all";
+}
+function normSortKey(v: string): SortKey {
+  return (["created_at", "action", "duration_ms", "reason"] as const).includes(v as SortKey)
+    ? (v as SortKey)
+    : "created_at";
+}
+function normSortDir(v: string): SortDir {
+  return v === "asc" ? "asc" : "desc";
+}
 
 function fmt(d: string) {
   try {
@@ -64,17 +121,47 @@ function loadPresets(): Record<string, Filters> {
 function AuditoriaPage() {
   const { allowed, loading } = useRequireRole("admin");
   const listFn = useServerFn(listManualSyncAudits);
+  const resyncFn = useServerFn(syncSinglePlanWithStripe);
   const navigate = useNavigate();
+  const search = Route.useSearch();
+
+  const f: Filters = {
+    env: normEnv(search.env),
+    slug: search.slug,
+    reasonQuery: search.reasonQuery,
+    from: search.from,
+    to: search.to,
+    q: search.q,
+  };
+  const sortBy = normSortKey(search.sortBy);
+  const sortDir = normSortDir(search.sortDir);
+  const page = Math.max(1, search.page || 1);
+  const pageSize = Math.max(10, Math.min(200, search.pageSize || 25));
 
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [f, setF] = useState<Filters>(EMPTY);
   const [presets, setPresets] = useState<Record<string, Filters>>({});
   const [presetName, setPresetName] = useState("");
+  const [resyncingId, setResyncingId] = useState<string | null>(null);
+
+  // Filtros "draft" (edição livre antes de aplicar → URL)
+  const [draft, setDraft] = useState<Filters>(f);
+  useEffect(() => {
+    setDraft(f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.env, search.slug, search.reasonQuery, search.from, search.to, search.q]);
 
   useEffect(() => {
     setPresets(loadPresets());
   }, []);
+
+  function updateSearch(next: Partial<z.infer<typeof searchSchema>>) {
+    navigate({
+      to: "/admin/planos/auditoria",
+      search: (prev: any) => ({ ...prev, ...next }) as any,
+      replace: false,
+    });
+  }
 
   const load = async (filters: Filters = f) => {
     setLoadingList(true);
@@ -94,12 +181,12 @@ function AuditoriaPage() {
   };
 
   useEffect(() => {
-    if (allowed) void load();
+    if (allowed) void load(f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed]);
+  }, [allowed, search.env, search.slug, search.reasonQuery, search.from, search.to]);
 
-  // Filtro client-side por texto livre (email/ID/motivo/correlation).
-  const filtered = useMemo(() => {
+  // Filtro client-side (busca livre)
+  const filteredAll = useMemo(() => {
     const q = f.q.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) => {
@@ -119,21 +206,61 @@ function AuditoriaPage() {
     });
   }, [rows, f.q]);
 
+  // Ordenação
+  const sorted = useMemo(() => {
+    const copy = [...filteredAll];
+    const dir = sortDir === "asc" ? 1 : -1;
+    copy.sort((a, b) => {
+      const da = (a.details ?? {}) as any;
+      const db = (b.details ?? {}) as any;
+      let va: any;
+      let vb: any;
+      if (sortBy === "created_at") {
+        va = new Date(a.created_at).getTime();
+        vb = new Date(b.created_at).getTime();
+      } else if (sortBy === "action") {
+        va = a.action;
+        vb = b.action;
+      } else if (sortBy === "duration_ms") {
+        va = Number(da.duration_ms ?? 0);
+        vb = Number(db.duration_ms ?? 0);
+      } else {
+        va = String(da.reason ?? "").toLowerCase();
+        vb = String(db.reason ?? "").toLowerCase();
+      }
+      if (va < vb) return -1 * dir;
+      if (va > vb) return 1 * dir;
+      return 0;
+    });
+    return copy;
+  }, [filteredAll, sortBy, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = useMemo(
+    () => sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [sorted, currentPage, pageSize],
+  );
+
+  const detailRow = useMemo(
+    () => (search.detail ? rows.find((r) => r.id === search.detail) ?? null : null),
+    [rows, search.detail],
+  );
+
   const metrics = useMemo(() => {
-    const total = filtered.length;
-    const blocked = filtered.filter((r) => r.action === "plan_manual_single_sync_blocked").length;
+    const total = filteredAll.length;
+    const blocked = filteredAll.filter((r) => r.action === "plan_manual_single_sync_blocked").length;
     const ok = total - blocked;
     const successRate = total ? (ok / total) * 100 : 0;
-    const durations = filtered
+    const durations = filteredAll
       .map((r) => Number((r.details as any)?.duration_ms))
       .filter((n) => Number.isFinite(n) && n > 0);
     const avgDuration = durations.length
       ? durations.reduce((a, b) => a + b, 0) / durations.length
       : 0;
-
     const countBy = (key: string) => {
       const m = new Map<string, number>();
-      for (const r of filtered) {
+      for (const r of filteredAll) {
         const v = String((r.details as any)?.[key] ?? "").trim();
         if (!v) continue;
         m.set(v, (m.get(v) ?? 0) + 1);
@@ -149,17 +276,16 @@ function AuditoriaPage() {
       topReasons: countBy("reason"),
       topPlans: countBy("slug"),
     };
-  }, [filtered]);
+  }, [filteredAll]);
 
-  // Timeline: agrupamento por bucket temporal (hora ou dia conforme span).
   const timeline = useMemo(() => {
-    if (filtered.length === 0) return { buckets: [] as { label: string; ok: number; blocked: number; ts: number }[], max: 0 };
-    const times = filtered.map((r) => new Date(r.created_at).getTime()).sort((a, b) => a - b);
+    if (filteredAll.length === 0) return { buckets: [] as { label: string; ok: number; blocked: number; ts: number }[], max: 0 };
+    const times = filteredAll.map((r) => new Date(r.created_at).getTime()).sort((a, b) => a - b);
     const span = times[times.length - 1] - times[0];
-    const useDay = span > 1000 * 60 * 60 * 24 * 2; // >2 dias => agrupa por dia
+    const useDay = span > 1000 * 60 * 60 * 24 * 2;
     const bucketMs = useDay ? 1000 * 60 * 60 * 24 : 1000 * 60 * 60;
     const map = new Map<number, { ok: number; blocked: number }>();
-    for (const r of filtered) {
+    for (const r of filteredAll) {
       const t = new Date(r.created_at).getTime();
       const key = Math.floor(t / bucketMs) * bucketMs;
       const cur = map.get(key) ?? { ok: 0, blocked: 0 };
@@ -179,7 +305,40 @@ function AuditoriaPage() {
       }));
     const max = Math.max(1, ...buckets.map((b) => b.ok + b.blocked));
     return { buckets, max };
-  }, [filtered]);
+  }, [filteredAll]);
+
+  function applyDraft() {
+    updateSearch({
+      env: draft.env,
+      slug: draft.slug,
+      reasonQuery: draft.reasonQuery,
+      from: draft.from,
+      to: draft.to,
+      q: draft.q,
+      page: 1,
+    });
+  }
+
+  function clearAll() {
+    setDraft(EMPTY);
+    updateSearch({
+      env: "all",
+      slug: "",
+      reasonQuery: "",
+      from: "",
+      to: "",
+      q: "",
+      page: 1,
+    });
+  }
+
+  function toggleSort(key: SortKey) {
+    if (sortBy === key) {
+      updateSearch({ sortDir: sortDir === "asc" ? "desc" : "asc" });
+    } else {
+      updateSearch({ sortBy: key, sortDir: "desc" });
+    }
+  }
 
   const savePreset = () => {
     const name = presetName.trim();
@@ -187,7 +346,7 @@ function AuditoriaPage() {
       toast.error("Informe um nome para o preset.");
       return;
     }
-    const next = { ...presets, [name]: { ...f } };
+    const next = { ...presets, [name]: { ...draft } };
     localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
     setPresets(next);
     setPresetName("");
@@ -197,8 +356,8 @@ function AuditoriaPage() {
   const applyPreset = (name: string) => {
     const p = presets[name];
     if (!p) return;
-    setF(p);
-    void load(p);
+    setDraft(p);
+    updateSearch({ ...p, page: 1 });
   };
 
   const removePreset = (name: string) => {
@@ -224,23 +383,24 @@ function AuditoriaPage() {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 
   const exportCsv = () => {
-    if (filtered.length === 0) {
+    if (sorted.length === 0) {
       toast.error("Nada para exportar com os filtros atuais.");
       return;
     }
-    downloadCsv(`auditoria-planos-${stamp}.csv`, toCsv(filtered, exportCols));
+    downloadCsv(`auditoria-planos-${stamp}.csv`, toCsv(sorted, exportCols));
   };
 
   const exportJson = () => {
-    if (filtered.length === 0) {
+    if (sorted.length === 0) {
       toast.error("Nada para exportar com os filtros atuais.");
       return;
     }
     const payload = {
       exported_at: new Date().toISOString(),
       filters: f,
+      sort: { by: sortBy, dir: sortDir },
       metrics,
-      rows: filtered,
+      rows: sorted,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -253,6 +413,41 @@ function AuditoriaPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  async function shareLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success("Link com filtros copiado para a área de transferência.");
+    } catch {
+      toast.error("Não foi possível copiar. Copie manualmente da barra do navegador.");
+    }
+  }
+
+  async function reexecute(row: AuditRow) {
+    const d = (row.details ?? {}) as any;
+    const slug = d.slug ?? row.target_id ?? "";
+    const env = (d.env === "live" ? "live" : "sandbox") as "sandbox" | "live";
+    if (!slug) {
+      toast.error("Registro sem slug — não é possível reexecutar.");
+      return;
+    }
+    const reason =
+      window.prompt(
+        `Reexecutar re-sincronização de "${slug}" (${env}).\nInforme o motivo:`,
+        d.reason ? `retry: ${d.reason}` : "retry via auditoria",
+      );
+    if (reason === null) return;
+    setResyncingId(row.id);
+    try {
+      await resyncFn({ data: { slug, env, reason: reason.trim() || "retry via auditoria" } });
+      toast.success(`Re-sincronização de "${slug}" enviada.`);
+      await load(f);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setResyncingId(null);
+    }
+  }
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
@@ -260,6 +455,15 @@ function AuditoriaPage() {
       </div>
     );
   }
+
+  const SortIcon = ({ k }: { k: SortKey }) =>
+    sortBy !== k ? (
+      <ArrowUpDown className="ml-1 inline h-3 w-3 opacity-50" />
+    ) : sortDir === "asc" ? (
+      <ArrowUp className="ml-1 inline h-3 w-3" />
+    ) : (
+      <ArrowDown className="ml-1 inline h-3 w-3" />
+    );
 
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-6">
@@ -273,13 +477,16 @@ function AuditoriaPage() {
           <h1 className="text-xl font-semibold">Auditoria · re-sincronizações manuais</h1>
         </div>
         <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={shareLink}>
+            <Link2 className="mr-1.5 h-3.5 w-3.5" /> Copiar link
+          </Button>
           <Button size="sm" variant="outline" onClick={exportCsv} disabled={loadingList}>
             <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
           </Button>
           <Button size="sm" variant="outline" onClick={exportJson} disabled={loadingList}>
             <Download className="mr-1.5 h-3.5 w-3.5" /> JSON
           </Button>
-          <Button size="sm" variant="outline" onClick={() => load()} disabled={loadingList}>
+          <Button size="sm" variant="outline" onClick={() => load(f)} disabled={loadingList}>
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} /> Atualizar
           </Button>
         </div>
@@ -400,9 +607,9 @@ function AuditoriaPage() {
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setF((s) => ({ ...s, env: t }))}
+                    onClick={() => setDraft((s) => ({ ...s, env: t }))}
                     className={`rounded-full border px-3 py-1 text-xs transition ${
-                      f.env === t ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-muted"
+                      draft.env === t ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-muted"
                     }`}
                   >
                     {t === "all" ? "Todos" : t}
@@ -412,46 +619,41 @@ function AuditoriaPage() {
             </div>
             <div>
               <Label htmlFor="a-slug" className="text-xs">Plano (slug)</Label>
-              <Input id="a-slug" value={f.slug} onChange={(e) => setF((s) => ({ ...s, slug: e.target.value }))} placeholder="ex.: pro_monthly" className="h-9" />
+              <Input id="a-slug" value={draft.slug} onChange={(e) => setDraft((s) => ({ ...s, slug: e.target.value }))} placeholder="ex.: pro_monthly" className="h-9" />
             </div>
             <div>
               <Label htmlFor="a-reason" className="text-xs">Motivo contém</Label>
-              <Input id="a-reason" value={f.reasonQuery} onChange={(e) => setF((s) => ({ ...s, reasonQuery: e.target.value }))} placeholder="ex.: correção" className="h-9" />
+              <Input id="a-reason" value={draft.reasonQuery} onChange={(e) => setDraft((s) => ({ ...s, reasonQuery: e.target.value }))} placeholder="ex.: correção" className="h-9" />
             </div>
             <div>
               <Label htmlFor="a-from" className="text-xs">De</Label>
-              <Input id="a-from" type="date" value={f.from} onChange={(e) => setF((s) => ({ ...s, from: e.target.value }))} className="h-9" />
+              <Input id="a-from" type="date" value={draft.from} onChange={(e) => setDraft((s) => ({ ...s, from: e.target.value }))} className="h-9" />
             </div>
             <div>
               <Label htmlFor="a-to" className="text-xs">Até</Label>
-              <Input id="a-to" type="date" value={f.to} onChange={(e) => setF((s) => ({ ...s, to: e.target.value }))} className="h-9" />
+              <Input id="a-to" type="date" value={draft.to} onChange={(e) => setDraft((s) => ({ ...s, to: e.target.value }))} className="h-9" />
             </div>
             <div>
               <Label htmlFor="a-q" className="text-xs">Busca livre</Label>
               <Input
                 id="a-q"
-                value={f.q}
-                onChange={(e) => setF((s) => ({ ...s, q: e.target.value }))}
+                value={draft.q}
+                onChange={(e) => setDraft((s) => ({ ...s, q: e.target.value }))}
                 placeholder="email, ID, motivo, correlation…"
                 className="h-9"
               />
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => load()} disabled={loadingList}>
+            <Button size="sm" onClick={applyDraft} disabled={loadingList}>
               <Search className="mr-1.5 h-3.5 w-3.5" /> Aplicar filtros
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setF(EMPTY);
-                setTimeout(() => load(EMPTY), 0);
-              }}
-              disabled={loadingList}
-            >
+            <Button size="sm" variant="ghost" onClick={clearAll} disabled={loadingList}>
               Limpar
             </Button>
+            <p className="ml-auto self-center text-[10px] text-muted-foreground">
+              Filtros ficam na URL — copie o link para compartilhar/recarregar com os mesmos resultados.
+            </p>
           </div>
 
           {/* Presets */}
@@ -485,86 +687,296 @@ function AuditoriaPage() {
               )}
             </div>
             <p className="mt-2 text-[10px] text-muted-foreground">
-              Presets ficam salvos neste navegador e são reaplicados na tabela e nos exports CSV/JSON.
+              Presets ficam salvos neste navegador. Os filtros aplicados são sempre refletidos na URL e usados nos exports CSV/JSON.
             </p>
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Registros ({filtered.length}{filtered.length !== rows.length ? ` de ${rows.length}` : ""})</CardTitle>
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+          <CardTitle className="text-sm">
+            Registros ({sorted.length}{sorted.length !== rows.length ? ` de ${rows.length}` : ""})
+          </CardTitle>
+          <div className="flex items-center gap-2 text-xs">
+            <Label htmlFor="a-ps" className="text-[11px] text-muted-foreground">Por página</Label>
+            <select
+              id="a-ps"
+              className="h-7 rounded border bg-background px-1 text-xs"
+              value={pageSize}
+              onChange={(e) => updateSearch({ pageSize: Number(e.target.value), page: 1 })}
+            >
+              {[10, 25, 50, 100, 200].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </div>
         </CardHeader>
         <CardContent>
           {loadingList ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Carregando…
             </div>
-          ) : filtered.length === 0 ? (
+          ) : sorted.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">Nenhum registro encontrado com os filtros atuais.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b text-left text-[11px] uppercase text-muted-foreground">
-                    <th className="py-2 pr-3">Quando</th>
-                    <th className="py-2 pr-3">Ação</th>
-                    <th className="py-2 pr-3">Plano</th>
-                    <th className="py-2 pr-3">Env</th>
-                    <th className="py-2 pr-3">Ator</th>
-                    <th className="py-2 pr-3">Motivo</th>
-                    <th className="py-2 pr-3">Correlation</th>
-                    <th className="py-2 pr-3"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((r) => {
-                    const d = (r.details ?? {}) as any;
-                    const blocked = r.action === "plan_manual_single_sync_blocked";
-                    return (
-                      <tr key={r.id} className="border-b last:border-0 hover:bg-muted/40">
-                        <td className="py-2 pr-3 whitespace-nowrap">{fmt(r.created_at)}</td>
-                        <td className="py-2 pr-3">
-                          {blocked ? (
-                            <Badge variant="destructive" className="text-[10px]">bloqueado</Badge>
-                          ) : (
-                            <Badge className="text-[10px]">executado</Badge>
-                          )}
-                        </td>
-                        <td className="py-2 pr-3 font-mono">{d.slug ?? r.target_id ?? "—"}</td>
-                        <td className="py-2 pr-3">
-                          <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
-                        </td>
-                        <td className="py-2 pr-3 font-mono" title={d.actor_email ?? r.actor_user_id ?? ""}>
-                          {d.actor_email ?? ((r.actor_user_id ?? "").slice(0, 8) || "—")}
-                        </td>
-                        <td className="py-2 pr-3 max-w-[220px] truncate" title={d.reason ?? ""}>
-                          {d.reason ?? <span className="text-muted-foreground">—</span>}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-[10px]">{d.correlation_id ? String(d.correlation_id).slice(0, 8) : "—"}</td>
-                        <td className="py-2 pr-3">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              navigate({
-                                to: "/admin/planos",
-                                search: { audit: r.id, slug: d.slug ?? undefined } as any,
-                              })
-                            }
-                          >
-                            Abrir no histórico
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-[11px] uppercase text-muted-foreground">
+                      <th className="py-2 pr-3">
+                        <button className="hover:underline" onClick={() => toggleSort("created_at")}>
+                          Quando <SortIcon k="created_at" />
+                        </button>
+                      </th>
+                      <th className="py-2 pr-3">
+                        <button className="hover:underline" onClick={() => toggleSort("action")}>
+                          Ação <SortIcon k="action" />
+                        </button>
+                      </th>
+                      <th className="py-2 pr-3">Plano</th>
+                      <th className="py-2 pr-3">Env</th>
+                      <th className="py-2 pr-3">Ator</th>
+                      <th className="py-2 pr-3">
+                        <button className="hover:underline" onClick={() => toggleSort("reason")}>
+                          Motivo <SortIcon k="reason" />
+                        </button>
+                      </th>
+                      <th className="py-2 pr-3">
+                        <button className="hover:underline" onClick={() => toggleSort("duration_ms")}>
+                          Duração <SortIcon k="duration_ms" />
+                        </button>
+                      </th>
+                      <th className="py-2 pr-3">Correlation</th>
+                      <th className="py-2 pr-3"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageRows.map((r) => {
+                      const d = (r.details ?? {}) as any;
+                      const blocked = r.action === "plan_manual_single_sync_blocked";
+                      const hasFailure = blocked || d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
+                      return (
+                        <tr
+                          key={r.id}
+                          className="border-b last:border-0 cursor-pointer hover:bg-muted/40"
+                          onClick={() => updateSearch({ detail: r.id })}
+                        >
+                          <td className="py-2 pr-3 whitespace-nowrap">{fmt(r.created_at)}</td>
+                          <td className="py-2 pr-3">
+                            {blocked ? (
+                              <Badge variant="destructive" className="text-[10px]">bloqueado</Badge>
+                            ) : (
+                              <Badge className="text-[10px]">executado</Badge>
+                            )}
+                          </td>
+                          <td className="py-2 pr-3 font-mono">{d.slug ?? r.target_id ?? "—"}</td>
+                          <td className="py-2 pr-3">
+                            <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
+                          </td>
+                          <td className="py-2 pr-3 font-mono" title={d.actor_email ?? r.actor_user_id ?? ""}>
+                            {d.actor_email ?? ((r.actor_user_id ?? "").slice(0, 8) || "—")}
+                          </td>
+                          <td className="py-2 pr-3 max-w-[220px] truncate" title={d.reason ?? ""}>
+                            {d.reason ?? <span className="text-muted-foreground">—</span>}
+                          </td>
+                          <td className="py-2 pr-3">
+                            {d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—"}
+                          </td>
+                          <td className="py-2 pr-3 font-mono text-[10px]">{d.correlation_id ? String(d.correlation_id).slice(0, 8) : "—"}</td>
+                          <td className="py-2 pr-3" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex gap-1">
+                              {hasFailure && (d.slug || r.target_id) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => reexecute(r)}
+                                  disabled={resyncingId === r.id}
+                                  title="Reexecutar re-sincronização"
+                                >
+                                  {resyncingId === r.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <PlayCircle className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => updateSearch({ detail: r.id })}
+                              >
+                                Detalhes
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Paginação */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  Página {currentPage} de {totalPages} · mostrando {pageRows.length} de {sorted.length}
+                </span>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: 1 })} disabled={currentPage === 1}>«</Button>
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage - 1 })} disabled={currentPage === 1}>Anterior</Button>
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage + 1 })} disabled={currentPage === totalPages}>Próxima</Button>
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: totalPages })} disabled={currentPage === totalPages}>»</Button>
+                </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
+
+      <DetailSheet
+        row={detailRow}
+        onClose={() => updateSearch({ detail: "" })}
+        onReexecute={reexecute}
+        resyncingId={resyncingId}
+      />
+    </div>
+  );
+}
+
+function DetailSheet({
+  row,
+  onClose,
+  onReexecute,
+  resyncingId,
+}: {
+  row: AuditRow | null;
+  onClose: () => void;
+  onReexecute: (row: AuditRow) => void;
+  resyncingId: string | null;
+}) {
+  const open = !!row;
+  const d = (row?.details ?? {}) as any;
+  const blocked = row?.action === "plan_manual_single_sync_blocked";
+  const hasFailure = blocked || d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
+  const slug = d.slug ?? row?.target_id ?? "";
+
+  async function copyJson() {
+    if (!row) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(row, null, 2));
+      toast.success("Payload copiado.");
+    } catch {
+      toast.error("Falha ao copiar.");
+    }
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+        {row && (
+          <>
+            <SheetHeader>
+              <SheetTitle className="flex items-center gap-2">
+                {blocked ? (
+                  <Badge variant="destructive">bloqueado</Badge>
+                ) : (
+                  <Badge>{d.status === "error" ? "erro" : "executado"}</Badge>
+                )}
+                <span className="font-mono text-sm">{slug || "—"}</span>
+                <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
+              </SheetTitle>
+              <SheetDescription>
+                {fmt(row.created_at)} · Audit ID <code className="font-mono">{row.id.slice(0, 12)}…</code>
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="mt-4 space-y-4 text-xs">
+              <section className="grid grid-cols-2 gap-3">
+                <Info label="Ator (email)" value={d.actor_email ?? "—"} mono />
+                <Info label="Ator (id)" value={row.actor_user_id ?? "—"} mono />
+                <Info label="Correlation ID" value={d.correlation_id ?? "—"} mono />
+                <Info label="Duração" value={d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—"} />
+                <Info label="Ação" value={row.action} mono />
+                <Info label="Motivo bloqueio" value={d.block_reason ?? "—"} />
+              </section>
+
+              {d.reason && (
+                <section>
+                  <div className="mb-1 text-[10px] uppercase text-muted-foreground">Motivo</div>
+                  <div className="rounded border bg-muted/30 p-2">{d.reason}</div>
+                </section>
+              )}
+
+              {(d.error || d.error_stack) && (
+                <section>
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[10px] uppercase text-muted-foreground">Erro / Stack completa</span>
+                  </div>
+                  {d.error && (
+                    <div className="mb-2 rounded border border-red-300 bg-red-50 p-2 text-red-900 dark:bg-red-950/40 dark:text-red-200">
+                      {String(d.error)}
+                    </div>
+                  )}
+                  {d.error_stack && (
+                    <pre className="max-h-64 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[10px] leading-tight whitespace-pre-wrap">
+                      {String(d.error_stack)}
+                    </pre>
+                  )}
+                </section>
+              )}
+
+              <section>
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[10px] uppercase text-muted-foreground">Payload bruto</span>
+                  <Button size="sm" variant="ghost" onClick={copyJson}>
+                    <Copy className="mr-1 h-3 w-3" /> Copiar
+                  </Button>
+                </div>
+                <pre className="max-h-80 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[10px] leading-tight whitespace-pre-wrap">
+                  {JSON.stringify(row, null, 2)}
+                </pre>
+              </section>
+
+              <section className="flex flex-wrap gap-2 pt-2">
+                {hasFailure && slug && (
+                  <Button
+                    size="sm"
+                    onClick={() => onReexecute(row)}
+                    disabled={resyncingId === row.id}
+                  >
+                    {resyncingId === row.id ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <PlayCircle className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    Reexecutar re-sincronização
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" asChild>
+                  <Link
+                    to="/admin/planos"
+                    search={{ audit: row.id, slug: slug || undefined } as any}
+                  >
+                    Abrir no histórico
+                  </Link>
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onClose}>Fechar</Button>
+              </section>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="rounded border bg-muted/20 p-2">
+      <div className="mb-0.5 text-[10px] uppercase text-muted-foreground">{label}</div>
+      <div className={mono ? "font-mono break-all" : "break-words"}>{value}</div>
     </div>
   );
 }

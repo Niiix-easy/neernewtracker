@@ -124,3 +124,123 @@ test.describe("/admin/fiscal-sefaz — exportação CSV/JSON com filtros", () =>
     }
   });
 });
+
+test.describe("/admin/fiscal-sefaz — variações inválidas do deep-link", () => {
+  const cases: Array<{ name: string; query: string; expectBanner: boolean }> = [
+    { name: "deliveryId ausente (só onlyErrors inválido)", query: "?onlyErrors=maybe", expectBanner: true },
+    { name: "deliveryId vazio", query: "?deliveryId=", expectBanner: true },
+    { name: "deliveryId só com espaços", query: "?deliveryId=%20%20%20", expectBanner: true },
+    { name: "deliveryIdMode fora do enum", query: "?deliveryIdMode=weird", expectBanner: true },
+    { name: "onlyErrors fora do tipo esperado", query: "?onlyErrors=sim", expectBanner: true },
+    { name: "deliveryId longo (>128 chars)", query: `?deliveryId=${"a".repeat(200)}`, expectBanner: true },
+    { name: "combinação de todos inválidos", query: "?deliveryId=<x>&deliveryIdMode=xx&onlyErrors=xx", expectBanner: true },
+  ];
+
+  for (const c of cases) {
+    test(`banner + estado seguro + URL limpa — ${c.name}`, async ({ page }) => {
+      await loginAdmin(page);
+      await page.goto(`${BASE}/admin/fiscal-sefaz${c.query}`);
+      if (c.expectBanner) {
+        await expect(page.getByTestId("fiscal-deeplink-error")).toBeVisible({ timeout: 5000 });
+        await expect(page.getByTestId("fiscal-deeplink-rule")).toBeVisible();
+      }
+      // URL limpa (search vazia) após restore.
+      await expect.poll(() => new URL(page.url()).search).toBe("");
+      // Inputs em estado seguro.
+      await expect(page.getByTestId("fiscal-log-delivery")).toHaveValue("");
+      await expect(page.getByTestId("fiscal-log-only-errors")).not.toBeChecked();
+    });
+  }
+
+  test("botão 'Voltar aos filtros padrão' restaura URL/inputs sem efeitos colaterais", async ({ page }) => {
+    await loginAdmin(page);
+    await page.goto(`${BASE}/admin/fiscal-sefaz?deliveryId=<script>&deliveryIdMode=weird&onlyErrors=maybe`);
+    const banner = page.getByTestId("fiscal-deeplink-error");
+    await expect(banner).toBeVisible({ timeout: 5000 });
+
+    // Captura estado do painel de tendências antes do reset (não deve ser afetado).
+    const trendBefore = await page.locator("body").innerText();
+
+    await page.getByTestId("fiscal-deeplink-reset").click();
+
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByTestId("fiscal-log-delivery")).toHaveValue("");
+    await expect(page.getByTestId("fiscal-log-only-errors")).not.toBeChecked();
+    await expect.poll(() => new URL(page.url()).search).toBe("");
+
+    // Página continua renderizando o mesmo layout (tendências ainda presentes).
+    const trendAfter = await page.locator("body").innerText();
+    // Sanity: não navegou para outra rota nem quebrou a UI.
+    expect(page.url()).toContain("/admin/fiscal-sefaz");
+    expect(trendAfter.length).toBeGreaterThan(Math.floor(trendBefore.length * 0.5));
+  });
+});
+
+test.describe("/admin/fiscal-sefaz — schema estável de CSV/JSON", () => {
+  const TEST_CSV_COLS = [
+    "created_at", "environment", "endpoint", "ok", "status_code",
+    "latency_ms", "delivery_id", "job_id", "detail",
+  ];
+
+  test("CSV segue header canônico (inclui delivery_id sempre)", async ({ page }) => {
+    await loginAdmin(page);
+    await page.goto(`${BASE}/admin/fiscal-sefaz`);
+    await page.getByTestId("fiscal-log-delivery").waitFor();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("fiscal-export-test-csv").click(),
+    ]);
+    const path = await download.path();
+    const fs = await import("node:fs/promises");
+    const content = await fs.readFile(path!, "utf8");
+    const header = content.split("\n")[0].split(",");
+    for (const col of TEST_CSV_COLS) expect(header).toContain(col);
+  });
+
+  test("CSV com onlyErrors=true respeita nome e mantém schema", async ({ page }) => {
+    await loginAdmin(page);
+    await page.goto(`${BASE}/admin/fiscal-sefaz?onlyErrors=true`);
+    await page.getByTestId("fiscal-log-only-errors").waitFor();
+    await expect(page.getByTestId("fiscal-log-only-errors")).toBeChecked();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("fiscal-export-test-csv").click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/only-errors/);
+    const path = await download.path();
+    const fs = await import("node:fs/promises");
+    const content = await fs.readFile(path!, "utf8");
+    const [header, ...rows] = content.split("\n");
+    for (const col of TEST_CSV_COLS) expect(header).toContain(col);
+    // Se houver linhas de dados, `ok` deve ser 'false' (onlyErrors).
+    for (const row of rows.filter(Boolean).slice(0, 5)) {
+      const cells = row.split(",");
+      const okIdx = header.split(",").indexOf("ok");
+      expect(["false", '"false"']).toContain(cells[okIdx]);
+    }
+  });
+
+  test("JSON com deliveryId inexistente devolve array vazio bem formado", async ({ page }) => {
+    await loginAdmin(page);
+    const bogus = `zzz-${Date.now()}-nao-existe`;
+    await page.goto(`${BASE}/admin/fiscal-sefaz?deliveryId=${bogus}&deliveryIdMode=exact`);
+    await page.getByTestId("fiscal-log-delivery").waitFor();
+    await expect(page.getByTestId("fiscal-log-delivery")).toHaveValue(bogus);
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("fiscal-export-test-json").click(),
+    ]);
+    const path = await download.path();
+    const fs = await import("node:fs/promises");
+    const parsed = JSON.parse(await fs.readFile(path!, "utf8"));
+    expect(Array.isArray(parsed)).toBe(true);
+    // deliveryId inexistente → nenhuma linha ou apenas linhas com match exato.
+    for (const row of parsed) {
+      expect(row).toHaveProperty("delivery_id");
+      if (row.delivery_id != null) expect(row.delivery_id).toBe(bogus);
+    }
+  });
+});

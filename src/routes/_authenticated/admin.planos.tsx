@@ -667,6 +667,11 @@ function AdminPlanosPage() {
             </div>
           </div>
           <div className="flex shrink-0 gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/admin/planos/auditoria">
+                <Shield className="mr-1.5 h-3.5 w-3.5" /> Auditoria
+              </Link>
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
               <History className="mr-1.5 h-3.5 w-3.5" /> Ver histórico
             </Button>

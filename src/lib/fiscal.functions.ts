@@ -418,7 +418,7 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
     if (data.format === "json") {
       return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
     }
-    const cols = ["created_at", "action", "environment", "endpoint", "status_code", "message", "actor_id"];
+    const cols = FISCAL_FAILURE_CSV_HEADERS;
     const head = cols.join(",");
     const body = items.map((r: any) => {
       const p = r.payload ?? {};

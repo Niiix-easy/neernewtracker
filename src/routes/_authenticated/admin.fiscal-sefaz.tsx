@@ -322,6 +322,37 @@ function FiscalSefazPage() {
         }
       />
 
+      {deepLinkErrors.length > 0 && (
+        <Card
+          data-testid="fiscal-deeplink-error"
+          className="mb-4 border-destructive/40 bg-destructive/5"
+        >
+          <CardContent className="p-4 text-sm">
+            <div className="mb-2 flex items-center gap-2 font-medium text-destructive">
+              <XCircle className="h-4 w-4" />
+              Deep-link com parâmetros inválidos
+            </div>
+            <ul className="ml-6 list-disc space-y-1 text-xs text-muted-foreground">
+              {deepLinkErrors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+            <div className="mt-2 text-xs text-muted-foreground">
+              Os filtros foram restaurados para o padrão seguro. Verifique o link de origem.
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 h-7 px-2 text-xs"
+              onClick={() => setDeepLinkErrors([])}
+            >
+              Fechar
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+
       {syncResult && (
         <Card className={`mb-4 ${syncResult.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}>
           <CardContent className="flex flex-wrap items-center gap-4 p-4 text-xs">

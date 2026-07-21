@@ -842,6 +842,15 @@ function StripeDeliveriesPage() {
                       {d.event_type ?? "—"}
                     </code>
                   </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-32">delivery_id</span>
+                    <code className="font-mono text-xs bg-muted rounded px-2 py-1 flex-1 break-all">
+                      {d.id}
+                    </code>
+                    <Button size="sm" variant="outline" onClick={() => copy(d.id, "delivery_id")}>
+                      <Copy className="h-3 w-3" />
+                    </Button>
+                  </div>
                   {d.error && (
                     <div>
                       <div className="text-muted-foreground mb-1">Erro</div>
@@ -851,6 +860,43 @@ function StripeDeliveriesPage() {
                     </div>
                   )}
                 </div>
+
+                <div>
+                  <div className="font-medium mb-2 flex items-center justify-between">
+                    <span>Request — headers do webhook</span>
+                    {d.headers && (
+                      <Button size="sm" variant="ghost" onClick={() => copy(JSON.stringify(d.headers, null, 2), "headers")}>
+                        <Copy className="h-3 w-3 mr-1" /> copiar
+                      </Button>
+                    )}
+                  </div>
+                  {d.headers && Object.keys(d.headers).length > 0 ? (
+                    <div className="rounded border divide-y bg-muted/30">
+                      {Object.entries(d.headers).map(([k, v]) => (
+                        <div key={k} className="flex text-xs px-2 py-1 gap-2">
+                          <span className="text-muted-foreground w-40 shrink-0 font-mono">{k}</span>
+                          <code className="font-mono break-all flex-1">{String(v)}</code>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Nenhum header persistido.</p>
+                  )}
+                </div>
+
+                {d.metadata && Object.keys(d.metadata).length > 0 && (
+                  <div>
+                    <div className="font-medium mb-2 flex items-center justify-between">
+                      <span>Response / metadata do handler</span>
+                      <Button size="sm" variant="ghost" onClick={() => copy(JSON.stringify(d.metadata, null, 2), "metadata")}>
+                        <Copy className="h-3 w-3 mr-1" /> copiar
+                      </Button>
+                    </div>
+                    <pre className="text-xs bg-muted rounded p-3 overflow-x-auto max-h-56">
+                      {JSON.stringify(d.metadata, null, 2)}
+                    </pre>
+                  </div>
+                )}
 
                 <div>
                   <div className="font-medium mb-2">

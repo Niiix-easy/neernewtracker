@@ -90,7 +90,7 @@ function DuplicateMonitorPage() {
       if (r.triggered) toast.warning(`Taxa ${(r.rate * 100).toFixed(1)}% > limite`);
       else toast.success(`OK — taxa ${(r.rate * 100).toFixed(1)}%`);
     } catch (e: any) { toast.error(String(e?.message ?? e)); }
-    finally { setRunning(false); }
+    finally { setRunning(false); summaryQuery.refetch(); }
   }
 
   if (loading) return <div className="container py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>;

@@ -376,51 +376,135 @@ function AdminPlanosPage() {
         description="Ative, edite, sincronize com Stripe e audite mudanças."
       />
 
-      {/* Sync + export toolbar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-        <div className="flex items-center gap-3 text-sm">
-          {locked ? (
-            <Badge variant="destructive" className="gap-1">
-              <Lock className="h-3 w-3" /> Bloqueado — sincronização em andamento
-            </Badge>
-          ) : (
-            <Badge variant="secondary">Status: {syncState?.status ?? "idle"}</Badge>
-          )}
-          {syncState?.last_run_at && (
-            <span className="text-muted-foreground">
-              Última sincronização: {fmtDate(syncState.last_run_at)}
-            </span>
-          )}
-          {syncState?.last_error && (
-            <span className="text-destructive">Último erro: {syncState.last_error}</span>
-          )}
+      {/* Config warning */}
+      {config && !config.monitorSecretConfigured && (
+        <div className="mb-4 flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div>
+            <div className="font-medium">MONITOR_SHARED_SECRET não configurado</div>
+            <div className="text-muted-foreground">
+              O agendamento automático (pg_cron) não conseguirá autenticar e retornará 401 ao chamar
+              <code className="mx-1 rounded bg-muted px-1">/api/public/hooks/plans-sync</code>.
+              Configure o secret em Project Settings → Secrets e defina também
+              <code className="mx-1 rounded bg-muted px-1">app.monitor_secret</code> no Postgres.
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => runSync("sandbox")} disabled={syncing || locked}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Sincronizar (sandbox)
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => runSync("live")} disabled={syncing || locked}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Sincronizar (live)
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => exportPlans("csv")}>
-            <Download className="mr-2 h-4 w-4" /> CSV
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => exportPlans("json")}>
-            <Download className="mr-2 h-4 w-4" /> JSON
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
-            <History className="mr-2 h-4 w-4" /> Histórico
-          </Button>
-          <Button size="sm" variant="outline" asChild>
-            <a href="/planos" target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="mr-2 h-4 w-4" /> Prévia pública
-            </a>
-          </Button>
-          <Button size="sm" onClick={openNew} disabled={locked}>
-            <Plus className="mr-2 h-4 w-4" /> Novo plano
-          </Button>
+      )}
+
+      {/* Drift alert */}
+      {drift && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/5 p-3 text-sm">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <div>
+              <div className="font-medium">Divergência detectada com Stripe (drift)</div>
+              <div className="text-muted-foreground">
+                Um evento do Stripe indicou preço/produto diferente do estado local. Reveja o histórico
+                para o resumo da diferença ou rode a sincronização manual para reconciliar.
+              </div>
+              {syncState?.last_error && (
+                <div className="mt-1 text-xs text-red-600">Último erro: {syncState.last_error}</div>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
+              <History className="mr-1.5 h-3.5 w-3.5" /> Ver histórico
+            </Button>
+            <Button size="sm" onClick={() => runSync("sandbox")} disabled={syncing}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> Re-sincronizar
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Sync state panel */}
+      <Card className="mb-4">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="text-base">Sincronização com Stripe</CardTitle>
+            {locked ? (
+              <Badge variant="destructive" className="gap-1">
+                <Lock className="h-3 w-3" /> Bloqueado
+              </Badge>
+            ) : drift ? (
+              <Badge variant="destructive">drift</Badge>
+            ) : syncState?.status === "error" ? (
+              <Badge variant="destructive">erro</Badge>
+            ) : (
+              <Badge variant="secondary" className="gap-1">
+                <CheckCircle2 className="h-3 w-3" /> {syncState?.status ?? "idle"}
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 text-sm sm:grid-cols-3">
+            <div>
+              <div className="text-xs text-muted-foreground">Última execução</div>
+              <div>{syncState?.last_run_at ? fmtDate(syncState.last_run_at) : "—"}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">Último resultado</div>
+              <div>
+                {syncState?.last_result ? (
+                  <>
+                    {syncState.last_result.created ?? 0} criados · {syncState.last_result.unchanged ?? 0} iguais · {syncState.last_result.errors ?? 0} erros
+                    <span className="ml-1 text-muted-foreground">({syncState.last_result.env})</span>
+                  </>
+                ) : (
+                  "—"
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">Cron / secrets</div>
+              <div className="flex flex-wrap gap-1">
+                <Badge variant={config?.monitorSecretConfigured ? "secondary" : "destructive"} className="text-[10px]">
+                  MONITOR_SHARED_SECRET {config?.monitorSecretConfigured ? "OK" : "ausente"}
+                </Badge>
+                <Badge variant={config?.stripeSandboxConfigured ? "secondary" : "outline"} className="text-[10px]">
+                  sandbox {config?.stripeSandboxConfigured ? "OK" : "—"}
+                </Badge>
+                <Badge variant={config?.stripeLiveConfigured ? "secondary" : "outline"} className="text-[10px]">
+                  live {config?.stripeLiveConfigured ? "OK" : "—"}
+                </Badge>
+              </div>
+            </div>
+          </div>
+          {syncState?.last_error && !drift && (
+            <div className="rounded border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
+              Último erro: {syncState.last_error}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 border-t pt-3">
+            <Button size="sm" onClick={() => runSync("sandbox")} disabled={syncing || locked}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Forçar re-sincronização (sandbox)
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => runSync("live")} disabled={syncing || locked}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Sincronizar (live)
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportPlans("csv")}>
+              <Download className="mr-2 h-4 w-4" /> CSV planos
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportPlans("json")}>
+              <Download className="mr-2 h-4 w-4" /> JSON planos
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
+              <History className="mr-2 h-4 w-4" /> Histórico
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <a href="/planos" target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="mr-2 h-4 w-4" /> Prévia pública
+              </a>
+            </Button>
+            <Button size="sm" className="ml-auto" onClick={openNew} disabled={locked}>
+              <Plus className="mr-2 h-4 w-4" /> Novo plano
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {loading ? (
         <div className="text-sm text-muted-foreground">Carregando…</div>

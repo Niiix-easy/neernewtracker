@@ -405,6 +405,9 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       return cols.map((c) => csvEscape(flat[c])).join(",");
     }).join("\n");
     return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+  });
+
+
 
 // Retorna:
 // - `byDayStatus`: contagem de ok/erro por dia nos últimos N dias

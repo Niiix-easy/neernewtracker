@@ -148,6 +148,15 @@ function AlertasVendasPage() {
                   onChange={(e) => setCooldownMin(Number(e.target.value))} />
               </div>
             </div>
+            <div>
+              <Label>Intervalo entre execuções (min) — cadência da regra</Label>
+              <Input type="number" min={15} max={43200} value={intervalMin}
+                onChange={(e) => setIntervalMin(Number(e.target.value))} />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Ex.: 60 = de hora em hora · 1440 = diário · 10080 = semanal.
+              </p>
+            </div>
+
             <div className="rounded border p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="flex items-center gap-2"><Slack className="h-4 w-4" /> Notificar por Slack</Label>

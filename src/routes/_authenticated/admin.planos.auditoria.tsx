@@ -1247,7 +1247,20 @@ function DetailSheet({
     if (!row || !previous) return null;
     const a = (previous.details ?? {}) as Record<string, any>;
     const b = (row.details ?? {}) as Record<string, any>;
-    const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
+    // Campos voláteis por natureza — sempre diferem entre tentativas e
+    // gerariam falsos positivos ao destacar "diferenças relevantes".
+    const VOLATILE = new Set([
+      "duration_ms",
+      "correlation_id",
+      "started_at",
+      "finished_at",
+      "timestamp",
+      "request_id",
+      "trace_id",
+    ]);
+    const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)]))
+      .filter((k) => !VOLATILE.has(k))
+      .sort();
     const changed: { key: string; before: any; after: any; kind: "added" | "removed" | "changed" }[] = [];
     for (const k of keys) {
       const va = a[k];
@@ -1259,8 +1272,18 @@ function DetailSheet({
       else if (vb === undefined) changed.push({ key: k, before: va, after: undefined, kind: "removed" });
       else changed.push({ key: k, before: va, after: vb, kind: "changed" });
     }
-    // Realce campos "relevantes para falha"
-    const relevantKeys = new Set(["status", "error", "error_stack", "block_reason", "outcome", "duration_ms", "correlation_id", "adapter", "marketplace"]);
+    // Realce apenas campos com sinal real de falha/roteamento — remove
+    // duration_ms/correlation_id daqui: são voláteis, já filtrados acima.
+    const relevantKeys = new Set([
+      "status",
+      "error",
+      "error_stack",
+      "block_reason",
+      "outcome",
+      "adapter",
+      "marketplace",
+      "stripe_price_id",
+    ]);
     changed.sort((x, y) => {
       const xr = relevantKeys.has(x.key) ? 0 : 1;
       const yr = relevantKeys.has(y.key) ? 0 : 1;

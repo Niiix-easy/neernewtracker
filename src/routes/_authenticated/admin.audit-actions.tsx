@@ -214,7 +214,9 @@ function AuditActionsPage() {
                       <TableCell className="whitespace-nowrap text-xs">{new Date(r.created_at).toLocaleString()}</TableCell>
                       <TableCell><Badge variant={actionVariant(r.action)}>{r.action}</Badge></TableCell>
                       <TableCell className="font-mono text-[10px] max-w-[160px] truncate" title={r.actor_id ?? ""}>{r.actor_id ?? "—"}</TableCell>
-                      <TableCell className="font-mono text-[10px] max-w-[220px] truncate" title={r.target ?? ""}>{r.target ?? "—"}</TableCell>
+                      <TableCell className="font-mono text-[10px] max-w-[220px] truncate" title={r.target ?? ""}>
+                        <TargetLink target={r.target} payload={r.payload} />
+                      </TableCell>
                       <TableCell className="text-xs max-w-[240px] truncate" title={r.details ?? ""}>{r.details ?? "—"}</TableCell>
                       <TableCell className="text-xs">{r.route ?? "—"}</TableCell>
                       <TableCell>

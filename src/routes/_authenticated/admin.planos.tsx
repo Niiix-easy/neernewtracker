@@ -1068,18 +1068,37 @@ function AdminPlanosPage() {
           {runDetail && (
             <RunDetailBody
               row={runDetail}
-              fmtDate={fmtDate}
-              onSyncSingle={async (slug, env) => {
+              history={history}
+              cooldowns={singleSyncCooldowns}
+              nowMs={now}
+              onSyncSingle={async (slug, env, reason) => {
+                const key = `${slug}|${env}`;
+                const until = singleSyncCooldowns[key] ?? 0;
+                if (until > Date.now()) {
+                  const secs = Math.ceil((until - Date.now()) / 1000);
+                  toast.error(`Aguarde ${secs}s antes de re-sincronizar '${slug}' (${env}) novamente.`);
+                  return;
+                }
                 try {
-                  const r = (await syncSingleFn({ data: { slug, env } })) as { status: string; stripe_price_id?: string | null };
+                  const r = (await syncSingleFn({ data: { slug, env, reason } })) as {
+                    status: string;
+                    stripe_price_id?: string | null;
+                  };
+                  setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + 15_000 }));
                   toast.success(`Plano ${slug}: ${r.status}${r.stripe_price_id ? ` (${r.stripe_price_id})` : ""}`);
                   await reload();
                 } catch (e) {
-                  toast.error((e as Error).message);
+                  const msg = (e as Error).message;
+                  const m = /Aguarde (\d+)s/.exec(msg);
+                  if (m) {
+                    setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + Number(m[1]) * 1000 }));
+                  }
+                  toast.error(msg);
                 }
               }}
             />
           )}
+
           <DialogFooter>
             <Button variant="outline" onClick={() => setRunDetail(null)}>
               Fechar

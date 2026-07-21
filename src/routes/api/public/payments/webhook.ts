@@ -115,6 +115,7 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
             env,
             source: "real",
             outcome: "processed",
+            headers,
           });
           return Response.json(
             { received: true, correlationId },
@@ -122,6 +123,9 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
           );
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
+          const failureReason = /signature|hmac|timestamp/i.test(message)
+            ? "signature_verification_failed"
+            : "handler_error";
           await reportStripeWebhook({
             correlationId,
             eventId: currentEvent.id ?? "unknown",
@@ -130,6 +134,8 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
             source: "real",
             outcome: "failed",
             error: message,
+            headers,
+            metadata: { reason: failureReason },
           });
           return new Response(
             JSON.stringify({ error: "webhook_error", correlationId }),

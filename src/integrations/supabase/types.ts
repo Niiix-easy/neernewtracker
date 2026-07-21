@@ -371,6 +371,51 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_batch_reprocess_jobs: {
+        Row: {
+          actor_id: string
+          created_at: string
+          finished_at: string | null
+          force: boolean
+          id: string
+          ids: string[]
+          processed_count: number
+          results: Json
+          status: string
+          summary: Json | null
+          total_count: number
+          updated_at: string
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          finished_at?: string | null
+          force?: boolean
+          id?: string
+          ids: string[]
+          processed_count?: number
+          results?: Json
+          status?: string
+          summary?: Json | null
+          total_count: number
+          updated_at?: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          finished_at?: string | null
+          force?: boolean
+          id?: string
+          ids?: string[]
+          processed_count?: number
+          results?: Json
+          status?: string
+          summary?: Json | null
+          total_count?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       stripe_webhook_deliveries: {
         Row: {
           correlation_id: string

@@ -241,6 +241,56 @@ function renderTemplate(tpl: string, vars: Record<string, string>) {
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vars[k] ?? "");
 }
 
+function isInQuietWindow(prefs: any): boolean {
+  if (!prefs) return false;
+  const tz = prefs.timezone || "America/Sao_Paulo";
+  let hour = 0;
+  let weekday = 0;
+  try {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "numeric",
+      hour12: false,
+      weekday: "short",
+    }).formatToParts(now);
+    hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+    const wd = parts.find((p) => p.type === "weekday")?.value ?? "Sun";
+    weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
+  } catch {
+    hour = new Date().getHours();
+    weekday = new Date().getDay();
+  }
+  const qDays: number[] = Array.isArray(prefs.quiet_days) ? prefs.quiet_days : [];
+  if (qDays.includes(weekday)) return true;
+  const qs = prefs.quiet_hours_start;
+  const qe = prefs.quiet_hours_end;
+  if (qs == null || qe == null) return false;
+  if (qs === qe) return false;
+  return qs < qe ? hour >= qs && hour < qe : hour >= qs || hour < qe;
+}
+
+async function logDeliveryAttempt(
+  supabase: any,
+  userId: string,
+  channel: string,
+  status: "success" | "failed" | "pending",
+  payload: any,
+  error?: string | null,
+) {
+  await supabase.from("notification_delivery_attempts").insert({
+    user_id: userId,
+    channel,
+    kind: "sales_drop",
+    status,
+    attempt: 1,
+    payload,
+    last_error: error ?? null,
+    next_retry_at:
+      status === "failed" ? new Date(Date.now() + 5 * 60_000).toISOString() : null,
+  });
+}
+
 async function notifySalesDrop(opts: {
   supabase: any;
   userId: string;
@@ -258,7 +308,6 @@ async function notifySalesDrop(opts: {
   const money = (n: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
 
-  // Preferências do usuário + templates customizados
   const { data: prefs } = await opts.supabase
     .from("user_notification_preferences")
     .select("*")
@@ -270,6 +319,9 @@ async function notifySalesDrop(opts: {
     .eq("user_id", opts.userId)
     .eq("kind", "sales_drop");
   const tplBy = new Map<string, any>((tpls ?? []).map((t: any) => [t.channel, t]));
+
+  // Silêncio (horas + dias + timezone)
+  if (isInQuietWindow(prefs)) return ["quiet_hours"];
 
   // Limite diário
   if (prefs) {
@@ -305,35 +357,63 @@ async function notifySalesDrop(opts: {
   if (opts.userSlackUrl && slackAllowed) {
     const tpl = tplBy.get("slack") ?? DEFAULT_TEMPLATES.slack;
     const text = renderTemplate(tpl.body_template ?? tpl.body, vars);
+    let ok = false;
+    let err: string | null = null;
     try {
       const r = await fetch(opts.userSlackUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      if (r.ok) {
-        channels.push("slack");
-        await opts.supabase
-          .from("user_notification_send_log")
-          .insert({ user_id: opts.userId, channel: "slack", kind: "sales_drop" });
-      }
-    } catch {
-      /* ignore */
+      ok = r.ok;
+      if (!r.ok) err = `HTTP ${r.status}`;
+    } catch (e: any) {
+      err = String(e?.message ?? e);
+    }
+    await logDeliveryAttempt(
+      opts.supabase,
+      opts.userId,
+      "slack",
+      ok ? "success" : "failed",
+      { slack_webhook_url: opts.userSlackUrl, body: text, vars },
+      err,
+    );
+    if (ok) {
+      channels.push("slack");
+      await opts.supabase
+        .from("user_notification_send_log")
+        .insert({ user_id: opts.userId, channel: "slack", kind: "sales_drop" });
     }
   }
 
   const emailDest = prefs?.email_address || opts.ruleEmail || null;
   const emailAllowed = prefs?.email_enabled !== false;
   if (emailDest && emailAllowed) {
-    // Registrado como enfileirado; envio real depende de scaffold de e-mail.
+    const tpl = tplBy.get("email") ?? DEFAULT_TEMPLATES.email;
+    const body = renderTemplate(tpl.body_template ?? tpl.body, vars);
+    const subject = renderTemplate(tpl.subject ?? DEFAULT_TEMPLATES.email.subject ?? "", vars);
     channels.push("email_queued");
+    await logDeliveryAttempt(
+      opts.supabase,
+      opts.userId,
+      "email",
+      "pending",
+      { to: emailDest, subject, body, vars },
+    );
     await opts.supabase
       .from("user_notification_send_log")
       .insert({ user_id: opts.userId, channel: "email", kind: "sales_drop" });
   }
 
   if (prefs?.push_enabled) {
+    const tpl = tplBy.get("push") ?? DEFAULT_TEMPLATES.push;
+    const body = renderTemplate(tpl.body_template ?? tpl.body, vars);
     channels.push("push_queued");
+    await logDeliveryAttempt(opts.supabase, opts.userId, "push", "pending", {
+      title: `Queda em ${opts.platform}`,
+      body,
+      vars,
+    });
   }
   return channels;
 }

@@ -51,6 +51,30 @@ function actionVariant(a: string): "default" | "secondary" | "destructive" | "ou
   return "secondary";
 }
 
+/**
+ * Transforma o campo `target` ("<tabela>#<uuid>") num link direto para
+ * a tela correspondente (delivery, run, etc.). Também considera IDs
+ * relevantes no `payload` (ex.: newCorrelationId → filtro na tela de
+ * deliveries).
+ */
+function TargetLink({ target, payload }: { target: string | null; payload: any }) {
+  if (!target) return <>—</>;
+  const [table, id] = target.split("#");
+  if (table === "stripe_webhook_deliveries" && id) {
+    const cid = payload?.newCorrelationId as string | undefined;
+    const href = cid
+      ? `/admin/stripe-deliveries?cid=${encodeURIComponent(cid)}`
+      : `/admin/stripe-deliveries?deliveryId=${encodeURIComponent(id)}`;
+    return <a href={href} className="text-primary hover:underline">{target}</a>;
+  }
+  if (table === "monitor_check_runs" && id) {
+    return <Link to="/admin/duplicate-monitor/$runId" params={{ runId: id }} className="text-primary hover:underline">{target}</Link>;
+  }
+  if (table === "monitor_settings") {
+    return <Link to="/admin/duplicate-monitor" className="text-primary hover:underline">{target}</Link>;
+  }
+  return <>{target}</>;
+
 function AuditActionsPage() {
   useRequireRole("admin");
   const load = useServerFn(listActionAudit);

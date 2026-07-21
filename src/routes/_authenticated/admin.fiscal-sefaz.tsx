@@ -754,6 +754,24 @@ function LogDetailDialog({ id, onClose, fetcher }: { id: string | null; onClose:
   );
 }
 
+function CollapsibleBlock({ title, text, tone, onCopy }: { title: string; text: string; tone?: "destructive"; onCopy: (t: string) => void }) {
+  const [open, setOpen] = useState(true);
+  const bg = tone === "destructive" ? "bg-destructive/10" : "bg-muted/40";
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <button className="text-[11px] uppercase text-muted-foreground hover:underline" onClick={() => setOpen((o) => !o)}>
+          {open ? "▾" : "▸"} {title}
+        </button>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => onCopy(text)}>
+          <Copy className="mr-1 h-3 w-3" /> Copiar
+        </Button>
+      </div>
+      {open && <pre className={`max-h-60 overflow-auto rounded border p-2 text-[11px] ${bg}`}>{text}</pre>}
+    </div>
+  );
+}
+
 function Info({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>

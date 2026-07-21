@@ -100,24 +100,41 @@ function FiscalSefazPage() {
   const [logTo, setLogTo] = useState("");
   const [logOnlyErr, setLogOnlyErr] = useState(safeOnlyErr);
 
+  const resetDeepLinkFilters = () => {
+    setLogDelivery("");
+    setLogDeliveryMode("exact");
+    setLogOnlyErr(false);
+    setLogSearch("");
+    setLogEnv("all");
+    setLogFrom("");
+    setLogTo("");
+    setLogPage(1);
+    setDeepLinkErrors([]);
+    navigate({ to: "/admin/fiscal-sefaz", search: {}, replace: true });
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const raw = new URLSearchParams(window.location.search);
     const errors: string[] = [];
+    const received: Record<string, string> = {};
     if (raw.has("deliveryId")) {
       const v = (raw.get("deliveryId") ?? "").trim();
+      received.deliveryId = v;
       if (v && !DELIVERY_ID_RE.test(v)) {
         errors.push(`deliveryId inválido — permitido apenas letras, números, "-", "_", ":", "." (máx. 128 chars).`);
       }
     }
     if (raw.has("deliveryIdMode")) {
-      const v = raw.get("deliveryIdMode");
+      const v = raw.get("deliveryIdMode") ?? "";
+      received.deliveryIdMode = v;
       if (v !== "exact" && v !== "contains") {
         errors.push(`deliveryIdMode inválido — use "exact" ou "contains".`);
       }
     }
     if (raw.has("onlyErrors")) {
-      const v = raw.get("onlyErrors");
+      const v = raw.get("onlyErrors") ?? "";
+      received.onlyErrors = v;
       if (v !== "true" && v !== "false") {
         errors.push(`onlyErrors inválido — use "true" ou "false".`);
       }
@@ -125,6 +142,19 @@ function FiscalSefazPage() {
     if (errors.length > 0) {
       setDeepLinkErrors(errors);
       toast.error("Deep-link inválido — filtros restaurados para o padrão seguro.");
+      // Registra auditoria server-side (admin-only via RLS).
+      void import("@/lib/admin-audit").then(({ logSensitiveAction }) => {
+        try {
+          logSensitiveAction({
+            action: "deep_link_rejected",
+            actorId: null,
+            actorEmail: null,
+            route: "/admin/fiscal-sefaz",
+            target: "fiscal_deep_link",
+            details: JSON.stringify({ received, reasons: errors }),
+          });
+        } catch { /* noop */ }
+      });
       // Restaura URL para estado seguro (sem params problemáticos).
       navigate({
         to: "/admin/fiscal-sefaz",
@@ -134,6 +164,7 @@ function FiscalSefazPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
 
 
   const logQueryInput = useMemo(() => ({

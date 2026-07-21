@@ -402,33 +402,74 @@ export const listAlertEvaluations = createServerFn({ method: "POST" })
 // ============================================================
 // DRE simplificado — Relatório financeiro
 // ============================================================
+const FinancialInput = z
+  .object({
+    days: z.number().int().min(1).max(365).default(30),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    platform: z.string().optional(),
+    connectionId: z.string().uuid().optional(),
+    limit: z.number().int().min(1).max(5000).default(500),
+  })
+  .default({ days: 30, limit: 500 });
+
 export const getFinancialReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => DaysInput.parse(d ?? {}))
+  .inputValidator((d: unknown) => FinancialInput.parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
-    const { data: rows, error } = await context.supabase
+    const from =
+      data.from ?? new Date(Date.now() - data.days * 86400_000).toISOString();
+    const to = data.to ?? new Date().toISOString();
+    let q = context.supabase
       .from("marketplace_orders")
       .select(
-        "id, platform, gross_amount, fees_amount, shipping_amount, net_amount, status, ordered_at, customer_name, items",
+        "id, platform, connection_id, gross_amount, fees_amount, shipping_amount, net_amount, status, ordered_at, customer_name, items",
       )
       .eq("user_id", context.userId)
-      .gte("ordered_at", since)
+      .gte("ordered_at", from)
+      .lte("ordered_at", to)
       .order("ordered_at", { ascending: false })
-      .limit(500);
+      .limit(data.limit);
+    if (data.platform) q = q.eq("platform", data.platform);
+    if (data.connectionId) q = q.eq("connection_id", data.connectionId);
+    const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
 
     let gross = 0;
     let fees = 0;
     let shipping = 0;
     let net = 0;
+    const byPlatform = new Map<
+      string,
+      { platform: string; orders: number; gross: number; fees: number; shipping: number; net: number }
+    >();
     for (const r of rows ?? []) {
-      gross += Number(r.gross_amount ?? 0);
-      fees += Number(r.fees_amount ?? 0);
-      shipping += Number(r.shipping_amount ?? 0);
-      net += Number(r.net_amount ?? 0);
+      const g = Number(r.gross_amount ?? 0);
+      const f = Number(r.fees_amount ?? 0);
+      const s = Number(r.shipping_amount ?? 0);
+      const n = Number(r.net_amount ?? 0);
+      gross += g;
+      fees += f;
+      shipping += s;
+      net += n;
+      const cur =
+        byPlatform.get(r.platform) ??
+        byPlatform.set(r.platform, {
+          platform: r.platform,
+          orders: 0,
+          gross: 0,
+          fees: 0,
+          shipping: 0,
+          net: 0,
+        }).get(r.platform)!;
+      cur.orders++;
+      cur.gross += g;
+      cur.fees += f;
+      cur.shipping += s;
+      cur.net += n;
     }
     return {
+      filters: { from, to, platform: data.platform ?? null, connectionId: data.connectionId ?? null },
       totals: {
         gross,
         fees,
@@ -437,7 +478,12 @@ export const getFinancialReport = createServerFn({ method: "POST" })
         margin_pct: gross > 0 ? (net / gross) * 100 : 0,
         orders: rows?.length ?? 0,
       },
+      by_platform: Array.from(byPlatform.values())
+        .map((p) => ({ ...p, margin_pct: p.gross > 0 ? (p.net / p.gross) * 100 : 0 }))
+        .sort((a, b) => b.gross - a.gross),
       orders: rows ?? [],
+    };
+
     };
   });
 

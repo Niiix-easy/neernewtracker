@@ -40,6 +40,8 @@ import {
   getBatchReprocessJob,
   listActiveBatchReprocessJobs,
   cancelBatchReprocessJob,
+  listReprocessedDeliveryIds,
+  autoRetryFailedDeliveries,
 } from "@/lib/monitor-admin.functions";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
@@ -56,6 +58,7 @@ type Filters = {
   env: "all" | "sandbox" | "live";
   source: "all" | "real" | "mock";
   duplicateOnly: boolean;
+  reprocessedFilter: "all" | "reprocessed" | "not_reprocessed";
   correlationIdPrefix: string;
   eventIdPrefix: string;
   limit: number;
@@ -87,7 +90,8 @@ function StripeDeliveriesPage() {
   useRequireRole("admin");
   const [f, setF] = useState<Filters>({
     outcome: "all", env: "all", source: "all",
-    duplicateOnly: false, correlationIdPrefix: "", eventIdPrefix: "", limit: 100,
+    duplicateOnly: false, reprocessedFilter: "all",
+    correlationIdPrefix: "", eventIdPrefix: "", limit: 100,
     rangePreset: "7d", from: "", to: "",
     sortBy: "created_at", sortDir: "desc",
   });
@@ -114,6 +118,9 @@ function StripeDeliveriesPage() {
   const getJob = useServerFn(getBatchReprocessJob);
   const listActive = useServerFn(listActiveBatchReprocessJobs);
   const cancelJob = useServerFn(cancelBatchReprocessJob);
+  const listReprocessed = useServerFn(listReprocessedDeliveryIds);
+  const autoRetry = useServerFn(autoRetryFailedDeliveries);
+  const [autoRetrying, setAutoRetrying] = useState(false);
 
   // Ao montar, verifica se há um job em execução deste admin nas últimas 24h
   // para retomar automaticamente (sobrevive a F5 / abertura em outra aba).
@@ -150,12 +157,34 @@ function StripeDeliveriesPage() {
     enabled: !!detailId,
   });
 
-  const rows = q.data?.rows ?? [];
+  const rawRows = q.data?.rows ?? [];
+
+  // Consulta quais entregas visíveis já têm auditoria de reprocesso — usado
+  // pelo filtro "reprocessadas / não reprocessadas" e por um badge sutil na linha.
+  const rawIds = rawRows.map((r: any) => r.id);
+  const reprocessedQ = useQuery({
+    queryKey: ["stripe-deliveries-reprocessed", rawIds],
+    queryFn: () => listReprocessed({ data: { ids: rawIds } }),
+    enabled: rawIds.length > 0,
+    staleTime: 30_000,
+  });
+  const reprocessedSet = useMemo(
+    () => new Set(reprocessedQ.data?.reprocessedIds ?? []),
+    [reprocessedQ.data],
+  );
+
+  const rows = useMemo(() => {
+    if (f.reprocessedFilter === "all") return rawRows;
+    if (f.reprocessedFilter === "reprocessed") return rawRows.filter((r: any) => reprocessedSet.has(r.id));
+    return rawRows.filter((r: any) => !reprocessedSet.has(r.id));
+  }, [rawRows, f.reprocessedFilter, reprocessedSet]);
+
   const summary = useMemo(() => {
     const dupes = rows.filter((r: any) => r.duplicate).length;
     const failed = rows.filter((r: any) => r.outcome === "failed").length;
-    return { total: rows.length, dupes, failed };
-  }, [rows]);
+    const reproc = rows.filter((r: any) => reprocessedSet.has(r.id)).length;
+    return { total: rows.length, dupes, failed, reproc };
+  }, [rows, reprocessedSet]);
 
   function outcomeBadge(o: string) {
     if (o === "duplicate") return <Badge variant="secondary">♻️ duplicate</Badge>;
@@ -381,6 +410,43 @@ function StripeDeliveriesPage() {
     if (!confirm(`Reprocessar somente os ${errorIds.length} item(ns) que falharam?\n\nSerá usado force=true para evitar puladas por idempotência (a auditoria de cada tentativa é preservada).`)) return;
     await startNewBatch(errorIds, true);
   }
+  async function onAutoRetryErrors() {
+    const errorIds = (batchResult?.results ?? [])
+      .filter((r: any) => !r.ok && !r.skipped)
+      .map((r: any) => r.id)
+      .slice(0, 10);
+    if (errorIds.length === 0) return toast.info("Nenhum item com erro no lote atual.");
+    if (!confirm(`Retry automático com backoff exponencial (500ms → 1s → 2s) em ${errorIds.length} item(ns), até 3 tentativas cada.\n\nA auditoria registra cada tentativa. OK?`)) return;
+    setAutoRetrying(true);
+    try {
+      const r: any = await autoRetry({ data: { ids: errorIds, maxAttempts: 3, baseDelayMs: 500 } });
+      const s = r.summary;
+      toast.success(`Auto-retry: ${s.recovered}/${s.total} recuperadas em ${s.totalAttempts} tentativas`);
+      // Atualiza estado local dos itens no batchResult pra refletir o novo status
+      setBatchResult((prev: any) => {
+        if (!prev) return prev;
+        const nextResults = prev.results.map((row: any) => {
+          const rr = r.results.find((x: any) => x.id === row.id);
+          if (!rr) return row;
+          return rr.finalOk
+            ? { ...row, ok: true, outcome: "processed", correlationId: rr.finalCorrelationId, error: undefined }
+            : { ...row, ok: false, outcome: "failed", correlationId: rr.finalCorrelationId, error: rr.finalError };
+        });
+        const summary = {
+          total: nextResults.length,
+          processed: nextResults.filter((x: any) => x.ok).length,
+          failed: nextResults.filter((x: any) => !x.ok && !x.skipped).length,
+          skipped: nextResults.filter((x: any) => x.skipped).length,
+        };
+        return { ...prev, results: nextResults, summary };
+      });
+      q.refetch();
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setAutoRetrying(false);
+    }
+  }
   async function onCancelBatch() {
     if (!currentJobId) return;
     if (!confirm("Cancelar este lote? Itens já processados permanecem persistidos.")) return;
@@ -445,7 +511,7 @@ function StripeDeliveriesPage() {
         <CardHeader>
           <CardTitle className="text-base">Filtros</CardTitle>
           <CardDescription>
-            Total: <b>{summary.total}</b> • Duplicatas: <b>{summary.dupes}</b> • Falhas: <b>{summary.failed}</b>
+            Total: <b>{summary.total}</b> • Duplicatas: <b>{summary.dupes}</b> • Falhas: <b>{summary.failed}</b> • Reprocessadas: <b>{summary.reproc}</b>
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">
@@ -526,6 +592,20 @@ function StripeDeliveriesPage() {
                 onCheckedChange={(v) => setF({ ...f, duplicateOnly: !!v })} />
               Somente duplicatas
             </label>
+          </div>
+          <div>
+            <Label>Reprocessadas</Label>
+            <Select
+              value={f.reprocessedFilter}
+              onValueChange={(v) => setF({ ...f, reprocessedFilter: v as Filters["reprocessedFilter"] })}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="reprocessed">Já reprocessadas</SelectItem>
+                <SelectItem value="not_reprocessed">Nunca reprocessadas</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="md:col-span-2">
@@ -638,10 +718,16 @@ function StripeDeliveriesPage() {
               {!batchResult.running && (
                 <div className="flex gap-2 flex-wrap">
                   {batchResult.results.some((r: any) => !r.ok && !r.skipped) && (
-                    <Button size="sm" variant="outline" onClick={onBatchReprocessErrorsOnly}>
-                      <RotateCcw className="h-3 w-3 mr-1" />
-                      Reprocessar apenas erros ({batchResult.results.filter((r: any) => !r.ok && !r.skipped).length})
-                    </Button>
+                    <>
+                      <Button size="sm" variant="outline" onClick={onBatchReprocessErrorsOnly}>
+                        <RotateCcw className="h-3 w-3 mr-1" />
+                        Reprocessar apenas erros ({batchResult.results.filter((r: any) => !r.ok && !r.skipped).length})
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={onAutoRetryErrors} disabled={autoRetrying}>
+                        {autoRetrying ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RotateCcw className="h-3 w-3 mr-1" />}
+                        Retry automático (backoff)
+                      </Button>
+                    </>
                   )}
                   {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
                     <Button size="sm" variant="outline" onClick={onBatchReprocessForce}>
@@ -809,6 +895,25 @@ function StripeDeliveriesPage() {
                   <span className="text-xs text-muted-foreground ml-auto">
                     {new Date(d.created_at).toLocaleString()}
                   </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const payload = { delivery: d, subscriptionEvent: se, relatedEvents: rel };
+                      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `stripe-delivery-${d.id}.json`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      toast.success("Logs detalhados exportados");
+                    }}
+                  >
+                    <FileJson className="h-3 w-3 mr-1" /> Exportar logs (JSON)
+                  </Button>
                 </div>
 
                 <div className="grid gap-2">

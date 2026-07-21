@@ -309,22 +309,31 @@ function StripeDeliveriesPage() {
   }
 
   async function onReprocess(id: string) {
-    if (!confirm("Reprocessar esta entrega? Um novo registro será criado em stripe_webhook_deliveries com o resultado.")) return;
+    const reasonRaw = window.prompt(
+      "Motivo do reprocesso desta entrega (ex.: correção, reativação, teste manual). Deixe vazio para cancelar.",
+      "",
+    );
+    if (reasonRaw === null) return;
+    const reason = reasonRaw.trim();
+    if (!reason) {
+      toast.error("Informe um motivo para o reprocesso (será registrado na auditoria).");
+      return;
+    }
     setReprocessingId(id);
     try {
       // Primeira tentativa sem `force`: o backend verifica se já houve
       // reprocesso desta delivery (auditoria) e retorna alreadyReprocessed
       // para evitar disparo duplicado por double-click / aba aberta.
-      let r = await reprocess({ data: { id, force: false } });
+      let r = await reprocess({ data: { id, force: false, reason } });
       if ("alreadyReprocessed" in r && r.alreadyReprocessed) {
         const when = r.priorAt ? new Date(r.priorAt).toLocaleString() : "antes";
         const prior = r.priorCorrelationId ? `\nCorrelation anterior: ${r.priorCorrelationId}` : "";
-        if (!confirm(`Esta entrega já foi reprocessada em ${when}.${prior}\n\nReprocessar mesmo assim?`)) {
+        if (!confirm(`Esta entrega já foi reprocessada em ${when}.${prior}\n\nMotivo informado: "${reason}"\n\nReprocessar mesmo assim?`)) {
           return;
         }
-        r = await reprocess({ data: { id, force: true } });
+        r = await reprocess({ data: { id, force: true, reason } });
       }
-      if ("ok" in r && r.ok) toast.success(`Reprocessado (${r.correlationId})`);
+      if ("ok" in r && r.ok) toast.success(`Reprocessado (${r.correlationId}) — motivo registrado`);
       else if ("ok" in r && !r.ok && "correlationId" in r) toast.error(`Falhou: ${r.error ?? "erro"} — ${r.correlationId}`);
       q.refetch();
     } catch (e: any) {

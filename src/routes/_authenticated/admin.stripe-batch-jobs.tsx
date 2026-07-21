@@ -19,7 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listBatchReprocessJobsHistory } from "@/lib/monitor-admin.functions";
+import { listBatchReprocessJobsHistory, getBatchJobConsolidated } from "@/lib/monitor-admin.functions";
+import { toast } from "sonner";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-batch-jobs")({
@@ -33,8 +34,10 @@ type Filters = {
   from: string; // datetime-local (custom)
   to: string;   // datetime-local (custom)
   correlationSearch: string;
+  eventIdPrefix: string;
   limit: number;
   offset: number;
+  pollMs: 0 | 5000 | 15000 | 30000 | 60000;
 };
 
 function toIsoOrUndef(local: string): string | undefined {
@@ -47,11 +50,14 @@ function BatchJobsPage() {
   useRequireRole("admin");
   const [f, setF] = useState<Filters>({
     status: "all", rangePreset: "30d", from: "", to: "",
-    correlationSearch: "", limit: 25, offset: 0,
+    correlationSearch: "", eventIdPrefix: "", limit: 25, offset: 0,
+    pollMs: 15000,
   });
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [consolidatingJobId, setConsolidatingJobId] = useState<string | null>(null);
 
   const call = useServerFn(listBatchReprocessJobsHistory);
+  const consolidated = useServerFn(getBatchJobConsolidated);
   const range = useMemo(() => {
     if (f.rangePreset === "all") return {};
     if (f.rangePreset === "custom") {
@@ -62,9 +68,9 @@ function BatchJobsPage() {
   }, [f.rangePreset, f.from, f.to]);
 
   const q = useQuery({
-    queryKey: ["batch-jobs-history", f.status, range, f.limit, f.offset],
-    queryFn: () => call({ data: { status: f.status, from: range.from, to: range.to, limit: f.limit, offset: f.offset } }),
-    refetchInterval: 15_000,
+    queryKey: ["batch-jobs-history", f.status, range, f.limit, f.offset, f.eventIdPrefix],
+    queryFn: () => call({ data: { status: f.status, from: range.from, to: range.to, limit: f.limit, offset: f.offset, eventIdPrefix: f.eventIdPrefix || undefined } }),
+    refetchInterval: f.pollMs || false,
   });
 
   const allRows = q.data?.rows ?? [];
@@ -117,6 +123,55 @@ function BatchJobsPage() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportConsolidated(jobId: string, format: "csv" | "json") {
+    setConsolidatingJobId(jobId);
+    try {
+      const { job, items } = await consolidated({ data: { jobId } });
+      if (format === "json") {
+        const blob = new Blob([JSON.stringify({ job, items }, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `stripe-batch-${String(jobId).slice(0, 8)}-consolidated.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast.success(`JSON consolidado exportado (${items.length} itens)`);
+        return;
+      }
+      const cols: CsvColumn<any>[] = [
+        { key: "delivery_id", header: "delivery_id", value: (r) => r.delivery_id },
+        { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.delivery?.stripe_event_id ?? "" },
+        { key: "event_type", header: "event_type", value: (r) => r.delivery?.event_type ?? "" },
+        { key: "env", header: "env", value: (r) => r.delivery?.env ?? "" },
+        { key: "source", header: "source", value: (r) => r.delivery?.source ?? "" },
+        { key: "outcome", header: "outcome", value: (r) => r.delivery?.outcome ?? "" },
+        { key: "duplicate", header: "duplicate", value: (r) => (r.delivery?.duplicate ? "true" : "false") },
+        { key: "created_at", header: "created_at", value: (r) => r.delivery?.created_at ?? "" },
+        { key: "correlation_id", header: "correlation_id", value: (r) => r.delivery?.correlation_id ?? "" },
+        { key: "request_headers", header: "request_headers_json", value: (r) => r.delivery?.headers ? JSON.stringify(r.delivery.headers) : "" },
+        { key: "stripe_signature", header: "stripe_signature", value: (r) => r.delivery?.headers?.["stripe-signature"] ?? "" },
+        { key: "response_metadata", header: "response_metadata_json", value: (r) => r.delivery?.metadata ? JSON.stringify(r.delivery.metadata) : "" },
+        { key: "error", header: "delivery_error", value: (r) => r.delivery?.error ?? "" },
+        { key: "batch_ok", header: "batch_ok", value: (r) => (r.result?.ok ? "true" : "false") },
+        { key: "batch_skipped", header: "batch_skipped", value: (r) => (r.result?.skipped ? "true" : "false") },
+        { key: "batch_correlation", header: "batch_correlation", value: (r) => r.result?.correlationId ?? "" },
+        { key: "batch_error", header: "batch_error", value: (r) => r.result?.error ?? "" },
+        { key: "audit_attempts", header: "audit_attempts", value: (r) => (r.audit ?? []).length },
+        { key: "audit_last_at", header: "audit_last_at", value: (r) => r.audit?.[0]?.created_at ?? "" },
+        { key: "audit_last_actor", header: "audit_last_actor", value: (r) => r.audit?.[0]?.actor_id ?? "" },
+        { key: "audit_last_reason", header: "audit_last_reason", value: (r) => (r.audit?.[0]?.payload as any)?.reason ?? "" },
+        { key: "audit_json", header: "audit_json", value: (r) => JSON.stringify(r.audit ?? []) },
+      ];
+      const meta = `# job_id=${job.id} status=${job.status} total=${job.total_count} processed=${job.processed_count} force=${job.force} created_at=${job.created_at}\n`;
+      downloadCsv(`stripe-batch-${String(jobId).slice(0, 8)}-consolidated.csv`, meta + toCsv(items, cols));
+      toast.success(`CSV consolidado exportado (${items.length} entregas)`);
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setConsolidatingJobId(null);
+    }
   }
 
   return (
@@ -188,6 +243,14 @@ function BatchJobsPage() {
               onChange={(e) => setF({ ...f, correlationSearch: e.target.value })}
             />
           </div>
+          <div className="md:col-span-2">
+            <Label>Stripe event id (prefixo — filtra no servidor)</Label>
+            <Input
+              placeholder="evt_..."
+              value={f.eventIdPrefix}
+              onChange={(e) => setF({ ...f, eventIdPrefix: e.target.value.trim(), offset: 0 })}
+            />
+          </div>
           <div>
             <Label>Por página</Label>
             <Input
@@ -197,6 +260,19 @@ function BatchJobsPage() {
               value={f.limit}
               onChange={(e) => setF({ ...f, limit: Number(e.target.value) || 25, offset: 0 })}
             />
+          </div>
+          <div>
+            <Label>Auto-atualizar</Label>
+            <Select value={String(f.pollMs)} onValueChange={(v) => setF({ ...f, pollMs: Number(v) as Filters["pollMs"] })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Desligado</SelectItem>
+                <SelectItem value="5000">5s</SelectItem>
+                <SelectItem value="15000">15s</SelectItem>
+                <SelectItem value="30000">30s</SelectItem>
+                <SelectItem value="60000">60s</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-end">
             <Button variant="outline" onClick={() => q.refetch()} className="w-full">
@@ -300,9 +376,27 @@ function BatchJobsPage() {
                               variant="ghost"
                               disabled={!(j.results ?? []).length}
                               onClick={() => exportJobJson(j)}
-                              title="JSON completo do job"
+                              title="JSON do lote (apenas resultados)"
                             >
                               <FileJson className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={consolidatingJobId === j.id}
+                              onClick={() => exportConsolidated(j.id, "csv")}
+                              title="CSV CONSOLIDADO: request/response, headers, auditoria por delivery"
+                            >
+                              {consolidatingJobId === j.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><Download className="h-3 w-3 mr-1" />CSV+</>}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={consolidatingJobId === j.id}
+                              onClick={() => exportConsolidated(j.id, "json")}
+                              title="JSON CONSOLIDADO: request/response, headers, auditoria por delivery"
+                            >
+                              {consolidatingJobId === j.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><FileJson className="h-3 w-3 mr-1" />JSON+</>}
                             </Button>
                           </div>
                         </TableCell>

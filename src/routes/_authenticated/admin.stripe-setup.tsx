@@ -63,6 +63,8 @@ function StripeSetupPage() {
   useRequireRole("admin");
   const validate = useServerFn(validateStripeLiveCredentials);
   const runTest = useServerFn(testWebhookValidation);
+  const runScenarios = useServerFn(testWebhookScenarios);
+
 
   const [apiKey, setApiKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");

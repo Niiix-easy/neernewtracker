@@ -1,16 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { z } from "zod";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Save, Play, ShieldCheck, History, RefreshCw } from "lucide-react";
+import { Loader2, Save, Play, ShieldCheck, History, RefreshCw, ListChecks, ExternalLink } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   getMonitorSettings,
@@ -18,20 +20,43 @@ import {
   runDuplicateCheck,
   listMonitorSettingsAudit,
   getMonitorRunSummary,
+  listMonitorCheckRuns,
 } from "@/lib/monitor-admin.functions";
+
+const searchSchema = z.object({
+  runFrom: z.string().optional(),
+  runTo: z.string().optional(),
+  status: z.enum(["all", "triggered", "ok"]).optional(),
+});
 
 export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
   head: () => ({ meta: [{ title: "Duplicate monitor — NerTracker" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: (s) => searchSchema.parse(s),
   component: DuplicateMonitorPage,
 });
 
+function toLocalInput(iso?: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const off = d.getTimezoneOffset() * 60_000;
+  return new Date(d.getTime() - off).toISOString().slice(0, 16);
+}
+function toIso(local: string): string | undefined {
+  if (!local) return undefined;
+  const d = new Date(local);
+  return isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 function DuplicateMonitorPage() {
   useRequireRole("admin");
+  const search = useSearch({ from: "/_authenticated/admin/duplicate-monitor" });
   const load = useServerFn(getMonitorSettings);
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
   const listAudit = useServerFn(listMonitorSettingsAudit);
   const loadSummary = useServerFn(getMonitorRunSummary);
+  const listRuns = useServerFn(listMonitorCheckRuns);
 
   const summaryQuery = useQuery({
     queryKey: ["monitor-run-summary"],
@@ -43,6 +68,33 @@ function DuplicateMonitorPage() {
     queryKey: ["monitor-settings-audit"],
     queryFn: () => listAudit({ data: { limit: 50 } }),
   });
+
+  const [runFilters, setRunFilters] = useState({
+    from: toLocalInput(search.runFrom),
+    to: toLocalInput(search.runTo),
+    status: (search.status ?? "all") as "all" | "triggered" | "ok",
+    limit: 100,
+  });
+
+  const runsQuery = useQuery({
+    queryKey: ["monitor-check-runs", runFilters],
+    queryFn: () => listRuns({
+      data: {
+        from: toIso(runFilters.from),
+        to: toIso(runFilters.to),
+        status: runFilters.status,
+        limit: runFilters.limit,
+      },
+    }),
+    refetchInterval: 30_000,
+  });
+
+  const historyStats = useMemo(() => {
+    const rows = runsQuery.data?.rows ?? [];
+    const triggered = rows.filter((r: any) => r.triggered).length;
+    return { total: rows.length, triggered };
+  }, [runsQuery.data]);
+
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

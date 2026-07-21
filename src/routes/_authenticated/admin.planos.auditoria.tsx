@@ -213,12 +213,57 @@ function AuditoriaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, search.env, search.slug, search.reasonQuery, search.from, search.to]);
 
-  // Filtro client-side (busca livre)
+  // Polling em tempo real (5s) — pausa quando aba está oculta ou live=0.
+  useEffect(() => {
+    if (!allowed || !liveEnabled) return;
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (bulkRunning) return;
+      void (async () => {
+        try {
+          const args: any = { env: f.env, limit: 500 };
+          if (f.slug.trim()) args.slug = f.slug.trim();
+          if (f.reasonQuery.trim()) args.reasonQuery = f.reasonQuery.trim();
+          if (f.from) args.from = new Date(`${f.from}T00:00:00`).toISOString();
+          if (f.to) args.to = new Date(`${f.to}T23:59:59.999`).toISOString();
+          const r = (await listFn({ data: args })) as { rows: AuditRow[] };
+          setRows((prev) => {
+            const nextRows = r.rows ?? [];
+            const prevTop = prev[0]?.id;
+            const nextTop = nextRows[0]?.id;
+            if (prevTop && nextTop && prevTop !== nextTop) {
+              const delta = nextRows.findIndex((row) => row.id === prevTop);
+              const count = delta === -1 ? nextRows.length : delta;
+              if (count > 0) toast.info(`${count} novo(s) evento(s) recebido(s)`);
+            }
+            return nextRows;
+          });
+          setLastRefresh(Date.now());
+        } catch {
+          /* silencioso — polling não deve poluir UI */
+        }
+      })();
+    }, 5000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed, liveEnabled, bulkRunning, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+
+  // Filtro client-side (busca livre + marketplace/adapter)
   const filteredAll = useMemo(() => {
     const q = f.q.trim().toLowerCase();
-    if (!q) return rows;
+    const mk = f.marketplace.trim().toLowerCase();
+    const ad = f.adapter.trim().toLowerCase();
     return rows.filter((r) => {
       const d = (r.details ?? {}) as any;
+      if (mk) {
+        const v = String(d.marketplace ?? d.marketplace_slug ?? "").toLowerCase();
+        if (!v.includes(mk)) return false;
+      }
+      if (ad) {
+        const v = String(d.adapter ?? d.adapter_name ?? "").toLowerCase();
+        if (!v.includes(ad)) return false;
+      }
+      if (!q) return true;
       const hay = [
         r.actor_user_id ?? "",
         r.id,
@@ -227,12 +272,14 @@ function AuditoriaPage() {
         d.slug ?? "",
         d.reason ?? "",
         d.correlation_id ?? "",
+        d.marketplace ?? "",
+        d.adapter ?? "",
       ]
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, f.q]);
+  }, [rows, f.q, f.marketplace, f.adapter]);
 
   // Ordenação
   const sorted = useMemo(() => {

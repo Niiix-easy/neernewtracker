@@ -19,7 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Loader2, Search, History, Eye, ChevronLeft, ChevronRight, Download, FileJson } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listBatchReprocessJobsHistory } from "@/lib/monitor-admin.functions";
+import { listBatchReprocessJobsHistory, getBatchJobConsolidated } from "@/lib/monitor-admin.functions";
+import { toast } from "sonner";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-batch-jobs")({
@@ -33,8 +34,10 @@ type Filters = {
   from: string; // datetime-local (custom)
   to: string;   // datetime-local (custom)
   correlationSearch: string;
+  eventIdPrefix: string;
   limit: number;
   offset: number;
+  pollMs: 0 | 5000 | 15000 | 30000 | 60000;
 };
 
 function toIsoOrUndef(local: string): string | undefined {
@@ -47,11 +50,14 @@ function BatchJobsPage() {
   useRequireRole("admin");
   const [f, setF] = useState<Filters>({
     status: "all", rangePreset: "30d", from: "", to: "",
-    correlationSearch: "", limit: 25, offset: 0,
+    correlationSearch: "", eventIdPrefix: "", limit: 25, offset: 0,
+    pollMs: 15000,
   });
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [consolidatingJobId, setConsolidatingJobId] = useState<string | null>(null);
 
   const call = useServerFn(listBatchReprocessJobsHistory);
+  const consolidated = useServerFn(getBatchJobConsolidated);
   const range = useMemo(() => {
     if (f.rangePreset === "all") return {};
     if (f.rangePreset === "custom") {
@@ -62,9 +68,9 @@ function BatchJobsPage() {
   }, [f.rangePreset, f.from, f.to]);
 
   const q = useQuery({
-    queryKey: ["batch-jobs-history", f.status, range, f.limit, f.offset],
-    queryFn: () => call({ data: { status: f.status, from: range.from, to: range.to, limit: f.limit, offset: f.offset } }),
-    refetchInterval: 15_000,
+    queryKey: ["batch-jobs-history", f.status, range, f.limit, f.offset, f.eventIdPrefix],
+    queryFn: () => call({ data: { status: f.status, from: range.from, to: range.to, limit: f.limit, offset: f.offset, eventIdPrefix: f.eventIdPrefix || undefined } }),
+    refetchInterval: f.pollMs || false,
   });
 
   const allRows = q.data?.rows ?? [];

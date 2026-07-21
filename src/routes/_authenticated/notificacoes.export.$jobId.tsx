@@ -96,15 +96,15 @@ function ExportJobDetailsPage() {
         <CardHeader><CardTitle className="text-base">Ações</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           {job.status === "done" && job.content && (
-            <Button onClick={download}><Download className="mr-2 h-4 w-4" /> Baixar {job.format?.toUpperCase()}</Button>
+            <Button data-testid="export-download" onClick={download}><Download className="mr-2 h-4 w-4" /> Baixar {job.format?.toUpperCase()}</Button>
           )}
           {job.status === "running" && (
-            <Button variant="destructive" onClick={() => cancelM.mutate()} disabled={cancelM.isPending}>
+            <Button data-testid="export-cancel" variant="destructive" onClick={() => cancelM.mutate()} disabled={cancelM.isPending}>
               <XCircle className="mr-2 h-4 w-4" /> Cancelar
             </Button>
           )}
           {(job.status === "error" || job.status === "canceled") && (
-            <Button variant="outline" onClick={() => retryM.mutate()} disabled={retryM.isPending}>
+            <Button data-testid="export-retry" variant="outline" onClick={() => retryM.mutate()} disabled={retryM.isPending}>
               <RefreshCw className="mr-2 h-4 w-4" /> Reenviar job
             </Button>
           )}

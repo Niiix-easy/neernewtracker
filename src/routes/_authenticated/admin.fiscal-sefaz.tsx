@@ -9,12 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw } from "lucide-react";
+import { Loader2, ExternalLink, CheckCircle2, XCircle, RefreshCw, KeyRound } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import {
   getFiscalConfig, saveFiscalConfig, testFiscalConnection,
   listFiscalDocuments, getFiscalSyncStatus,
+  validateFiscalToken, listFiscalTestLogs,
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -32,10 +33,13 @@ function FiscalSefazPage() {
   const testConn = useServerFn(testFiscalConnection);
   const listDocs = useServerFn(listFiscalDocuments);
   const getStatus = useServerFn(getFiscalSyncStatus);
+  const validateToken = useServerFn(validateFiscalToken);
+  const listLogs = useServerFn(listFiscalTestLogs);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });
-  const statusQ = useQuery({ queryKey: ["fiscal-status"], queryFn: () => getStatus(), enabled: allowed, refetchInterval: 30_000 });
+  const statusQ = useQuery({ queryKey: ["fiscal-status"], queryFn: () => getStatus(), enabled: allowed, refetchInterval: 15_000 });
+  const logsQ = useQuery({ queryKey: ["fiscal-logs"], queryFn: () => listLogs({ data: { limit: 20 } }), enabled: allowed, refetchInterval: 15_000 });
 
   const [form, setForm] = useState({
     environment: "homologacao" as "homologacao" | "producao",
@@ -43,6 +47,9 @@ function FiscalSefazPage() {
     certificate_uploaded: false,
     certificate_expires_at: "",
   });
+  const [token, setToken] = useState("");
+  const [tokenEnv, setTokenEnv] = useState<"homologacao" | "producao">("homologacao");
+  const [tokenResult, setTokenResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     const c: any = cfgQ.data?.config;
@@ -63,11 +70,25 @@ function FiscalSefazPage() {
     mutationFn: () => testConn(),
     onSuccess: (r: any) => {
       if (r.status === "ok") toast.success(`Conexão OK · ${r.environment}`);
-      else toast.error(`Falha: ${r.detail}`);
+      else toast.error(`Falha (HTTP ${r.statusCode ?? "n/a"})`);
       qc.invalidateQueries({ queryKey: ["fiscal-cfg"] });
       qc.invalidateQueries({ queryKey: ["fiscal-status"] });
+      qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
     },
     onError: (e: any) => toast.error(e.message),
+  });
+  const validateM = useMutation({
+    mutationFn: (d: { token: string; environment: "homologacao" | "producao" }) => validateToken({ data: d }),
+    onSuccess: (r: any) => {
+      setTokenResult({ ok: r.ok, message: r.detail });
+      if (r.ok) toast.success(`Token válido · ${r.environment}. Agora salve como FOCUS_NFE_TOKEN nos Secrets.`);
+      else toast.error(`Token inválido (HTTP ${r.statusCode ?? "n/a"})`);
+      qc.invalidateQueries({ queryKey: ["fiscal-logs"] });
+    },
+    onError: (e: any) => {
+      setTokenResult({ ok: false, message: e.message });
+      toast.error(e.message);
+    },
   });
 
   if (loading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
@@ -79,12 +100,21 @@ function FiscalSefazPage() {
     <div>
       <PageHeader title="Fiscal / SEFAZ" description="Integração Focus NFe — configuração, teste e sincronização." />
 
+      <Card className="mb-4 border-primary/30 bg-primary/5">
+        <CardContent className="p-4 text-xs text-muted-foreground">
+          <strong className="text-foreground">Sobre a API oficial da SEFAZ:</strong> integração direta com as 27 SEFAZs
+          exige assinatura XMLDSig com certificado A1/A3 via SOAP — não é executável no runtime do Lovable Cloud (Cloudflare Worker,
+          sem libs nativas de crypto XML). O caminho suportado é gateway fiscal <strong>Focus NFe</strong>, que faz a
+          assinatura, comunicação com cada UF e contingência SVC automaticamente.
+        </CardContent>
+      </Card>
+
       {!hasToken && (
         <Card className="mb-4 border-yellow-500/40 bg-yellow-500/5">
           <CardContent className="p-4 text-sm">
-            <strong>FOCUS_NFE_TOKEN não configurado.</strong> Obtenha o token no painel Focus NFe → Configurações → Token de acesso, e cadastre nos <em>Secrets</em> do Lovable Cloud (nome: <code>FOCUS_NFE_TOKEN</code>).{" "}
+            <strong>FOCUS_NFE_TOKEN não configurado.</strong> Obtenha o token no painel Focus NFe → Configurações → Token de acesso, valide abaixo e depois salve nos Secrets do Lovable Cloud (nome: <code>FOCUS_NFE_TOKEN</code>).{" "}
             <a className="text-primary underline" href="https://focusnfe.com.br/doc/" target="_blank" rel="noreferrer">
-              Ver documentação <ExternalLink className="inline h-3 w-3" />
+              Documentação <ExternalLink className="inline h-3 w-3" />
             </a>
           </CardContent>
         </Card>
@@ -100,6 +130,20 @@ function FiscalSefazPage() {
         <StatusCard label="Documentos" value={`${status?.total ?? 0} · ${status?.errored ?? 0} c/ erro`}
           sub={status?.lastSyncAt ? `Última sync: ${new Date(status.lastSyncAt).toLocaleString("pt-BR")}` : "Sem sync"} />
       </div>
+
+      {status?.perType && Object.keys(status.perType).length > 0 && (
+        <Card className="mt-4">
+          <CardHeader><CardTitle className="text-sm">Documentos por tipo</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap gap-2 text-xs">
+            {Object.entries(status.perType).map(([kind, s]: any) => (
+              <div key={kind} className="rounded border bg-muted/30 px-3 py-2">
+                <span className="font-mono uppercase">{kind}</span>: {s.total}
+                {s.errors > 0 && <span className="ml-2 text-destructive">· {s.errors} erros</span>}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Configuração</CardTitle></CardHeader>
@@ -134,9 +178,6 @@ function FiscalSefazPage() {
                 onChange={(e) => setForm({ ...form, certificate_expires_at: e.target.value })} />
             </div>
           </div>
-          <div className="rounded border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
-            <strong>Certificado digital:</strong> o Focus NFe hospeda o arquivo A1 (PKCS#12). Faça upload no painel deles (Empresas → Editar → Certificado), depois marque acima e informe a validade para receber alertas de expiração.
-          </div>
           <div className="flex gap-2">
             <Button onClick={() => saveM.mutate({
               ...form,
@@ -144,9 +185,9 @@ function FiscalSefazPage() {
               razao_social: form.razao_social || null,
               certificate_expires_at: form.certificate_expires_at ? new Date(form.certificate_expires_at).toISOString() : null,
             })} disabled={saveM.isPending}>Salvar</Button>
-            <Button variant="outline" onClick={() => testM.mutate()} disabled={testM.isPending || !hasToken}>
+            <Button data-testid="fiscal-retest" variant="outline" onClick={() => testM.mutate()} disabled={testM.isPending || !hasToken}>
               {testM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Testar conexão
+              Reexecutar teste
             </Button>
           </div>
           {cfgQ.data?.config?.last_test_detail && (
@@ -155,6 +196,84 @@ function FiscalSefazPage() {
               {cfgQ.data.config.last_test_detail}
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4" /> Atualizar FOCUS_NFE_TOKEN
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Cole um token novo para validar contra a Focus NFe (não é salvo aqui). Se retornar OK, atualize o secret <code>FOCUS_NFE_TOKEN</code> em <em>Secrets</em> do backend. 401 = token inválido; 403 = sem permissão para o ambiente.
+          </p>
+          <div className="grid gap-3 md:grid-cols-[1fr_180px]">
+            <div>
+              <Label>Token</Label>
+              <Input type="password" autoComplete="off" value={token}
+                onChange={(e) => { setToken(e.target.value); setTokenResult(null); }}
+                placeholder="Cole o token Focus NFe" />
+            </div>
+            <div>
+              <Label>Ambiente</Label>
+              <Select value={tokenEnv} onValueChange={(v: any) => setTokenEnv(v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="homologacao">Homologação</SelectItem>
+                  <SelectItem value="producao">Produção</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <Button size="sm" disabled={validateM.isPending || token.trim().length < 10}
+            onClick={() => validateM.mutate({ token: token.trim(), environment: tokenEnv })}>
+            {validateM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Validar token
+          </Button>
+          {tokenResult && (
+            <div className={`rounded border p-2 text-xs ${tokenResult.ok ? "border-emerald-500/40 bg-emerald-500/10" : "border-destructive/40 bg-destructive/10"}`}>
+              {tokenResult.ok ? <CheckCircle2 className="mr-1 inline h-3 w-3" /> : <XCircle className="mr-1 inline h-3 w-3" />}
+              {tokenResult.message}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader><CardTitle className="text-base">Logs de teste de conexão</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Quando</TableHead>
+                <TableHead>Ambiente</TableHead>
+                <TableHead>Endpoint</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Latência</TableHead>
+                <TableHead>Resposta</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(logsQ.data ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">Nenhum teste registrado.</TableCell></TableRow>
+              ) : (logsQ.data as any[]).map((l) => (
+                <TableRow key={l.id}>
+                  <TableCell className="text-xs text-muted-foreground">{new Date(l.created_at).toLocaleString("pt-BR")}</TableCell>
+                  <TableCell className="text-xs"><Badge variant="outline">{l.environment}</Badge></TableCell>
+                  <TableCell className="font-mono text-xs">{l.endpoint}</TableCell>
+                  <TableCell>
+                    <Badge className={l.ok ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/15 text-destructive"}>
+                      {l.ok ? "OK" : (l.status_code ?? "erro")}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs">{l.latency_ms ? `${l.latency_ms}ms` : "—"}</TableCell>
+                  <TableCell className="max-w-[380px] truncate text-xs text-muted-foreground" title={l.detail ?? ""}>{l.detail ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
 

@@ -260,8 +260,17 @@ export function DeliveriesMonitorPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base flex items-center justify-between">
+          <CardTitle className="text-base flex items-center justify-between gap-2">
             <span>Tentativas ({items.length})</span>
+            <div className="relative w-64">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                className="pl-7 h-8 text-xs"
+                placeholder="Buscar canal, status, erro, ID…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -273,12 +282,12 @@ export function DeliveriesMonitorPanel() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Canal</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-center">Tent.</TableHead>
-                  <TableHead>Plataforma</TableHead>
-                  <TableHead>Erro</TableHead>
+                  <SortHead label="Data" active={sortKey === "created_at"} dir={sortDir} onClick={() => toggleSort("created_at")} />
+                  <SortHead label="Canal" active={sortKey === "channel"} dir={sortDir} onClick={() => toggleSort("channel")} />
+                  <SortHead label="Status" active={sortKey === "status"} dir={sortDir} onClick={() => toggleSort("status")} />
+                  <SortHead label="Tent." align="center" active={sortKey === "attempt"} dir={sortDir} onClick={() => toggleSort("attempt")} />
+                  <SortHead label="Plataforma" active={sortKey === "platform"} dir={sortDir} onClick={() => toggleSort("platform")} />
+                  <SortHead label="Último erro" active={sortKey === "last_error"} dir={sortDir} onClick={() => toggleSort("last_error")} />
                   <TableHead className="text-right">Detalhes</TableHead>
                 </TableRow>
               </TableHeader>
@@ -313,6 +322,9 @@ export function DeliveriesMonitorPanel() {
           )}
         </CardContent>
       </Card>
+
+      <AsyncExportPanel filters={serverFilters} />
+
 
       <AttemptDetailsDialog
         id={detailsId}

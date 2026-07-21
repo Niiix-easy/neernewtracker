@@ -999,11 +999,15 @@ function AdminPlanosPage() {
                       </TableCell>
                       <TableCell className="font-mono text-[10px]">{h.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
                       <TableCell>
-                        {(isRunSummary(h) || h.action === "blocked_attempt") && (
-                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setRunDetail(h)} title="Detalhes">
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6"
+                          onClick={() => setRunDetail(h)}
+                          title={isRunSummary(h) ? "Ver execução" : "Ver diff / detalhes"}
+                        >
+                          {isRunSummary(h) ? <Eye className="h-3.5 w-3.5" /> : <GitCompare className="h-3.5 w-3.5" />}
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}

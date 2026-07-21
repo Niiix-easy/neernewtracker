@@ -19,6 +19,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { useRequireRole } from "@/lib/require-role";
 import { toast } from "sonner";
 import {
@@ -36,13 +45,21 @@ import {
   Copy,
   Link2,
   PlayCircle,
+  FileDown,
+  GitCompareArrows,
+  Zap,
+  Radio,
 } from "lucide-react";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 const searchSchema = z.object({
   env: fallback(z.string(), "all").default("all"),
   slug: fallback(z.string(), "").default(""),
   reasonQuery: fallback(z.string(), "").default(""),
+  marketplace: fallback(z.string(), "").default(""),
+  adapter: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),
   q: fallback(z.string(), "").default(""),
@@ -51,6 +68,7 @@ const searchSchema = z.object({
   page: fallback(z.number().int(), 1).default(1),
   pageSize: fallback(z.number().int(), 25).default(25),
   detail: fallback(z.string(), "").default(""),
+  live: fallback(z.number().int(), 1).default(1),
 });
 
 export const Route = createFileRoute("/_authenticated/admin/planos/auditoria")({
@@ -78,6 +96,8 @@ type Filters = {
   env: "all" | "sandbox" | "live";
   slug: string;
   reasonQuery: string;
+  marketplace: string;
+  adapter: string;
   from: string;
   to: string;
   q: string;
@@ -86,7 +106,7 @@ type Filters = {
 type SortKey = "created_at" | "action" | "duration_ms" | "reason";
 type SortDir = "asc" | "desc";
 
-const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", from: "", to: "", q: "" };
+const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", marketplace: "", adapter: "", from: "", to: "", q: "" };
 const PRESETS_KEY = "admin.planos.auditoria.presets.v1";
 
 function normEnv(v: string): Filters["env"] {
@@ -129,6 +149,8 @@ function AuditoriaPage() {
     env: normEnv(search.env),
     slug: search.slug,
     reasonQuery: search.reasonQuery,
+    marketplace: search.marketplace,
+    adapter: search.adapter,
     from: search.from,
     to: search.to,
     q: search.q,
@@ -137,19 +159,25 @@ function AuditoriaPage() {
   const sortDir = normSortDir(search.sortDir);
   const page = Math.max(1, search.page || 1);
   const pageSize = Math.max(10, Math.min(200, search.pageSize || 25));
+  const liveEnabled = (search.live ?? 1) === 1;
 
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [presets, setPresets] = useState<Record<string, Filters>>({});
   const [presetName, setPresetName] = useState("");
   const [resyncingId, setResyncingId] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; ok: number; fail: number }>({ done: 0, total: 0, ok: 0, fail: 0 });
+  const [lastRefresh, setLastRefresh] = useState<number>(Date.now());
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);
   useEffect(() => {
     setDraft(f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.env, search.slug, search.reasonQuery, search.from, search.to, search.q]);
+  }, [search.env, search.slug, search.reasonQuery, search.marketplace, search.adapter, search.from, search.to, search.q]);
 
   useEffect(() => {
     setPresets(loadPresets());
@@ -185,12 +213,57 @@ function AuditoriaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, search.env, search.slug, search.reasonQuery, search.from, search.to]);
 
-  // Filtro client-side (busca livre)
+  // Polling em tempo real (5s) — pausa quando aba está oculta ou live=0.
+  useEffect(() => {
+    if (!allowed || !liveEnabled) return;
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (bulkRunning) return;
+      void (async () => {
+        try {
+          const args: any = { env: f.env, limit: 500 };
+          if (f.slug.trim()) args.slug = f.slug.trim();
+          if (f.reasonQuery.trim()) args.reasonQuery = f.reasonQuery.trim();
+          if (f.from) args.from = new Date(`${f.from}T00:00:00`).toISOString();
+          if (f.to) args.to = new Date(`${f.to}T23:59:59.999`).toISOString();
+          const r = (await listFn({ data: args })) as { rows: AuditRow[] };
+          setRows((prev) => {
+            const nextRows = r.rows ?? [];
+            const prevTop = prev[0]?.id;
+            const nextTop = nextRows[0]?.id;
+            if (prevTop && nextTop && prevTop !== nextTop) {
+              const delta = nextRows.findIndex((row) => row.id === prevTop);
+              const count = delta === -1 ? nextRows.length : delta;
+              if (count > 0) toast.info(`${count} novo(s) evento(s) recebido(s)`);
+            }
+            return nextRows;
+          });
+          setLastRefresh(Date.now());
+        } catch {
+          /* silencioso — polling não deve poluir UI */
+        }
+      })();
+    }, 5000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed, liveEnabled, bulkRunning, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+
+  // Filtro client-side (busca livre + marketplace/adapter)
   const filteredAll = useMemo(() => {
     const q = f.q.trim().toLowerCase();
-    if (!q) return rows;
+    const mk = f.marketplace.trim().toLowerCase();
+    const ad = f.adapter.trim().toLowerCase();
     return rows.filter((r) => {
       const d = (r.details ?? {}) as any;
+      if (mk) {
+        const v = String(d.marketplace ?? d.marketplace_slug ?? "").toLowerCase();
+        if (!v.includes(mk)) return false;
+      }
+      if (ad) {
+        const v = String(d.adapter ?? d.adapter_name ?? "").toLowerCase();
+        if (!v.includes(ad)) return false;
+      }
+      if (!q) return true;
       const hay = [
         r.actor_user_id ?? "",
         r.id,
@@ -199,12 +272,14 @@ function AuditoriaPage() {
         d.slug ?? "",
         d.reason ?? "",
         d.correlation_id ?? "",
+        d.marketplace ?? "",
+        d.adapter ?? "",
       ]
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, f.q]);
+  }, [rows, f.q, f.marketplace, f.adapter]);
 
   // Ordenação
   const sorted = useMemo(() => {
@@ -312,6 +387,8 @@ function AuditoriaPage() {
       env: draft.env,
       slug: draft.slug,
       reasonQuery: draft.reasonQuery,
+      marketplace: draft.marketplace,
+      adapter: draft.adapter,
       from: draft.from,
       to: draft.to,
       q: draft.q,
@@ -325,6 +402,8 @@ function AuditoriaPage() {
       env: "all",
       slug: "",
       reasonQuery: "",
+      marketplace: "",
+      adapter: "",
       from: "",
       to: "",
       q: "",
@@ -374,6 +453,8 @@ function AuditoriaPage() {
     { key: "actor_email", header: "Ator (email)", value: (r) => (r.details as any)?.actor_email ?? "" },
     { key: "slug", header: "Plano (slug)", value: (r) => (r.details as any)?.slug ?? r.target_id ?? "" },
     { key: "env", header: "Env", value: (r) => (r.details as any)?.env ?? "" },
+    { key: "marketplace", header: "Marketplace", value: (r) => (r.details as any)?.marketplace ?? (r.details as any)?.marketplace_slug ?? "" },
+    { key: "adapter", header: "Adapter", value: (r) => (r.details as any)?.adapter ?? (r.details as any)?.adapter_name ?? "" },
     { key: "reason", header: "Motivo", value: (r) => (r.details as any)?.reason ?? "" },
     { key: "correlation_id", header: "Correlation ID", value: (r) => (r.details as any)?.correlation_id ?? "" },
     { key: "duration_ms", header: "Duração (ms)", value: (r) => (r.details as any)?.duration_ms ?? "" },
@@ -448,6 +529,173 @@ function AuditoriaPage() {
     }
   }
 
+  // Falhas visíveis (aplicando filtros atuais) que podem ser reexecutadas.
+  const failedRows = useMemo(() => {
+    return sorted.filter((r) => {
+      const d = (r.details ?? {}) as any;
+      const isBlocked = r.action === "plan_manual_single_sync_blocked";
+      const isError = d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
+      const slug = d.slug ?? r.target_id;
+      return (isBlocked || isError) && Boolean(slug);
+    });
+  }, [sorted]);
+
+  async function bulkRetry() {
+    const reason = bulkReason.trim();
+    if (!reason || reason.length < 5) {
+      toast.error("Motivo obrigatório (mín. 5 caracteres).");
+      return;
+    }
+    if (failedRows.length === 0) {
+      toast.error("Nenhuma falha visível para reexecutar.");
+      return;
+    }
+    setBulkRunning(true);
+    setBulkProgress({ done: 0, total: failedRows.length, ok: 0, fail: 0 });
+    let ok = 0;
+    let fail = 0;
+    for (let i = 0; i < failedRows.length; i++) {
+      const row = failedRows[i];
+      const d = (row.details ?? {}) as any;
+      const slug = d.slug ?? row.target_id ?? "";
+      const env = (d.env === "live" ? "live" : "sandbox") as "sandbox" | "live";
+      try {
+        await resyncFn({ data: { slug, env, reason: `bulk-retry: ${reason}` } });
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+      setBulkProgress({ done: i + 1, total: failedRows.length, ok, fail });
+      // pequena pausa para respeitar rate-limits do backend
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    toast.success(`Re-execução em lote concluída · ${ok} ok · ${fail} falha(s)`);
+    setBulkRunning(false);
+    setBulkOpen(false);
+    setBulkReason("");
+    await load(f);
+  }
+
+  function exportPdf() {
+    if (sorted.length === 0) {
+      toast.error("Nada para exportar com os filtros atuais.");
+      return;
+    }
+    const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+    doc.setFontSize(14);
+    doc.text("Auditoria — re-sincronizações manuais de planos", 40, 40);
+    doc.setFontSize(9);
+    doc.setTextColor(120);
+    doc.text(`Gerado em ${new Date().toLocaleString("pt-BR")}`, 40, 56);
+
+    const filtersLine = [
+      `env=${f.env}`,
+      f.slug && `slug=${f.slug}`,
+      f.marketplace && `marketplace=${f.marketplace}`,
+      f.adapter && `adapter=${f.adapter}`,
+      f.reasonQuery && `motivo~${f.reasonQuery}`,
+      f.from && `de=${f.from}`,
+      f.to && `até=${f.to}`,
+      f.q && `busca="${f.q}"`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    doc.text(`Filtros: ${filtersLine || "—"}`, 40, 70);
+
+    // Métricas agregadas
+    doc.setTextColor(0);
+    doc.setFontSize(11);
+    doc.text("Métricas agregadas", 40, 96);
+    doc.setFontSize(9);
+    const cards: [string, string][] = [
+      ["Total (filtrado)", String(metrics.total)],
+      ["Executadas (ok)", String(metrics.ok)],
+      ["Bloqueadas", String(metrics.blocked)],
+      ["Taxa de sucesso", `${metrics.successRate.toFixed(1)}%`],
+      ["Duração média", metrics.avgDuration ? `${Math.round(metrics.avgDuration)} ms` : "—"],
+    ];
+    let cx = 40;
+    for (const [k, v] of cards) {
+      doc.setDrawColor(200);
+      doc.rect(cx, 106, 140, 40);
+      doc.setTextColor(120);
+      doc.text(k, cx + 8, 120);
+      doc.setTextColor(0);
+      doc.setFontSize(12);
+      doc.text(v, cx + 8, 138);
+      doc.setFontSize(9);
+      cx += 148;
+    }
+
+    // Top motivos / planos
+    let topY = 160;
+    doc.setFontSize(11);
+    doc.text("Top motivos", 40, topY);
+    doc.text("Top planos", pageW / 2 + 20, topY);
+    doc.setFontSize(9);
+    topY += 14;
+    metrics.topReasons.forEach(([k, n], i) => {
+      doc.text(`• ${String(k).slice(0, 60)} — ${n}`, 40, topY + i * 12);
+    });
+    metrics.topPlans.forEach(([k, n], i) => {
+      doc.text(`• ${k} — ${n}`, pageW / 2 + 20, topY + i * 12);
+    });
+
+    // Destaques de erros (até 8)
+    const errorRows = sorted.filter((r) => {
+      const d = (r.details ?? {}) as any;
+      return r.action === "plan_manual_single_sync_blocked" || d.status === "error" || d.error;
+    });
+    let errY = topY + Math.max(metrics.topReasons.length, metrics.topPlans.length) * 12 + 20;
+    doc.setFontSize(11);
+    doc.text(`Destaques de erros (${errorRows.length})`, 40, errY);
+    doc.setFontSize(8);
+    errY += 12;
+    errorRows.slice(0, 8).forEach((r) => {
+      const d = (r.details ?? {}) as any;
+      const line = `${fmt(r.created_at)} · ${d.slug ?? r.target_id ?? "—"} · ${d.env ?? "—"} · ${String(d.error ?? d.block_reason ?? r.action).slice(0, 120)}`;
+      const wrapped = doc.splitTextToSize(line, pageW - 80);
+      doc.text(wrapped, 40, errY);
+      errY += wrapped.length * 10 + 2;
+    });
+
+    // Tabela
+    autoTable(doc, {
+      startY: errY + 10,
+      styles: { fontSize: 7, cellPadding: 3 },
+      headStyles: { fillColor: [40, 40, 40] },
+      head: [[
+        "Quando", "Ação", "Plano", "Env", "Marketplace", "Adapter",
+        "Ator", "Motivo", "Duração", "Correlation",
+      ]],
+      body: sorted.map((r) => {
+        const d = (r.details ?? {}) as any;
+        return [
+          fmt(r.created_at),
+          r.action === "plan_manual_single_sync_blocked" ? "bloqueado" : (d.status === "error" ? "erro" : "executado"),
+          d.slug ?? r.target_id ?? "—",
+          d.env ?? "—",
+          d.marketplace ?? d.marketplace_slug ?? "—",
+          d.adapter ?? d.adapter_name ?? "—",
+          d.actor_email ?? (r.actor_user_id ?? "").slice(0, 8),
+          String(d.reason ?? "").slice(0, 60),
+          d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—",
+          d.correlation_id ? String(d.correlation_id).slice(0, 10) : "—",
+        ];
+      }),
+      didDrawPage: () => {
+        const p = doc.internal.pages.length - 1;
+        doc.setFontSize(8);
+        doc.setTextColor(150);
+        doc.text(`Página ${p}`, pageW - 60, doc.internal.pageSize.getHeight() - 20);
+        doc.setTextColor(0);
+      },
+    });
+
+    doc.save(`auditoria-planos-${stamp}.pdf`);
+  }
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
@@ -476,7 +724,25 @@ function AuditoriaPage() {
           </Button>
           <h1 className="text-xl font-semibold">Auditoria · re-sincronizações manuais</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant={liveEnabled ? "default" : "outline"}
+            onClick={() => updateSearch({ live: liveEnabled ? 0 : 1 })}
+            title={liveEnabled ? "Atualizando a cada 5s — clique para pausar" : "Pausado — clique para retomar"}
+          >
+            <Radio className={`mr-1.5 h-3.5 w-3.5 ${liveEnabled ? "animate-pulse" : ""}`} />
+            {liveEnabled ? "Ao vivo" : "Pausado"}
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => setBulkOpen(true)}
+            disabled={loadingList || failedRows.length === 0}
+            title={failedRows.length === 0 ? "Nenhuma falha visível" : `Reexecutar ${failedRows.length} falha(s)`}
+          >
+            <Zap className="mr-1.5 h-3.5 w-3.5" /> Reexecutar falhas ({failedRows.length})
+          </Button>
           <Button size="sm" variant="outline" onClick={shareLink}>
             <Link2 className="mr-1.5 h-3.5 w-3.5" /> Copiar link
           </Button>
@@ -486,11 +752,19 @@ function AuditoriaPage() {
           <Button size="sm" variant="outline" onClick={exportJson} disabled={loadingList}>
             <Download className="mr-1.5 h-3.5 w-3.5" /> JSON
           </Button>
+          <Button size="sm" variant="outline" onClick={exportPdf} disabled={loadingList}>
+            <FileDown className="mr-1.5 h-3.5 w-3.5" /> PDF
+          </Button>
           <Button size="sm" variant="outline" onClick={() => load(f)} disabled={loadingList}>
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} /> Atualizar
           </Button>
         </div>
       </div>
+      {liveEnabled && (
+        <p className="mb-3 text-[10px] text-muted-foreground">
+          Atualização automática ativa · última sincronização {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
+        </p>
+      )}
 
       {/* Métricas agregadas */}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -634,6 +908,14 @@ function AuditoriaPage() {
               <Input id="a-to" type="date" value={draft.to} onChange={(e) => setDraft((s) => ({ ...s, to: e.target.value }))} className="h-9" />
             </div>
             <div>
+              <Label htmlFor="a-mk" className="text-xs">Marketplace</Label>
+              <Input id="a-mk" value={draft.marketplace} onChange={(e) => setDraft((s) => ({ ...s, marketplace: e.target.value }))} placeholder="ex.: shopee" className="h-9" />
+            </div>
+            <div>
+              <Label htmlFor="a-ad" className="text-xs">Adapter</Label>
+              <Input id="a-ad" value={draft.adapter} onChange={(e) => setDraft((s) => ({ ...s, adapter: e.target.value }))} placeholder="ex.: woocommerce" className="h-9" />
+            </div>
+            <div>
               <Label htmlFor="a-q" className="text-xs">Busca livre</Label>
               <Input
                 id="a-q"
@@ -737,6 +1019,8 @@ function AuditoriaPage() {
                       </th>
                       <th className="py-2 pr-3">Plano</th>
                       <th className="py-2 pr-3">Env</th>
+                      <th className="py-2 pr-3">Marketplace</th>
+                      <th className="py-2 pr-3">Adapter</th>
                       <th className="py-2 pr-3">Ator</th>
                       <th className="py-2 pr-3">
                         <button className="hover:underline" onClick={() => toggleSort("reason")}>
@@ -775,6 +1059,8 @@ function AuditoriaPage() {
                           <td className="py-2 pr-3">
                             <Badge variant="outline" className="text-[10px]">{d.env ?? "—"}</Badge>
                           </td>
+                          <td className="py-2 pr-3 text-[11px]">{d.marketplace ?? d.marketplace_slug ?? <span className="text-muted-foreground">—</span>}</td>
+                          <td className="py-2 pr-3 text-[11px]">{d.adapter ?? d.adapter_name ?? <span className="text-muted-foreground">—</span>}</td>
                           <td className="py-2 pr-3 font-mono" title={d.actor_email ?? r.actor_user_id ?? ""}>
                             {d.actor_email ?? ((r.actor_user_id ?? "").slice(0, 8) || "—")}
                           </td>
@@ -837,21 +1123,99 @@ function AuditoriaPage() {
 
       <DetailSheet
         row={detailRow}
+        allRows={rows}
         onClose={() => updateSearch({ detail: "" })}
         onReexecute={reexecute}
         resyncingId={resyncingId}
       />
+
+      <Dialog open={bulkOpen} onOpenChange={(o) => !bulkRunning && setBulkOpen(o)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="h-4 w-4" /> Reexecutar falhas em lote
+            </DialogTitle>
+            <DialogDescription>
+              Isto reenviará a re-sincronização de <strong>{failedRows.length}</strong> registro(s) com falha
+              nos filtros atuais. Um motivo é obrigatório e ficará registrado na auditoria de cada re-execução.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <div>
+              <Label htmlFor="bulk-reason" className="text-xs">Motivo (obrigatório)</Label>
+              <Textarea
+                id="bulk-reason"
+                value={bulkReason}
+                onChange={(e) => setBulkReason(e.target.value)}
+                placeholder="ex.: reprocessamento após correção do adapter Shopee"
+                disabled={bulkRunning}
+                rows={3}
+              />
+            </div>
+            <div className="max-h-40 overflow-auto rounded border bg-muted/20 p-2">
+              <div className="mb-1 text-[10px] uppercase text-muted-foreground">Registros afetados</div>
+              <ul className="space-y-0.5 font-mono text-[10px]">
+                {failedRows.slice(0, 15).map((r) => {
+                  const d = (r.details ?? {}) as any;
+                  return (
+                    <li key={r.id}>
+                      {fmt(r.created_at)} · {d.slug ?? r.target_id} · {d.env ?? "—"}
+                    </li>
+                  );
+                })}
+                {failedRows.length > 15 && (
+                  <li className="text-muted-foreground">… +{failedRows.length - 15} outros</li>
+                )}
+              </ul>
+            </div>
+            {bulkRunning && (
+              <div className="rounded border bg-muted/20 p-2 text-[11px]">
+                <div className="mb-1 flex items-center justify-between">
+                  <span>Progresso</span>
+                  <span className="font-mono">{bulkProgress.done}/{bulkProgress.total}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${bulkProgress.total ? (bulkProgress.done / bulkProgress.total) * 100 : 0}%` }}
+                  />
+                </div>
+                <div className="mt-1 flex gap-3 text-[10px] text-muted-foreground">
+                  <span className="text-emerald-600">✓ {bulkProgress.ok}</span>
+                  <span className="text-red-600">✗ {bulkProgress.fail}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkOpen(false)} disabled={bulkRunning}>Cancelar</Button>
+            <Button
+              variant="destructive"
+              onClick={bulkRetry}
+              disabled={bulkRunning || bulkReason.trim().length < 5 || failedRows.length === 0}
+            >
+              {bulkRunning ? (
+                <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Executando…</>
+              ) : (
+                <><Zap className="mr-1.5 h-3.5 w-3.5" /> Confirmar re-execução ({failedRows.length})</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 function DetailSheet({
   row,
+  allRows,
   onClose,
   onReexecute,
   resyncingId,
 }: {
   row: AuditRow | null;
+  allRows: AuditRow[];
   onClose: () => void;
   onReexecute: (row: AuditRow) => void;
   resyncingId: string | null;
@@ -861,6 +1225,49 @@ function DetailSheet({
   const blocked = row?.action === "plan_manual_single_sync_blocked";
   const hasFailure = blocked || d.status === "error" || Boolean(d.error) || Boolean(d.error_stack);
   const slug = d.slug ?? row?.target_id ?? "";
+  const [showDiff, setShowDiff] = useState(false);
+
+  // Última tentativa anterior para o mesmo slug (independente do resultado),
+  // usada para comparar o payload bruto.
+  const previous = useMemo<AuditRow | null>(() => {
+    if (!row) return null;
+    const key = String(d.slug ?? row.target_id ?? "").toLowerCase();
+    if (!key) return null;
+    const older = allRows.filter((r) => {
+      if (r.id === row.id) return false;
+      const rd = (r.details ?? {}) as any;
+      const k2 = String(rd.slug ?? r.target_id ?? "").toLowerCase();
+      return k2 === key && new Date(r.created_at).getTime() < new Date(row.created_at).getTime();
+    });
+    older.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return older[0] ?? null;
+  }, [row, allRows, d.slug]);
+
+  const diff = useMemo(() => {
+    if (!row || !previous) return null;
+    const a = (previous.details ?? {}) as Record<string, any>;
+    const b = (row.details ?? {}) as Record<string, any>;
+    const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
+    const changed: { key: string; before: any; after: any; kind: "added" | "removed" | "changed" }[] = [];
+    for (const k of keys) {
+      const va = a[k];
+      const vb = b[k];
+      const sa = JSON.stringify(va);
+      const sb = JSON.stringify(vb);
+      if (sa === sb) continue;
+      if (va === undefined) changed.push({ key: k, before: undefined, after: vb, kind: "added" });
+      else if (vb === undefined) changed.push({ key: k, before: va, after: undefined, kind: "removed" });
+      else changed.push({ key: k, before: va, after: vb, kind: "changed" });
+    }
+    // Realce campos "relevantes para falha"
+    const relevantKeys = new Set(["status", "error", "error_stack", "block_reason", "outcome", "duration_ms", "correlation_id", "adapter", "marketplace"]);
+    changed.sort((x, y) => {
+      const xr = relevantKeys.has(x.key) ? 0 : 1;
+      const yr = relevantKeys.has(y.key) ? 0 : 1;
+      return xr - yr || x.key.localeCompare(y.key);
+    });
+    return { changed, relevantKeys };
+  }, [row, previous]);
 
   async function copyJson() {
     if (!row) return;
@@ -898,8 +1305,75 @@ function DetailSheet({
                 <Info label="Ator (id)" value={row.actor_user_id ?? "—"} mono />
                 <Info label="Correlation ID" value={d.correlation_id ?? "—"} mono />
                 <Info label="Duração" value={d.duration_ms ? `${Math.round(Number(d.duration_ms))} ms` : "—"} />
+                <Info label="Marketplace" value={d.marketplace ?? d.marketplace_slug ?? "—"} />
+                <Info label="Adapter" value={d.adapter ?? d.adapter_name ?? "—"} />
                 <Info label="Ação" value={row.action} mono />
                 <Info label="Motivo bloqueio" value={d.block_reason ?? "—"} />
+              </section>
+
+              {/* Comparação com tentativa anterior */}
+              <section className="rounded border">
+                <div className="flex items-center justify-between border-b bg-muted/20 px-2 py-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium">
+                    <GitCompareArrows className="h-3.5 w-3.5" />
+                    Comparar com última tentativa
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {previous && (
+                      <span className="text-[10px] text-muted-foreground">
+                        anterior: {fmt(previous.created_at)}
+                      </span>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => setShowDiff((s) => !s)} disabled={!previous}>
+                      {showDiff ? "Ocultar" : "Mostrar"} diff
+                    </Button>
+                  </div>
+                </div>
+                {!previous ? (
+                  <p className="p-3 text-[11px] text-muted-foreground">Nenhuma tentativa anterior para este plano.</p>
+                ) : showDiff && diff ? (
+                  diff.changed.length === 0 ? (
+                    <p className="p-3 text-[11px] text-muted-foreground">Payloads idênticos entre as duas tentativas.</p>
+                  ) : (
+                    <div className="max-h-72 overflow-auto">
+                      <table className="w-full font-mono text-[10px]">
+                        <thead>
+                          <tr className="border-b bg-muted/10 text-left">
+                            <th className="px-2 py-1">Campo</th>
+                            <th className="px-2 py-1">Antes</th>
+                            <th className="px-2 py-1">Depois</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {diff.changed.map((c) => {
+                            const highlight = hasFailure && diff.relevantKeys.has(c.key);
+                            return (
+                              <tr
+                                key={c.key}
+                                className={`border-b last:border-0 ${highlight ? "bg-amber-50 dark:bg-amber-950/20" : ""}`}
+                              >
+                                <td className="px-2 py-1 align-top">
+                                  <span className={highlight ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{c.key}</span>
+                                  <div className="text-[9px] uppercase text-muted-foreground">{c.kind}</div>
+                                </td>
+                                <td className="px-2 py-1 align-top text-red-700 dark:text-red-300 max-w-[200px] break-all">
+                                  {c.before === undefined ? "—" : JSON.stringify(c.before)}
+                                </td>
+                                <td className="px-2 py-1 align-top text-emerald-700 dark:text-emerald-300 max-w-[200px] break-all">
+                                  {c.after === undefined ? "—" : JSON.stringify(c.after)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                ) : (
+                  <p className="p-3 text-[11px] text-muted-foreground">
+                    {diff ? `${diff.changed.length} campo(s) diferentes. Clique em "Mostrar diff" para inspecionar.` : ""}
+                  </p>
+                )}
               </section>
 
               {d.reason && (

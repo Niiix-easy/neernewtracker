@@ -1,0 +1,124 @@
+/**
+ * Server functions para o admin gerenciar o monitor de duplicatas do
+ * webhook Stripe e inspecionar `stripe_webhook_deliveries`.
+ *
+ * Todas exigem admin (checagem via `has_role` no `context.supabase` do
+ * usuário autenticado). Só depois disso o `supabaseAdmin` é usado.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+async function assertAdmin(context: { supabase: any; userId: string }) {
+  const { data, error } = await context.supabase.rpc("has_role", {
+    _user_id: context.userId,
+    _role: "admin",
+  });
+  if (error || !data) throw new Error("Forbidden");
+}
+
+/* ─────────── deliveries listing ─────────── */
+
+const listSchema = z.object({
+  limit: z.number().int().min(1).max(500).default(100),
+  outcome: z.enum(["processed", "duplicate", "failed", "all"]).default("all"),
+  env: z.enum(["sandbox", "live", "all"]).default("all"),
+  source: z.enum(["real", "mock", "all"]).default("all"),
+  duplicateOnly: z.boolean().default(false),
+  correlationIdPrefix: z.string().max(80).optional(),
+  eventIdPrefix: z.string().max(80).optional(),
+});
+
+export const listStripeDeliveries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => listSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (supabaseAdmin as any)
+      .from("stripe_webhook_deliveries")
+      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, created_at")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.outcome !== "all") q = q.eq("outcome", data.outcome);
+    if (data.env !== "all") q = q.eq("env", data.env);
+    if (data.source !== "all") q = q.eq("source", data.source);
+    if (data.duplicateOnly) q = q.eq("duplicate", true);
+    if (data.correlationIdPrefix) q = q.like("correlation_id", `${data.correlationIdPrefix}%`);
+    if (data.eventIdPrefix) q = q.like("stripe_event_id", `${data.eventIdPrefix}%`);
+    const { data: rows, error } = await q;
+    if (error) throw error;
+    return { rows: rows ?? [] };
+  });
+
+/* ─────────── monitor settings ─────────── */
+
+export const getMonitorSettings = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (supabaseAdmin as any)
+      .from("monitor_settings")
+      .select("duplicate_window, duplicate_threshold, monitor_shared_secret, updated_at, updated_by")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error) throw error;
+    return {
+      duplicate_window: data?.duplicate_window ?? 200,
+      duplicate_threshold: Number(data?.duplicate_threshold ?? 0.25),
+      has_secret: !!data?.monitor_shared_secret,
+      secret_preview: data?.monitor_shared_secret
+        ? `${String(data.monitor_shared_secret).slice(0, 4)}••••${String(data.monitor_shared_secret).slice(-2)}`
+        : null,
+      updated_at: data?.updated_at ?? null,
+      updated_by: data?.updated_by ?? null,
+    };
+  });
+
+const settingsSchema = z.object({
+  duplicate_window: z.number().int().min(10).max(5000),
+  duplicate_threshold: z.number().min(0).max(1),
+  monitor_shared_secret: z
+    .string()
+    .min(16, "Use pelo menos 16 caracteres")
+    .max(200)
+    .regex(/^[A-Za-z0-9._~\-+/=]+$/, "Somente caracteres URL-safe")
+    .optional()
+    .or(z.literal("")),
+});
+
+export const setMonitorSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => settingsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const patch: Record<string, unknown> = {
+      duplicate_window: data.duplicate_window,
+      duplicate_threshold: data.duplicate_threshold,
+      updated_at: new Date().toISOString(),
+      updated_by: (context as any).userId,
+    };
+    if (data.monitor_shared_secret && data.monitor_shared_secret.length > 0) {
+      patch.monitor_shared_secret = data.monitor_shared_secret;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabaseAdmin as any)
+      .from("monitor_settings")
+      .update(patch)
+      .eq("id", 1);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+export const runDuplicateCheck = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ correlationIdPrefix: z.string().max(80).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { checkDuplicateRate } = await import("@/lib/duplicate-rate-monitor.server");
+    return checkDuplicateRate({ correlationIdPrefix: data.correlationIdPrefix });
+  });

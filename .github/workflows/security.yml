@@ -132,6 +132,7 @@ jobs:
         env:
           STRIPE_LIVE_API_KEY: ${{ secrets.STRIPE_LIVE_API_KEY }}
           PAYMENTS_LIVE_WEBHOOK_SECRET: ${{ secrets.PAYMENTS_LIVE_WEBHOOK_SECRET }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
           TARGET_ENV: production
         run: bash scripts/stripe-live-gate.sh
       - name: Aprovado

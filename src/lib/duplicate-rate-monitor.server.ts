@@ -1,13 +1,16 @@
 /**
  * Monitor da taxa de duplicatas do webhook Stripe.
- * Consulta os últimos N registros em `subscription_events` (marcados com
- * `duplicate=true` pelo handler idempotente) e dispara alerta no Slack
- * se a taxa ultrapassar o limite configurável.
+ * Consulta os últimos N registros em `stripe_webhook_deliveries` e dispara
+ * alerta no Slack se a taxa de `duplicate=true` ultrapassar o limite.
  *
- * Config via env:
- *   DUPLICATE_ALERT_WINDOW  (padrão: 200)   → últimos N eventos considerados
- *   DUPLICATE_ALERT_THRESHOLD (padrão: 0.25) → fração acima da qual alerta
- *   STRIPE_ALERTS_SLACK_WEBHOOK_URL / SECURITY_SLACK_WEBHOOK_URL → destino
+ * Ordem de precedência da config:
+ *   1. Overrides passados no `checkDuplicateRate({...})`
+ *   2. Linha `monitor_settings` (id=1) do banco
+ *   3. Env vars DUPLICATE_ALERT_WINDOW / DUPLICATE_ALERT_THRESHOLD
+ *   4. Defaults (200 / 0.25)
+ *
+ * Filtro opcional por `correlation_id` (prefixo) permite inspecionar uma
+ * "onda" específica de eventos sem alterar o valor persistido.
  */
 
 export type DuplicateRateResult = {
@@ -18,28 +21,62 @@ export type DuplicateRateResult = {
   triggered: boolean;
   sampleEventIds: string[];
   sampleCorrelationIds: string[];
+  correlationFilter?: string;
 };
 
-type EventRow = {
+export type EventRow = {
   stripe_event_id: string | null;
   correlation_id: string | null;
   duplicate: boolean | null;
   created_at: string;
 };
 
-async function fetchRecentEvents(limit: number): Promise<EventRow[]> {
+export type CheckOptions = {
+  window?: number;
+  threshold?: number;
+  correlationIdPrefix?: string;
+  /** Injetado nos testes para evitar Supabase e Slack. */
+  fetchRows?: (limit: number, correlationIdPrefix?: string) => Promise<EventRow[]>;
+  notify?: (r: DuplicateRateResult) => Promise<void>;
+  /** Skipa lookup do banco (usado nos testes e no worker sem DB). */
+  skipDbConfig?: boolean;
+};
+
+async function loadDbConfig(): Promise<{ window?: number; threshold?: number }> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (supabaseAdmin as any)
+      .from("monitor_settings")
+      .select("duplicate_window, duplicate_threshold")
+      .eq("id", 1)
+      .maybeSingle();
+    if (!data) return {};
+    return {
+      window: Number(data.duplicate_window),
+      threshold: Number(data.duplicate_threshold),
+    };
+  } catch (e) {
+    console.error("[duplicate-rate-monitor] db config error:", e);
+    return {};
+  }
+}
+
+async function defaultFetchRows(limit: number, prefix?: string): Promise<EventRow[]> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabaseAdmin as any)
+  let q = (supabaseAdmin as any)
     .from("stripe_webhook_deliveries")
     .select("stripe_event_id, correlation_id, duplicate, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
+  if (prefix) q = q.like("correlation_id", `${prefix}%`);
+  const { data, error } = await q;
   if (error) throw error;
   return (data ?? []) as EventRow[];
 }
 
-async function notifySlack(res: DuplicateRateResult): Promise<void> {
+async function defaultNotify(res: DuplicateRateResult): Promise<void> {
   const url = process.env.STRIPE_ALERTS_SLACK_WEBHOOK_URL
     ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
   if (!url) return;
@@ -55,6 +92,7 @@ async function notifySlack(res: DuplicateRateResult): Promise<void> {
           type: "mrkdwn",
           text: [
             `*Janela:* últimos *${res.window}* eventos`,
+            res.correlationFilter ? `*Filtro:* \`correlation_id LIKE '${res.correlationFilter}%'\`` : null,
             `*Duplicatas:* ${res.duplicates}  •  *Taxa:* ${pct}% (limite ${thr}%)`,
             res.sampleEventIds.length ? `*Últimos event ids:*\n\`${res.sampleEventIds.join("`, `")}\`` : null,
             res.sampleCorrelationIds.length ? `*Correlation ids:*\n\`${res.sampleCorrelationIds.join("`, `")}\`` : null,
@@ -64,20 +102,30 @@ async function notifySlack(res: DuplicateRateResult): Promise<void> {
     ],
   };
   try {
-    await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch (e) {
     console.error("[duplicate-rate-monitor] slack error:", e);
   }
 }
 
-export async function checkDuplicateRate(): Promise<DuplicateRateResult> {
-  const window = Number(process.env.DUPLICATE_ALERT_WINDOW ?? 200);
-  const threshold = Number(process.env.DUPLICATE_ALERT_THRESHOLD ?? 0.25);
-  const rows = await fetchRecentEvents(window);
+export async function checkDuplicateRate(opts: CheckOptions = {}): Promise<DuplicateRateResult> {
+  const dbCfg = opts.skipDbConfig ? {} : await loadDbConfig();
+  const window = Number(
+    opts.window
+      ?? dbCfg.window
+      ?? process.env.DUPLICATE_ALERT_WINDOW
+      ?? 200,
+  );
+  const threshold = Number(
+    opts.threshold
+      ?? dbCfg.threshold
+      ?? process.env.DUPLICATE_ALERT_THRESHOLD
+      ?? 0.25,
+  );
+  const fetchRows = opts.fetchRows ?? defaultFetchRows;
+  const notify = opts.notify ?? defaultNotify;
+
+  const rows = await fetchRows(window, opts.correlationIdPrefix);
   const dupes = rows.filter((r) => r.duplicate === true);
   const rate = rows.length ? dupes.length / rows.length : 0;
   const triggered = rows.length > 0 && rate > threshold;
@@ -90,6 +138,7 @@ export async function checkDuplicateRate(): Promise<DuplicateRateResult> {
     triggered,
     sampleEventIds: dupes.slice(0, 5).map((r) => r.stripe_event_id ?? "?"),
     sampleCorrelationIds: dupes.slice(0, 5).map((r) => r.correlation_id ?? "?"),
+    correlationFilter: opts.correlationIdPrefix,
   };
 
   console.log(JSON.stringify({
@@ -99,6 +148,6 @@ export async function checkDuplicateRate(): Promise<DuplicateRateResult> {
     at: new Date().toISOString(),
   }));
 
-  if (triggered) await notifySlack(result);
+  if (triggered) await notify(result);
   return result;
 }

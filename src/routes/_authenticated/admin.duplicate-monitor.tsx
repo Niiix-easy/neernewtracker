@@ -1,0 +1,150 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, Save, Play, ShieldCheck } from "lucide-react";
+import { useRequireRole } from "@/lib/require-role";
+import { getMonitorSettings, setMonitorSettings, runDuplicateCheck } from "@/lib/monitor-admin.functions";
+
+export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
+  head: () => ({ meta: [{ title: "Duplicate monitor — NerTracker" }, { name: "robots", content: "noindex" }] }),
+  component: DuplicateMonitorPage,
+});
+
+function DuplicateMonitorPage() {
+  useRequireRole("admin");
+  const load = useServerFn(getMonitorSettings);
+  const save = useServerFn(setMonitorSettings);
+  const runCheck = useServerFn(runDuplicateCheck);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [w, setW] = useState(200);
+  const [t, setT] = useState(0.25);
+  const [secret, setSecret] = useState("");
+  const [meta, setMeta] = useState<{ has_secret: boolean; secret_preview: string | null; updated_at: string | null } | null>(null);
+  const [lastRun, setLastRun] = useState<any>(null);
+  const [prefix, setPrefix] = useState("");
+
+  useEffect(() => {
+    load().then((s) => {
+      setW(s.duplicate_window);
+      setT(s.duplicate_threshold);
+      setMeta({ has_secret: s.has_secret, secret_preview: s.secret_preview, updated_at: s.updated_at });
+    }).catch((e) => toast.error(String(e?.message ?? e)))
+      .finally(() => setLoading(false));
+  }, [load]);
+
+  async function onSave() {
+    if (w < 10 || w > 5000) return toast.error("window deve estar entre 10 e 5000");
+    if (t < 0 || t > 1) return toast.error("threshold deve estar entre 0 e 1");
+    if (secret && (secret.length < 16 || !/^[A-Za-z0-9._~\-+/=]+$/.test(secret))) {
+      return toast.error("secret precisa ter ≥16 chars URL-safe");
+    }
+    setSaving(true);
+    try {
+      await save({ data: { duplicate_window: w, duplicate_threshold: t, monitor_shared_secret: secret || undefined } });
+      toast.success("Configurações salvas");
+      setSecret("");
+      const s = await load();
+      setMeta({ has_secret: s.has_secret, secret_preview: s.secret_preview, updated_at: s.updated_at });
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally { setSaving(false); }
+  }
+
+  async function onRun() {
+    setRunning(true);
+    try {
+      const r = await runCheck({ data: { correlationIdPrefix: prefix || undefined } });
+      setLastRun(r);
+      if (r.triggered) toast.warning(`Taxa ${(r.rate * 100).toFixed(1)}% > limite`);
+      else toast.success(`OK — taxa ${(r.rate * 100).toFixed(1)}%`);
+    } catch (e: any) { toast.error(String(e?.message ?? e)); }
+    finally { setRunning(false); }
+  }
+
+  if (loading) return <div className="container py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>;
+
+  return (
+    <div className="container max-w-3xl py-8 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Monitor de duplicatas — configuração</h1>
+        <p className="text-muted-foreground mt-1">
+          Ajusta janela, limite e secret do cron sem mexer em código. Valores em <code>monitor_settings</code>
+          têm precedência sobre as env vars.
+        </p>
+      </div>
+
+      <Alert>
+        <ShieldCheck className="h-4 w-4" />
+        <AlertTitle>Segurança</AlertTitle>
+        <AlertDescription>
+          O secret é armazenado no banco protegido por RLS (apenas admins). O endpoint
+          <code className="mx-1">/api/public/monitors/duplicate-rate</code> usa <b>timingSafeEqual</b>
+          e aceita o valor salvo aqui <b>ou</b> a env <code>MONITOR_SHARED_SECRET</code> (compat).
+        </AlertDescription>
+      </Alert>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Configuração</CardTitle>
+          <CardDescription>
+            {meta?.updated_at ? `Última atualização: ${new Date(meta.updated_at).toLocaleString()}` : "Sem alterações registradas"}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <Label>DUPLICATE_ALERT_WINDOW (10–5000)</Label>
+              <Input type="number" min={10} max={5000} value={w} onChange={(e) => setW(Number(e.target.value))} />
+            </div>
+            <div>
+              <Label>DUPLICATE_ALERT_THRESHOLD (0–1)</Label>
+              <Input type="number" min={0} max={1} step="0.01" value={t} onChange={(e) => setT(Number(e.target.value))} />
+            </div>
+          </div>
+          <div>
+            <Label>MONITOR_SHARED_SECRET</Label>
+            <Input type="password" placeholder={meta?.has_secret ? `Deixe em branco para manter (${meta.secret_preview})` : "≥16 chars URL-safe"}
+              value={secret} onChange={(e) => setSecret(e.target.value)} />
+            <p className="text-xs text-muted-foreground mt-1">
+              {meta?.has_secret ? <>Salvo: <Badge variant="secondary">{meta.secret_preview}</Badge></> : <>Nenhum secret salvo — o endpoint usa a env <code>MONITOR_SHARED_SECRET</code>.</>}
+            </p>
+          </div>
+          <Button onClick={onSave} disabled={saving}>
+            {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
+            Salvar
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Testar agora</CardTitle>
+          <CardDescription>Roda <code>checkDuplicateRate()</code> com as configurações atuais.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div>
+            <Label>Filtro correlation_id (prefixo, opcional)</Label>
+            <Input placeholder="swh_real_ ou swh_mock_" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+          </div>
+          <Button variant="outline" onClick={onRun} disabled={running}>
+            {running ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Play className="h-4 w-4 mr-2" />}
+            Executar check
+          </Button>
+          {lastRun && (
+            <pre className="text-xs bg-muted rounded p-3 overflow-x-auto">{JSON.stringify(lastRun, null, 2)}</pre>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

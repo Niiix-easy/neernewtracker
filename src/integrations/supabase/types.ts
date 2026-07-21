@@ -266,6 +266,33 @@ export type Database = {
         }
         Relationships: []
       }
+      monitor_settings: {
+        Row: {
+          duplicate_threshold: number
+          duplicate_window: number
+          id: number
+          monitor_shared_secret: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          duplicate_threshold?: number
+          duplicate_window?: number
+          id?: number
+          monitor_shared_secret?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          duplicate_threshold?: number
+          duplicate_window?: number
+          id?: number
+          monitor_shared_secret?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       pwa_settings: {
         Row: {
           background_color: string

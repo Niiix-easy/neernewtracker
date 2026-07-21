@@ -144,6 +144,18 @@ function AdminPage() {
           title="Configurar Stripe LIVE"
           desc="Onde colocar STRIPE_LIVE_API_KEY e webhook secret."
         />
+        <AdminNavCard
+          to="/admin/stripe-deliveries"
+          icon={<Webhook className="h-5 w-5" />}
+          title="Stripe deliveries"
+          desc="Últimas entregas com filtros por event/correlation id."
+        />
+        <AdminNavCard
+          to="/admin/duplicate-monitor"
+          icon={<Bell className="h-5 w-5" />}
+          title="Monitor de duplicatas"
+          desc="Janela, threshold e secret do monitor."
+        />
       </div>
 
       <AlertSettingsPanel />

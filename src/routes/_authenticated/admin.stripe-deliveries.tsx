@@ -42,7 +42,9 @@ import {
   cancelBatchReprocessJob,
   listReprocessedDeliveryIds,
   autoRetryFailedDeliveries,
+  getReprocessedDeliveriesDetailed,
 } from "@/lib/monitor-admin.functions";
+
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/stripe-deliveries")({
@@ -249,6 +251,52 @@ function StripeDeliveriesPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success(`Exportadas ${rows.length} linhas em JSON`);
   }
+
+  const getDetailed = useServerFn(getReprocessedDeliveriesDetailed);
+  const [exportingDetailed, setExportingDetailed] = useState(false);
+  async function onExportDetailedReprocessed() {
+    // Exporta CSV enriquecido apenas para as entregas VISÍVEIS que já foram
+    // reprocessadas — respeita todos os filtros atuais (status, env, source,
+    // datas, correlation, reprocessadas/não). Inclui request headers,
+    // response metadata e cada tentativa de auto-retry como coluna.
+    const targetIds = rows.filter((r: any) => reprocessedSet.has(r.id)).map((r: any) => r.id);
+    if (targetIds.length === 0) return toast.error("Nenhuma entrega reprocessada nos filtros atuais.");
+    setExportingDetailed(true);
+    try {
+      const { rows: detailed } = await getDetailed({ data: { ids: targetIds } });
+      const cols: CsvColumn<any>[] = [
+        { key: "delivery_id", header: "delivery_id", value: (r) => r.id },
+        { key: "created_at", header: "created_at", value: (r) => r.created_at },
+        { key: "outcome", header: "outcome", value: (r) => r.outcome },
+        { key: "env", header: "env", value: (r) => r.env },
+        { key: "source", header: "source", value: (r) => r.source },
+        { key: "event_type", header: "event_type", value: (r) => r.event_type ?? "" },
+        { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
+        { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
+        { key: "duplicate", header: "duplicate", value: (r) => (r.duplicate ? "true" : "false") },
+        { key: "error", header: "error", value: (r) => r.error ?? "" },
+        { key: "request_headers", header: "request_headers_json", value: (r) => r.headers ? JSON.stringify(r.headers) : "" },
+        { key: "stripe_signature", header: "stripe_signature", value: (r) => r.headers?.["stripe-signature"] ?? "" },
+        { key: "response_metadata", header: "response_metadata_json", value: (r) => r.metadata ? JSON.stringify(r.metadata) : "" },
+        { key: "reprocess_attempts", header: "reprocess_attempts", value: (r) => (r.audit ?? []).length },
+        { key: "reprocess_last_at", header: "reprocess_last_at", value: (r) => r.audit?.[0]?.created_at ?? "" },
+        { key: "reprocess_last_actor", header: "reprocess_last_actor", value: (r) => r.audit?.[0]?.actor_id ?? "" },
+        { key: "reprocess_last_correlation", header: "reprocess_last_correlation", value: (r) => (r.audit?.[0]?.payload as any)?.newCorrelationId ?? (r.audit?.[0]?.payload as any)?.correlationId ?? "" },
+        { key: "reprocess_last_error", header: "reprocess_last_error", value: (r) => (r.audit?.[0]?.payload as any)?.finalError ?? (r.audit?.[0]?.payload as any)?.error ?? "" },
+        { key: "auto_retry_history", header: "auto_retry_history_json", value: (r) => {
+          const summary = (r.audit ?? []).find((a: any) => a.payload?.autoRetrySummary);
+          return summary ? JSON.stringify(summary.payload.history ?? []) : "";
+        } },
+      ];
+      downloadCsv(`stripe-deliveries-detailed-${Date.now()}.csv`, toCsv(detailed, cols));
+      toast.success(`Exportadas ${detailed.length} entregas reprocessadas (CSV detalhado)`);
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setExportingDetailed(false);
+    }
+  }
+
 
   async function copy(text: string, label: string) {
     if (!text) return;
@@ -619,18 +667,28 @@ function StripeDeliveriesPage() {
               onChange={(e) => setF({ ...f, eventIdPrefix: e.target.value })} />
           </div>
 
-          <div className="flex items-center gap-2 md:col-span-4">
+          <div className="flex items-center gap-2 md:col-span-4 flex-wrap">
             <Button variant="outline" onClick={onExportCsv} disabled={!rows.length}>
               <Download className="h-4 w-4 mr-2" /> Exportar CSV
             </Button>
             <Button variant="outline" onClick={onExportJson} disabled={!rows.length}>
               <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
             </Button>
+            <Button
+              variant="outline"
+              onClick={onExportDetailedReprocessed}
+              disabled={exportingDetailed || summary.reproc === 0}
+              title="CSV com request headers, response metadata e histórico de auto-retry (só entregas reprocessadas dentro dos filtros atuais)."
+            >
+              {exportingDetailed ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Download className="h-4 w-4 mr-2" />}
+              CSV detalhado ({summary.reproc} reprocessadas)
+            </Button>
             <Button variant="outline" onClick={() => q.refetch()} className="ml-auto">
               {q.isFetching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Search className="h-4 w-4 mr-2" />}
               Atualizar
             </Button>
           </div>
+
         </CardContent>
       </Card>
 
@@ -885,6 +943,8 @@ function StripeDeliveriesPage() {
             const d = detailQuery.data.delivery;
             const se = detailQuery.data.subscriptionEvent;
             const rel = detailQuery.data.relatedEvents;
+            const audit = (detailQuery.data as any).reprocessAudit ?? [];
+
             return (
               <div className="space-y-4 text-sm">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1001,6 +1061,64 @@ function StripeDeliveriesPage() {
                     </pre>
                   </div>
                 )}
+
+                {audit.length > 0 && (
+                  <div>
+                    <div className="font-medium mb-2 flex items-center justify-between">
+                      <span>Histórico de reprocessamento ({audit.length})</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        idempotência por delivery_id
+                      </Badge>
+                    </div>
+                    <div className="space-y-1 max-h-64 overflow-y-auto">
+                      {audit.map((a: any) => {
+                        const p = a.payload ?? {};
+                        const isAttempt = !!p.autoRetry && !p.autoRetrySummary;
+                        const isSummary = !!p.autoRetrySummary;
+                        return (
+                          <div key={a.id} className="text-xs border rounded p-2 bg-muted/20">
+                            <div className="flex justify-between gap-2">
+                              <span className="flex items-center gap-2 flex-wrap">
+                                {isSummary && <Badge variant="secondary">auto-retry summary</Badge>}
+                                {isAttempt && <Badge variant="outline">tentativa #{p.attempt}</Badge>}
+                                {!isAttempt && !isSummary && <Badge variant="outline">manual</Badge>}
+                                {p.force && <Badge variant="destructive" className="text-[10px]">force</Badge>}
+                                {p.batch && <Badge variant="outline" className="text-[10px]">batch</Badge>}
+                                {p.skipped && <Badge variant="secondary" className="text-[10px]">⏭ pulado (idempotência)</Badge>}
+                                {p.ok === true && <Badge className="text-[10px]">✔ ok</Badge>}
+                                {p.ok === false && p.skipped !== true && <Badge variant="destructive" className="text-[10px]">✖ fail</Badge>}
+                              </span>
+                              <span className="text-muted-foreground whitespace-nowrap">
+                                {new Date(a.created_at).toLocaleString()}
+                              </span>
+                            </div>
+                            {a.details && (
+                              <div className="mt-1 text-muted-foreground font-mono text-[10px]">{a.details}</div>
+                            )}
+                            {p.error && (
+                              <div className="mt-1 text-destructive break-all">{p.error}</div>
+                            )}
+                            {(p.correlationId || p.newCorrelationId) && (
+                              <div className="mt-1 font-mono text-[10px] break-all">
+                                cid: {p.correlationId ?? p.newCorrelationId}
+                                {typeof p.delayMs === "number" && <> • delay: {p.delayMs}ms</>}
+                              </div>
+                            )}
+                            {isSummary && Array.isArray(p.history) && (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer text-[10px] text-muted-foreground">Ver histórico ({p.history.length} tentativas)</summary>
+                                <pre className="mt-1 text-[10px] bg-background rounded p-1 overflow-x-auto max-h-40">
+                                  {JSON.stringify(p.history, null, 2)}
+                                </pre>
+                              </details>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
 
                 <div>
                   <div className="font-medium mb-2">

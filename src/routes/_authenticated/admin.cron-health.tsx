@@ -14,7 +14,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { RefreshCw, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
+import { RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { useRequireRole } from "@/lib/require-role";
 
 type CronJob = {
   jobid: number;

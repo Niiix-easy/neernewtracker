@@ -1994,8 +1994,8 @@ function RunDetailBody({
           <ResyncProgressPanel slug={row.plan_slug} env="live" progress={progress} />
         </div>
       )}
-      </div>
     </div>
+
   );
 }
 

@@ -493,3 +493,120 @@ export function SilencePreviewPanel() {
     </Card>
   );
 }
+
+function SortHead({
+  label, active, dir, onClick, align,
+}: { label: string; active: boolean; dir: "asc" | "desc"; onClick: () => void; align?: "center" | "right" }) {
+  return (
+    <TableHead className={align === "center" ? "text-center" : align === "right" ? "text-right" : ""}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`inline-flex items-center gap-1 hover:text-foreground ${active ? "text-foreground font-semibold" : "text-muted-foreground"}`}
+      >
+        {label}
+        <ArrowUpDown className={`h-3 w-3 ${active ? "opacity-100" : "opacity-40"}`} />
+        {active && <span className="text-[10px]">{dir === "asc" ? "↑" : "↓"}</span>}
+      </button>
+    </TableHead>
+  );
+}
+
+function AsyncExportPanel({ filters }: { filters: any }) {
+  const qc = useQueryClient();
+  const startFn = useServerFn(startDeliveryExportJob);
+  const listFn = useServerFn(listDeliveryExportJobs);
+  const getFn = useServerFn(getDeliveryExportContent);
+
+  const jobsQ = useQuery({
+    queryKey: ["export-jobs"],
+    queryFn: () => listFn(),
+    refetchInterval: 5_000,
+  });
+
+  const startM = useMutation({
+    mutationFn: (format: "csv" | "json") => startFn({ data: { ...filters, format } }),
+    onSuccess: (r) => {
+      toast.success(`Exportação ${r.status === "done" ? "concluída" : "iniciada"} (${r.row_count} linhas).`);
+      qc.invalidateQueries({ queryKey: ["export-jobs"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const download = async (id: string, format: string) => {
+    try {
+      const job: any = await getFn({ data: { id } });
+      if (!job.content) { toast.error("Sem conteúdo disponível."); return; }
+      const mime = format === "json" ? "application/json" : "text/csv";
+      const blob = new Blob([job.content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `deliveries-${id.slice(0, 8)}.${format}`;
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+    } catch (e: any) { toast.error(e.message); }
+  };
+
+  const jobs = (jobsQ.data ?? []) as any[];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center justify-between">
+          <span>Exportações assíncronas</span>
+          <div className="flex gap-1">
+            <Button size="sm" variant="outline" onClick={() => startM.mutate("csv")} disabled={startM.isPending}>
+              <Download className="h-4 w-4 mr-1" />Novo CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => startM.mutate("json")} disabled={startM.isPending}>
+              <Download className="h-4 w-4 mr-1" />Novo JSON
+            </Button>
+          </div>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {jobs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nenhum job. Use os botões acima para gerar exports que ficam disponíveis mesmo depois de fechar a página.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Criado</TableHead>
+                <TableHead>Formato</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-center">Linhas</TableHead>
+                <TableHead>Erro</TableHead>
+                <TableHead className="text-right">Download</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {jobs.map((j) => (
+                <TableRow key={j.id}>
+                  <TableCell className="text-xs">{new Date(j.created_at).toLocaleString("pt-BR")}</TableCell>
+                  <TableCell><Badge variant="outline">{j.format}</Badge></TableCell>
+                  <TableCell>
+                    <Badge className={
+                      j.status === "done" ? "bg-emerald-500/15 text-emerald-600" :
+                      j.status === "error" ? "bg-destructive/15 text-destructive" :
+                      "bg-yellow-500/15 text-yellow-600"
+                    }>{j.status}</Badge>
+                  </TableCell>
+                  <TableCell className="text-center text-xs">{j.row_count ?? 0}</TableCell>
+                  <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">{j.error ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="ghost" disabled={j.status !== "done"} onClick={() => download(j.id, j.format)}>
+                      <Download className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

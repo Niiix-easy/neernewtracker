@@ -76,61 +76,74 @@ async function defaultFetchRows(limit: number, prefix?: string): Promise<EventRo
   return (data ?? []) as EventRow[];
 }
 
-async function defaultNotify(res: DuplicateRateResult): Promise<void> {
-  const url = process.env.STRIPE_ALERTS_SLACK_WEBHOOK_URL
-    ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
-  if (!url) return;
+/**
+ * Constrói o payload Slack a partir do resultado do check. Extraído para
+ * poder ser testado sem `fetch()` — garante que a mensagem contém a
+ * % de duplicatas, o limite, e o link filtrado para /admin/duplicate-monitor.
+ */
+export function buildSlackAlert(res: DuplicateRateResult, appUrl: string, now = Date.now()) {
   const pct = (res.rate * 100).toFixed(1);
   const thr = (res.threshold * 100).toFixed(1);
-  const appUrl = process.env.PUBLIC_APP_URL ?? "https://nertracker.lovable.app";
-  // Janela de ±1h ao redor da execução — abre a página do monitor já filtrada
-  // pelo intervalo em que os eventos foram avaliados.
-  const now = Date.now();
   const from = new Date(now - 60 * 60_000).toISOString();
   const to = new Date(now + 5 * 60_000).toISOString();
   const monitorLink = `${appUrl}/admin/duplicate-monitor?runFrom=${encodeURIComponent(from)}&runTo=${encodeURIComponent(to)}&status=triggered`;
   const deliveriesLink = `${appUrl}/admin/stripe-deliveries?duplicateOnly=1&from=${encodeURIComponent(from)}`;
 
-  const body = {
-    text: `♻️ Stripe webhook — taxa de duplicatas ${pct}% (limite ${thr}%)`,
-    blocks: [
-      { type: "header", text: { type: "plain_text", text: `♻️ Duplicatas Stripe ${pct}% > limite ${thr}%` } },
-      {
-        type: "section",
-        fields: [
-          { type: "mrkdwn", text: `*Janela avaliada:*\n${res.window} eventos` },
-          { type: "mrkdwn", text: `*Duplicatas:*\n${res.duplicates} (${pct}%)` },
-          { type: "mrkdwn", text: `*Limite configurado:*\n${thr}%` },
-          { type: "mrkdwn", text: `*Filtro:*\n${res.correlationFilter ? `\`${res.correlationFilter}%\`` : "—"}` },
-        ],
-      },
-      ...(res.sampleEventIds.length
-        ? [{
-            type: "section",
-            text: {
-              type: "mrkdwn",
-              text: [
-                `*Últimos event ids:*\n\`${res.sampleEventIds.join("`, `")}\``,
-                res.sampleCorrelationIds.length ? `*Correlation ids:*\n\`${res.sampleCorrelationIds.join("`, `")}\`` : null,
-              ].filter(Boolean).join("\n"),
-            },
-          }]
-        : []),
-      {
-        type: "actions",
-        elements: [
-          { type: "button", text: { type: "plain_text", text: "Abrir monitor (filtrado)" }, url: monitorLink, style: "primary" },
-          { type: "button", text: { type: "plain_text", text: "Ver entregas duplicadas" }, url: deliveriesLink },
-        ],
-      },
-    ],
+  return {
+    monitorLink,
+    deliveriesLink,
+    pct,
+    thr,
+    body: {
+      text: `♻️ Stripe webhook — taxa de duplicatas ${pct}% (limite ${thr}%)`,
+      blocks: [
+        { type: "header", text: { type: "plain_text", text: `♻️ Duplicatas Stripe ${pct}% > limite ${thr}%` } },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: `*Janela avaliada:*\n${res.window} eventos` },
+            { type: "mrkdwn", text: `*Duplicatas:*\n${res.duplicates} (${pct}%)` },
+            { type: "mrkdwn", text: `*Limite configurado:*\n${thr}%` },
+            { type: "mrkdwn", text: `*Filtro:*\n${res.correlationFilter ? `\`${res.correlationFilter}%\`` : "—"}` },
+          ],
+        },
+        ...(res.sampleEventIds.length
+          ? [{
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text: [
+                  `*Últimos event ids:*\n\`${res.sampleEventIds.join("`, `")}\``,
+                  res.sampleCorrelationIds.length ? `*Correlation ids:*\n\`${res.sampleCorrelationIds.join("`, `")}\`` : null,
+                ].filter(Boolean).join("\n"),
+              },
+            }]
+          : []),
+        {
+          type: "actions",
+          elements: [
+            { type: "button", text: { type: "plain_text", text: "Abrir monitor (filtrado)" }, url: monitorLink, style: "primary" },
+            { type: "button", text: { type: "plain_text", text: "Ver entregas duplicadas" }, url: deliveriesLink },
+          ],
+        },
+      ],
+    },
   };
+}
+
+async function defaultNotify(res: DuplicateRateResult): Promise<void> {
+  const url = process.env.STRIPE_ALERTS_SLACK_WEBHOOK_URL
+    ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
+  if (!url) return;
+  const appUrl = process.env.PUBLIC_APP_URL ?? "https://nertracker.lovable.app";
+  const { body } = buildSlackAlert(res, appUrl);
   try {
     await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch (e) {
     console.error("[duplicate-rate-monitor] slack error:", e);
   }
 }
+
 
 export async function checkDuplicateRate(opts: CheckOptions = {}): Promise<DuplicateRateResult> {
   const dbCfg = opts.skipDbConfig ? {} : await loadDbConfig();

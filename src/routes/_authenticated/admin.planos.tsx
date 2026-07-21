@@ -26,7 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
@@ -37,6 +37,7 @@ import {
   exportPlanHistory,
   getPlanSyncState,
   syncPlansWithStripe,
+  syncSinglePlanWithStripe,
   getPlansSystemConfig,
 } from "@/lib/subscription-plans.functions";
 
@@ -124,6 +125,7 @@ function AdminPlanosPage() {
   const syncStateFn = useServerFn(getPlanSyncState);
   const syncFn = useServerFn(syncPlansWithStripe);
   const configFn = useServerFn(getPlansSystemConfig);
+  const syncSingleFn = useServerFn(syncSinglePlanWithStripe);
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -149,6 +151,12 @@ function AdminPlanosPage() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [pendingReason, setPendingReason] = useState("");
   const [pendingSubmitting, setPendingSubmitting] = useState(false);
+  const [runsExportOpen, setRunsExportOpen] = useState(false);
+  const [runsFrom, setRunsFrom] = useState("");
+  const [runsTo, setRunsTo] = useState("");
+  const [runsType, setRunsType] = useState<"all" | "cron" | "webhook">("all");
+  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json">(null);
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback">("connecting");
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";
@@ -181,28 +189,68 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
-  // Polling contínuo do sync state (5s), acelerando quando locked (3s)
+  // Atualizações em tempo real via SSE (/api/public/plans-sync-stream).
+  // Fallback: se EventSource não existir ou fechar, cai para polling.
   useEffect(() => {
     if (!allowed) return;
-    const intervalMs = locked ? 3000 : 5000;
-    const t = setInterval(async () => {
+    let closed = false;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    let es: EventSource | null = null;
+    let prevStatus: string | undefined = syncState?.status;
+
+    const refetch = async () => {
+      if (closed) return;
       try {
         const [s, c] = await Promise.all([
           syncStateFn() as Promise<SyncState>,
           configFn() as Promise<any>,
         ]);
-        const prev = syncState?.status;
         setSyncState(s);
         setConfig(c);
-        // ao terminar uma sync, recarrega planos e histórico
-        if (prev === "running" && s.status !== "running") {
+        if (prevStatus === "running" && s.status !== "running") {
           await reload();
         }
+        prevStatus = s.status;
       } catch {
-        // ignore polling errors
+        // ignore
       }
-    }, intervalMs);
-    return () => clearInterval(t);
+    };
+
+    const startPolling = () => {
+      if (poll) return;
+      setStreamStatus("fallback");
+      poll = setInterval(refetch, locked ? 3000 : 5000);
+    };
+
+    try {
+      if (typeof window !== "undefined" && "EventSource" in window) {
+        setStreamStatus("connecting");
+        es = new EventSource("/api/public/plans-sync-stream");
+        es.addEventListener("hello", () => {
+          setStreamStatus("live");
+          void refetch();
+        });
+        es.addEventListener("tick", () => {
+          setStreamStatus("live");
+          void refetch();
+        });
+        es.onerror = () => {
+          es?.close();
+          es = null;
+          if (!closed) startPolling();
+        };
+      } else {
+        startPolling();
+      }
+    } catch {
+      startPolling();
+    }
+
+    return () => {
+      closed = true;
+      es?.close();
+      if (poll) clearInterval(poll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
 
@@ -515,8 +563,20 @@ function AdminPlanosPage() {
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">
               Sincronização com Stripe
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                atualizado em tempo real
+              <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                {streamStatus === "live" ? (
+                  <>
+                    <RadioTower className="h-3 w-3 text-emerald-500" /> tempo real (SSE)
+                  </>
+                ) : streamStatus === "fallback" ? (
+                  <>
+                    <Radio className="h-3 w-3 text-amber-500" /> fallback: polling
+                  </>
+                ) : (
+                  <>
+                    <Radio className="h-3 w-3 animate-pulse" /> conectando…
+                  </>
+                )}
               </span>
             </CardTitle>
             {locked ? (
@@ -588,6 +648,9 @@ function AdminPlanosPage() {
             </Button>
             <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
               <History className="mr-2 h-4 w-4" /> Histórico
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setRunsExportOpen(true)}>
+              <FileJson className="mr-2 h-4 w-4" /> Exportar execuções
             </Button>
             <Button size="sm" variant="outline" asChild>
               <a href="/planos" target="_blank" rel="noopener noreferrer">
@@ -936,11 +999,15 @@ function AdminPlanosPage() {
                       </TableCell>
                       <TableCell className="font-mono text-[10px]">{h.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
                       <TableCell>
-                        {(isRunSummary(h) || h.action === "blocked_attempt") && (
-                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setRunDetail(h)} title="Detalhes">
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6"
+                          onClick={() => setRunDetail(h)}
+                          title={isRunSummary(h) ? "Ver execução" : "Ver diff / detalhes"}
+                        >
+                          {isRunSummary(h) ? <Eye className="h-3.5 w-3.5" /> : <GitCompare className="h-3.5 w-3.5" />}
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -973,7 +1040,7 @@ function AdminPlanosPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Drawer de detalhe de execução (cron/webhook run summary) e tentativas bloqueadas */}
+      {/* Drawer de detalhe de execução (cron/webhook run summary), tentativas bloqueadas e diff de rows regulares */}
       <Dialog open={!!runDetail} onOpenChange={(v) => !v && setRunDetail(null)}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
@@ -982,16 +1049,137 @@ function AdminPlanosPage() {
                 ? "Tentativa bloqueada"
                 : runDetail?.action === "cron_run_summary"
                 ? "Execução automática (cron)"
-                : "Execução (webhook)"}
+                : runDetail?.action === "webhook_run_summary"
+                ? "Execução (webhook)"
+                : runDetail?.action === "drift_detected"
+                ? "Divergência com Stripe (drift)"
+                : `Detalhe · ${runDetail?.action ?? ""}`}
             </DialogTitle>
             <DialogDescription>
-              {runDetail && fmtDate(runDetail.created_at)} · ator {runDetail?.actor_user_id?.slice(0, 8) ?? "—"}
+              {runDetail && fmtDate(runDetail.created_at)} · plano {runDetail?.plan_slug ?? "—"} · ator {runDetail?.actor_user_id?.slice(0, 8) ?? "—"}
             </DialogDescription>
           </DialogHeader>
-          {runDetail && <RunDetailBody row={runDetail} fmtDate={fmtDate} />}
+          {runDetail && (
+            <RunDetailBody
+              row={runDetail}
+              fmtDate={fmtDate}
+              onSyncSingle={async (slug, env) => {
+                try {
+                  const r = (await syncSingleFn({ data: { slug, env } })) as { status: string; stripe_price_id?: string | null };
+                  toast.success(`Plano ${slug}: ${r.status}${r.stripe_price_id ? ` (${r.stripe_price_id})` : ""}`);
+                  await reload();
+                } catch (e) {
+                  toast.error((e as Error).message);
+                }
+              }}
+            />
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setRunDetail(null)}>
               Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Export execuções (cron / webhook) */}
+      <Dialog open={runsExportOpen} onOpenChange={setRunsExportOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Exportar execuções</DialogTitle>
+            <DialogDescription>
+              Baixe resumos de execuções automáticas (cron) e/ou webhooks do Stripe filtrados por período.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor="runs-from" className="text-xs">De</Label>
+                <Input id="runs-from" type="date" value={runsFrom} onChange={(e) => setRunsFrom(e.target.value)} className="h-9" />
+              </div>
+              <div>
+                <Label htmlFor="runs-to" className="text-xs">Até</Label>
+                <Input id="runs-to" type="date" value={runsTo} onChange={(e) => setRunsTo(e.target.value)} className="h-9" />
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs">Tipo</Label>
+              <div className="mt-1 flex gap-2">
+                {(["all", "cron", "webhook"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setRunsType(t)}
+                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                      runsType === t ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {t === "all" ? "Todas" : t === "cron" ? "Cron" : "Webhook"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setRunsExportOpen(false)} disabled={!!runsExporting}>
+              Cancelar
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!!runsExporting}
+              onClick={async () => {
+                setRunsExporting("csv");
+                try {
+                  const args: any = { format: "csv", limit: 5000 };
+                  if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
+                  if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
+                  args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
+                  const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
+                  const blob = new Blob([res.content], { type: "text/csv;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = res.filename.replace("plan-change-history", "plan-runs");
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  toast.success(`${res.rowCount} execução(ões) exportada(s).`);
+                } catch (e) {
+                  toast.error((e as Error).message);
+                } finally {
+                  setRunsExporting(null);
+                }
+              }}
+            >
+              {runsExporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+              CSV
+            </Button>
+            <Button
+              disabled={!!runsExporting}
+              onClick={async () => {
+                setRunsExporting("json");
+                try {
+                  const args: any = { format: "json", limit: 5000 };
+                  if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
+                  if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
+                  args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
+                  const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
+                  const blob = new Blob([res.content], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = res.filename.replace("plan-change-history", "plan-runs");
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  toast.success(`${res.rowCount} execução(ões) exportada(s).`);
+                } catch (e) {
+                  toast.error((e as Error).message);
+                } finally {
+                  setRunsExporting(null);
+                }
+              }}
+            >
+              {runsExporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <FileJson className="mr-2 h-3.5 w-3.5" />}
+              JSON
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1000,92 +1188,207 @@ function AdminPlanosPage() {
   );
 }
 
-function RunDetailBody({ row, fmtDate }: { row: HistoryRow; fmtDate: (s: string) => string }) {
-  const value = (row.new_value ?? row.old_value) as any;
+function downloadJsonPayload(name: string, value: unknown) {
+  const blob = new Blob([JSON.stringify(value ?? {}, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
+function DiffPanel({ row }: { row: HistoryRow }) {
+  const fmtCents = (v: unknown) => {
+    if (typeof v === "number") {
+      const sign = v > 0 ? "+" : "";
+      return `${sign}${v} centavos (${sign}${(v / 100).toFixed(2)})`;
+    }
+    return "—";
+  };
+  const stringify = (v: unknown) => {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "object") return JSON.stringify(v, null, 2);
+    return String(v);
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2 text-sm sm:grid-cols-2">
+        <div className="rounded-md border border-red-500/30 bg-red-500/5 p-3">
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-red-600">Antes (old_value)</div>
+          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px]">{stringify(row.old_value)}</pre>
+        </div>
+        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3">
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-600">Depois (new_value)</div>
+          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px]">{stringify(row.new_value)}</pre>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 rounded-md border p-2 text-xs">
+        <div>
+          <span className="text-muted-foreground">Campo:</span>{" "}
+          <code className="rounded bg-muted px-1">{row.field ?? "—"}</code>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Ação:</span>{" "}
+          <Badge variant="secondary">{row.action}</Badge>
+        </div>
+        <div className={row.delta_cents ? (row.delta_cents > 0 ? "text-emerald-600" : "text-red-600") : "text-muted-foreground"}>
+          <span className="text-muted-foreground">Delta:</span> {fmtCents(row.delta_cents)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RunDetailBody({
+  row,
+  fmtDate,
+  onSyncSingle,
+}: {
+  row: HistoryRow;
+  fmtDate: (s: string) => string;
+  onSyncSingle: (slug: string, env: "sandbox" | "live") => Promise<void>;
+}) {
+  const value = (row.new_value ?? row.old_value) as any;
+  const rawPayload = { row_id: row.id, created_at: row.created_at, action: row.action, plan_slug: row.plan_slug, plan_id: row.plan_id, field: row.field, old_value: row.old_value, new_value: row.new_value, delta_cents: row.delta_cents };
+  const stamp = row.id.slice(0, 8);
+
+  // --- Branch: tentativa bloqueada ---
   if (row.action === "blocked_attempt") {
     return (
-      <div className="space-y-2 text-sm">
+      <div className="space-y-3 text-sm">
         <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
           <div className="font-medium">Motivo: {row.field ?? "—"}</div>
           <div className="text-xs text-muted-foreground">
             Endpoint: <code className="rounded bg-muted px-1">{value?.endpoint ?? "—"}</code>
           </div>
         </div>
-        <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-[11px]">
-          {JSON.stringify(value ?? {}, null, 2)}
-        </pre>
+        <DiffPanel row={row} />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`blocked-${stamp}.json`, rawPayload)}>
+            <Download className="mr-2 h-3.5 w-3.5" /> Baixar registro (JSON)
+          </Button>
+          {row.plan_slug && !row.plan_slug.startsWith("__") && (
+            <Button size="sm" onClick={() => onSyncSingle(row.plan_slug, "sandbox")}>
+              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Re-sincronizar {row.plan_slug} (sandbox)
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
 
-  const results: Array<{ slug: string; status: string; stripe_price_id?: string | null; error?: string }> =
-    Array.isArray(value?.results) ? value.results : [];
+  // --- Branch: cron/webhook run summary ---
+  const isRunSummary = row.action === "cron_run_summary" || row.action === "webhook_run_summary";
 
-  const summary = [
-    { label: "Total", value: value?.total ?? results.length },
-    { label: "Criados", value: value?.created ?? 0 },
-    { label: "Sem mudança", value: value?.unchanged ?? 0 },
-    { label: "Ignorados", value: value?.skipped ?? 0 },
-    { label: "Erros", value: value?.errors ?? 0 },
-  ];
+  if (isRunSummary) {
+    const results: Array<{ slug: string; status: string; stripe_price_id?: string | null; error?: string }> = Array.isArray(value?.results) ? value.results : [];
+    const summary = [
+      { label: "Total", value: value?.total ?? results.length },
+      { label: "Criados", value: value?.created ?? 0 },
+      { label: "Sem mudança", value: value?.unchanged ?? 0 },
+      { label: "Ignorados", value: value?.skipped ?? 0 },
+      { label: "Erros", value: value?.errors ?? 0 },
+    ];
+    const statusBadge = (s: string) => {
+      if (s === "created") return <Badge variant="default">created</Badge>;
+      if (s === "unchanged") return <Badge variant="secondary">unchanged</Badge>;
+      if (s === "skipped_free") return <Badge variant="outline">skipped</Badge>;
+      if (s === "error") return <Badge variant="destructive">error</Badge>;
+      return <Badge variant="secondary">{s}</Badge>;
+    };
+    return (
+      <div className="space-y-3 text-sm">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {summary.map((s) => (
+            <div key={s.label} className="rounded-md border p-2">
+              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{s.label}</div>
+              <div className="text-lg font-semibold">{s.value}</div>
+            </div>
+          ))}
+        </div>
+        {value?.env && (
+          <div className="text-xs text-muted-foreground">
+            Ambiente: <code className="rounded bg-muted px-1">{value.env}</code>
+          </div>
+        )}
+        <div className="max-h-64 overflow-auto rounded border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Plano (slug)</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>stripe_price_id</TableHead>
+                <TableHead>Motivo / Erro</TableHead>
+                <TableHead className="w-[110px]">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {results.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-xs text-muted-foreground">
+                    Sem resultados por plano no payload agregado.
+                  </TableCell>
+                </TableRow>
+              )}
+              {results.map((r, i) => (
+                <TableRow key={i}>
+                  <TableCell className="font-mono text-xs">{r.slug}</TableCell>
+                  <TableCell>{statusBadge(r.status)}</TableCell>
+                  <TableCell className="font-mono text-[10px]">{r.stripe_price_id ?? "—"}</TableCell>
+                  <TableCell className="text-xs text-red-600">{r.error ?? "—"}</TableCell>
+                  <TableCell>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={() => onSyncSingle(r.slug, (value?.env as "sandbox" | "live") ?? "sandbox")}
+                      title={`Re-sincronizar apenas ${r.slug}`}
+                    >
+                      <RefreshCw className="h-3 w-3" /> Re-sync
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`${row.action}-${stamp}.json`, value ?? {})}>
+            <Download className="mr-2 h-3.5 w-3.5" /> Baixar payload da execução (JSON)
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`row-${stamp}.json`, rawPayload)}>
+            <FileJson className="mr-2 h-3.5 w-3.5" /> Baixar registro bruto
+          </Button>
+        </div>
+        <details className="rounded border p-2">
+          <summary className="cursor-pointer text-xs text-muted-foreground">Payload agregado</summary>
+          <pre className="mt-2 max-h-56 overflow-auto text-[11px]">{JSON.stringify(value ?? {}, null, 2)}</pre>
+        </details>
+      </div>
+    );
+  }
 
-  const statusBadge = (s: string) => {
-    if (s === "created") return <Badge variant="default">created</Badge>;
-    if (s === "unchanged") return <Badge variant="secondary">unchanged</Badge>;
-    if (s === "skipped_free") return <Badge variant="outline">skipped</Badge>;
-    if (s === "error") return <Badge variant="destructive">error</Badge>;
-    return <Badge variant="secondary">{s}</Badge>;
-  };
-
+  // --- Branch: linhas regulares (edição, drift, price_updated, single_sync…) ---
+  const showResync = !!row.plan_slug && !row.plan_slug.startsWith("__") && !!row.plan_id;
   return (
     <div className="space-y-3 text-sm">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {summary.map((s) => (
-          <div key={s.label} className="rounded-md border p-2">
-            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{s.label}</div>
-            <div className="text-lg font-semibold">{s.value}</div>
-          </div>
-        ))}
+      <DiffPanel row={row} />
+      <div className="flex flex-wrap gap-2 border-t pt-3">
+        <Button size="sm" variant="outline" onClick={() => downloadJsonPayload(`row-${stamp}.json`, rawPayload)}>
+          <Download className="mr-2 h-3.5 w-3.5" /> Baixar registro (JSON)
+        </Button>
+        {showResync && (
+          <>
+            <Button size="sm" onClick={() => onSyncSingle(row.plan_slug, "sandbox")}>
+              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Re-sync {row.plan_slug} (sandbox)
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onSyncSingle(row.plan_slug, "live")}>
+              <RefreshCw className="mr-2 h-3.5 w-3.5" /> Live
+            </Button>
+          </>
+        )}
       </div>
-      {value?.env && (
-        <div className="text-xs text-muted-foreground">
-          Ambiente: <code className="rounded bg-muted px-1">{value.env}</code>
-        </div>
-      )}
-      <div className="max-h-64 overflow-auto rounded border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Plano (slug)</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>stripe_price_id</TableHead>
-              <TableHead>Motivo / Erro</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {results.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} className="text-center text-xs text-muted-foreground">
-                  Sem resultados por plano.
-                </TableCell>
-              </TableRow>
-            )}
-            {results.map((r, i) => (
-              <TableRow key={i}>
-                <TableCell className="font-mono text-xs">{r.slug}</TableCell>
-                <TableCell>{statusBadge(r.status)}</TableCell>
-                <TableCell className="font-mono text-[10px]">{r.stripe_price_id ?? "—"}</TableCell>
-                <TableCell className="text-xs text-red-600">{r.error ?? "—"}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <details className="rounded border p-2">
-        <summary className="cursor-pointer text-xs text-muted-foreground">Payload bruto</summary>
-        <pre className="mt-2 max-h-56 overflow-auto text-[11px]">{JSON.stringify(value ?? {}, null, 2)}</pre>
-      </details>
     </div>
   );
 }

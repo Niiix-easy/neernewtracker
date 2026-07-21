@@ -543,3 +543,135 @@ export const syncPlansWithStripe = createServerFn({ method: "POST" })
       throw e;
     }
   });
+
+// ============================================================================
+// Re-sincronização de um único plano (sem tocar nos demais).
+// Chamado do drawer de detalhes de execução para reprocessar apenas o item
+// que ficou com erro/status divergente sem rodar toda a suite.
+// ============================================================================
+export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        slug: z.string().min(1),
+        env: z.enum(["sandbox", "live"]).default("sandbox"),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context, "syncSinglePlanWithStripe");
+    const { data: state } = await (context.supabase as any)
+      .from("plan_sync_state")
+      .select("status")
+      .eq("id", 1)
+      .maybeSingle();
+    if (state?.status === "running") {
+      throw new Error(
+        "Sincronização global em andamento — aguarde o término para re-sincronizar um plano individual.",
+      );
+    }
+
+    const { data: planRow } = await context.supabase
+      .from("subscription_plans")
+      .select("*")
+      .eq("slug", data.slug)
+      .maybeSingle();
+    if (!planRow) throw new Error(`Plano '${data.slug}' não encontrado.`);
+    const plan = planRow as PlanRow;
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { createStripeClient, getStripeErrorMessage } = await import("@/lib/stripe.server");
+    const stripe = createStripeClient(data.env);
+
+    try {
+      let productId: string | null = null;
+      const found = await stripe.products.search({
+        query: `metadata["plan_slug"]:"${plan.slug}"`,
+        limit: 1,
+      });
+      if (found.data.length > 0) {
+        productId = found.data[0].id;
+        await stripe.products.update(productId, {
+          name: plan.name,
+          description: plan.description ?? undefined,
+          active: plan.active,
+        });
+      } else {
+        const created = await stripe.products.create({
+          name: plan.name,
+          description: plan.description ?? undefined,
+          active: plan.active,
+          metadata: { plan_slug: plan.slug },
+        });
+        productId = created.id;
+      }
+
+      if (plan.price_cents <= 0) {
+        await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "skipped", null, { env: data.env, reason: "free" }, null);
+        return { ok: true, slug: plan.slug, status: "skipped_free" as const };
+      }
+
+      let priceId = (plan as any).stripe_price_id as string | null;
+      let needsNew = true;
+      if (priceId) {
+        try {
+          const existing = await stripe.prices.retrieve(priceId);
+          if (
+            existing.unit_amount === plan.price_cents &&
+            existing.currency?.toLowerCase() === plan.currency.toLowerCase() &&
+            existing.recurring?.interval === plan.interval &&
+            existing.active
+          ) {
+            needsNew = false;
+          } else {
+            await stripe.prices.update(priceId, { active: false });
+          }
+        } catch {
+          needsNew = true;
+        }
+      }
+
+      if (needsNew) {
+        const newPrice = await stripe.prices.create({
+          product: productId!,
+          unit_amount: plan.price_cents,
+          currency: plan.currency.toLowerCase(),
+          recurring: { interval: plan.interval as "month" | "year" },
+          metadata: { plan_slug: plan.slug },
+        });
+        priceId = newPrice.id;
+        await (supabaseAdmin as any)
+          .from("subscription_plans")
+          .update({ stripe_price_id: priceId })
+          .eq("id", plan.id);
+        await logHistory(
+          context,
+          plan.id,
+          plan.slug,
+          "stripe_single_sync",
+          "stripe_price_id",
+          (plan as any).stripe_price_id ?? null,
+          priceId,
+          null,
+        );
+      } else {
+        await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "unchanged", null, { env: data.env, stripe_price_id: priceId }, null);
+      }
+      await logAudit(context, "plan_updated", plan.id, {
+        slug: plan.slug,
+        source: "single_sync",
+        env: data.env,
+      });
+      return {
+        ok: true,
+        slug: plan.slug,
+        status: needsNew ? ("created" as const) : ("unchanged" as const),
+        stripe_price_id: priceId,
+      };
+    } catch (e) {
+      const msg = getStripeErrorMessage(e);
+      await logHistory(context, plan.id, plan.slug, "stripe_single_sync", "error", null, { error: msg, env: data.env }, null);
+      throw new Error(msg);
+    }
+  });

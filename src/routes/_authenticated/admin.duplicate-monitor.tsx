@@ -1,4 +1,4 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +12,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Save, Play, ShieldCheck, History, RefreshCw, ListChecks, ExternalLink } from "lucide-react";
+import { Loader2, Save, Play, ShieldCheck, History, RefreshCw, ListChecks, ExternalLink, Download, FileJson, ChevronLeft, ChevronRight } from "lucide-react";
+import { toCsv, downloadCsv } from "@/lib/csv";
+
 import { useRequireRole } from "@/lib/require-role";
 import {
   getMonitorSettings,
@@ -75,25 +77,55 @@ function DuplicateMonitorPage() {
     status: (search.status ?? "all") as "all" | "triggered" | "ok",
     limit: 100,
   });
+  const [offset, setOffset] = useState(0);
+  useEffect(() => { setOffset(0); }, [runFilters.from, runFilters.to, runFilters.status, runFilters.limit]);
 
   const runsQuery = useQuery({
-    queryKey: ["monitor-check-runs", runFilters],
+    queryKey: ["monitor-check-runs", runFilters, offset],
     queryFn: () => listRuns({
       data: {
         from: toIso(runFilters.from),
         to: toIso(runFilters.to),
         status: runFilters.status,
         limit: runFilters.limit,
+        offset,
       },
     }),
     refetchInterval: 30_000,
   });
 
+  const rowsAll = runsQuery.data?.rows ?? [];
+  const total = runsQuery.data?.total ?? rowsAll.length;
   const historyStats = useMemo(() => {
-    const rows = runsQuery.data?.rows ?? [];
-    const triggered = rows.filter((r: any) => r.triggered).length;
-    return { total: rows.length, triggered };
-  }, [runsQuery.data]);
+    const triggered = rowsAll.filter((r: any) => r.triggered).length;
+    return { total: rowsAll.length, triggered };
+  }, [rowsAll]);
+
+  function exportRuns(fmt: "csv" | "json") {
+    if (rowsAll.length === 0) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    if (fmt === "json") {
+      const blob = new Blob([JSON.stringify(rowsAll, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `monitor-runs-${stamp}.json`; a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const csv = toCsv(rowsAll, [
+      { key: "created_at", header: "created_at", value: (r: any) => r.created_at },
+      { key: "triggered", header: "triggered", value: (r: any) => (r.triggered ? "true" : "false") },
+      { key: "window_evaluated", header: "window_evaluated", value: (r: any) => r.window_evaluated },
+      { key: "duplicates", header: "duplicates", value: (r: any) => r.duplicates },
+      { key: "rate_pct", header: "rate_pct", value: (r: any) => (Number(r.rate ?? 0) * 100).toFixed(2) },
+      { key: "threshold_pct", header: "threshold_pct", value: (r: any) => (Number(r.threshold ?? 0) * 100).toFixed(2) },
+      { key: "correlation_filter", header: "correlation_filter", value: (r: any) => r.correlation_filter ?? "" },
+      { key: "sample_event_ids", header: "sample_event_ids", value: (r: any) => (r.sample_event_ids ?? []).join("|") },
+      { key: "sample_correlation_ids", header: "sample_correlation_ids", value: (r: any) => (r.sample_correlation_ids ?? []).join("|") },
+      { key: "run_id", header: "run_id", value: (r: any) => r.id },
+    ]);
+    downloadCsv(`monitor-runs-${stamp}.csv`, csv);
+  }
 
 
   const [loading, setLoading] = useState(true);
@@ -372,6 +404,14 @@ function DuplicateMonitorPage() {
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 justify-end">
+            <Button size="sm" variant="outline" onClick={() => exportRuns("csv")} disabled={rowsAll.length === 0}>
+              <Download className="h-3 w-3 mr-1" /> CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportRuns("json")} disabled={rowsAll.length === 0}>
+              <FileJson className="h-3 w-3 mr-1" /> JSON
+            </Button>
+          </div>
           <div className="grid gap-3 md:grid-cols-4">
             <div>
               <Label>De</Label>
@@ -424,10 +464,11 @@ function DuplicateMonitorPage() {
                     <TableHead className="text-right">Limite</TableHead>
                     <TableHead>Filtro</TableHead>
                     <TableHead>Entregas</TableHead>
+                    <TableHead>Detalhes</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(runsQuery.data?.rows ?? []).map((r: any) => {
+                  {rowsAll.map((r: any) => {
                     const created = new Date(r.created_at);
                     const from = new Date(created.getTime() - 60 * 60_000).toISOString();
                     const to = new Date(created.getTime() + 5 * 60_000).toISOString();
@@ -452,11 +493,36 @@ function DuplicateMonitorPage() {
                             Ver <ExternalLink className="h-3 w-3" />
                           </a>
                         </TableCell>
+                        <TableCell>
+                          <Link
+                            to="/admin/duplicate-monitor/$runId"
+                            params={{ runId: r.id }}
+                            className="text-primary text-xs inline-flex items-center gap-1 hover:underline"
+                          >
+                            Abrir <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        </TableCell>
                       </TableRow>
                     );
                   })}
                 </TableBody>
               </Table>
+              <div className="flex items-center justify-between mt-3 text-xs text-muted-foreground">
+                <span>
+                  Mostrando <b>{offset + 1}</b>–<b>{offset + rowsAll.length}</b> de <b>{total}</b>
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={offset === 0}
+                    onClick={() => setOffset(Math.max(0, offset - runFilters.limit))}>
+                    <ChevronLeft className="h-3 w-3" /> Anterior
+                  </Button>
+                  <Button size="sm" variant="outline"
+                    disabled={offset + rowsAll.length >= total}
+                    onClick={() => setOffset(offset + runFilters.limit)}>
+                    Próxima <ChevronRight className="h-3 w-3" />
+                  </Button>
+                </div>
+              </div>
             </div>
           )}
         </CardContent>

@@ -272,7 +272,8 @@ const runsSchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   status: z.enum(["all", "triggered", "ok"]).default("all"),
-  limit: z.number().int().min(1).max(500).default(100),
+  limit: z.number().int().min(1).max(500).default(50),
+  offset: z.number().int().min(0).max(100_000).default(0),
 });
 
 export const listMonitorCheckRuns = createServerFn({ method: "POST" })
@@ -281,24 +282,92 @@ export const listMonitorCheckRuns = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as any);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q = (supabaseAdmin as any)
+    const admin = supabaseAdmin as any;
+
+    let q = admin
       .from("monitor_check_runs")
-      .select("id, actor_id, window_evaluated, duplicates, rate, threshold, triggered, correlation_filter, sample_event_ids, sample_correlation_ids, created_at")
+      .select("id, actor_id, window_evaluated, duplicates, rate, threshold, triggered, correlation_filter, sample_event_ids, sample_correlation_ids, created_at", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.from) q = q.gte("created_at", data.from);
     if (data.to) q = q.lte("created_at", data.to);
     if (data.status === "triggered") q = q.eq("triggered", true);
     else if (data.status === "ok") q = q.eq("triggered", false);
-    const { data: rows, error } = await q;
+    const { data: rows, error, count } = await q;
     if (error) throw error;
-    return { rows: rows ?? [] };
+    return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
   });
+
+/* ─────────── monitor run details ─────────── */
+
+const runDetailsSchema = z.object({ runId: z.string().uuid() });
+
+export const getMonitorRunDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => runDetailsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { data: run, error } = await admin
+      .from("monitor_check_runs")
+      .select("*")
+      .eq("id", data.runId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!run) throw new Error("Run não encontrada");
+
+    // Aproxima "as entregas que o check avaliou" pegando as últimas
+    // window_evaluated entregas anteriores ao created_at do run, aplicando o
+    // correlation_filter quando existir. Cobre o caso real (o check lê nessa
+    // mesma ordem) sem exigir uma tabela extra de join.
+    let dq = admin
+      .from("stripe_webhook_deliveries")
+      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, created_at")
+      .lte("created_at", run.created_at)
+      .order("created_at", { ascending: false })
+      .limit(Math.min(Math.max(run.window_evaluated ?? 100, 1), 500));
+    if (run.correlation_filter) dq = dq.like("correlation_id", `${run.correlation_filter}%`);
+    const { data: deliveries, error: dErr } = await dq;
+    if (dErr) throw dErr;
+
+    const list = deliveries ?? [];
+    const sampleIds = new Set<string>(run.sample_event_ids ?? []);
+    const enriched = list.map((row: any) => ({
+      ...row,
+      is_sample: !!(row.stripe_event_id && sampleIds.has(row.stripe_event_id)),
+    }));
+
+    return { run, deliveries: enriched };
+  });
+
 
 /* ─────────── reprocess failed delivery ─────────── */
 
-const reprocessSchema = z.object({ id: z.string().uuid() });
+const reprocessSchema = z.object({
+  id: z.string().uuid(),
+  force: z.boolean().default(false),
+});
+
+/**
+ * Verifica se a delivery já foi reprocessada com sucesso antes. Consulta
+ * `admin_sensitive_audit` filtrando por action e originalDeliveryId no
+ * payload. Retorna a última entrada de auditoria de reprocesso (se houver).
+ * Extraído para poder ser testado sem tocar Stripe/Supabase reais.
+ */
+export async function findPriorReprocess(admin: any, deliveryId: string) {
+  const { data, error } = await admin
+    .from("admin_sensitive_audit")
+    .select("id, actor_id, payload, details, created_at")
+    .eq("action", "stripe_delivery_reprocess")
+    .contains("payload", { originalDeliveryId: deliveryId })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return data ?? null;
+}
 
 export const reprocessStripeDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -306,7 +375,6 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as any);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const admin = supabaseAdmin as any;
 
     const { data: delivery, error: dErr } = await admin
@@ -318,9 +386,19 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
     if (!delivery) throw new Error("Delivery não encontrada");
     if (!delivery.stripe_event_id) throw new Error("Delivery sem stripe_event_id — não é possível reprocessar");
 
-    // Payload original vem do `subscription_events.raw` (persistido quando o
-    // handler chegou a inserir). Se não existir, informamos ao operador —
-    // sem payload não há como replay determinístico.
+    // Idempotência: se já houver auditoria de reprocesso desta delivery,
+    // exigir `force:true` para evitar disparo acidental duplo (double-click,
+    // aba aberta, etc.).
+    const prior = await findPriorReprocess(admin, delivery.id);
+    if (prior && !data.force) {
+      return {
+        ok: false as const,
+        alreadyReprocessed: true as const,
+        priorCorrelationId: (prior.payload as any)?.newCorrelationId ?? null,
+        priorAt: prior.created_at,
+      };
+    }
+
     const { data: se } = await admin
       .from("subscription_events")
       .select("raw, event_type")
@@ -356,23 +434,24 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
       data: { object: se.raw as Record<string, unknown> },
     };
 
-    // Auditoria da tentativa (antes de rodar)
     await admin.from("admin_sensitive_audit").insert({
       action: "stripe_delivery_reprocess",
       actor_id: (context as any).userId,
       route: "/admin/stripe-deliveries",
       target: `stripe_webhook_deliveries#${delivery.id}`,
-      details: `${delivery.stripe_event_id}`,
+      details: `${delivery.stripe_event_id}${data.force ? " (force)" : ""}`,
       payload: {
         originalDeliveryId: delivery.id,
         originalOutcome: delivery.outcome,
+        originalCorrelationId: delivery.correlation_id,
         newCorrelationId: correlationId,
+        force: data.force,
+        priorReprocessAt: prior?.created_at ?? null,
       } as never,
     });
 
     try {
       const { processStripeWebhookEvent } = await import("@/lib/stripe-webhook-handler");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await processStripeWebhookEvent(event as any, delivery.env as any, admin);
       await reportStripeWebhook({
         correlationId,
@@ -388,7 +467,7 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
           originalOutcome: delivery.outcome,
         },
       });
-      return { ok: true, correlationId, outcome: "processed" as const };
+      return { ok: true as const, correlationId, outcome: "processed" as const };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await reportStripeWebhook({
@@ -405,9 +484,10 @@ export const reprocessStripeDelivery = createServerFn({ method: "POST" })
           originalCorrelationId: delivery.correlation_id,
         },
       });
-      return { ok: false, correlationId, outcome: "failed" as const, error: message };
+      return { ok: false as const, correlationId, outcome: "failed" as const, error: message };
     }
   });
+
 
 /* ─────────── three-scenario webhook probe ─────────── */
 

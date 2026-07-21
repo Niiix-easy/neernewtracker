@@ -563,8 +563,20 @@ function AdminPlanosPage() {
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">
               Sincronização com Stripe
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                atualizado em tempo real
+              <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                {streamStatus === "live" ? (
+                  <>
+                    <RadioTower className="h-3 w-3 text-emerald-500" /> tempo real (SSE)
+                  </>
+                ) : streamStatus === "fallback" ? (
+                  <>
+                    <Radio className="h-3 w-3 text-amber-500" /> fallback: polling
+                  </>
+                ) : (
+                  <>
+                    <Radio className="h-3 w-3 animate-pulse" /> conectando…
+                  </>
+                )}
               </span>
             </CardTitle>
             {locked ? (

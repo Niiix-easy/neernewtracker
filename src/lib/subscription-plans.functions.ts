@@ -33,6 +33,74 @@ const planSchema = z.object({
   sort_order: z.number().int().default(0),
 });
 
+type PlanRow = Database["public"]["Tables"]["subscription_plans"]["Row"];
+
+async function assertAdmin(ctx: { supabase: any; userId: string }) {
+  const { data: isAdmin } = await ctx.supabase.rpc("has_role", {
+    _user_id: ctx.userId,
+    _role: "admin",
+  });
+  if (!isAdmin) throw new Error("Forbidden");
+}
+
+async function assertNotLocked(ctx: { supabase: any }) {
+  const { data } = await (ctx.supabase as any)
+    .from("plan_sync_state")
+    .select("status, locked_at")
+    .eq("id", 1)
+    .maybeSingle();
+  if (data?.status === "running") {
+    throw new Error(
+      "Edições bloqueadas: sincronização de preços com Stripe em andamento. Aguarde a conclusão."
+    );
+  }
+}
+
+async function logAudit(
+  ctx: { supabase: any; userId: string },
+  action: "plan_activated" | "plan_deactivated" | "plan_updated" | "plan_created" | "plan_deleted" | "plan_sync_started" | "plan_sync_finished",
+  targetId: string | null,
+  details: Record<string, unknown>
+) {
+  try {
+    await (ctx.supabase as any).from("admin_sensitive_audit").insert({
+      actor_user_id: ctx.userId,
+      action,
+      target_type: "subscription_plan",
+      target_id: targetId,
+      details,
+    });
+  } catch {
+    // audit best-effort
+  }
+}
+
+async function logHistory(
+  ctx: { supabase: any; userId: string },
+  planId: string,
+  planSlug: string,
+  action: string,
+  field: string | null,
+  oldValue: unknown,
+  newValue: unknown,
+  deltaCents: number | null
+) {
+  try {
+    await (ctx.supabase as any).from("plan_change_history").insert({
+      plan_id: planId,
+      plan_slug: planSlug,
+      actor_user_id: ctx.userId,
+      action,
+      field,
+      old_value: oldValue,
+      new_value: newValue,
+      delta_cents: deltaCents,
+    });
+  } catch {
+    // history best-effort
+  }
+}
+
 export const listPublicPlans = createServerFn({ method: "GET" }).handler(async () => {
   const supa = publicClient();
   const { data, error } = await supa
@@ -47,11 +115,7 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
 export const listAllPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
-      _user_id: context.userId,
-      _role: "admin",
-    });
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdmin(context);
     const { data, error } = await context.supabase
       .from("subscription_plans")
       .select("*")
@@ -64,26 +128,47 @@ export const upsertPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => planSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
-      _user_id: context.userId,
-      _role: "admin",
-    });
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdmin(context);
+    await assertNotLocked(context);
     const payload = { ...data, features: data.features as unknown as never };
+
     if (data.id) {
+      const { data: before } = await context.supabase
+        .from("subscription_plans")
+        .select("*")
+        .eq("id", data.id)
+        .maybeSingle();
       const { error } = await context.supabase
         .from("subscription_plans")
         .update(payload)
         .eq("id", data.id);
       if (error) throw new Error(error.message);
+
+      if (before) {
+        const b = before as PlanRow;
+        const changed: string[] = [];
+        for (const k of ["slug", "name", "description", "price_cents", "currency", "interval", "highlight", "active", "sort_order"] as const) {
+          if ((b as any)[k] !== (data as any)[k]) changed.push(k);
+        }
+        if (b.price_cents !== data.price_cents) {
+          await logHistory(context, data.id, data.slug, "price_updated", "price_cents", b.price_cents, data.price_cents, data.price_cents - b.price_cents);
+        }
+        for (const f of changed.filter((c) => c !== "price_cents")) {
+          await logHistory(context, data.id, data.slug, "field_updated", f, (b as any)[f], (data as any)[f], null);
+        }
+        await logAudit(context, "plan_updated", data.id, { slug: data.slug, changed });
+      }
       return { ok: true, id: data.id };
     }
+
     const { data: inserted, error } = await context.supabase
       .from("subscription_plans")
       .insert(payload)
       .select("id")
       .single();
     if (error) throw new Error(error.message);
+    await logHistory(context, inserted.id, data.slug, "created", null, null, { ...data }, data.price_cents);
+    await logAudit(context, "plan_created", inserted.id, { slug: data.slug, price_cents: data.price_cents });
     return { ok: true, id: inserted.id };
   });
 
@@ -91,16 +176,21 @@ export const togglePlanActive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
-      _user_id: context.userId,
-      _role: "admin",
-    });
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdmin(context);
+    await assertNotLocked(context);
+    const { data: before } = await context.supabase
+      .from("subscription_plans")
+      .select("slug, active")
+      .eq("id", data.id)
+      .maybeSingle();
     const { error } = await context.supabase
       .from("subscription_plans")
       .update({ active: data.active })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
+    const slug = (before as any)?.slug ?? "";
+    await logHistory(context, data.id, slug, data.active ? "activated" : "deactivated", "active", (before as any)?.active, data.active, null);
+    await logAudit(context, data.active ? "plan_activated" : "plan_deactivated", data.id, { slug });
     return { ok: true };
   });
 
@@ -108,12 +198,184 @@ export const deletePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("has_role", {
-      _user_id: context.userId,
-      _role: "admin",
-    });
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdmin(context);
+    await assertNotLocked(context);
+    const { data: before } = await context.supabase
+      .from("subscription_plans")
+      .select("slug")
+      .eq("id", data.id)
+      .maybeSingle();
     const { error } = await context.supabase.from("subscription_plans").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
+    await logAudit(context, "plan_deleted", data.id, { slug: (before as any)?.slug });
     return { ok: true };
+  });
+
+export const listPlanHistory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ planId: z.string().uuid().optional(), limit: z.number().int().min(1).max(200).default(50) }).parse(input ?? {})
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    let q = (context.supabase as any)
+      .from("plan_change_history")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.planId) q = q.eq("plan_id", data.planId);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+export const getPlanSyncState = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const { data } = await (context.supabase as any)
+      .from("plan_sync_state")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+    return data ?? { id: 1, status: "idle" };
+  });
+
+export const syncPlansWithStripe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ env: z.enum(["sandbox", "live"]).default("sandbox") }).parse(input ?? {})
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+
+    // Acquire lock: only if idle
+    const { data: state } = await (context.supabase as any)
+      .from("plan_sync_state")
+      .select("status")
+      .eq("id", 1)
+      .maybeSingle();
+    if (state?.status === "running") {
+      throw new Error("Sincronização já está em andamento.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await (supabaseAdmin as any)
+      .from("plan_sync_state")
+      .update({ status: "running", locked_by: context.userId, locked_at: new Date().toISOString(), last_error: null })
+      .eq("id", 1);
+    await logAudit(context, "plan_sync_started", null, { env: data.env });
+
+    const results: Array<{ slug: string; stripe_price_id: string | null; status: string; error?: string }> = [];
+    try {
+      const { createStripeClient, getStripeErrorMessage } = await import("@/lib/stripe.server");
+      const stripe = createStripeClient(data.env);
+
+      const { data: plans } = await context.supabase
+        .from("subscription_plans")
+        .select("*")
+        .order("sort_order", { ascending: true });
+
+      for (const p of (plans ?? []) as PlanRow[]) {
+        try {
+          // Ensure product exists (by slug metadata)
+          let productId: string | null = null;
+          const found = await stripe.products.search({ query: `metadata["plan_slug"]:"${p.slug}"`, limit: 1 });
+          if (found.data.length > 0) {
+            productId = found.data[0].id;
+            await stripe.products.update(productId, {
+              name: p.name,
+              description: p.description ?? undefined,
+              active: p.active,
+            });
+          } else {
+            const created = await stripe.products.create({
+              name: p.name,
+              description: p.description ?? undefined,
+              active: p.active,
+              metadata: { plan_slug: p.slug },
+              tax_code: "txcd_10103001",
+            });
+            productId = created.id;
+          }
+
+          // Skip free plans
+          if (p.price_cents <= 0) {
+            results.push({ slug: p.slug, stripe_price_id: null, status: "skipped_free" });
+            continue;
+          }
+
+          // Check current price
+          let priceId = (p as any).stripe_price_id as string | null;
+          let needsNew = true;
+          if (priceId) {
+            try {
+              const existing = await stripe.prices.retrieve(priceId);
+              if (
+                existing.unit_amount === p.price_cents &&
+                existing.currency?.toLowerCase() === p.currency.toLowerCase() &&
+                existing.recurring?.interval === p.interval &&
+                existing.active
+              ) {
+                needsNew = false;
+              } else {
+                // Deactivate old price (Stripe prices are immutable)
+                await stripe.prices.update(priceId, { active: false });
+              }
+            } catch {
+              needsNew = true;
+            }
+          }
+
+          if (needsNew) {
+            const newPrice = await stripe.prices.create({
+              product: productId!,
+              unit_amount: p.price_cents,
+              currency: p.currency.toLowerCase(),
+              recurring: { interval: p.interval as "month" | "year" },
+              metadata: { plan_slug: p.slug },
+            });
+            priceId = newPrice.id;
+            await (supabaseAdmin as any)
+              .from("subscription_plans")
+              .update({ stripe_price_id: priceId })
+              .eq("id", p.id);
+            await logHistory(context, p.id, p.slug, "stripe_price_synced", "stripe_price_id", (p as any).stripe_price_id, priceId, null);
+          }
+
+          results.push({ slug: p.slug, stripe_price_id: priceId, status: needsNew ? "created" : "unchanged" });
+        } catch (e) {
+          results.push({ slug: p.slug, stripe_price_id: null, status: "error", error: getStripeErrorMessage(e) });
+        }
+      }
+
+      const summary = {
+        env: data.env,
+        total: results.length,
+        created: results.filter((r) => r.status === "created").length,
+        unchanged: results.filter((r) => r.status === "unchanged").length,
+        skipped: results.filter((r) => r.status === "skipped_free").length,
+        errors: results.filter((r) => r.status === "error").length,
+        results,
+      };
+      await (supabaseAdmin as any)
+        .from("plan_sync_state")
+        .update({
+          status: "idle",
+          locked_by: null,
+          locked_at: null,
+          last_run_at: new Date().toISOString(),
+          last_result: summary,
+        })
+        .eq("id", 1);
+      await logAudit(context, "plan_sync_finished", null, summary);
+      return summary;
+    } catch (e) {
+      const msg = (e as Error).message;
+      await (supabaseAdmin as any)
+        .from("plan_sync_state")
+        .update({ status: "error", locked_by: null, locked_at: null, last_error: msg, last_run_at: new Date().toISOString() })
+        .eq("id", 1);
+      throw e;
+    }
   });

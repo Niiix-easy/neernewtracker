@@ -16,14 +16,25 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2 } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
   upsertPlan,
   togglePlanActive,
   deletePlan,
+  listPlanHistory,
+  getPlanSyncState,
+  syncPlansWithStripe,
 } from "@/lib/subscription-plans.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/planos")({
@@ -43,6 +54,29 @@ type Plan = {
   highlight: boolean;
   active: boolean;
   sort_order: number;
+};
+
+type HistoryRow = {
+  id: string;
+  plan_id: string;
+  plan_slug: string;
+  actor_user_id: string | null;
+  action: string;
+  field: string | null;
+  old_value: unknown;
+  new_value: unknown;
+  delta_cents: number | null;
+  created_at: string;
+};
+
+type SyncState = {
+  id: number;
+  status: string;
+  locked_by: string | null;
+  locked_at: string | null;
+  last_run_at: string | null;
+  last_result: any;
+  last_error: string | null;
 };
 
 const empty = {
@@ -66,16 +100,32 @@ function AdminPlanosPage() {
   const upsertFn = useServerFn(upsertPlan);
   const toggleFn = useServerFn(togglePlanActive);
   const deleteFn = useServerFn(deletePlan);
+  const historyFn = useServerFn(listPlanHistory);
+  const syncStateFn = useServerFn(getPlanSyncState);
+  const syncFn = useServerFn(syncPlansWithStripe);
+
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [syncState, setSyncState] = useState<SyncState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [form, setForm] = useState(empty);
+
+  const locked = syncState?.status === "running";
 
   const reload = async () => {
     setLoading(true);
     try {
-      const data = (await listFn()) as Plan[];
-      setPlans(data);
+      const [p, h, s] = await Promise.all([
+        listFn() as Promise<Plan[]>,
+        historyFn({ data: { limit: 50 } }) as Promise<HistoryRow[]>,
+        syncStateFn() as Promise<SyncState>,
+      ]);
+      setPlans(p);
+      setHistory(h);
+      setSyncState(s);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -88,15 +138,38 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
-  if (gateLoading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+  useEffect(() => {
+    if (!allowed || !locked) return;
+    const t = setInterval(async () => {
+      try {
+        const s = (await syncStateFn()) as SyncState;
+        setSyncState(s);
+        if (s.status !== "running") {
+          await reload();
+        }
+      } catch {
+        // ignore polling errors
+      }
+    }, 3000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed, locked]);
 
+  if (gateLoading || !allowed)
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
 
   const openNew = () => {
+    if (locked) return;
     setForm(empty);
     setOpen(true);
   };
 
   const openEdit = (p: Plan) => {
+    if (locked) return;
     setForm({
       id: p.id,
       slug: p.slug,
@@ -143,6 +216,7 @@ function AdminPlanosPage() {
   };
 
   const toggle = async (p: Plan) => {
+    if (locked) return;
     try {
       await toggleFn({ data: { id: p.id, active: !p.active } });
       await reload();
@@ -152,6 +226,7 @@ function AdminPlanosPage() {
   };
 
   const remove = async (p: Plan) => {
+    if (locked) return;
     if (!confirm(`Excluir plano ${p.name}?`)) return;
     try {
       await deleteFn({ data: { id: p.id } });
@@ -162,20 +237,125 @@ function AdminPlanosPage() {
     }
   };
 
+  const runSync = async (env: "sandbox" | "live") => {
+    if (!confirm(`Sincronizar preços com Stripe (${env})? Edições ficam bloqueadas até concluir.`)) return;
+    setSyncing(true);
+    try {
+      const s = (await syncStateFn()) as SyncState;
+      setSyncState({ ...s, status: "running" });
+      const result = await syncFn({ data: { env } });
+      toast.success(`Sincronização concluída: ${(result as any).created} criados, ${(result as any).unchanged} sem mudança, ${(result as any).errors} erros`);
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+      await reload();
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const exportPlans = (format: "csv" | "json") => {
+    const rows = plans.map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      description: p.description ?? "",
+      price_cents: p.price_cents,
+      price_formatted: fmt(p.price_cents, p.currency),
+      currency: p.currency,
+      interval: p.interval,
+      active: p.active,
+      highlight: p.highlight,
+      sort_order: p.sort_order,
+      features: Array.isArray(p.features) ? (p.features as string[]).join(" | ") : "",
+    }));
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    if (format === "json") {
+      const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+      downloadBlob(blob, `planos-${stamp}.json`);
+    } else {
+      const headers = Object.keys(rows[0] ?? { slug: "" });
+      const csv = [
+        headers.join(","),
+        ...rows.map((r) =>
+          headers
+            .map((h) => {
+              const v = (r as any)[h];
+              const s = v === null || v === undefined ? "" : String(v);
+              return `"${s.replace(/"/g, '""')}"`;
+            })
+            .join(",")
+        ),
+      ].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      downloadBlob(blob, `planos-${stamp}.csv`);
+    }
+  };
+
+  const downloadBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const fmt = (cents: number, cur: string) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(cents / 100);
+
+  const fmtDate = (s: string) => new Date(s).toLocaleString("pt-BR");
 
   return (
     <div>
       <PageHeader
         title="Planos & Mensalidades"
-        description="Ative, edite e crie os planos exibidos aos usuários."
+        description="Ative, edite, sincronize com Stripe e audite mudanças."
       />
 
-      <div className="mb-4 flex justify-end">
-        <Button onClick={openNew}>
-          <Plus className="mr-2 h-4 w-4" /> Novo plano
-        </Button>
+      {/* Sync + export toolbar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+        <div className="flex items-center gap-3 text-sm">
+          {locked ? (
+            <Badge variant="destructive" className="gap-1">
+              <Lock className="h-3 w-3" /> Bloqueado — sincronização em andamento
+            </Badge>
+          ) : (
+            <Badge variant="secondary">Status: {syncState?.status ?? "idle"}</Badge>
+          )}
+          {syncState?.last_run_at && (
+            <span className="text-muted-foreground">
+              Última sincronização: {fmtDate(syncState.last_run_at)}
+            </span>
+          )}
+          {syncState?.last_error && (
+            <span className="text-destructive">Último erro: {syncState.last_error}</span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => runSync("sandbox")} disabled={syncing || locked}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Sincronizar (sandbox)
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => runSync("live")} disabled={syncing || locked}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} /> Sincronizar (live)
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => exportPlans("csv")}>
+            <Download className="mr-2 h-4 w-4" /> CSV
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => exportPlans("json")}>
+            <Download className="mr-2 h-4 w-4" /> JSON
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setHistoryOpen(true)}>
+            <History className="mr-2 h-4 w-4" /> Histórico
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <a href="/planos" target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="mr-2 h-4 w-4" /> Prévia pública
+            </a>
+          </Button>
+          <Button size="sm" onClick={openNew} disabled={locked}>
+            <Plus className="mr-2 h-4 w-4" /> Novo plano
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -213,14 +393,14 @@ function AdminPlanosPage() {
                 </ul>
                 <div className="flex items-center justify-between border-t pt-3">
                   <div className="flex items-center gap-2">
-                    <Switch checked={p.active} onCheckedChange={() => toggle(p)} />
+                    <Switch checked={p.active} onCheckedChange={() => toggle(p)} disabled={locked} />
                     <span className="text-sm">Ativo</span>
                   </div>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => openEdit(p)}>
+                    <Button size="sm" variant="outline" onClick={() => openEdit(p)} disabled={locked}>
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => remove(p)}>
+                    <Button size="sm" variant="outline" onClick={() => remove(p)} disabled={locked}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
@@ -231,6 +411,7 @@ function AdminPlanosPage() {
         </div>
       )}
 
+      {/* Edit dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -240,55 +421,32 @@ function AdminPlanosPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Slug</Label>
-                <Input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="pro"
-                />
+                <Input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="pro" />
               </div>
               <div>
                 <Label>Nome</Label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Pro"
-                />
+                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Pro" />
               </div>
             </div>
             <div>
               <Label>Descrição</Label>
-              <Input
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
+              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <Label>Preço (centavos)</Label>
-                <Input
-                  type="number"
-                  value={form.price_cents}
-                  onChange={(e) =>
-                    setForm({ ...form, price_cents: Number(e.target.value) })
-                  }
-                />
+                <Input type="number" value={form.price_cents} onChange={(e) => setForm({ ...form, price_cents: Number(e.target.value) })} />
               </div>
               <div>
                 <Label>Moeda</Label>
-                <Input
-                  value={form.currency}
-                  onChange={(e) => setForm({ ...form, currency: e.target.value })}
-                  maxLength={3}
-                />
+                <Input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} maxLength={3} />
               </div>
               <div>
                 <Label>Intervalo</Label>
                 <select
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   value={form.interval}
-                  onChange={(e) =>
-                    setForm({ ...form, interval: e.target.value as "month" | "year" })
-                  }
+                  onChange={(e) => setForm({ ...form, interval: e.target.value as "month" | "year" })}
                 >
                   <option value="month">Mensal</option>
                   <option value="year">Anual</option>
@@ -297,33 +455,19 @@ function AdminPlanosPage() {
             </div>
             <div>
               <Label>Features (uma por linha)</Label>
-              <Textarea
-                rows={5}
-                value={form.features}
-                onChange={(e) => setForm({ ...form, features: e.target.value })}
-              />
+              <Textarea rows={5} value={form.features} onChange={(e) => setForm({ ...form, features: e.target.value })} />
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <Label>Ordem</Label>
-                <Input
-                  type="number"
-                  value={form.sort_order}
-                  onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })}
-                />
+                <Input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />
               </div>
               <div className="flex items-end gap-2">
-                <Switch
-                  checked={form.highlight}
-                  onCheckedChange={(v) => setForm({ ...form, highlight: v })}
-                />
+                <Switch checked={form.highlight} onCheckedChange={(v) => setForm({ ...form, highlight: v })} />
                 <span className="text-sm">Destaque</span>
               </div>
               <div className="flex items-end gap-2">
-                <Switch
-                  checked={form.active}
-                  onCheckedChange={(v) => setForm({ ...form, active: v })}
-                />
+                <Switch checked={form.active} onCheckedChange={(v) => setForm({ ...form, active: v })} />
                 <span className="text-sm">Ativo</span>
               </div>
             </div>
@@ -336,6 +480,64 @@ function AdminPlanosPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* History dialog */}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Histórico de mudanças</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[60vh] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Quando</TableHead>
+                  <TableHead>Plano</TableHead>
+                  <TableHead>Ação</TableHead>
+                  <TableHead>Campo</TableHead>
+                  <TableHead>De → Para</TableHead>
+                  <TableHead>Δ (centavos)</TableHead>
+                  <TableHead>Ator</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {history.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center text-sm text-muted-foreground">
+                      Sem registros.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {history.map((h) => (
+                  <TableRow key={h.id}>
+                    <TableCell className="text-xs">{fmtDate(h.created_at)}</TableCell>
+                    <TableCell>{h.plan_slug}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{h.action}</Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">{h.field ?? "—"}</TableCell>
+                    <TableCell className="max-w-[220px] truncate text-xs">
+                      {formatVal(h.old_value)} → {formatVal(h.new_value)}
+                    </TableCell>
+                    <TableCell className={h.delta_cents ? (h.delta_cents > 0 ? "text-emerald-600" : "text-red-600") : ""}>
+                      {h.delta_cents !== null && h.delta_cents !== undefined
+                        ? (h.delta_cents > 0 ? "+" : "") + h.delta_cents
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="font-mono text-[10px]">{h.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+function formatVal(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "object") return JSON.stringify(v).slice(0, 60);
+  return String(v);
 }

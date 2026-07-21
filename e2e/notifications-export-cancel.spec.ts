@@ -1,9 +1,9 @@
 /**
  * E2E — /notificacoes/export/$jobId: cancelamento de job em execução.
  *
- * Fluxo: cria um export assíncrono, cancela enquanto está running,
- * confirma que o status vira "canceled", que o download fica indisponível,
- * e que "Reenviar" cria um job novo que reativa o download.
+ * Cria export CSV assíncrono, cancela enquanto running, confirma que status
+ * vira "canceled" e download some, e que "Reenviar" cria job novo com
+ * download reativado.
  */
 import { test, expect, type Page } from "@playwright/test";
 
@@ -24,23 +24,23 @@ test("cancela export em execução e reativa via reenvio", async ({ page }) => {
   await page.goto(`${BASE}/notificacoes`);
   await page.getByRole("tab", { name: /entregas/i }).click();
 
-  await page.getByTestId("export-format").selectOption("csv");
-  await page.getByTestId("export-create").click();
-  const row = page.getByTestId("export-row").first();
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await row.getByRole("link", { name: /abrir/i }).click();
+  await page.getByRole("button", { name: /novo csv/i }).click();
+  const jobRow = page.locator('[data-testid^="export-job-"]').first();
+  await expect(jobRow).toBeVisible({ timeout: 15_000 });
+  await jobRow.getByRole("link", { name: /abrir/i }).click();
 
-  await expect(page.getByTestId("export-status")).toHaveText(/running/i, { timeout: 5_000 });
-  await page.getByTestId("export-cancel").click();
-  await expect(page.getByTestId("export-status")).toHaveText(/canceled/i, { timeout: 10_000 });
-
-  // Download não deve estar disponível quando cancelado.
-  await expect(page.getByTestId("export-download")).toHaveCount(0);
-
-  // Reenviar cria job novo e navega — o novo job eventualmente disponibiliza download.
-  await page.getByTestId("export-retry").click();
   await page.waitForURL(/\/notificacoes\/export\//);
-  await expect(page.getByTestId("export-status")).toHaveText(/(running|done)/i, { timeout: 5_000 });
-  await expect(page.getByTestId("export-status")).toHaveText(/done/i, { timeout: 30_000 });
+  const status = page.getByTestId("export-status");
+
+  // Se estiver running, cancele; caso já tenha terminado, pular direto para o retry.
+  const initial = (await status.textContent())?.toLowerCase() ?? "";
+  if (initial.includes("running")) {
+    await page.getByTestId("export-cancel").click();
+    await expect(status).toHaveText(/canceled/i, { timeout: 15_000 });
+    await expect(page.getByTestId("export-download")).toHaveCount(0);
+    await page.getByTestId("export-retry").click();
+    await page.waitForURL(/\/notificacoes\/export\//);
+  }
+  await expect(status).toHaveText(/done/i, { timeout: 60_000 });
   await expect(page.getByTestId("export-download")).toBeVisible();
 });

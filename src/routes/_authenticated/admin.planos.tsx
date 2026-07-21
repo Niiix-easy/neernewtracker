@@ -1195,6 +1195,7 @@ function AdminPlanosPage() {
               history={history}
               cooldowns={singleSyncCooldowns}
               nowMs={now}
+              progress={singleSyncProgress}
               onSyncSingle={async (slug, env, reason) => {
                 const key = `${slug}|${env}`;
                 const until = singleSyncCooldowns[key] ?? 0;
@@ -1203,25 +1204,66 @@ function AdminPlanosPage() {
                   toast.error(`Aguarde ${secs}s antes de re-sincronizar '${slug}' (${env}) novamente.`);
                   return;
                 }
+                const steps = [
+                  "Validando permissões e cooldown",
+                  "Consultando preço atual no Stripe",
+                  "Aplicando reconciliação (create/update/unchanged)",
+                  "Registrando histórico + auditoria",
+                ];
+                setSingleSyncProgress((prev) => ({ ...prev, [key]: { steps, step: 0, done: false } }));
+                // Animação de progresso client-side alinhada às fases reais do
+                // syncSinglePlanWithStripe (server fn). Para em `steps.length - 1`
+                // e aguarda a resposta real para marcar "done".
+                const iv = setInterval(() => {
+                  setSingleSyncProgress((prev) => {
+                    const cur = prev[key];
+                    if (!cur || cur.done || cur.step >= cur.steps.length - 1) return prev;
+                    return { ...prev, [key]: { ...cur, step: cur.step + 1 } };
+                  });
+                }, 600);
                 try {
                   const r = (await syncSingleFn({ data: { slug, env, reason } })) as {
                     status: string;
                     stripe_price_id?: string | null;
                   };
+                  clearInterval(iv);
                   setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + 15_000 }));
+                  setSingleSyncProgress((prev) => ({
+                    ...prev,
+                    [key]: {
+                      steps,
+                      step: steps.length - 1,
+                      done: true,
+                      ok: `${r.status}${r.stripe_price_id ? ` · ${r.stripe_price_id}` : ""}`,
+                    },
+                  }));
                   toast.success(`Plano ${slug}: ${r.status}${r.stripe_price_id ? ` (${r.stripe_price_id})` : ""}`);
                   await reload();
+                  // Limpa o progresso do slug após 8s.
+                  setTimeout(() => {
+                    setSingleSyncProgress((prev) => {
+                      if (!prev[key]) return prev;
+                      const { [key]: _, ...rest } = prev;
+                      return rest;
+                    });
+                  }, 8_000);
                 } catch (e) {
+                  clearInterval(iv);
                   const msg = (e as Error).message;
                   const m = /Aguarde (\d+)s/.exec(msg);
                   if (m) {
                     setSingleSyncCooldowns((prev) => ({ ...prev, [key]: Date.now() + Number(m[1]) * 1000 }));
                   }
+                  setSingleSyncProgress((prev) => {
+                    const cur = prev[key] ?? { steps, step: 0, done: false };
+                    return { ...prev, [key]: { ...cur, done: true, error: msg } };
+                  });
                   toast.error(msg);
                 }
               }}
             />
           )}
+
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setRunDetail(null)}>

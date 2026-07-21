@@ -14,7 +14,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { RefreshCw, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
+import { RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { useRequireRole } from "@/lib/require-role";
 
 type CronJob = {
   jobid: number;
@@ -72,6 +73,7 @@ function statusBadge(status: string | null, failures: number) {
 }
 
 function CronHealthPage() {
+  const { allowed, loading: gateLoading } = useRequireRole("admin");
   const fetchHealth = useServerFn(listCronHealth);
   const fetchRuns = useServerFn(listCronRecentRuns);
   const [jobs, setJobs] = useState<CronJob[]>([]);
@@ -95,10 +97,14 @@ function CronHealthPage() {
   }
 
   useEffect(() => {
+    if (!allowed) return;
     void reload();
     const id = setInterval(reload, 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [allowed]);
+
+  if (gateLoading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+
 
   async function openDetails(job: CronJob) {
     setSelected(job);

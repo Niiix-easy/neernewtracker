@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+import { useRequireRole } from "@/lib/require-role";
 import { getPwaSettings, updatePwaSettings, type PwaSettings } from "@/lib/pwa-settings.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/pwa-settings")({
@@ -16,14 +18,19 @@ export const Route = createFileRoute("/_authenticated/admin/pwa-settings")({
 });
 
 function AdminPwaSettingsPage() {
+  const { allowed, loading: gateLoading } = useRequireRole("admin");
   const getFn = useServerFn(getPwaSettings);
   const saveFn = useServerFn(updatePwaSettings);
   const [form, setForm] = useState<PwaSettings | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    void getFn().then((s) => setForm(s));
-  }, [getFn]);
+    if (allowed) void getFn().then((s) => setForm(s));
+  }, [allowed, getFn]);
+
+  if (gateLoading || !allowed) return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+
+
 
   const save = async () => {
     if (!form) return;

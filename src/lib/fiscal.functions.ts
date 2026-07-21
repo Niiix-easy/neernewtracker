@@ -405,7 +405,53 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       return cols.map((c) => csvEscape(flat[c])).join(",");
     }).join("\n");
     return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+
+// Retorna:
+// - `byDayStatus`: contagem de ok/erro por dia nos últimos N dias
+// - `topDeliveries`: Delivery IDs com mais falhas na janela
+// Usado no painel de tendências do /admin/fiscal-sefaz.
+const TrendSchema = z.object({
+  days: z.number().int().min(1).max(90).default(14),
+});
+
+export const getFiscalTrend = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => TrendSchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const since = new Date(Date.now() - data.days * 86_400_000).toISOString();
+    const { data: rows, error } = await context.supabase
+      .from("fiscal_test_logs")
+      .select("created_at, ok, delivery_id, status_code")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    if (error) throw new Error(error.message);
+    const byDay = new Map<string, { day: string; ok: number; error: number }>();
+    const byDelivery = new Map<string, { delivery_id: string; failures: number; last_at: string; last_status: number | null }>();
+    for (const r of rows ?? []) {
+      const day = String(r.created_at).slice(0, 10);
+      const b = byDay.get(day) ?? { day, ok: 0, error: 0 };
+      if (r.ok) b.ok += 1; else b.error += 1;
+      byDay.set(day, b);
+      if (!r.ok && r.delivery_id) {
+        const d = byDelivery.get(r.delivery_id) ?? { delivery_id: r.delivery_id, failures: 0, last_at: r.created_at, last_status: r.status_code ?? null };
+        d.failures += 1;
+        if (r.created_at > d.last_at) { d.last_at = r.created_at; d.last_status = r.status_code ?? null; }
+        byDelivery.set(r.delivery_id, d);
+      }
+    }
+    return {
+      days: data.days,
+      byDayStatus: Array.from(byDay.values()).sort((a, b) => a.day.localeCompare(b.day)),
+      topDeliveries: Array.from(byDelivery.values()).sort((a, b) => b.failures - a.failures).slice(0, 10),
+      totals: {
+        ok: (rows ?? []).filter((r: any) => r.ok).length,
+        error: (rows ?? []).filter((r: any) => !r.ok).length,
+      },
+    };
   });
+
 
 // Cria um job de sincronização, executa em foreground (workers Cloudflare
 // não podem tarefas destacadas após o response), atualizando o registro em

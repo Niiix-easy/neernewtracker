@@ -244,17 +244,17 @@ export const retryFailedDeliveries = createServerFn({ method: "POST" })
     if (retried > 0) {
       try {
         await context.supabase.from("admin_sensitive_audit").insert({
-          actor_user_id: context.userId,
           action: "notification_manual_retry",
-          target_type: "notification_delivery_attempts",
-          target_id: null,
-          details: JSON.stringify({
+          actor_id: context.userId,
+          route: "/notificacoes",
+          target: (rows ?? []).map((r: any) => r.id).slice(0, 5).join(","),
+          details: `attempted=${retried} ok=${ok} failed=${retried - ok}`,
+          payload: {
             ids: (rows ?? []).map((r: any) => r.id),
             attempted: retried,
             ok,
             failed: retried - ok,
-            at: new Date().toISOString(),
-          }),
+          } as any,
         });
       } catch {
         /* auditoria best-effort */

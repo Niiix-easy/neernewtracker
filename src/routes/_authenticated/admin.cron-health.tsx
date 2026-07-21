@@ -73,6 +73,7 @@ function statusBadge(status: string | null, failures: number) {
 }
 
 function CronHealthPage() {
+  const { allowed, loading: gateLoading } = useRequireRole("admin");
   const fetchHealth = useServerFn(listCronHealth);
   const fetchRuns = useServerFn(listCronRecentRuns);
   const [jobs, setJobs] = useState<CronJob[]>([]);

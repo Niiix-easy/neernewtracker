@@ -208,15 +208,65 @@ export const deleteSalesAlertRule = createServerFn({ method: "POST" })
 // ============================================================
 // Avaliação de queda: compara janela recente vs anterior
 // ============================================================
-export const evaluateSalesDrops = createServerFn({ method: "GET" })
+async function notifySalesDrop(opts: {
+  userSlackUrl?: string | null;
+  ruleEmail?: string | null;
+  platform: string;
+  windowDays: number;
+  dropPct: number;
+  current: number;
+  previous: number;
+  threshold: number;
+}): Promise<string[]> {
+  const channels: string[] = [];
+  const money = (n: number) =>
+    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n);
+  const text =
+    `🔻 *Queda de vendas — ${opts.platform}* (${opts.windowDays}d)\n` +
+    `Queda: *${opts.dropPct.toFixed(1)}%* (limite ${opts.threshold}%)\n` +
+    `Atual: ${money(opts.current)}  •  Anterior: ${money(opts.previous)}`;
+
+  if (opts.userSlackUrl) {
+    try {
+      const r = await fetch(opts.userSlackUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (r.ok) channels.push("slack");
+    } catch {
+      /* ignore */
+    }
+  }
+  if (opts.ruleEmail) {
+    // Registra o canal como pendente; envio real depende de template configurado.
+    channels.push("email_queued");
+  }
+  return channels;
+}
+
+export const evaluateSalesDrops = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) =>
+    z
+      .object({ source: z.enum(["manual", "cron"]).default("manual") })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
     const { data: rules, error } = await context.supabase
       .from("marketplace_sales_alert_rules")
       .select("*")
       .eq("user_id", context.userId)
       .eq("enabled", true);
     if (error) throw new Error(error.message);
+
+    // Slack global do usuário (integration_key = marketplace_sales)
+    const { data: dest } = await context.supabase
+      .from("alert_destinations")
+      .select("slack_webhook_url, enabled")
+      .eq("integration_key", "marketplace_sales")
+      .maybeSingle();
+    const slackUrl = dest?.enabled ? dest?.slack_webhook_url ?? null : null;
 
     const results: Array<{
       rule_id: string;
@@ -227,6 +277,8 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
       previous: number;
       drop_pct: number;
       alert: boolean;
+      notified: boolean;
+      channels: string[];
     }> = [];
 
     for (const r of rules ?? []) {
@@ -255,12 +307,52 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
       const dropPct = prev > 0 ? ((prev - curr) / prev) * 100 : 0;
       const alert = dropPct >= Number(r.threshold_pct);
 
+      // Respeita cooldown antes de notificar
+      let channels: string[] = [];
+      let notified = false;
       if (alert) {
-        await context.supabase
-          .from("marketplace_sales_alert_rules")
-          .update({ last_notified_at: new Date().toISOString(), last_drop_pct: dropPct })
-          .eq("id", r.id);
+        const cooldownMin = Number((r as any).min_notify_interval_minutes ?? 360);
+        const last = r.last_notified_at ? new Date(r.last_notified_at).getTime() : 0;
+        const canNotify = Date.now() - last >= cooldownMin * 60_000;
+        if (canNotify) {
+          channels = await notifySalesDrop({
+            userSlackUrl: (r as any).notify_slack !== false ? slackUrl : null,
+            ruleEmail: (r as any).notify_email !== false ? (r as any).email_to ?? null : null,
+            platform: r.platform,
+            windowDays: w,
+            dropPct,
+            current: curr,
+            previous: prev,
+            threshold: Number(r.threshold_pct),
+          });
+          notified = channels.length > 0;
+          if (notified) {
+            await context.supabase
+              .from("marketplace_sales_alert_rules")
+              .update({
+                last_notified_at: new Date().toISOString(),
+                last_drop_pct: dropPct,
+              })
+              .eq("id", r.id);
+          }
+        }
       }
+
+      await context.supabase.from("marketplace_sales_alert_evaluations").insert({
+        user_id: context.userId,
+        rule_id: r.id,
+        platform: r.platform,
+        connection_id: r.connection_id ?? null,
+        window_days: w,
+        threshold_pct: Number(r.threshold_pct),
+        current_gross: curr,
+        previous_gross: prev,
+        drop_pct: Number(dropPct.toFixed(2)),
+        alert,
+        notified,
+        notification_channels: channels,
+        source: data.source,
+      });
 
       results.push({
         rule_id: r.id,
@@ -271,10 +363,41 @@ export const evaluateSalesDrops = createServerFn({ method: "GET" })
         previous: prev,
         drop_pct: Number(dropPct.toFixed(2)),
         alert,
+        notified,
+        channels,
       });
     }
     return results;
   });
+
+export const listAlertEvaluations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        days: z.number().int().min(1).max(365).default(30),
+        platform: z.string().optional(),
+        onlyAlerts: z.boolean().default(false),
+        limit: z.number().int().min(1).max(500).default(200),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
+    let q = context.supabase
+      .from("marketplace_sales_alert_evaluations")
+      .select("*")
+      .eq("user_id", context.userId)
+      .gte("evaluated_at", since)
+      .order("evaluated_at", { ascending: false })
+      .limit(data.limit);
+    if (data.platform) q = q.eq("platform", data.platform);
+    if (data.onlyAlerts) q = q.eq("alert", true);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
 
 // ============================================================
 // DRE simplificado — Relatório financeiro

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
@@ -73,17 +73,68 @@ function FiscalSefazPage() {
   });
 
   // Deep-link inicial (ex.: /admin/fiscal-sefaz?deliveryId=...&onlyErrors=true)
+  // Validação robusta: parâmetros inválidos disparam banner + toast e restauram
+  // filtros para um estado seguro (limpos).
   const initialSearch = Route.useSearch();
+  const navigate = useNavigate();
+  const [deepLinkErrors, setDeepLinkErrors] = useState<string[]>([]);
+
+  const DELIVERY_ID_RE = /^[A-Za-z0-9_\-:.]{1,128}$/;
+
+  // Sanitiza valores antes de aplicar ao estado — fallback já garante tipos,
+  // mas revalidamos deliveryId (charset/tamanho) e usamos raw params para
+  // detectar valores originalmente inválidos que o zod-fallback silenciou.
+  const rawDelivery = (initialSearch.deliveryId ?? "").trim();
+  const safeDelivery = DELIVERY_ID_RE.test(rawDelivery) ? rawDelivery : "";
+  const safeMode: "exact" | "contains" =
+    initialSearch.deliveryIdMode === "contains" ? "contains" : "exact";
+  const safeOnlyErr = Boolean(initialSearch.onlyErrors);
 
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
   const [logSearch, setLogSearch] = useState("");
-  const [logDelivery, setLogDelivery] = useState(initialSearch.deliveryId ?? "");
-  const [logDeliveryMode, setLogDeliveryMode] = useState<"exact" | "contains">(initialSearch.deliveryIdMode ?? "exact");
+  const [logDelivery, setLogDelivery] = useState(safeDelivery);
+  const [logDeliveryMode, setLogDeliveryMode] = useState<"exact" | "contains">(safeMode);
   const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
   const [logFrom, setLogFrom] = useState("");
   const [logTo, setLogTo] = useState("");
-  const [logOnlyErr, setLogOnlyErr] = useState(Boolean(initialSearch.onlyErrors));
+  const [logOnlyErr, setLogOnlyErr] = useState(safeOnlyErr);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search);
+    const errors: string[] = [];
+    if (raw.has("deliveryId")) {
+      const v = (raw.get("deliveryId") ?? "").trim();
+      if (v && !DELIVERY_ID_RE.test(v)) {
+        errors.push(`deliveryId inválido — permitido apenas letras, números, "-", "_", ":", "." (máx. 128 chars).`);
+      }
+    }
+    if (raw.has("deliveryIdMode")) {
+      const v = raw.get("deliveryIdMode");
+      if (v !== "exact" && v !== "contains") {
+        errors.push(`deliveryIdMode inválido — use "exact" ou "contains".`);
+      }
+    }
+    if (raw.has("onlyErrors")) {
+      const v = raw.get("onlyErrors");
+      if (v !== "true" && v !== "false") {
+        errors.push(`onlyErrors inválido — use "true" ou "false".`);
+      }
+    }
+    if (errors.length > 0) {
+      setDeepLinkErrors(errors);
+      toast.error("Deep-link inválido — filtros restaurados para o padrão seguro.");
+      // Restaura URL para estado seguro (sem params problemáticos).
+      navigate({
+        to: "/admin/fiscal-sefaz",
+        search: {},
+        replace: true,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
 
   const logQueryInput = useMemo(() => ({
     page: logPage, pageSize: 20,
@@ -270,6 +321,37 @@ function FiscalSefazPage() {
           </Button>
         }
       />
+
+      {deepLinkErrors.length > 0 && (
+        <Card
+          data-testid="fiscal-deeplink-error"
+          className="mb-4 border-destructive/40 bg-destructive/5"
+        >
+          <CardContent className="p-4 text-sm">
+            <div className="mb-2 flex items-center gap-2 font-medium text-destructive">
+              <XCircle className="h-4 w-4" />
+              Deep-link com parâmetros inválidos
+            </div>
+            <ul className="ml-6 list-disc space-y-1 text-xs text-muted-foreground">
+              {deepLinkErrors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+            <div className="mt-2 text-xs text-muted-foreground">
+              Os filtros foram restaurados para o padrão seguro. Verifique o link de origem.
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 h-7 px-2 text-xs"
+              onClick={() => setDeepLinkErrors([])}
+            >
+              Fechar
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
 
       {syncResult && (
         <Card className={`mb-4 ${syncResult.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}>

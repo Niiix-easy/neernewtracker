@@ -92,11 +92,12 @@ export const setUserRole = createServerFn({ method: "POST" })
 
     // Auditoria admin (best-effort).
     await supabaseAdmin.from("admin_sensitive_audit").insert({
-      actor_user_id: context.userId,
-      action: "UPDATE",
-      target_type: "user_role",
-      target_id: data.userId,
-      details: { role: data.role } as never,
+      actor_id: context.userId,
+      action: "user_role.update",
+      route: "/admin/usuarios",
+      target: data.userId,
+      details: `role=${data.role}`,
+      payload: { role: data.role, userId: data.userId } as never,
     });
 
     return { ok: true };

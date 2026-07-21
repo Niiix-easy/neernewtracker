@@ -19,6 +19,7 @@ import {
   listMyAlertTemplates,
   saveAlertTemplate,
 } from "@/lib/notification-prefs.functions";
+import { DeliveriesMonitorPanel, SilencePreviewPanel } from "@/components/notifications/deliveries-monitor";
 
 export const Route = createFileRoute("/_authenticated/notificacoes")({
   head: () => ({ meta: [{ title: "Notificações — NerTracker" }] }),
@@ -114,6 +115,8 @@ function NotificacoesPage() {
         <TabsList>
           <TabsTrigger value="prefs">Preferências</TabsTrigger>
           <TabsTrigger value="templates">Templates</TabsTrigger>
+          <TabsTrigger value="deliveries">Entregas</TabsTrigger>
+          <TabsTrigger value="silence">Silêncio</TabsTrigger>
           <TabsTrigger value="browser">Navegador</TabsTrigger>
         </TabsList>
 
@@ -278,6 +281,14 @@ function NotificacoesPage() {
               ))}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="deliveries">
+          <DeliveriesMonitorPanel />
+        </TabsContent>
+
+        <TabsContent value="silence">
+          <SilencePreviewPanel />
         </TabsContent>
 
         <TabsContent value="browser">

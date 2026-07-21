@@ -87,6 +87,23 @@ export const Route = createFileRoute("/api/public/hooks/retry-notifications")({
           if (isFinal) exhausted++;
         }
 
+        // Admin alert: fila com muitas falhas ou tentativas exauridas
+        const failThreshold = Number(process.env.ADMIN_ALERT_FAILURE_THRESHOLD ?? 10);
+        const adminSlack = process.env.ADMIN_ALERT_SLACK_URL ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
+        if (adminSlack && (exhausted > 0 || (attempted - ok) >= failThreshold)) {
+          try {
+            await fetch(adminSlack, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                text: `⚠️ *Fila de notificações*: ${attempted - ok} falhas / ${exhausted} exauridas (limiar ${failThreshold}). Total processado: ${attempted}, sucesso: ${ok}.`,
+              }),
+            });
+          } catch {
+            /* ignore admin notify errors */
+          }
+        }
+
         return new Response(
           JSON.stringify({ attempted, ok, exhausted, ts: nowIso }),
           { status: 200, headers: { "Content-Type": "application/json" } },

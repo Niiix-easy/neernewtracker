@@ -138,6 +138,12 @@ function AdminPage() {
           title="APIs & Integrações"
           desc="Status, incidentes e reexecução."
         />
+        <AdminNavCard
+          to="/admin/stripe-setup"
+          icon={<Webhook className="h-5 w-5" />}
+          title="Configurar Stripe LIVE"
+          desc="Onde colocar STRIPE_LIVE_API_KEY e webhook secret."
+        />
       </div>
 
       <AlertSettingsPanel />

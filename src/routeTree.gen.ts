@@ -47,6 +47,7 @@ import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
+import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
@@ -268,6 +269,12 @@ const AuthenticatedAdminSubscriptionEventsRoute =
     path: '/subscription-events',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminStripeSetupRoute =
+  AuthenticatedAdminStripeSetupRouteImport.update({
+    id: '/stripe-setup',
+    path: '/stripe-setup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPwaSettingsRoute =
   AuthenticatedAdminPwaSettingsRouteImport.update({
     id: '/pwa-settings',
@@ -396,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -451,6 +459,7 @@ export interface FileRoutesByTo {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -508,6 +517,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -565,6 +575,7 @@ export interface FileRouteTypes {
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/stripe-setup'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
@@ -620,6 +631,7 @@ export interface FileRouteTypes {
     | '/admin/lgpd-cleanup'
     | '/admin/planos'
     | '/admin/pwa-settings'
+    | '/admin/stripe-setup'
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
@@ -676,6 +688,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
+    | '/_authenticated/admin/stripe-setup'
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
@@ -987,6 +1000,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSubscriptionEventsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/stripe-setup': {
+      id: '/_authenticated/admin/stripe-setup'
+      path: '/stripe-setup'
+      fullPath: '/admin/stripe-setup'
+      preLoaderRoute: typeof AuthenticatedAdminStripeSetupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/pwa-settings': {
       id: '/_authenticated/admin/pwa-settings'
       path: '/pwa-settings'
@@ -1114,6 +1134,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
+  AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
@@ -1139,6 +1160,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
+  AuthenticatedAdminStripeSetupRoute: AuthenticatedAdminStripeSetupRoute,
   AuthenticatedAdminSubscriptionEventsRoute:
     AuthenticatedAdminSubscriptionEventsRoute,
   AuthenticatedAdminTelemetryHealthRoute:

@@ -265,18 +265,57 @@ export const listPlanHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => historyFilterSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+// Categoria de action → tipos filtráveis na UI
+const TYPE_FILTERS: Record<string, string[]> = {
+  drift: ["drift_detected"],
+  stripe: ["stripe_price_synced", "webhook_run_summary"],
+  cron: ["cron_run_summary"],
+  webhook: ["webhook_run_summary"],
+  blocked: ["blocked_attempt"],
+  edit: ["price_updated", "field_updated", "created", "deleted", "activated", "deactivated"],
+};
+
+const historyFilterSchema = z.object({
+  planId: z.string().uuid().optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  limit: z.number().int().min(1).max(5000).default(50),
+  offset: z.number().int().min(0).default(0),
+  search: z.string().max(200).optional(),
+  types: z.array(z.enum(["drift", "stripe", "cron", "webhook", "blocked", "edit"])).optional(),
+});
+
+function applyHistoryFilters(query: any, data: z.infer<typeof historyFilterSchema>) {
+  let q = query;
+  if (data.planId) q = q.eq("plan_id", data.planId);
+  if (data.from) q = q.gte("created_at", data.from);
+  if (data.to) q = q.lte("created_at", data.to);
+  if (data.search) {
+    // Escape % _ for ILIKE
+    const s = data.search.replace(/[%_]/g, "\\$&");
+    q = q.or(`plan_slug.ilike.%${s}%,field.ilike.%${s}%,action.ilike.%${s}%`);
+  }
+  if (data.types && data.types.length > 0) {
+    const actions = Array.from(new Set(data.types.flatMap((t) => TYPE_FILTERS[t] ?? [])));
+    if (actions.length > 0) q = q.in("action", actions);
+  }
+  return q;
+}
+
+export const listPlanHistory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => historyFilterSchema.parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context, "listPlanHistory");
     let q = (context.supabase as any)
       .from("plan_change_history")
-      .select("*")
+      .select("*", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
-    if (data.planId) q = q.eq("plan_id", data.planId);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
-    const { data: rows, error } = await q;
+      .range(data.offset, data.offset + data.limit - 1);
+    q = applyHistoryFilters(q, data);
+    const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
-    return rows ?? [];
+    return { rows: rows ?? [], total: count ?? 0, offset: data.offset, limit: data.limit };
   });
 
 export const exportPlanHistory = createServerFn({ method: "POST" })
@@ -287,15 +326,13 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
     }).parse(input ?? {})
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "exportPlanHistory");
     let q = (context.supabase as any)
       .from("plan_change_history")
       .select("id,created_at,plan_id,plan_slug,actor_user_id,action,field,old_value,new_value,delta_cents")
       .order("created_at", { ascending: false })
       .limit(data.limit);
-    if (data.planId) q = q.eq("plan_id", data.planId);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
+    q = applyHistoryFilters(q, data);
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
 
@@ -310,7 +347,6 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
       };
     }
 
-    // CSV com escape RFC-4180 + proteção contra CSV injection.
     const header = [
       "created_at",
       "plan_id",
@@ -344,7 +380,7 @@ export const exportPlanHistory = createServerFn({ method: "POST" })
 export const getPlanSyncState = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "getPlanSyncState");
     const { data } = await (context.supabase as any)
       .from("plan_sync_state")
       .select("*")
@@ -352,6 +388,7 @@ export const getPlanSyncState = createServerFn({ method: "GET" })
       .maybeSingle();
     return data ?? { id: 1, status: "idle" };
   });
+
 
 export const getPlansSystemConfig = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

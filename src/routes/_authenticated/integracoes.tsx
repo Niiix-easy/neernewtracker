@@ -6,12 +6,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, CheckCircle2, Package, RefreshCcw, Store, TrendingUp } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, Package, RefreshCcw, Store, TrendingUp } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMarketplaceMetrics } from "@/lib/marketplace-sync.functions";
+import { getSalesComparison } from "@/lib/marketplace-analytics.functions";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
   head: () => ({ meta: [{ title: "Integrações — NerTracker" }] }),

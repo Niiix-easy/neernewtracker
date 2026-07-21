@@ -252,6 +252,52 @@ function StripeDeliveriesPage() {
     toast.success(`Exportadas ${rows.length} linhas em JSON`);
   }
 
+  const getDetailed = useServerFn(getReprocessedDeliveriesDetailed);
+  const [exportingDetailed, setExportingDetailed] = useState(false);
+  async function onExportDetailedReprocessed() {
+    // Exporta CSV enriquecido apenas para as entregas VISÍVEIS que já foram
+    // reprocessadas — respeita todos os filtros atuais (status, env, source,
+    // datas, correlation, reprocessadas/não). Inclui request headers,
+    // response metadata e cada tentativa de auto-retry como coluna.
+    const targetIds = rows.filter((r: any) => reprocessedSet.has(r.id)).map((r: any) => r.id);
+    if (targetIds.length === 0) return toast.error("Nenhuma entrega reprocessada nos filtros atuais.");
+    setExportingDetailed(true);
+    try {
+      const { rows: detailed } = await getDetailed({ data: { ids: targetIds } });
+      const cols: CsvColumn<any>[] = [
+        { key: "delivery_id", header: "delivery_id", value: (r) => r.id },
+        { key: "created_at", header: "created_at", value: (r) => r.created_at },
+        { key: "outcome", header: "outcome", value: (r) => r.outcome },
+        { key: "env", header: "env", value: (r) => r.env },
+        { key: "source", header: "source", value: (r) => r.source },
+        { key: "event_type", header: "event_type", value: (r) => r.event_type ?? "" },
+        { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
+        { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
+        { key: "duplicate", header: "duplicate", value: (r) => (r.duplicate ? "true" : "false") },
+        { key: "error", header: "error", value: (r) => r.error ?? "" },
+        { key: "request_headers", header: "request_headers_json", value: (r) => r.headers ? JSON.stringify(r.headers) : "" },
+        { key: "stripe_signature", header: "stripe_signature", value: (r) => r.headers?.["stripe-signature"] ?? "" },
+        { key: "response_metadata", header: "response_metadata_json", value: (r) => r.metadata ? JSON.stringify(r.metadata) : "" },
+        { key: "reprocess_attempts", header: "reprocess_attempts", value: (r) => (r.audit ?? []).length },
+        { key: "reprocess_last_at", header: "reprocess_last_at", value: (r) => r.audit?.[0]?.created_at ?? "" },
+        { key: "reprocess_last_actor", header: "reprocess_last_actor", value: (r) => r.audit?.[0]?.actor_id ?? "" },
+        { key: "reprocess_last_correlation", header: "reprocess_last_correlation", value: (r) => (r.audit?.[0]?.payload as any)?.newCorrelationId ?? (r.audit?.[0]?.payload as any)?.correlationId ?? "" },
+        { key: "reprocess_last_error", header: "reprocess_last_error", value: (r) => (r.audit?.[0]?.payload as any)?.finalError ?? (r.audit?.[0]?.payload as any)?.error ?? "" },
+        { key: "auto_retry_history", header: "auto_retry_history_json", value: (r) => {
+          const summary = (r.audit ?? []).find((a: any) => a.payload?.autoRetrySummary);
+          return summary ? JSON.stringify(summary.payload.history ?? []) : "";
+        } },
+      ];
+      downloadCsv(`stripe-deliveries-detailed-${Date.now()}.csv`, toCsv(detailed, cols));
+      toast.success(`Exportadas ${detailed.length} entregas reprocessadas (CSV detalhado)`);
+    } catch (e: any) {
+      toast.error(String(e?.message ?? e));
+    } finally {
+      setExportingDetailed(false);
+    }
+  }
+
+
   async function copy(text: string, label: string) {
     if (!text) return;
     try {

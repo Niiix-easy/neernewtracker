@@ -96,7 +96,7 @@ export const setUserRole = createServerFn({ method: "POST" })
       action: "UPDATE",
       target_type: "user_role",
       target_id: data.userId,
-      details: { role: data.role },
+      details: { role: data.role } as never,
     });
 
     return { ok: true };

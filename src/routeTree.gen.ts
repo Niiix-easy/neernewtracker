@@ -89,6 +89,7 @@ import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/publ
 import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/public/hooks/fiscal-sync'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
+import { Route as AuthenticatedAdminPlanosAuditoriaRouteImport } from './routes/_authenticated/admin.planos.auditoria'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 
@@ -543,6 +544,12 @@ const AuthenticatedNotificacoesExportJobIdRoute =
     path: '/export/$jobId',
     getParentRoute: () => AuthenticatedNotificacoesRoute,
   } as any)
+const AuthenticatedAdminPlanosAuditoriaRoute =
+  AuthenticatedAdminPlanosAuditoriaRouteImport.update({
+    id: '/auditoria',
+    path: '/auditoria',
+    getParentRoute: () => AuthenticatedAdminPlanosRoute,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRunIdRoute =
   AuthenticatedAdminDuplicateMonitorRunIdRouteImport.update({
     id: '/$runId',
@@ -598,7 +605,7 @@ export interface FileRoutesByFullPath {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
-  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -625,6 +632,7 @@ export interface FileRoutesByFullPath {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
@@ -681,7 +689,7 @@ export interface FileRoutesByTo {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
-  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -708,6 +716,7 @@ export interface FileRoutesByTo {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
@@ -766,7 +775,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
-  '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
+  '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -793,6 +802,7 @@ export interface FileRoutesById {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/_authenticated/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
@@ -878,6 +888,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
+    | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
@@ -961,6 +972,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
+    | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
@@ -1045,6 +1057,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
+    | '/_authenticated/admin/planos/auditoria'
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
@@ -1651,6 +1664,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNotificacoesExportJobIdRouteImport
       parentRoute: typeof AuthenticatedNotificacoesRoute
     }
+    '/_authenticated/admin/planos/auditoria': {
+      id: '/_authenticated/admin/planos/auditoria'
+      path: '/auditoria'
+      fullPath: '/admin/planos/auditoria'
+      preLoaderRoute: typeof AuthenticatedAdminPlanosAuditoriaRouteImport
+      parentRoute: typeof AuthenticatedAdminPlanosRoute
+    }
     '/_authenticated/admin/duplicate-monitor/$runId': {
       id: '/_authenticated/admin/duplicate-monitor/$runId'
       path: '/$runId'
@@ -1683,6 +1703,21 @@ const AuthenticatedAdminDuplicateMonitorRouteWithChildren =
     AuthenticatedAdminDuplicateMonitorRouteChildren,
   )
 
+interface AuthenticatedAdminPlanosRouteChildren {
+  AuthenticatedAdminPlanosAuditoriaRoute: typeof AuthenticatedAdminPlanosAuditoriaRoute
+}
+
+const AuthenticatedAdminPlanosRouteChildren: AuthenticatedAdminPlanosRouteChildren =
+  {
+    AuthenticatedAdminPlanosAuditoriaRoute:
+      AuthenticatedAdminPlanosAuditoriaRoute,
+  }
+
+const AuthenticatedAdminPlanosRouteWithChildren =
+  AuthenticatedAdminPlanosRoute._addFileChildren(
+    AuthenticatedAdminPlanosRouteChildren,
+  )
+
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1699,7 +1734,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
-  AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
+  AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1737,7 +1772,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
-  AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
+  AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminStripeBatchJobsRoute:

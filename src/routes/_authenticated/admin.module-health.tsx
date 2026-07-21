@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,9 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, RefreshCw, PlayCircle, Radio } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, RefreshCw, PlayCircle, Radio, ExternalLink, History } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { listModuleHealth, runIsolationProbe } from "@/lib/module-health.functions";
+import { listModuleHealth, runIsolationProbe, listIsolationRuns } from "@/lib/module-health.functions";
 
 type ModuleStatus = "ok" | "degraded" | "down" | "unknown";
 type Report = {
@@ -21,6 +21,7 @@ type Report = {
   lastError: string | null;
   latencyMs: number | null;
   detail?: string;
+  lastDeliveryId?: string | null;
 };
 
 export const Route = createFileRoute("/_authenticated/admin/module-health")({
@@ -42,6 +43,7 @@ function ModuleHealthPage() {
   const qc = useQueryClient();
   const fetchHealth = useServerFn(listModuleHealth);
   const probe = useServerFn(runIsolationProbe);
+  const fetchRuns = useServerFn(listIsolationRuns);
 
   const [sseState, setSseState] = useState<"connecting" | "live" | "offline">("connecting");
   const [target, setTarget] = useState<string>("fiscal");
@@ -51,6 +53,13 @@ function ModuleHealthPage() {
   const q = useQuery({
     queryKey: ["module-health"],
     queryFn: () => fetchHealth() as Promise<Report[]>,
+    enabled: allowed,
+    refetchInterval: 30_000,
+  });
+
+  const runsQ = useQuery({
+    queryKey: ["isolation-runs"],
+    queryFn: () => fetchRuns({ data: { limit: 20 } }) as Promise<any[]>,
     enabled: allowed,
     refetchInterval: 30_000,
   });
@@ -78,6 +87,7 @@ function ModuleHealthPage() {
       setProbeResult(res);
       if (res.isolated) toast.success("Isolamento OK — demais módulos continuam funcionais.");
       else toast.error(`Módulos afetados em cascata: ${res.failedOthers.join(", ")}`);
+      runsQ.refetch();
     },
     onError: (e: any) => toast.error(e?.message ?? "Falha no probe"),
   });
@@ -120,7 +130,7 @@ function ModuleHealthPage() {
           )}
           {reports.map((r) => (
             <div key={r.id} className="flex items-start justify-between gap-3 rounded-md border p-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-sm">{r.label}</span>
                   {statusBadge(r.status)}
@@ -136,6 +146,16 @@ function ModuleHealthPage() {
                   </div>
                 )}
               </div>
+              {r.id === "fiscal" && r.lastDeliveryId && (
+                <Button asChild size="sm" variant="outline">
+                  <Link
+                    to="/admin/fiscal-sefaz"
+                    search={{ deliveryId: r.lastDeliveryId!, deliveryIdMode: "exact", onlyErrors: true }}
+                  >
+                    <ExternalLink className="mr-1 h-3 w-3" /> Ver logs
+                  </Link>
+                </Button>
+              )}
             </div>
           ))}
         </CardContent>
@@ -187,9 +207,41 @@ function ModuleHealthPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <History className="h-4 w-4" /> Histórico de probes
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {(runsQ.data ?? []).length === 0 && (
+            <p className="text-xs text-muted-foreground">Nenhum probe executado ainda.</p>
+          )}
+          {(runsQ.data ?? []).map((r: any) => (
+            <div key={r.id} className="rounded border p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">{new Date(r.created_at).toLocaleString("pt-BR")}</span>
+                <Badge variant="outline">{r.target}</Badge>
+                <Badge variant="secondary">{r.mode}</Badge>
+                {r.isolated
+                  ? <Badge className="bg-emerald-500/15 text-emerald-600">Isolado</Badge>
+                  : <Badge variant="destructive">Cascata: {(r.failed_others ?? []).join(", ") || "—"}</Badge>}
+                <Button
+                  size="sm" variant="ghost" className="ml-auto"
+                  onClick={() => { setTarget(r.target); setMode(r.mode); probeM.mutate(); }}
+                >
+                  <PlayCircle className="mr-1 h-3 w-3" /> Reexecutar
+                </Button>
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
     </div>
   );
 }
+
 
 function StatBox({ label, value, tone }: { label: string; value: number; tone?: "ok" | "warn" | "bad" }) {
   const cls = tone === "ok" ? "text-emerald-600" : tone === "warn" ? "text-amber-600" : tone === "bad" ? "text-destructive" : "";

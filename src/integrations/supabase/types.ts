@@ -464,6 +464,39 @@ export type Database = {
         }
         Relationships: []
       }
+      isolation_probe_runs: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          failed_others: string[]
+          id: string
+          isolated: boolean
+          mode: string
+          reports: Json
+          target: string
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          failed_others?: string[]
+          id?: string
+          isolated: boolean
+          mode: string
+          reports?: Json
+          target: string
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          failed_others?: string[]
+          id?: string
+          isolated?: boolean
+          mode?: string
+          reports?: Json
+          target?: string
+        }
+        Relationships: []
+      }
       lgpd_cleanup_runs: {
         Row: {
           created_at: string

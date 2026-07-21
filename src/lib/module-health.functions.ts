@@ -24,6 +24,9 @@ export type ModuleReport = {
   lastError: string | null;
   latencyMs: number | null;
   detail?: string;
+  // Delivery ID do último erro (quando existir), usado como deep-link
+  // para /admin/fiscal-sefaz filtrado.
+  lastDeliveryId?: string | null;
 };
 
 type SimulateMap = Partial<Record<string, "down" | "degraded">>;
@@ -83,22 +86,37 @@ async function checkCron(): Promise<ModuleReport> {
 
 async function checkFiscal(ctx: { supabase: any }): Promise<ModuleReport> {
   const r = await timed(async () => {
-    const { data, error } = await ctx.supabase
+    const { data: last, error } = await ctx.supabase
       .from("fiscal_test_logs")
-      .select("ok, detail, created_at, status_code")
+      .select("ok, detail, created_at, status_code, delivery_id")
       .order("created_at", { ascending: false })
       .limit(1);
     if (error) throw new Error(error.message);
-    return data?.[0] ?? null;
+    // Se o último check foi OK, buscamos o Delivery ID do último erro
+    // anterior para permitir deep-link ao inspecionar o incidente.
+    let lastErrorDelivery: string | null = null;
+    if (last?.[0]?.ok) {
+      const { data: le } = await ctx.supabase
+        .from("fiscal_test_logs")
+        .select("delivery_id")
+        .eq("ok", false)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      lastErrorDelivery = le?.[0]?.delivery_id ?? null;
+    } else if (last?.[0]) {
+      lastErrorDelivery = last[0].delivery_id ?? null;
+    }
+    return { last: last?.[0] ?? null, lastErrorDelivery };
   });
   if (r.error) {
     return {
       id: "fiscal", label: "Fiscal / SEFAZ (Focus NFe)", status: "unknown",
       lastCheckedAt: new Date().toISOString(), latencyMs: r.ms,
       lastError: String((r.error as Error).message ?? r.error),
+      lastDeliveryId: null,
     };
   }
-  const last: any = r.value;
+  const last: any = r.value?.last;
   return {
     id: "fiscal",
     label: "Fiscal / SEFAZ (Focus NFe)",
@@ -107,6 +125,7 @@ async function checkFiscal(ctx: { supabase: any }): Promise<ModuleReport> {
     latencyMs: r.ms,
     lastError: last && !last.ok ? (last.detail ?? `HTTP ${last.status_code ?? "?"}`) : null,
     detail: last ? `último teste ${new Date(last.created_at).toLocaleString("pt-BR")}` : "sem histórico",
+    lastDeliveryId: r.value?.lastErrorDelivery ?? null,
   };
 }
 
@@ -247,11 +266,51 @@ export const runIsolationProbe = createServerFn({ method: "POST" })
     const reports = await runAllChecks({ supabase: context.supabase }, { [data.target]: data.mode });
     const others = reports.filter((r) => r.id !== data.target);
     const failedOthers = others.filter((r) => r.status === "down");
+    const isolated = failedOthers.length === 0;
+
+    // Persistir histórico (best-effort — não bloqueia o resultado).
+    try {
+      await context.supabase.from("isolation_probe_runs").insert({
+        actor_id: context.userId,
+        target: data.target,
+        mode: data.mode,
+        isolated,
+        failed_others: failedOthers.map((r) => r.id),
+        reports: reports.map((r) => ({
+          id: r.id, label: r.label, status: r.status,
+          latencyMs: r.latencyMs, lastError: r.lastError, detail: r.detail,
+        })),
+      });
+    } catch (e) {
+      console.error("[isolation-probe] persist error:", e);
+    }
+
     return {
       target: data.target,
       mode: data.mode,
-      isolated: failedOthers.length === 0,
+      isolated,
       failedOthers: failedOthers.map((r) => r.id),
       reports,
     };
+  });
+
+export const listIsolationRuns = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: unknown) =>
+    z.object({
+      limit: z.number().int().min(1).max(100).default(20),
+      target: z.string().max(50).optional(),
+    }).parse(raw ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = context.supabase
+      .from("isolation_probe_runs")
+      .select("id, created_at, actor_id, target, mode, isolated, failed_others, reports")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.target) q = q.eq("target", data.target);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
   });

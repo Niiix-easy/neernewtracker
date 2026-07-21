@@ -224,6 +224,8 @@ const LogsQuerySchema = z.object({
   to: z.string().datetime().optional(),
   onlyErrors: z.boolean().optional(),
   deliveryId: z.string().trim().max(200).optional(),
+  // "exact" (padrão, mais preciso) vs "contains" (busca parcial ILIKE).
+  deliveryIdMode: z.enum(["exact", "contains"]).default("exact"),
 });
 
 export const listFiscalTestLogs = createServerFn({ method: "GET" })
@@ -253,7 +255,14 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
       if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
       q = q.or(filters.join(","));
     }
-    if (data.deliveryId) q = q.eq("delivery_id", data.deliveryId);
+    if (data.deliveryId) {
+      if (data.deliveryIdMode === "contains") {
+        const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+        q = q.ilike("delivery_id", `%${s}%`);
+      } else {
+        q = q.eq("delivery_id", data.deliveryId);
+      }
+    }
     const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
     return {
@@ -306,6 +315,9 @@ const ExportSchema = z.object({
   environment: z.enum(["homologacao", "producao", "all"]).default("all"),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
+  onlyErrors: z.boolean().optional(),
+  deliveryId: z.string().trim().max(200).optional(),
+  deliveryIdMode: z.enum(["exact", "contains"]).default("exact"),
 });
 
 function csvEscape(v: unknown): string {
@@ -316,12 +328,28 @@ function csvEscape(v: unknown): string {
   return s;
 }
 
+// Nome com data/hora (YYYYMMDD-HHMMSS) e sufixo "only-errors" quando
+// aplicável, para facilitar auditoria e organização dos downloads.
+function buildFilename(kind: "test" | "failure", format: "csv" | "json", onlyErrors: boolean, env: string): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+  const bits = [
+    kind === "test" ? "fiscal-test-logs" : "fiscal-failures",
+    env !== "all" ? env : null,
+    onlyErrors ? "only-errors" : null,
+    stamp,
+  ].filter(Boolean).join("-");
+  return `${bits}.${format}`;
+}
+
 export const exportFiscalLogs = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => ExportSchema.parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const MAX = 5000;
+    const onlyErrors = Boolean(data.onlyErrors);
 
     if (data.kind === "test") {
       let q = context.supabase.from("fiscal_test_logs").select("*")
@@ -329,19 +357,29 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       if (data.environment !== "all") q = q.eq("environment", data.environment);
       if (data.from) q = q.gte("created_at", data.from);
       if (data.to) q = q.lte("created_at", data.to);
+      if (onlyErrors) q = q.eq("ok", false);
+      if (data.deliveryId) {
+        if (data.deliveryIdMode === "contains") {
+          const s = data.deliveryId.replace(/[%_]/g, "\\$&");
+          q = q.ilike("delivery_id", `%${s}%`);
+        } else {
+          q = q.eq("delivery_id", data.deliveryId);
+        }
+      }
       const { data: rows, error } = await q;
       if (error) throw new Error(error.message);
       const items = rows ?? [];
+      const filename = buildFilename("test", data.format, onlyErrors, data.environment);
       if (data.format === "json") {
-        return { filename: `fiscal-test-logs-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+        return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
       }
       const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "delivery_id", "job_id", "detail"];
       const head = cols.join(",");
       const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
-      return { filename: `fiscal-test-logs-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+      return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
     }
 
-    // failures
+    // failures — "only errors" é implícito (todas as linhas já são falhas).
     let q = context.supabase.from("admin_sensitive_audit")
       .select("id, created_at, action, actor_id, details, payload")
       .eq("target", "focus_nfe")
@@ -352,8 +390,9 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
     const items = rows ?? [];
+    const filename = buildFilename("failure", data.format, true, data.environment);
     if (data.format === "json") {
-      return { filename: `fiscal-failures-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
+      return { filename, contentType: "application/json", body: JSON.stringify(items, null, 2) };
     }
     const cols = ["created_at", "action", "environment", "endpoint", "status_code", "message", "actor_id"];
     const head = cols.join(",");
@@ -365,7 +404,7 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       };
       return cols.map((c) => csvEscape(flat[c])).join(",");
     }).join("\n");
-    return { filename: `fiscal-failures-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
+    return { filename, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };
   });
 
 // Cria um job de sincronização, executa em foreground (workers Cloudflare

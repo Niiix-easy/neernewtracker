@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { z } from "zod";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -28,8 +30,15 @@ import {
 } from "@/lib/fiscal.functions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+const searchSchema = z.object({
+  deliveryId: fallback(z.string(), "").default(""),
+  deliveryIdMode: fallback(z.enum(["exact", "contains"]), "exact").default("exact"),
+  onlyErrors: fallback(z.boolean(), false).default(false),
+});
+
 export const Route = createFileRoute("/_authenticated/admin/fiscal-sefaz")({
   head: () => ({ meta: [{ title: "Fiscal / SEFAZ — Admin" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: zodValidator(searchSchema),
   component: FiscalSefazPage,
 });
 
@@ -55,24 +64,29 @@ function FiscalSefazPage() {
   const setFlag = useServerFn(setNfFeatureFlag);
   const saveSchedule = useServerFn(saveFiscalSchedule);
 
+  // Deep-link inicial (ex.: /admin/fiscal-sefaz?deliveryId=...&onlyErrors=true)
+  const initialSearch = Route.useSearch();
+
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
   const [logSearch, setLogSearch] = useState("");
-  const [logDelivery, setLogDelivery] = useState("");
+  const [logDelivery, setLogDelivery] = useState(initialSearch.deliveryId ?? "");
+  const [logDeliveryMode, setLogDeliveryMode] = useState<"exact" | "contains">(initialSearch.deliveryIdMode ?? "exact");
   const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
   const [logFrom, setLogFrom] = useState("");
   const [logTo, setLogTo] = useState("");
-  const [logOnlyErr, setLogOnlyErr] = useState(false);
+  const [logOnlyErr, setLogOnlyErr] = useState(Boolean(initialSearch.onlyErrors));
 
   const logQueryInput = useMemo(() => ({
     page: logPage, pageSize: 20,
     search: logSearch.trim() || undefined,
     deliveryId: logDelivery.trim() || undefined,
+    deliveryIdMode: logDeliveryMode,
     environment: logEnv,
     from: logFrom ? new Date(logFrom).toISOString() : undefined,
     to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
     onlyErrors: logOnlyErr || undefined,
-  }), [logPage, logSearch, logDelivery, logEnv, logFrom, logTo, logOnlyErr]);
+  }), [logPage, logSearch, logDelivery, logDeliveryMode, logEnv, logFrom, logTo, logOnlyErr]);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });
@@ -212,6 +226,9 @@ function FiscalSefazPage() {
         environment: logEnv,
         from: logFrom ? new Date(logFrom).toISOString() : undefined,
         to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
+        onlyErrors: logOnlyErr || undefined,
+        deliveryId: logDelivery.trim() || undefined,
+        deliveryIdMode: logDeliveryMode,
       },
     }),
     onSuccess: (r: any) => {
@@ -574,14 +591,21 @@ function FiscalSefazPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 md:grid-cols-[1fr_200px_160px_160px_160px_auto]">
+          <div className="grid gap-2 md:grid-cols-[1fr_200px_130px_160px_160px_160px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem, delivery id…"
                 value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
-            <Input placeholder="Delivery ID exato"
+            <Input placeholder={logDeliveryMode === "exact" ? "Delivery ID exato" : "Contém…"}
               value={logDelivery} onChange={(e) => { setLogDelivery(e.target.value); setLogPage(1); }} />
+            <Select value={logDeliveryMode} onValueChange={(v: any) => { setLogDeliveryMode(v); setLogPage(1); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="exact">Exato</SelectItem>
+                <SelectItem value="contains">Contém</SelectItem>
+              </SelectContent>
+            </Select>
             <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
               <SelectContent>
@@ -597,6 +621,7 @@ function FiscalSefazPage() {
               Só erros
             </label>
           </div>
+
 
           <Table>
             <TableHeader>

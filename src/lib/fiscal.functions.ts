@@ -333,16 +333,7 @@ export const listFiscalFailureLogs = createServerFn({ method: "GET" })
     };
   });
 
-const ExportSchema = z.object({
-  kind: z.enum(["test", "failure"]),
-  format: z.enum(["csv", "json"]),
-  environment: z.enum(["homologacao", "producao", "all"]).default("all"),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
-  onlyErrors: z.boolean().optional(),
-  deliveryId: z.string().trim().max(200).optional(),
-  deliveryIdMode: z.enum(["exact", "contains"]).default("exact"),
-});
+const ExportSchema = FiscalExportRequestSchema;
 
 function csvEscape(v: unknown): string {
   if (v === null || v === undefined) return "";

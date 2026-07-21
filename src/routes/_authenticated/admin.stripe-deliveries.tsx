@@ -667,18 +667,28 @@ function StripeDeliveriesPage() {
               onChange={(e) => setF({ ...f, eventIdPrefix: e.target.value })} />
           </div>
 
-          <div className="flex items-center gap-2 md:col-span-4">
+          <div className="flex items-center gap-2 md:col-span-4 flex-wrap">
             <Button variant="outline" onClick={onExportCsv} disabled={!rows.length}>
               <Download className="h-4 w-4 mr-2" /> Exportar CSV
             </Button>
             <Button variant="outline" onClick={onExportJson} disabled={!rows.length}>
               <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
             </Button>
+            <Button
+              variant="outline"
+              onClick={onExportDetailedReprocessed}
+              disabled={exportingDetailed || summary.reproc === 0}
+              title="CSV com request headers, response metadata e histórico de auto-retry (só entregas reprocessadas dentro dos filtros atuais)."
+            >
+              {exportingDetailed ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Download className="h-4 w-4 mr-2" />}
+              CSV detalhado ({summary.reproc} reprocessadas)
+            </Button>
             <Button variant="outline" onClick={() => q.refetch()} className="ml-auto">
               {q.isFetching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Search className="h-4 w-4 mr-2" />}
               Atualizar
             </Button>
           </div>
+
         </CardContent>
       </Card>
 

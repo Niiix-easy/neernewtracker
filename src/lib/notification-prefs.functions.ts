@@ -429,3 +429,100 @@ export const previewSilenceWindow = createServerFn({ method: "GET" })
     }
     return { timezone: tz, days };
   });
+
+// ============================================================
+// Exportação assíncrona do monitor de entregas (jobs)
+// ============================================================
+const StartExportSchema = DeliveryFilterSchema.extend({
+  format: z.enum(["csv", "json"]).default("csv"),
+});
+
+export const startDeliveryExportJob = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => StartExportSchema.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const { data: job, error } = await context.supabase
+      .from("notification_export_jobs")
+      .insert({
+        user_id: context.userId,
+        format: data.format,
+        filters: data as any,
+        status: "running",
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    try {
+      const rows = await queryFilteredAttempts(context.supabase, context.userId, {
+        ...data, limit: 2000,
+      });
+      let content: string;
+      if (data.format === "json") {
+        content = JSON.stringify(rows, null, 2);
+      } else {
+        const header = ["created_at","channel","status","attempt","max_attempts","platform","rule_id","last_error","next_retry_at","evaluation_id","id"];
+        const esc = (v: unknown) => {
+          const s = v == null ? "" : String(v);
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const lines = [header.join(",")];
+        for (const r of rows as any[]) {
+          lines.push([
+            r.created_at, r.channel, r.status, r.attempt, r.max_attempts,
+            r.payload?.platform ?? "", r.payload?.rule_id ?? "",
+            r.last_error ?? "", r.next_retry_at ?? "", r.evaluation_id ?? "", r.id,
+          ].map(esc).join(","));
+        }
+        content = lines.join("\n");
+      }
+      if (content.length > 1_500_000) content = content.slice(0, 1_500_000);
+      await context.supabase
+        .from("notification_export_jobs")
+        .update({
+          status: "done",
+          row_count: rows.length,
+          content,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", job.id);
+      return { id: job.id, status: "done" as const, row_count: rows.length };
+    } catch (e: any) {
+      await context.supabase
+        .from("notification_export_jobs")
+        .update({
+          status: "error",
+          error: String(e?.message ?? e),
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", job.id);
+      return { id: job.id, status: "error" as const, row_count: 0 };
+    }
+  });
+
+export const listDeliveryExportJobs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("notification_export_jobs")
+      .select("id, format, filters, status, row_count, error, created_at, finished_at")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const getDeliveryExportContent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: job, error } = await context.supabase
+      .from("notification_export_jobs")
+      .select("*")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!job) throw new Error("Job não encontrado");
+    return job;
+  });

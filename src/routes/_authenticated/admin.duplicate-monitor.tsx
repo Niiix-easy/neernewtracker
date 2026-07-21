@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -8,9 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Save, Play, ShieldCheck } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Loader2, Save, Play, ShieldCheck, History, RefreshCw } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
-import { getMonitorSettings, setMonitorSettings, runDuplicateCheck } from "@/lib/monitor-admin.functions";
+import {
+  getMonitorSettings,
+  setMonitorSettings,
+  runDuplicateCheck,
+  listMonitorSettingsAudit,
+} from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
   head: () => ({ meta: [{ title: "Duplicate monitor — NerTracker" }, { name: "robots", content: "noindex" }] }),

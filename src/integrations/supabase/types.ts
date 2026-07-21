@@ -829,6 +829,54 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_delivery_attempts: {
+        Row: {
+          attempt: number
+          channel: string
+          created_at: string
+          evaluation_id: string | null
+          id: string
+          kind: string
+          last_error: string | null
+          max_attempts: number
+          next_retry_at: string | null
+          payload: Json
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          attempt?: number
+          channel: string
+          created_at?: string
+          evaluation_id?: string | null
+          id?: string
+          kind?: string
+          last_error?: string | null
+          max_attempts?: number
+          next_retry_at?: string | null
+          payload?: Json
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attempt?: number
+          channel?: string
+          created_at?: string
+          evaluation_id?: string | null
+          id?: string
+          kind?: string
+          last_error?: string | null
+          max_attempts?: number
+          next_retry_at?: string | null
+          payload?: Json
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       pwa_settings: {
         Row: {
           background_color: string
@@ -1102,6 +1150,7 @@ export type Database = {
           max_per_day: number
           min_gap_minutes: number
           push_enabled: boolean
+          quiet_days: number[] | null
           quiet_hours_end: number | null
           quiet_hours_start: number | null
           slack_enabled: boolean
@@ -1117,6 +1166,7 @@ export type Database = {
           max_per_day?: number
           min_gap_minutes?: number
           push_enabled?: boolean
+          quiet_days?: number[] | null
           quiet_hours_end?: number | null
           quiet_hours_start?: number | null
           slack_enabled?: boolean
@@ -1132,6 +1182,7 @@ export type Database = {
           max_per_day?: number
           min_gap_minutes?: number
           push_enabled?: boolean
+          quiet_days?: number[] | null
           quiet_hours_end?: number | null
           quiet_hours_start?: number | null
           slack_enabled?: boolean

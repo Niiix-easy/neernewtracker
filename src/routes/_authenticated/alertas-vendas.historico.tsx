@@ -14,9 +14,11 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { listAlertEvaluationsPaged } from "@/lib/notification-prefs.functions";
+import { listAlertEvaluationsPaged, exportAlertEvaluations } from "@/lib/notification-prefs.functions";
 import { listSalesAlertRules } from "@/lib/marketplace-analytics.functions";
-import { ChevronLeft, ChevronRight, History } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, Download } from "lucide-react";
+import { toCsv, downloadCsv } from "@/lib/csv";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/alertas-vendas/historico")({
   head: () => ({ meta: [{ title: "Histórico de alertas — NerTracker" }] }),
@@ -29,6 +31,7 @@ const fmt = (v: number) =>
 function HistPage() {
   const listFn = useServerFn(listAlertEvaluationsPaged);
   const rulesFn = useServerFn(listSalesAlertRules);
+  const exportFn = useServerFn(exportAlertEvaluations);
 
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
@@ -54,7 +57,47 @@ function HistPage() {
   const total = q.data?.total ?? 0;
   const totalPages = q.data?.totalPages ?? 1;
 
-  const platforms = Array.from(new Set((rulesQ.data ?? []).map((r: any) => r.platform)));
+  const platforms = Array.from(new Set((rulesQ.data ?? []).map((r: any) => String(r.platform))));
+
+  async function doExport(kind: "csv" | "json") {
+    try {
+      const rows = await exportFn({
+        data: {
+          days, status,
+          platform: platform === "all" ? undefined : platform,
+          ruleId: ruleId === "all" ? undefined : ruleId,
+        },
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (kind === "json") {
+        const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = `alertas-avaliacoes-${stamp}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        const csv = toCsv(rows as any[], [
+          { key: "evaluated_at", header: "Quando", value: (r: any) => new Date(r.evaluated_at).toISOString() },
+          { key: "platform", header: "Marketplace", value: (r: any) => r.platform },
+          { key: "source", header: "Origem", value: (r: any) => r.source },
+          { key: "rule_id", header: "Regra", value: (r: any) => r.rule_id ?? "" },
+          { key: "window_days", header: "Janela (d)", value: (r: any) => r.window_days },
+          { key: "threshold_pct", header: "Limite (%)", value: (r: any) => r.threshold_pct },
+          { key: "previous_gross", header: "Anterior", value: (r: any) => r.previous_gross },
+          { key: "current_gross", header: "Atual", value: (r: any) => r.current_gross },
+          { key: "drop_pct", header: "Queda (%)", value: (r: any) => r.drop_pct },
+          { key: "alert", header: "Acionado", value: (r: any) => (r.alert ? "sim" : "não") },
+          { key: "notified", header: "Notificado", value: (r: any) => (r.notified ? "sim" : "não") },
+          { key: "notification_channels", header: "Canais", value: (r: any) => (r.notification_channels ?? []).join("|") },
+        ]);
+        downloadCsv(`alertas-avaliacoes-${stamp}.csv`, csv);
+      }
+      toast.success(`Exportado (${rows.length} registro(s)).`);
+    } catch (e: any) {
+      toast.error(`Falha no export: ${e.message}`);
+    }
+  }
 
   return (
     <div>
@@ -124,6 +167,12 @@ function HistPage() {
               <History className="h-4 w-4" /> {total} registro(s)
             </CardTitle>
             <div className="flex items-center gap-2 text-sm">
+              <Button size="sm" variant="outline" onClick={() => doExport("csv")}>
+                <Download className="mr-1 h-3 w-3" /> CSV
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => doExport("json")}>
+                <Download className="mr-1 h-3 w-3" /> JSON
+              </Button>
               <Button size="icon" variant="outline" disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}>
                 <ChevronLeft className="h-4 w-4" />

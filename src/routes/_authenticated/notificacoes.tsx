@@ -55,6 +55,8 @@ function NotificacoesPage() {
     min_gap_minutes: 60,
     quiet_hours_start: null as number | null,
     quiet_hours_end: null as number | null,
+    quiet_days: [] as number[],
+    timezone: "America/Sao_Paulo",
   });
 
   useEffect(() => {
@@ -69,6 +71,8 @@ function NotificacoesPage() {
         min_gap_minutes: p.min_gap_minutes ?? 60,
         quiet_hours_start: p.quiet_hours_start,
         quiet_hours_end: p.quiet_hours_end,
+        quiet_days: Array.isArray(p.quiet_days) ? p.quiet_days : [],
+        timezone: p.timezone ?? "America/Sao_Paulo",
       });
     }
   }, [prefsQ.data]);
@@ -194,6 +198,37 @@ function NotificacoesPage() {
                 </div>
               </div>
 
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <Label>Fuso horário</Label>
+                  <Input
+                    placeholder="America/Sao_Paulo"
+                    value={form.timezone}
+                    onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Dias de silêncio (semana)</Label>
+                  <div className="flex flex-wrap gap-1 pt-2">
+                    {["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map((lbl, i) => {
+                      const active = form.quiet_days.includes(i);
+                      return (
+                        <Button
+                          key={i} type="button" size="sm"
+                          variant={active ? "default" : "outline"}
+                          onClick={() => setForm({
+                            ...form,
+                            quiet_days: active
+                              ? form.quiet_days.filter((d) => d !== i)
+                              : [...form.quiet_days, i].sort(),
+                          })}
+                        >{lbl}</Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <Button
                 disabled={savePrefsM.isPending}
                 onClick={() =>
@@ -291,7 +326,21 @@ function TemplateEditor({
 }) {
   const [subject, setSubject] = useState(initialSubject);
   const [body, setBody] = useState(initialBody);
+  const [showPreview, setShowPreview] = useState(false);
   useEffect(() => { setSubject(initialSubject); setBody(initialBody); }, [initialSubject, initialBody]);
+
+  const sampleVars: Record<string, string> = {
+    platform: "shopify",
+    window_days: "7",
+    drop_pct: "32.5",
+    threshold_pct: "20",
+    current_money: "R$ 4.230,00",
+    previous_money: "R$ 6.270,00",
+    top_products_block: "Top produtos:\n1. Camiseta preta — 12\n2. Caneca NerTracker — 9\n3. Adesivo pack — 7",
+  };
+  const render = (tpl: string) =>
+    tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => sampleVars[k] ?? `{{${k}}}`);
+
   return (
     <Card>
       <CardHeader>
@@ -308,7 +357,20 @@ function TemplateEditor({
           <Label>Corpo</Label>
           <Textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
         </div>
-        <Button size="sm" onClick={() => onSave(subject, body)}>Salvar</Button>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => onSave(subject, body)}>Salvar</Button>
+          <Button size="sm" variant="outline" onClick={() => setShowPreview((v) => !v)}>
+            {showPreview ? "Ocultar prévia" : "Ver prévia"}
+          </Button>
+        </div>
+        {showPreview && (
+          <div className="rounded border bg-muted/40 p-3 text-xs">
+            {channel !== "slack" && subject && (
+              <div className="mb-2 font-semibold">{render(subject)}</div>
+            )}
+            <pre className="whitespace-pre-wrap font-sans">{render(body)}</pre>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

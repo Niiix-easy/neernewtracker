@@ -87,7 +87,11 @@ function StripeDeliveriesPage() {
   const call = useServerFn(listStripeDeliveries);
   const details = useServerFn(getStripeDeliveryDetails);
   const reprocess = useServerFn(reprocessStripeDelivery);
+  const batchReprocess = useServerFn(reprocessStripeDeliveriesBatch);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchResult, setBatchResult] = useState<any | null>(null);
 
   const range = resolveRange(f);
   const q = useQuery({

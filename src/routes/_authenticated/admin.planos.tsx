@@ -1988,6 +1988,13 @@ function RunDetailBody({
           </>
         )}
       </div>
+      {showResync && (
+        <div className="mt-2 space-y-2">
+          <ResyncProgressPanel slug={row.plan_slug} env="sandbox" progress={progress} />
+          <ResyncProgressPanel slug={row.plan_slug} env="live" progress={progress} />
+        </div>
+      )}
+      </div>
     </div>
   );
 }

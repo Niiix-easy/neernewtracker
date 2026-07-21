@@ -25,7 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2 } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
@@ -36,6 +36,7 @@ import {
   exportPlanHistory,
   getPlanSyncState,
   syncPlansWithStripe,
+  getPlansSystemConfig,
 } from "@/lib/subscription-plans.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/planos")({

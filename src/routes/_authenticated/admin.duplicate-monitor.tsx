@@ -464,10 +464,11 @@ function DuplicateMonitorPage() {
                     <TableHead className="text-right">Limite</TableHead>
                     <TableHead>Filtro</TableHead>
                     <TableHead>Entregas</TableHead>
+                    <TableHead>Detalhes</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(runsQuery.data?.rows ?? []).map((r: any) => {
+                  {rowsAll.map((r: any) => {
                     const created = new Date(r.created_at);
                     const from = new Date(created.getTime() - 60 * 60_000).toISOString();
                     const to = new Date(created.getTime() + 5 * 60_000).toISOString();
@@ -492,11 +493,36 @@ function DuplicateMonitorPage() {
                             Ver <ExternalLink className="h-3 w-3" />
                           </a>
                         </TableCell>
+                        <TableCell>
+                          <Link
+                            to="/admin/duplicate-monitor/$runId"
+                            params={{ runId: r.id }}
+                            className="text-primary text-xs inline-flex items-center gap-1 hover:underline"
+                          >
+                            Abrir <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        </TableCell>
                       </TableRow>
                     );
                   })}
                 </TableBody>
               </Table>
+              <div className="flex items-center justify-between mt-3 text-xs text-muted-foreground">
+                <span>
+                  Mostrando <b>{offset + 1}</b>–<b>{offset + rowsAll.length}</b> de <b>{total}</b>
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={offset === 0}
+                    onClick={() => setOffset(Math.max(0, offset - runFilters.limit))}>
+                    <ChevronLeft className="h-3 w-3" /> Anterior
+                  </Button>
+                  <Button size="sm" variant="outline"
+                    disabled={offset + rowsAll.length >= total}
+                    onClick={() => setOffset(offset + runFilters.limit)}>
+                    Próxima <ChevronRight className="h-3 w-3" />
+                  </Button>
+                </div>
+              </div>
             </div>
           )}
         </CardContent>

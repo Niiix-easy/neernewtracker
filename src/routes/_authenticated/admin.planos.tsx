@@ -189,28 +189,68 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
-  // Polling contínuo do sync state (5s), acelerando quando locked (3s)
+  // Atualizações em tempo real via SSE (/api/public/plans-sync-stream).
+  // Fallback: se EventSource não existir ou fechar, cai para polling.
   useEffect(() => {
     if (!allowed) return;
-    const intervalMs = locked ? 3000 : 5000;
-    const t = setInterval(async () => {
+    let closed = false;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    let es: EventSource | null = null;
+    let prevStatus: string | undefined = syncState?.status;
+
+    const refetch = async () => {
+      if (closed) return;
       try {
         const [s, c] = await Promise.all([
           syncStateFn() as Promise<SyncState>,
           configFn() as Promise<any>,
         ]);
-        const prev = syncState?.status;
         setSyncState(s);
         setConfig(c);
-        // ao terminar uma sync, recarrega planos e histórico
-        if (prev === "running" && s.status !== "running") {
+        if (prevStatus === "running" && s.status !== "running") {
           await reload();
         }
+        prevStatus = s.status;
       } catch {
-        // ignore polling errors
+        // ignore
       }
-    }, intervalMs);
-    return () => clearInterval(t);
+    };
+
+    const startPolling = () => {
+      if (poll) return;
+      setStreamStatus("fallback");
+      poll = setInterval(refetch, locked ? 3000 : 5000);
+    };
+
+    try {
+      if (typeof window !== "undefined" && "EventSource" in window) {
+        setStreamStatus("connecting");
+        es = new EventSource("/api/public/plans-sync-stream");
+        es.addEventListener("hello", () => {
+          setStreamStatus("live");
+          void refetch();
+        });
+        es.addEventListener("tick", () => {
+          setStreamStatus("live");
+          void refetch();
+        });
+        es.onerror = () => {
+          es?.close();
+          es = null;
+          if (!closed) startPolling();
+        };
+      } else {
+        startPolling();
+      }
+    } catch {
+      startPolling();
+    }
+
+    return () => {
+      closed = true;
+      es?.close();
+      if (poll) clearInterval(poll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
 

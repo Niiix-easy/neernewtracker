@@ -112,18 +112,18 @@ function DuplicateMonitorPage() {
       URL.revokeObjectURL(url);
       return;
     }
-    const csv = toCsv(rowsAll.map((r: any) => ({
-      created_at: r.created_at,
-      triggered: r.triggered,
-      window_evaluated: r.window_evaluated,
-      duplicates: r.duplicates,
-      rate_pct: (Number(r.rate ?? 0) * 100).toFixed(2),
-      threshold_pct: (Number(r.threshold ?? 0) * 100).toFixed(2),
-      correlation_filter: r.correlation_filter ?? "",
-      sample_event_ids: (r.sample_event_ids ?? []).join("|"),
-      sample_correlation_ids: (r.sample_correlation_ids ?? []).join("|"),
-      run_id: r.id,
-    })));
+    const csv = toCsv(rowsAll, [
+      { header: "created_at", value: (r: any) => r.created_at },
+      { header: "triggered", value: (r: any) => (r.triggered ? "true" : "false") },
+      { header: "window_evaluated", value: (r: any) => r.window_evaluated },
+      { header: "duplicates", value: (r: any) => r.duplicates },
+      { header: "rate_pct", value: (r: any) => (Number(r.rate ?? 0) * 100).toFixed(2) },
+      { header: "threshold_pct", value: (r: any) => (Number(r.threshold ?? 0) * 100).toFixed(2) },
+      { header: "correlation_filter", value: (r: any) => r.correlation_filter ?? "" },
+      { header: "sample_event_ids", value: (r: any) => (r.sample_event_ids ?? []).join("|") },
+      { header: "sample_correlation_ids", value: (r: any) => (r.sample_correlation_ids ?? []).join("|") },
+      { header: "run_id", value: (r: any) => r.id },
+    ]);
     downloadCsv(`monitor-runs-${stamp}.csv`, csv);
   }
 

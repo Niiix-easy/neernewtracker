@@ -1642,18 +1642,76 @@ function findCorrelatedRun(row: HistoryRow, history: HistoryRow[]): HistoryRow |
   return best?.row ?? null;
 }
 
+type ProgressMap = Record<string, { steps: string[]; step: number; done: boolean; error?: string; ok?: string }>;
+
+function ResyncProgressPanel({ slug, env, progress }: { slug: string; env: "sandbox" | "live"; progress: ProgressMap }) {
+  const key = `${slug}|${env}`;
+  const p = progress[key];
+  if (!p) return null;
+  const total = p.steps.length;
+  const done = p.done;
+  const pct = done ? 100 : Math.round(((p.step + 1) / total) * 100);
+  const bar = p.error ? "bg-red-500" : done ? "bg-emerald-500" : "bg-primary";
+  return (
+    <div className="rounded-md border p-3 text-xs">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="font-medium">
+          Re-sincronizando <code className="rounded bg-muted px-1">{slug}</code> ({env})
+        </span>
+        <span className="text-muted-foreground">{pct}%</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded bg-muted">
+        <div className={`h-full transition-all duration-300 ${bar}`} style={{ width: `${pct}%` }} />
+      </div>
+      <ol className="mt-2 space-y-1">
+        {p.steps.map((s, i) => {
+          const isCurrent = !done && i === p.step;
+          const isDone = i < p.step || (done && !p.error);
+          const isFailed = done && p.error && i === p.step;
+          return (
+            <li key={i} className="flex items-center gap-2">
+              {isFailed ? (
+                <AlertTriangle className="h-3 w-3 text-red-500" />
+              ) : isDone ? (
+                <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+              ) : isCurrent ? (
+                <Loader2 className="h-3 w-3 animate-spin text-primary" />
+              ) : (
+                <span className="inline-block h-3 w-3 rounded-full border" />
+              )}
+              <span className={isCurrent ? "font-medium" : "text-muted-foreground"}>{s}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {p.error && (
+        <div className="mt-2 rounded border border-red-500/40 bg-red-500/5 p-2 text-[11px] text-red-600">
+          Falha: {p.error}
+        </div>
+      )}
+      {p.ok && !p.error && (
+        <div className="mt-2 rounded border border-emerald-500/40 bg-emerald-500/5 p-2 text-[11px] text-emerald-700">
+          Concluído: {p.ok}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RunDetailBody({
   row,
   history,
   cooldowns,
   nowMs,
   onSyncSingle,
+  progress,
 }: {
   row: HistoryRow;
   history: HistoryRow[];
   cooldowns: Record<string, number>;
   nowMs: number;
   onSyncSingle: (slug: string, env: "sandbox" | "live", reason?: string) => Promise<void>;
+  progress: ProgressMap;
 }) {
   const value = (row.new_value ?? row.old_value) as any;
   const rawPayload = {

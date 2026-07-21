@@ -1463,3 +1463,48 @@ export const autoRetryFailedDeliveries = createServerFn({ method: "POST" })
     };
     return { results, summary };
   });
+
+/* ─────────── detailed export for reprocessed deliveries ─────────── */
+
+const detailedIdsSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) });
+
+/**
+ * Retorna, para uma lista de delivery ids, os campos detalhados necessários
+ * para exportar CSV com logs de request/response/headers + histórico de
+ * auto-retry por tentativa. Usado pelo botão "CSV detalhado (reprocessados)"
+ * em /admin/stripe-deliveries.
+ */
+export const getReprocessedDeliveriesDetailed = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => detailedIdsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { data: deliveries, error } = await admin
+      .from("stripe_webhook_deliveries")
+      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, headers, metadata, created_at")
+      .in("id", data.ids);
+    if (error) throw error;
+
+    const { data: audit } = await admin
+      .from("admin_sensitive_audit")
+      .select("id, actor_id, details, payload, created_at")
+      .eq("action", "stripe_delivery_reprocess")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+
+    const auditByDelivery: Record<string, any[]> = {};
+    for (const a of audit ?? []) {
+      const did = (a.payload as any)?.originalDeliveryId;
+      if (!did || !data.ids.includes(did)) continue;
+      (auditByDelivery[did] ??= []).push(a);
+    }
+
+    const rows = (deliveries ?? []).map((d: any) => ({
+      ...d,
+      audit: auditByDelivery[d.id] ?? [],
+    }));
+    return { rows };
+  });

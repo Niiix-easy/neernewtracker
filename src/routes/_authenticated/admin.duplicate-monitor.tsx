@@ -113,16 +113,16 @@ function DuplicateMonitorPage() {
       return;
     }
     const csv = toCsv(rowsAll, [
-      { header: "created_at", value: (r: any) => r.created_at },
-      { header: "triggered", value: (r: any) => (r.triggered ? "true" : "false") },
-      { header: "window_evaluated", value: (r: any) => r.window_evaluated },
-      { header: "duplicates", value: (r: any) => r.duplicates },
-      { header: "rate_pct", value: (r: any) => (Number(r.rate ?? 0) * 100).toFixed(2) },
-      { header: "threshold_pct", value: (r: any) => (Number(r.threshold ?? 0) * 100).toFixed(2) },
-      { header: "correlation_filter", value: (r: any) => r.correlation_filter ?? "" },
-      { header: "sample_event_ids", value: (r: any) => (r.sample_event_ids ?? []).join("|") },
-      { header: "sample_correlation_ids", value: (r: any) => (r.sample_correlation_ids ?? []).join("|") },
-      { header: "run_id", value: (r: any) => r.id },
+      { key: "created_at", header: "created_at", value: (r: any) => r.created_at },
+      { key: "triggered", header: "triggered", value: (r: any) => (r.triggered ? "true" : "false") },
+      { key: "window_evaluated", header: "window_evaluated", value: (r: any) => r.window_evaluated },
+      { key: "duplicates", header: "duplicates", value: (r: any) => r.duplicates },
+      { key: "rate_pct", header: "rate_pct", value: (r: any) => (Number(r.rate ?? 0) * 100).toFixed(2) },
+      { key: "threshold_pct", header: "threshold_pct", value: (r: any) => (Number(r.threshold ?? 0) * 100).toFixed(2) },
+      { key: "correlation_filter", header: "correlation_filter", value: (r: any) => r.correlation_filter ?? "" },
+      { key: "sample_event_ids", header: "sample_event_ids", value: (r: any) => (r.sample_event_ids ?? []).join("|") },
+      { key: "sample_correlation_ids", header: "sample_correlation_ids", value: (r: any) => (r.sample_correlation_ids ?? []).join("|") },
+      { key: "run_id", header: "run_id", value: (r: any) => r.id },
     ]);
     downloadCsv(`monitor-runs-${stamp}.csv`, csv);
   }

@@ -56,7 +56,39 @@ function humanize(status: number, body: unknown): string {
   return `HTTP ${status} · ${snippet}`;
 }
 
-// Registra falha em admin_sensitive_audit para rastreabilidade (best-effort).
+// Envia alerta no Slack para falhas fiscais. Best-effort — nunca lança.
+async function sendFiscalSlackAlert(title: string, fields: Record<string, string | number | null | undefined>) {
+  const url = process.env.FISCAL_ALERTS_SLACK_WEBHOOK_URL ?? process.env.SECURITY_SLACK_WEBHOOK_URL;
+  if (!url) return;
+  const appUrl = process.env.PUBLIC_APP_URL ?? "https://nertracker.lovable.app";
+  const body = {
+    text: `🧾 Fiscal (Focus NFe) — ${title}`,
+    blocks: [
+      { type: "header", text: { type: "plain_text", text: `🧾 ${title}` } },
+      {
+        type: "section",
+        fields: Object.entries(fields)
+          .filter(([, v]) => v !== undefined && v !== null && v !== "")
+          .slice(0, 10)
+          .map(([k, v]) => ({ type: "mrkdwn", text: `*${k}:*\n${String(v).slice(0, 300)}` })),
+      },
+      {
+        type: "actions",
+        elements: [
+          { type: "button", text: { type: "plain_text", text: "Abrir /admin/fiscal-sefaz" }, url: `${appUrl}/admin/fiscal-sefaz`, style: "primary" },
+        ],
+      },
+    ],
+  };
+  try {
+    await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    console.error("[fiscal] slack error:", e);
+  }
+}
+
+// Registra falha em admin_sensitive_audit para rastreabilidade (best-effort)
+// e dispara alerta no Slack.
 async function auditFocusFailure(
   supabase: any, actorId: string,
   action: string, env: Env, endpoint: string, statusCode: number | null, message: string,
@@ -71,7 +103,15 @@ async function auditFocusFailure(
       payload: { environment: env, endpoint, status_code: statusCode, message: message.slice(0, 500) } as any,
     });
   } catch { /* ignore */ }
+  // Slack alert por falha individual (best-effort, não bloqueia)
+  void sendFiscalSlackAlert(action, {
+    Ambiente: env,
+    Endpoint: endpoint,
+    "HTTP status": statusCode ?? "n/a",
+    Detalhe: message.slice(0, 400),
+  });
 }
+
 
 export const getFiscalConfig = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

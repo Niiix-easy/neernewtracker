@@ -39,6 +39,7 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
     handlers: {
       POST: async ({ request }) => {
         const correlationId = newCorrelationId("swh_real");
+        const headers = sanitizeStripeHeaders(request);
         const rawEnv = new URL(request.url).searchParams.get("env");
         if (rawEnv !== "sandbox" && rawEnv !== "live") {
           console.error(JSON.stringify({ level: "error", channel: "stripe-webhook", correlationId, msg: "invalid env", env: rawEnv }));
@@ -64,6 +65,8 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
               env,
               source: "real",
               outcome: "duplicate",
+              headers,
+              metadata: { reason: "event_id_already_processed", duplicateOfEventId: event.id },
             });
             return Response.json(
               { received: true, duplicate: true, correlationId },

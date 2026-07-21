@@ -223,6 +223,7 @@ const LogsQuerySchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   onlyErrors: z.boolean().optional(),
+  deliveryId: z.string().trim().max(200).optional(),
 });
 
 export const listFiscalTestLogs = createServerFn({ method: "GET" })

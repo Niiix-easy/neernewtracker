@@ -195,6 +195,27 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
+  // Tick global de 1s para animar contagem regressiva dos cooldowns e limpar entradas expiradas.
+  useEffect(() => {
+    if (!runDetail) return;
+    const t = setInterval(() => {
+      setNow(Date.now());
+      setSingleSyncCooldowns((prev) => {
+        const cutoff = Date.now();
+        const cleaned: Record<string, number> = {};
+        let changed = false;
+        for (const [k, v] of Object.entries(prev)) {
+          if (v > cutoff) cleaned[k] = v;
+          else changed = true;
+        }
+        return changed ? cleaned : prev;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [runDetail]);
+
+
+
   // Atualizações em tempo real via SSE (/api/public/plans-sync-stream).
   // Fallback: se EventSource não existir ou fechar, cai para polling.
   useEffect(() => {

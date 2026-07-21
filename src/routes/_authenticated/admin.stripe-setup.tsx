@@ -119,6 +119,24 @@ function StripeSetupPage() {
     }
   }
 
+  async function onRunScenarios() {
+    setScenariosLoading(true);
+    setScenarios(null);
+    try {
+      const r = await runScenarios();
+      setScenarios(r);
+      const failed = r.results.filter((x) => !x.ok).length;
+      failed === 0
+        ? toast.success("Todos os 3 cenários bateram com o HTTP esperado")
+        : toast.warning(`${failed}/${r.results.length} cenários fora do esperado`);
+    } catch (e) {
+      toast.error(String((e as Error)?.message ?? e));
+    } finally {
+      setScenariosLoading(false);
+    }
+  }
+
+
   function StatusRow({ label, r }: { label: string; r: { ok: boolean; message: string } }) {
     return (
       <div className="flex items-start gap-2 text-sm">

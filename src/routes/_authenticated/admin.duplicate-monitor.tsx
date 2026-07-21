@@ -32,6 +32,12 @@ function DuplicateMonitorPage() {
   const runCheck = useServerFn(runDuplicateCheck);
   const listAudit = useServerFn(listMonitorSettingsAudit);
 
+  const summaryQuery = useQuery({
+    queryKey: ["monitor-run-summary"],
+    queryFn: () => useServerFn(getMonitorRunSummary)(),
+    refetchInterval: 30_000,
+  });
+
   const auditQuery = useQuery({
     queryKey: ["monitor-settings-audit"],
     queryFn: () => listAudit({ data: { limit: 50 } }),

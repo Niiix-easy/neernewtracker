@@ -267,12 +267,13 @@ export const deletePlan = createServerFn({ method: "POST" })
 // Categoria de action → tipos filtráveis na UI
 const TYPE_FILTERS: Record<string, string[]> = {
   drift: ["drift_detected"],
-  stripe: ["stripe_price_synced", "webhook_run_summary"],
+  stripe: ["stripe_price_synced", "webhook_run_summary", "stripe_single_sync", "manual_single_sync"],
   cron: ["cron_run_summary"],
   webhook: ["webhook_run_summary"],
-  blocked: ["blocked_attempt"],
+  blocked: ["blocked_attempt", "manual_single_sync_blocked"],
   edit: ["price_updated", "field_updated", "created", "deleted", "activated", "deactivated"],
 };
+
 
 const historyFilterSchema = z.object({
   planId: z.string().uuid().optional(),

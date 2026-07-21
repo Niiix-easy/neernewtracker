@@ -201,9 +201,20 @@ function StripeDeliveriesPage() {
     if (!confirm("Reprocessar esta entrega? Um novo registro será criado em stripe_webhook_deliveries com o resultado.")) return;
     setReprocessingId(id);
     try {
-      const r = await reprocess({ data: { id } });
-      if (r.ok) toast.success(`Reprocessado (${r.correlationId})`);
-      else toast.error(`Falhou: ${r.error ?? "erro"} — ${r.correlationId}`);
+      // Primeira tentativa sem `force`: o backend verifica se já houve
+      // reprocesso desta delivery (auditoria) e retorna alreadyReprocessed
+      // para evitar disparo duplicado por double-click / aba aberta.
+      let r = await reprocess({ data: { id, force: false } });
+      if ("alreadyReprocessed" in r && r.alreadyReprocessed) {
+        const when = r.priorAt ? new Date(r.priorAt).toLocaleString() : "antes";
+        const prior = r.priorCorrelationId ? `\nCorrelation anterior: ${r.priorCorrelationId}` : "";
+        if (!confirm(`Esta entrega já foi reprocessada em ${when}.${prior}\n\nReprocessar mesmo assim?`)) {
+          return;
+        }
+        r = await reprocess({ data: { id, force: true } });
+      }
+      if ("ok" in r && r.ok) toast.success(`Reprocessado (${r.correlationId})`);
+      else if ("ok" in r && !r.ok && "correlationId" in r) toast.error(`Falhou: ${r.error ?? "erro"} — ${r.correlationId}`);
       q.refetch();
     } catch (e: any) {
       toast.error(String(e?.message ?? e));

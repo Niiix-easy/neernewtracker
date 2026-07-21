@@ -72,6 +72,9 @@ function StripeSetupPage() {
   const [result, setResult] = useState<ValidationResult>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<WebhookTestResult>(null);
+  const [scenarios, setScenarios] = useState<ScenariosResult>(null);
+  const [scenariosLoading, setScenariosLoading] = useState(false);
+
 
   async function onValidate() {
     if (!apiKey && !webhookSecret) {

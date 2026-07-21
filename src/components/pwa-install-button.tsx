@@ -10,11 +10,16 @@
  * - Nome do app é dinâmico via `getPwaSettings`.
  */
 import { useEffect, useState } from "react";
-import { Download, Share } from "lucide-react";
+import { Share } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { getPwaSettings } from "@/lib/pwa-settings.functions";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
+
+function LogoIcon({ className = "mr-2 h-4 w-4" }: { className?: string }) {
+  return <img src={neroLogo.url} alt="" aria-hidden className={className + " object-contain"} />;
+}
 
 type BIPEvent = Event & {
   prompt: () => Promise<void>;
@@ -121,7 +126,7 @@ export function PwaInstallButton({
             el?.scrollIntoView({ behavior: "smooth", block: "center" });
           }}
         >
-          <Download className="mr-2 h-4 w-4" /> {label}
+          <LogoIcon /> {label}
         </Button>
         <div
           id="pwa-ios-instructions"
@@ -175,7 +180,7 @@ export function PwaInstallButton({
           }
         }}
       >
-        <Download className="mr-2 h-4 w-4" /> {label}
+        <LogoIcon /> {label}
       </Button>
     );
   }
@@ -196,12 +201,12 @@ export function PwaInstallButton({
         toast.info(`Instalar ${appName}`, {
           description:
             "Abra o menu do navegador (⋮ ou ⋯) e escolha “Instalar app” ou “Adicionar à Tela de Início”. No iPhone/iPad, use o botão Compartilhar do Safari.",
-          icon: <Download className="h-4 w-4" />,
+          icon: <LogoIcon className="h-4 w-4" />,
           duration: 8000,
         })
       }
     >
-      <Download className="mr-2 h-4 w-4" /> {label}
+      <LogoIcon /> {label}
     </Button>
   );
 }

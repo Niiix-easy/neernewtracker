@@ -1,4 +1,5 @@
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
 import {
   LayoutDashboard,
   Target,
@@ -52,6 +53,7 @@ const mainItems = [
   { title: "Campanhas", url: "/campanhas", icon: Target },
   { title: "Gerador UTM", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
+  { title: "Convidar amigos", url: "/convidar", icon: Users },
 ];
 
 const financeItems = [
@@ -102,9 +104,7 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <div className="flex items-center gap-2 px-2 py-1.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold">
-            N
-          </div>
+          <img src={neroLogo.url} alt="NerTracker" className="h-8 w-auto" />
           {!collapsed && (
             <div className="leading-tight">
               <div className="font-semibold text-sm">NerTracker</div>

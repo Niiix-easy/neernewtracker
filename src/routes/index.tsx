@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
+import neroLogo from "@/assets/nero-logo.png.asset.json";
 
 /* ─── carrossel reutilizável ─── */
 function AutoCarousel({
@@ -148,6 +149,16 @@ function LiveStat({
 /* ─── page ─── */
 
 function LandingPage() {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    const ref = p.get("ref");
+    if (ref) {
+      try {
+        localStorage.setItem("nertracker.ref", JSON.stringify({ code: ref, at: Date.now() }));
+      } catch { /* quota */ }
+    }
+  }, []);
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
       <BackgroundFX />
@@ -195,15 +206,10 @@ function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
         <Link to="/" className="flex items-center gap-2">
-          <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground font-black shadow-[0_0_24px_oklch(0.72_0.19_155/0.5)]">
-            N
-          </div>
-          <div className="flex flex-col leading-none">
-            <span className="font-bold tracking-tight">NerTracker</span>
-            <span className="text-[10px] uppercase tracking-widest text-primary">
-              Real ROAS
-            </span>
-          </div>
+          <img src={neroLogo.url} alt="NerTracker" className="h-9 w-auto drop-shadow-[0_0_18px_oklch(0.72_0.19_155/0.6)]" />
+          <span className="text-[10px] uppercase tracking-widest text-primary hidden sm:inline">
+            Real ROAS
+          </span>
         </Link>
         <nav className="hidden items-center gap-7 text-sm text-muted-foreground md:flex">
           <a href="#features" className="transition hover:text-foreground">Recursos</a>

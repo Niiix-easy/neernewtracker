@@ -19,6 +19,7 @@ import {
   listMyAlertTemplates,
   saveAlertTemplate,
 } from "@/lib/notification-prefs.functions";
+import { DeliveriesMonitorPanel, SilencePreviewPanel } from "@/components/notifications/deliveries-monitor";
 
 export const Route = createFileRoute("/_authenticated/notificacoes")({
   head: () => ({ meta: [{ title: "Notificações — NerTracker" }] }),

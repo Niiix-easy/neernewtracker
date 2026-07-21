@@ -326,7 +326,21 @@ function TemplateEditor({
 }) {
   const [subject, setSubject] = useState(initialSubject);
   const [body, setBody] = useState(initialBody);
+  const [showPreview, setShowPreview] = useState(false);
   useEffect(() => { setSubject(initialSubject); setBody(initialBody); }, [initialSubject, initialBody]);
+
+  const sampleVars: Record<string, string> = {
+    platform: "shopify",
+    window_days: "7",
+    drop_pct: "32.5",
+    threshold_pct: "20",
+    current_money: "R$ 4.230,00",
+    previous_money: "R$ 6.270,00",
+    top_products_block: "Top produtos:\n1. Camiseta preta — 12\n2. Caneca NerTracker — 9\n3. Adesivo pack — 7",
+  };
+  const render = (tpl: string) =>
+    tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => sampleVars[k] ?? `{{${k}}}`);
+
   return (
     <Card>
       <CardHeader>
@@ -343,7 +357,20 @@ function TemplateEditor({
           <Label>Corpo</Label>
           <Textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
         </div>
-        <Button size="sm" onClick={() => onSave(subject, body)}>Salvar</Button>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => onSave(subject, body)}>Salvar</Button>
+          <Button size="sm" variant="outline" onClick={() => setShowPreview((v) => !v)}>
+            {showPreview ? "Ocultar prévia" : "Ver prévia"}
+          </Button>
+        </div>
+        {showPreview && (
+          <div className="rounded border bg-muted/40 p-3 text-xs">
+            {channel !== "slack" && subject && (
+              <div className="mb-2 font-semibold">{render(subject)}</div>
+            )}
+            <pre className="whitespace-pre-wrap font-sans">{render(body)}</pre>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

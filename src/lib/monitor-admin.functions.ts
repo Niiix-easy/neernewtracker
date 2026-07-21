@@ -222,5 +222,150 @@ export const runDuplicateCheck = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as any);
     const { checkDuplicateRate } = await import("@/lib/duplicate-rate-monitor.server");
-    return checkDuplicateRate({ correlationIdPrefix: data.correlationIdPrefix });
+    const result = await checkDuplicateRate({ correlationIdPrefix: data.correlationIdPrefix });
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabaseAdmin as any).from("monitor_check_runs").insert({
+        actor_id: (context as any).userId,
+        window_evaluated: result.window,
+        duplicates: result.duplicates,
+        rate: result.rate,
+        threshold: result.threshold,
+        triggered: result.triggered,
+        correlation_filter: result.correlationFilter ?? null,
+        sample_event_ids: result.sampleEventIds,
+        sample_correlation_ids: result.sampleCorrelationIds,
+      });
+    } catch (e) {
+      console.error("[runDuplicateCheck] persist error:", e);
+    }
+    return result;
+  });
+
+export const getMonitorRunSummary = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = supabaseAdmin as any;
+    const { data: last } = await admin
+      .from("monitor_check_runs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { data: recent } = await admin
+      .from("monitor_check_runs")
+      .select("triggered, duplicates, window_evaluated")
+      .gte("created_at", since);
+    const runs24h = recent?.length ?? 0;
+    const triggered24h = (recent ?? []).filter((r: any) => r.triggered).length;
+    return { last: last ?? null, runs24h, triggered24h };
+  });
+
+const stripeCredsSchema = z.object({
+  apiKey: z.string().min(8).max(200).optional().or(z.literal("")),
+  webhookSecret: z.string().min(8).max(200).optional().or(z.literal("")),
+});
+
+export const validateStripeLiveCredentials = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => stripeCredsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const out: {
+      apiKey: { ok: boolean; message: string };
+      webhookSecret: { ok: boolean; message: string };
+    } = {
+      apiKey: { ok: false, message: "não informado" },
+      webhookSecret: { ok: false, message: "não informado" },
+    };
+
+    if (data.apiKey) {
+      if (!/^sk_live_[A-Za-z0-9]{16,}$/.test(data.apiKey)) {
+        out.apiKey = { ok: false, message: "formato inválido — esperado sk_live_..." };
+      } else {
+        try {
+          const res = await fetch("https://api.stripe.com/v1/balance", {
+            headers: { Authorization: `Bearer ${data.apiKey}` },
+          });
+          if (res.ok) out.apiKey = { ok: true, message: "chave válida (Stripe respondeu 200)" };
+          else if (res.status === 401) out.apiKey = { ok: false, message: "Stripe recusou a chave (401)" };
+          else out.apiKey = { ok: false, message: `Stripe retornou ${res.status}` };
+        } catch (e) {
+          out.apiKey = { ok: false, message: `falha ao conectar: ${(e as Error).message}` };
+        }
+      }
+    }
+
+    if (data.webhookSecret) {
+      if (!/^whsec_[A-Za-z0-9]{16,}$/.test(data.webhookSecret)) {
+        out.webhookSecret = { ok: false, message: "formato inválido — esperado whsec_..." };
+      } else {
+        out.webhookSecret = { ok: true, message: "formato válido (verificação real ocorre no primeiro evento)" };
+      }
+    }
+    return out;
+  });
+
+export const testWebhookValidation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context as any);
+    const { newCorrelationId } = await import("@/lib/stripe-webhook-telemetry.server");
+    const correlationId = newCorrelationId("swh_test");
+
+    const origin =
+      process.env.PUBLIC_APP_URL ??
+      process.env.VITE_APP_URL ??
+      "http://localhost:8080";
+
+    const token = process.env.STRIPE_WEBHOOK_MOCK_TOKEN;
+    if (!token) {
+      return {
+        status: 0,
+        correlationId,
+        ok: false,
+        message: "STRIPE_WEBHOOK_MOCK_TOKEN não configurado — habilite o modo mock para testar aqui.",
+      };
+    }
+    const payload = {
+      id: `evt_test_${correlationId}`,
+      type: "ping",
+      data: { object: { probe: true, correlationId } },
+    };
+    try {
+      const res = await fetch(`${origin}/api/public/payments/webhook-mock`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-mock-token": token,
+          "x-test-correlation-id": correlationId,
+        },
+        body: JSON.stringify(payload),
+      });
+      const returnedId = res.headers.get("x-correlation-id") ?? correlationId;
+      const bodyText = await res.text().catch(() => "");
+      return {
+        status: res.status,
+        correlationId: returnedId,
+        ok: res.status === 200,
+        message: res.status === 200
+          ? "Endpoint respondeu 200 (assinatura válida)."
+          : res.status === 401
+            ? "Endpoint respondeu 401 (token inválido)."
+            : `Endpoint respondeu ${res.status}.`,
+        body: bodyText.slice(0, 400),
+      };
+    } catch (e) {
+      return {
+        status: 0,
+        correlationId,
+        ok: false,
+        message: `falha ao conectar: ${(e as Error).message}`,
+      };
+    }
   });

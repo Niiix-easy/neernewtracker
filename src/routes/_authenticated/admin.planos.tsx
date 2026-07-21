@@ -159,7 +159,24 @@ function AdminPlanosPage() {
   const [runsType, setRunsType] = useState<"all" | "cron" | "webhook">("all");
   const [runsEnv, setRunsEnv] = useState<"all" | "sandbox" | "live">("all");
   const [runsSlug, setRunsSlug] = useState("");
-  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json">(null);
+  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json" | "both">(null);
+  const RUNS_CSV_COLUMNS = [
+    { key: "created_at", label: "Timestamp" },
+    { key: "kind", label: "Tipo (cron/webhook)" },
+    { key: "env", label: "Ambiente (marketplace/adapter)" },
+    { key: "status", label: "Status final" },
+    { key: "duration_ms", label: "Duração (ms)" },
+    { key: "total", label: "Planos afetados" },
+    { key: "errors", label: "Erros" },
+    { key: "blocked", label: "Bloqueios correlacionados (±2min)" },
+    { key: "reason", label: "Motivo / correlation_id" },
+    { key: "actor", label: "Ator" },
+    { key: "plan_slug", label: "Plano (slug)" },
+  ] as const;
+  type RunsCsvCol = typeof RUNS_CSV_COLUMNS[number]["key"];
+  const [runsCsvCols, setRunsCsvCols] = useState<Set<RunsCsvCol>>(
+    new Set<RunsCsvCol>(["created_at", "kind", "env", "status", "duration_ms", "total", "errors", "blocked", "reason"])
+  );
   const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback" | "reconnecting">("connecting");
   const [streamAttempt, setStreamAttempt] = useState(0);
   const [streamNextRetryAt, setStreamNextRetryAt] = useState<number | null>(null);

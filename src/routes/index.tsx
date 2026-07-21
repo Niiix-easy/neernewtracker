@@ -149,6 +149,16 @@ function LiveStat({
 /* ─── page ─── */
 
 function LandingPage() {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    const ref = p.get("ref");
+    if (ref) {
+      try {
+        localStorage.setItem("nertracker.ref", JSON.stringify({ code: ref, at: Date.now() }));
+      } catch { /* quota */ }
+    }
+  }, []);
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
       <BackgroundFX />

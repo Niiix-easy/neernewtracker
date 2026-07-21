@@ -58,6 +58,7 @@ function FiscalSefazPage() {
   // Filtros/paginação dos logs
   const [logPage, setLogPage] = useState(1);
   const [logSearch, setLogSearch] = useState("");
+  const [logDelivery, setLogDelivery] = useState("");
   const [logEnv, setLogEnv] = useState<"homologacao" | "producao" | "all">("all");
   const [logFrom, setLogFrom] = useState("");
   const [logTo, setLogTo] = useState("");
@@ -66,11 +67,12 @@ function FiscalSefazPage() {
   const logQueryInput = useMemo(() => ({
     page: logPage, pageSize: 20,
     search: logSearch.trim() || undefined,
+    deliveryId: logDelivery.trim() || undefined,
     environment: logEnv,
     from: logFrom ? new Date(logFrom).toISOString() : undefined,
     to: logTo ? new Date(new Date(logTo).getTime() + 86_399_000).toISOString() : undefined,
     onlyErrors: logOnlyErr || undefined,
-  }), [logPage, logSearch, logEnv, logFrom, logTo, logOnlyErr]);
+  }), [logPage, logSearch, logDelivery, logEnv, logFrom, logTo, logOnlyErr]);
 
   const cfgQ = useQuery({ queryKey: ["fiscal-cfg"], queryFn: () => getCfg(), enabled: allowed });
   const docsQ = useQuery({ queryKey: ["fiscal-docs"], queryFn: () => listDocs({ data: { limit: 50 } }), enabled: allowed });
@@ -572,12 +574,14 @@ function FiscalSefazPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 md:grid-cols-[1fr_160px_160px_160px_auto]">
+          <div className="grid gap-2 md:grid-cols-[1fr_200px_160px_160px_160px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem…"
+              <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem, delivery id…"
                 value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
+            <Input placeholder="Delivery ID exato"
+              value={logDelivery} onChange={(e) => { setLogDelivery(e.target.value); setLogPage(1); }} />
             <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
               <SelectContent>
@@ -717,29 +721,29 @@ function LogDetailDialog({ id, onClose, fetcher }: { id: string | null; onClose:
               </Info>
             </div>
             {row.detail && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Mensagem</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{row.detail}</pre>
-              </div>
+              <CollapsibleBlock title="Mensagem" text={row.detail} onCopy={copy} />
             )}
             {row.request_payload && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Request</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.request_payload, null, 2)}</pre>
-              </div>
+              <CollapsibleBlock title="Request completo"
+                text={JSON.stringify(row.request_payload, null, 2)} onCopy={copy} />
             )}
             {row.response_payload && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Response</div>
-                <pre className="max-h-60 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{JSON.stringify(row.response_payload, null, 2)}</pre>
-              </div>
+              <CollapsibleBlock title="Response completo"
+                text={JSON.stringify(row.response_payload, null, 2)} onCopy={copy} />
             )}
             {row.stack && (
-              <div>
-                <div className="mb-1 text-[11px] uppercase text-muted-foreground">Stack</div>
-                <pre className="max-h-40 overflow-auto rounded border bg-destructive/10 p-2 text-[11px]">{row.stack}</pre>
-              </div>
+              <CollapsibleBlock title="Stack" text={row.stack} tone="destructive" onCopy={copy} />
             )}
+            <div className="flex gap-2 pt-2">
+              <Button size="sm" variant="secondary" onClick={() => copy(
+                `[fiscal-log] id=${row.id} env=${row.environment} endpoint=${row.endpoint} status=${row.status_code ?? "-"} delivery=${row.delivery_id ?? "-"} job=${row.job_id ?? "-"}`
+              )}>
+                <Copy className="mr-1 h-3 w-3" /> Copiar resumo
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => copy(JSON.stringify(row, null, 2))}>
+                <Copy className="mr-1 h-3 w-3" /> Copiar tudo (JSON)
+              </Button>
+            </div>
           </div>
         )}
         <DialogFooter>
@@ -747,6 +751,24 @@ function LogDetailDialog({ id, onClose, fetcher }: { id: string | null; onClose:
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CollapsibleBlock({ title, text, tone, onCopy }: { title: string; text: string; tone?: "destructive"; onCopy: (t: string) => void }) {
+  const [open, setOpen] = useState(true);
+  const bg = tone === "destructive" ? "bg-destructive/10" : "bg-muted/40";
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <button className="text-[11px] uppercase text-muted-foreground hover:underline" onClick={() => setOpen((o) => !o)}>
+          {open ? "▾" : "▸"} {title}
+        </button>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => onCopy(text)}>
+          <Copy className="mr-1 h-3 w-3" /> Copiar
+        </Button>
+      </div>
+      {open && <pre className={`max-h-60 overflow-auto rounded border p-2 text-[11px] ${bg}`}>{text}</pre>}
+    </div>
   );
 }
 

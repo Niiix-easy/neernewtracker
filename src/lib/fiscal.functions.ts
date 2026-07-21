@@ -223,6 +223,7 @@ const LogsQuerySchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   onlyErrors: z.boolean().optional(),
+  deliveryId: z.string().trim().max(200).optional(),
 });
 
 export const listFiscalTestLogs = createServerFn({ method: "GET" })
@@ -243,12 +244,16 @@ export const listFiscalTestLogs = createServerFn({ method: "GET" })
     if (data.onlyErrors) q = q.eq("ok", false);
     if (data.search) {
       const s = data.search.replace(/[%_]/g, "\\$&");
-      // status_code é numérico; se search parece número, filtramos por igualdade também.
       const asNumber = Number(s);
-      const filters = [`endpoint.ilike.%${s}%`, `detail.ilike.%${s}%`];
+      const filters = [
+        `endpoint.ilike.%${s}%`,
+        `detail.ilike.%${s}%`,
+        `delivery_id.ilike.%${s}%`,
+      ];
       if (!Number.isNaN(asNumber) && Number.isInteger(asNumber)) filters.push(`status_code.eq.${asNumber}`);
       q = q.or(filters.join(","));
     }
+    if (data.deliveryId) q = q.eq("delivery_id", data.deliveryId);
     const { data: rows, error, count } = await q;
     if (error) throw new Error(error.message);
     return {
@@ -330,7 +335,7 @@ export const exportFiscalLogs = createServerFn({ method: "POST" })
       if (data.format === "json") {
         return { filename: `fiscal-test-logs-${Date.now()}.json`, contentType: "application/json", body: JSON.stringify(items, null, 2) };
       }
-      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "detail"];
+      const cols = ["created_at", "environment", "endpoint", "ok", "status_code", "latency_ms", "delivery_id", "job_id", "detail"];
       const head = cols.join(",");
       const body = items.map((r: any) => cols.map((c) => csvEscape(r[c])).join(",")).join("\n");
       return { filename: `fiscal-test-logs-${Date.now()}.csv`, contentType: "text/csv;charset=utf-8", body: `${head}\n${body}\n` };

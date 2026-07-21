@@ -310,6 +310,32 @@ export const getPlanSyncState = createServerFn({ method: "GET" })
     return data ?? { id: 1, status: "idle" };
   });
 
+export const getPlansSystemConfig = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const monitorSecretConfigured = !!process.env.MONITOR_SHARED_SECRET;
+    const stripeSandboxConfigured = !!process.env.STRIPE_SANDBOX_API_KEY;
+    const stripeLiveConfigured = !!process.env.STRIPE_LIVE_API_KEY;
+
+    // Detect recent cron auth failures by looking at last_result/last_error patterns.
+    const { data: state } = await (context.supabase as any)
+      .from("plan_sync_state")
+      .select("last_error, last_run_at")
+      .eq("id", 1)
+      .maybeSingle();
+
+    return {
+      monitorSecretConfigured,
+      stripeSandboxConfigured,
+      stripeLiveConfigured,
+      lastError: state?.last_error ?? null,
+      lastRunAt: state?.last_run_at ?? null,
+    };
+  });
+
+
+
 export const syncPlansWithStripe = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>

@@ -1,5 +1,5 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import {
   Table,
@@ -25,7 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2 } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
@@ -60,7 +61,7 @@ type Plan = {
 
 type HistoryRow = {
   id: string;
-  plan_id: string;
+  plan_id: string | null;
   plan_slug: string;
   actor_user_id: string | null;
   action: string;
@@ -81,6 +82,20 @@ type SyncState = {
   last_error: string | null;
 };
 
+type TypeFilter = "drift" | "stripe" | "cron" | "webhook" | "blocked" | "edit";
+const TYPE_LABELS: Record<TypeFilter, string> = {
+  drift: "Drift",
+  stripe: "Stripe",
+  cron: "Cron",
+  webhook: "Webhook",
+  blocked: "Bloqueados",
+  edit: "Edições",
+};
+
+type PendingAction =
+  | { kind: "toggle"; plan: Plan; nextActive: boolean }
+  | { kind: "delete"; plan: Plan };
+
 const empty = {
   id: undefined as string | undefined,
   slug: "",
@@ -94,6 +109,8 @@ const empty = {
   active: true,
   sort_order: 0,
 };
+
+const PAGE_SIZE = 25;
 
 function AdminPlanosPage() {
   const { allowed, loading: gateLoading } = useRequireRole("admin");
@@ -110,6 +127,7 @@ function AdminPlanosPage() {
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
   const [syncState, setSyncState] = useState<SyncState | null>(null);
   const [config, setConfig] = useState<{
     monitorSecretConfigured: boolean;
@@ -123,22 +141,32 @@ function AdminPlanosPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFrom, setHistoryFrom] = useState("");
   const [historyTo, setHistoryTo] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyTypes, setHistoryTypes] = useState<Set<TypeFilter>>(new Set());
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [runDetail, setRunDetail] = useState<HistoryRow | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [pendingReason, setPendingReason] = useState("");
+  const [pendingSubmitting, setPendingSubmitting] = useState(false);
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";
   const drift = syncState?.status === "drift";
+  const nonIdle = !!syncState && syncState.status !== "idle";
 
   const reload = async () => {
     setLoading(true);
     try {
       const [p, h, s, c] = await Promise.all([
         listFn() as Promise<Plan[]>,
-        historyFn({ data: { limit: 50 } }) as Promise<HistoryRow[]>,
+        historyFn({ data: { limit: 50, offset: 0 } }),
         syncStateFn() as Promise<SyncState>,
         configFn() as Promise<any>,
       ]);
       setPlans(p);
-      setHistory(h);
+      setHistory((h as any).rows ?? []);
+      setHistoryTotal((h as any).total ?? 0);
       setSyncState(s);
       setConfig(c);
     } catch (e) {
@@ -153,38 +181,50 @@ function AdminPlanosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
+  // Polling contínuo do sync state (5s), acelerando quando locked (3s)
   useEffect(() => {
-    if (!allowed || !locked) return;
+    if (!allowed) return;
+    const intervalMs = locked ? 3000 : 5000;
     const t = setInterval(async () => {
       try {
-        const s = (await syncStateFn()) as SyncState;
+        const [s, c] = await Promise.all([
+          syncStateFn() as Promise<SyncState>,
+          configFn() as Promise<any>,
+        ]);
+        const prev = syncState?.status;
         setSyncState(s);
-        if (s.status !== "running") {
+        setConfig(c);
+        // ao terminar uma sync, recarrega planos e histórico
+        if (prev === "running" && s.status !== "running") {
           await reload();
         }
       } catch {
         // ignore polling errors
       }
-    }, 3000);
+    }, intervalMs);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
 
-  const historyDateArgs = () => {
-    const args: { from?: string; to?: string } = {};
+  const historyArgs = () => {
+    const args: any = { limit: PAGE_SIZE, offset: historyOffset };
     if (historyFrom) args.from = new Date(`${historyFrom}T00:00:00`).toISOString();
     if (historyTo) args.to = new Date(`${historyTo}T23:59:59.999`).toISOString();
+    if (historySearch.trim()) args.search = historySearch.trim();
+    if (historyTypes.size > 0) args.types = Array.from(historyTypes);
     return args;
   };
 
   const reloadHistory = async () => {
+    setHistoryLoading(true);
     try {
-      const h = (await historyFn({
-        data: { limit: 200, ...historyDateArgs() },
-      })) as HistoryRow[];
-      setHistory(h);
+      const res = (await historyFn({ data: historyArgs() })) as { rows: HistoryRow[]; total: number };
+      setHistory(res.rows ?? []);
+      setHistoryTotal(res.total ?? 0);
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -192,13 +232,19 @@ function AdminPlanosPage() {
     if (!historyOpen || !allowed) return;
     void reloadHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyOpen, historyFrom, historyTo, allowed]);
+  }, [historyOpen, historyFrom, historyTo, historySearch, historyTypes, historyOffset, allowed]);
+
+  // reset paginação quando filtros mudam
+  useEffect(() => {
+    setHistoryOffset(0);
+  }, [historyFrom, historyTo, historySearch, historyTypes]);
 
   const runExport = async (format: "csv" | "json") => {
     setExporting(format);
     try {
+      const { limit: _l, offset: _o, ...rest } = historyArgs();
       const res = (await exportHistoryFn({
-        data: { format, limit: 5000, ...historyDateArgs() },
+        data: { format, limit: 5000, ...rest },
       })) as { filename: string; content: string; rowCount: number };
       const blob = new Blob([res.content], {
         type: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
@@ -227,13 +273,19 @@ function AdminPlanosPage() {
     );
 
   const openNew = () => {
-    if (locked) return;
+    if (locked) {
+      toast.error("Sincronização em andamento — aguarde para criar um plano.");
+      return;
+    }
     setForm(empty);
     setOpen(true);
   };
 
   const openEdit = (p: Plan) => {
-    if (locked) return;
+    if (locked) {
+      toast.error("Sincronização em andamento — aguarde para editar.");
+      return;
+    }
     setForm({
       id: p.id,
       slug: p.slug,
@@ -279,25 +331,48 @@ function AdminPlanosPage() {
     }
   };
 
-  const toggle = async (p: Plan) => {
-    if (locked) return;
-    try {
-      await toggleFn({ data: { id: p.id, active: !p.active } });
-      await reload();
-    } catch (e) {
-      toast.error((e as Error).message);
+  const requestToggle = (p: Plan) => {
+    if (locked) {
+      toast.error("Sincronização em andamento — ação bloqueada.");
+      return;
     }
+    setPendingReason("");
+    setPending({ kind: "toggle", plan: p, nextActive: !p.active });
   };
 
-  const remove = async (p: Plan) => {
-    if (locked) return;
-    if (!confirm(`Excluir plano ${p.name}?`)) return;
+  const requestDelete = (p: Plan) => {
+    if (locked) {
+      toast.error("Sincronização em andamento — exclusão bloqueada.");
+      return;
+    }
+    setPendingReason("");
+    setPending({ kind: "delete", plan: p });
+  };
+
+  const confirmPending = async () => {
+    if (!pending) return;
+    // Se estado não é idle, exige justificativa
+    if (nonIdle && pendingReason.trim().length < 5) {
+      toast.error("Informe um motivo (mínimo 5 caracteres) para registrar no histórico.");
+      return;
+    }
+    setPendingSubmitting(true);
     try {
-      await deleteFn({ data: { id: p.id } });
-      toast.success("Plano excluído");
+      const reason = pendingReason.trim() || undefined;
+      if (pending.kind === "toggle") {
+        await toggleFn({ data: { id: pending.plan.id, active: pending.nextActive, reason } });
+        toast.success(`Plano ${pending.nextActive ? "ativado" : "desativado"}.`);
+      } else {
+        await deleteFn({ data: { id: pending.plan.id, reason } });
+        toast.success("Plano excluído.");
+      }
+      setPending(null);
+      setPendingReason("");
       await reload();
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      setPendingSubmitting(false);
     }
   };
 
@@ -369,6 +444,21 @@ function AdminPlanosPage() {
 
   const fmtDate = (s: string) => new Date(s).toLocaleString("pt-BR");
 
+  const toggleType = (t: TypeFilter) => {
+    setHistoryTypes((prev) => {
+      const next = new Set(prev);
+      if (next.has(t)) next.delete(t);
+      else next.add(t);
+      return next;
+    });
+  };
+
+  const isRunSummary = (h: HistoryRow) =>
+    h.action === "cron_run_summary" || h.action === "webhook_run_summary";
+
+  const pageCount = Math.max(1, Math.ceil(historyTotal / PAGE_SIZE));
+  const currentPage = Math.floor(historyOffset / PAGE_SIZE) + 1;
+
   return (
     <div>
       <PageHeader
@@ -423,7 +513,12 @@ function AdminPlanosPage() {
       <Card className="mb-4">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
-            <CardTitle className="text-base">Sincronização com Stripe</CardTitle>
+            <CardTitle className="text-base">
+              Sincronização com Stripe
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                atualizado em tempo real
+              </span>
+            </CardTitle>
             {locked ? (
               <Badge variant="destructive" className="gap-1">
                 <Lock className="h-3 w-3" /> Bloqueado
@@ -545,16 +640,16 @@ function AdminPlanosPage() {
                       <Power className={`h-4 w-4 ${p.active ? "text-emerald-600" : "text-muted-foreground"}`} />
                       <span className="text-sm font-medium">{p.active ? "Ativo" : "Desativado"}</span>
                     </div>
-                    <Switch checked={p.active} onCheckedChange={() => toggle(p)} disabled={locked} aria-label="Ativar/desativar plano" />
+                    <Switch checked={p.active} onCheckedChange={() => requestToggle(p)} disabled={locked} aria-label="Ativar/desativar plano" />
                   </div>
                   <div className="flex gap-2">
                     <Button size="sm" variant="default" className="flex-1" onClick={() => openEdit(p)} disabled={locked}>
                       <Pencil className="mr-2 h-4 w-4" /> Editar
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => toggle(p)} disabled={locked} title={p.active ? "Desativar" : "Ativar"}>
+                    <Button size="sm" variant="outline" onClick={() => requestToggle(p)} disabled={locked} title={p.active ? "Desativar" : "Ativar"}>
                       <Power className="mr-2 h-4 w-4" /> {p.active ? "Off" : "On"}
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => remove(p)} disabled={locked} title="Excluir">
+                    <Button size="sm" variant="outline" onClick={() => requestDelete(p)} disabled={locked} title="Excluir">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
@@ -635,53 +730,155 @@ function AdminPlanosPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Confirmação de toggle/delete com motivo (obrigatório se não idle) */}
+      <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {pending?.kind === "delete"
+                ? `Excluir plano "${pending?.plan.name}"?`
+                : pending?.kind === "toggle"
+                ? `${pending.nextActive ? "Ativar" : "Desativar"} plano "${pending.plan.name}"?`
+                : "Confirmar ação"}
+            </DialogTitle>
+            <DialogDescription>
+              {pending?.kind === "delete"
+                ? "Esta ação é permanente. O plano será removido do catálogo e das opções de assinatura."
+                : "Alterar o status do plano interfere em novas assinaturas."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {nonIdle && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <div className="font-medium">
+                    Sincronização não está em idle (status: {syncState?.status})
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    Ações são possíveis, mas exigem justificativa para auditoria e serão registradas no histórico.
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pending-reason" className="text-sm">
+              Motivo {nonIdle ? <span className="text-destructive">*</span> : <span className="text-muted-foreground">(opcional)</span>}
+            </Label>
+            <Textarea
+              id="pending-reason"
+              rows={3}
+              value={pendingReason}
+              onChange={(e) => setPendingReason(e.target.value)}
+              placeholder="Ex: reajuste anual, plano descontinuado, correção de erro…"
+              maxLength={500}
+            />
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPending(null)} disabled={pendingSubmitting}>
+              Cancelar
+            </Button>
+            <Button
+              variant={pending?.kind === "delete" ? "destructive" : "default"}
+              onClick={confirmPending}
+              disabled={pendingSubmitting}
+            >
+              {pendingSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {pending?.kind === "delete"
+                ? "Excluir"
+                : pending?.nextActive
+                ? "Ativar"
+                : "Desativar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* History dialog */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-w-4xl">
+        <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle>Histórico de mudanças</DialogTitle>
+            <DialogDescription>
+              Auditoria de edições, sincronizações cron/webhook, drifts e tentativas bloqueadas.
+            </DialogDescription>
           </DialogHeader>
-          <div className="mb-3 flex flex-wrap items-end gap-2 border-b pb-3">
-            <div className="grid gap-1">
-              <Label htmlFor="hist-from" className="text-xs">De</Label>
-              <Input
-                id="hist-from"
-                type="date"
-                value={historyFrom}
-                onChange={(e) => setHistoryFrom(e.target.value)}
-                className="h-8 w-40"
-              />
-            </div>
-            <div className="grid gap-1">
-              <Label htmlFor="hist-to" className="text-xs">Até</Label>
-              <Input
-                id="hist-to"
-                type="date"
-                value={historyTo}
-                onChange={(e) => setHistoryTo(e.target.value)}
-                className="h-8 w-40"
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => { setHistoryFrom(""); setHistoryTo(""); }}
-              className="h-8"
-            >
-              Limpar
-            </Button>
-            <div className="ml-auto flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => runExport("csv")} disabled={!!exporting}>
-                {exporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
-                CSV
+          <div className="mb-3 space-y-2 border-b pb-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1">
+                <Label htmlFor="hist-from" className="text-xs">De</Label>
+                <Input id="hist-from" type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className="h-8 w-40" />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="hist-to" className="text-xs">Até</Label>
+                <Input id="hist-to" type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} className="h-8 w-40" />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="hist-search" className="text-xs">Busca (nome/slug/campo)</Label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="hist-search"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    className="h-8 w-56 pl-7"
+                    placeholder="Ex: pro, price_cents"
+                  />
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setHistoryFrom("");
+                  setHistoryTo("");
+                  setHistorySearch("");
+                  setHistoryTypes(new Set());
+                }}
+                className="h-8"
+              >
+                Limpar
               </Button>
-              <Button size="sm" variant="outline" onClick={() => runExport("json")} disabled={!!exporting}>
-                {exporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
-                JSON
-              </Button>
+              <div className="ml-auto flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => runExport("csv")} disabled={!!exporting}>
+                  {exporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                  CSV
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => runExport("json")} disabled={!!exporting}>
+                  {exporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                  JSON
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Tipos:</span>
+              {(Object.keys(TYPE_LABELS) as TypeFilter[]).map((t) => {
+                const active = historyTypes.has(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleType(t)}
+                    className={`rounded-full border px-2 py-0.5 text-xs transition ${
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {TYPE_LABELS[t]}
+                  </button>
+                );
+              })}
+              <span className="ml-auto text-xs text-muted-foreground">
+                {historyTotal} registro(s) · página {currentPage}/{pageCount}
+              </span>
             </div>
           </div>
-          <div className="max-h-[60vh] overflow-auto">
+          <div className="max-h-[55vh] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -692,40 +889,203 @@ function AdminPlanosPage() {
                   <TableHead>De → Para</TableHead>
                   <TableHead>Δ (centavos)</TableHead>
                   <TableHead>Ator</TableHead>
+                  <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {history.length === 0 && (
+                {historyLoading && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
+                      <Loader2 className="mx-auto h-4 w-4 animate-spin" />
+                    </TableCell>
+                  </TableRow>
+                )}
+                {!historyLoading && history.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
                       Sem registros.
                     </TableCell>
                   </TableRow>
                 )}
-                {history.map((h) => (
-                  <TableRow key={h.id}>
-                    <TableCell className="text-xs">{fmtDate(h.created_at)}</TableCell>
-                    <TableCell>{h.plan_slug}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{h.action}</Badge>
-                    </TableCell>
-                    <TableCell className="text-xs">{h.field ?? "—"}</TableCell>
-                    <TableCell className="max-w-[220px] truncate text-xs">
-                      {formatVal(h.old_value)} → {formatVal(h.new_value)}
-                    </TableCell>
-                    <TableCell className={h.delta_cents ? (h.delta_cents > 0 ? "text-emerald-600" : "text-red-600") : ""}>
-                      {h.delta_cents !== null && h.delta_cents !== undefined
-                        ? (h.delta_cents > 0 ? "+" : "") + h.delta_cents
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="font-mono text-[10px]">{h.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
-                  </TableRow>
-                ))}
+                {!historyLoading &&
+                  history.map((h) => (
+                    <TableRow key={h.id} className={h.action === "blocked_attempt" ? "bg-amber-500/5" : ""}>
+                      <TableCell className="text-xs">{fmtDate(h.created_at)}</TableCell>
+                      <TableCell>{h.plan_slug}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            h.action === "blocked_attempt"
+                              ? "destructive"
+                              : isRunSummary(h)
+                              ? "default"
+                              : "secondary"
+                          }
+                        >
+                          {h.action}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs">{h.field ?? "—"}</TableCell>
+                      <TableCell className="max-w-[220px] truncate text-xs">
+                        {formatVal(h.old_value)} → {formatVal(h.new_value)}
+                      </TableCell>
+                      <TableCell className={h.delta_cents ? (h.delta_cents > 0 ? "text-emerald-600" : "text-red-600") : ""}>
+                        {h.delta_cents !== null && h.delta_cents !== undefined
+                          ? (h.delta_cents > 0 ? "+" : "") + h.delta_cents
+                          : "—"}
+                      </TableCell>
+                      <TableCell className="font-mono text-[10px]">{h.actor_user_id?.slice(0, 8) ?? "—"}</TableCell>
+                      <TableCell>
+                        {(isRunSummary(h) || h.action === "blocked_attempt") && (
+                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setRunDetail(h)} title="Detalhes">
+                            <Eye className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
               </TableBody>
             </Table>
           </div>
+          <div className="flex items-center justify-between border-t pt-3">
+            <div className="text-xs text-muted-foreground">
+              Mostrando {history.length === 0 ? 0 : historyOffset + 1}–{historyOffset + history.length} de {historyTotal}
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={historyOffset === 0 || historyLoading}
+                onClick={() => setHistoryOffset((o) => Math.max(0, o - PAGE_SIZE))}
+              >
+                ← Anterior
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={historyOffset + PAGE_SIZE >= historyTotal || historyLoading}
+                onClick={() => setHistoryOffset((o) => o + PAGE_SIZE)}
+              >
+                Próxima →
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
+
+      {/* Drawer de detalhe de execução (cron/webhook run summary) e tentativas bloqueadas */}
+      <Dialog open={!!runDetail} onOpenChange={(v) => !v && setRunDetail(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {runDetail?.action === "blocked_attempt"
+                ? "Tentativa bloqueada"
+                : runDetail?.action === "cron_run_summary"
+                ? "Execução automática (cron)"
+                : "Execução (webhook)"}
+            </DialogTitle>
+            <DialogDescription>
+              {runDetail && fmtDate(runDetail.created_at)} · ator {runDetail?.actor_user_id?.slice(0, 8) ?? "—"}
+            </DialogDescription>
+          </DialogHeader>
+          {runDetail && <RunDetailBody row={runDetail} fmtDate={fmtDate} />}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRunDetail(null)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function RunDetailBody({ row, fmtDate }: { row: HistoryRow; fmtDate: (s: string) => string }) {
+  const value = (row.new_value ?? row.old_value) as any;
+
+  if (row.action === "blocked_attempt") {
+    return (
+      <div className="space-y-2 text-sm">
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+          <div className="font-medium">Motivo: {row.field ?? "—"}</div>
+          <div className="text-xs text-muted-foreground">
+            Endpoint: <code className="rounded bg-muted px-1">{value?.endpoint ?? "—"}</code>
+          </div>
+        </div>
+        <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-[11px]">
+          {JSON.stringify(value ?? {}, null, 2)}
+        </pre>
+      </div>
+    );
+  }
+
+  const results: Array<{ slug: string; status: string; stripe_price_id?: string | null; error?: string }> =
+    Array.isArray(value?.results) ? value.results : [];
+
+  const summary = [
+    { label: "Total", value: value?.total ?? results.length },
+    { label: "Criados", value: value?.created ?? 0 },
+    { label: "Sem mudança", value: value?.unchanged ?? 0 },
+    { label: "Ignorados", value: value?.skipped ?? 0 },
+    { label: "Erros", value: value?.errors ?? 0 },
+  ];
+
+  const statusBadge = (s: string) => {
+    if (s === "created") return <Badge variant="default">created</Badge>;
+    if (s === "unchanged") return <Badge variant="secondary">unchanged</Badge>;
+    if (s === "skipped_free") return <Badge variant="outline">skipped</Badge>;
+    if (s === "error") return <Badge variant="destructive">error</Badge>;
+    return <Badge variant="secondary">{s}</Badge>;
+  };
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {summary.map((s) => (
+          <div key={s.label} className="rounded-md border p-2">
+            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{s.label}</div>
+            <div className="text-lg font-semibold">{s.value}</div>
+          </div>
+        ))}
+      </div>
+      {value?.env && (
+        <div className="text-xs text-muted-foreground">
+          Ambiente: <code className="rounded bg-muted px-1">{value.env}</code>
+        </div>
+      )}
+      <div className="max-h-64 overflow-auto rounded border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Plano (slug)</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>stripe_price_id</TableHead>
+              <TableHead>Motivo / Erro</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {results.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="text-center text-xs text-muted-foreground">
+                  Sem resultados por plano.
+                </TableCell>
+              </TableRow>
+            )}
+            {results.map((r, i) => (
+              <TableRow key={i}>
+                <TableCell className="font-mono text-xs">{r.slug}</TableCell>
+                <TableCell>{statusBadge(r.status)}</TableCell>
+                <TableCell className="font-mono text-[10px]">{r.stripe_price_id ?? "—"}</TableCell>
+                <TableCell className="text-xs text-red-600">{r.error ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <details className="rounded border p-2">
+        <summary className="cursor-pointer text-xs text-muted-foreground">Payload bruto</summary>
+        <pre className="mt-2 max-h-56 overflow-auto text-[11px]">{JSON.stringify(value ?? {}, null, 2)}</pre>
+      </details>
     </div>
   );
 }

@@ -15,6 +15,10 @@ export type StripeWebhookTelemetry = {
   source: "real" | "mock";
   outcome: WebhookOutcome;
   error?: string;
+  /** Cabeçalhos relevantes já sanitizados (ex.: Stripe-Signature). */
+  headers?: Record<string, string> | null;
+  /** Campos explicativos (motivo, duplicateOfEventId, etc). */
+  metadata?: Record<string, unknown> | null;
 };
 
 export function newCorrelationId(prefix = "swh"): string {

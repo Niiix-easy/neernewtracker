@@ -718,10 +718,16 @@ function StripeDeliveriesPage() {
               {!batchResult.running && (
                 <div className="flex gap-2 flex-wrap">
                   {batchResult.results.some((r: any) => !r.ok && !r.skipped) && (
-                    <Button size="sm" variant="outline" onClick={onBatchReprocessErrorsOnly}>
-                      <RotateCcw className="h-3 w-3 mr-1" />
-                      Reprocessar apenas erros ({batchResult.results.filter((r: any) => !r.ok && !r.skipped).length})
-                    </Button>
+                    <>
+                      <Button size="sm" variant="outline" onClick={onBatchReprocessErrorsOnly}>
+                        <RotateCcw className="h-3 w-3 mr-1" />
+                        Reprocessar apenas erros ({batchResult.results.filter((r: any) => !r.ok && !r.skipped).length})
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={onAutoRetryErrors} disabled={autoRetrying}>
+                        {autoRetrying ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RotateCcw className="h-3 w-3 mr-1" />}
+                        Retry automático (backoff)
+                      </Button>
+                    </>
                   )}
                   {batchResult.results.some((r: any) => r.alreadyReprocessed) && (
                     <Button size="sm" variant="outline" onClick={onBatchReprocessForce}>

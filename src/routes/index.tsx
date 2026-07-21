@@ -319,45 +319,6 @@ function Hero() {
 }
 
 function TrustLogos() {
-  const brands = ["Hotmart", "Kiwify", "Stripe", "Mercado Pago", "Meta", "Google Ads", "TikTok"];
-  return (
-    <section className="border-y border-border/40 bg-card/20 py-8">
-      <div className="mx-auto max-w-6xl px-6">
-        <p className="mb-5 text-center text-xs uppercase tracking-widest text-muted-foreground">
-          Integrado com plataformas usadas por +10.000 infoprodutores
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
-          {brands.map((b) => (
-            <span key={b} className="text-sm font-semibold text-muted-foreground/60 transition hover:text-foreground">
-              {b}
-            </span>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ProblemSection() {
-  const items = [
-    { bad: "Planilha manual toda segunda", good: "Dashboard atualizado a cada segundo" },
-    { bad: "Não sei qual criativo vendeu", good: "Cada venda amarrada ao UTM de origem" },
-    { bad: "Meta diz X, Hotmart diz Y", good: "Fonte única da verdade por atribuição" },
-    { bad: "Assinatura de webhook quebrada", good: "HMAC validado + idempotência automática" },
-  ];
-  return (
-    <section className="py-20 md:py-28">
-      <div className="mx-auto max-w-5xl px-6">
-        <div className="text-center">
-          <span className="text-xs font-bold uppercase tracking-widest text-primary">O problema</span>
-          <h2 className="mt-3 text-3xl font-bold md:text-5xl">
-            Você gasta R$ 10k/mês em anúncios,
-            <br />
-            <span className="text-primary">mas não sabe o que funciona.</span>
-          </h2>
-        </div>
-        <div className="mt-14 grid gap-3 md:grid-cols-2">
-function TrustLogos() {
   const brands = ["Hotmart", "Kiwify", "Stripe", "Mercado Pago", "Meta", "Google Ads", "TikTok", "Eduzz", "PagSeguro", "TikTok Ads"];
   return (
     <section className="border-y border-border/40 bg-card/20 py-10">

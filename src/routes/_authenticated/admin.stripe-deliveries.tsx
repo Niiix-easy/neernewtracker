@@ -156,6 +156,12 @@ function StripeDeliveriesPage() {
     { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
     { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
     { key: "error", header: "error", value: (r) => r.error ?? "" },
+    { key: "reason", header: "reason", value: (r) => r.metadata?.reason ?? "" },
+    { key: "duplicate_of_event_id", header: "duplicate_of_event_id", value: (r) => r.metadata?.duplicateOfEventId ?? "" },
+    { key: "stripe_signature", header: "stripe_signature", value: (r) => r.headers?.["stripe-signature"] ?? "" },
+    { key: "stripe_version", header: "stripe_version", value: (r) => r.headers?.["stripe-version"] ?? "" },
+    { key: "user_agent", header: "user_agent", value: (r) => r.headers?.["user-agent"] ?? "" },
+    { key: "content_type", header: "content_type", value: (r) => r.headers?.["content-type"] ?? "" },
   ];
 
   function onExportCsv() {
@@ -316,6 +322,29 @@ function StripeDeliveriesPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Resultados</CardTitle></CardHeader>
         <CardContent>
+          <div className="mb-3 flex items-center gap-2">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <Input
+              className="max-w-md"
+              placeholder="Busca rápida por correlation_id ou stripe_event_id (prefixo evt_ vira event id)…"
+              value={f.eventIdPrefix || f.correlationIdPrefix}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                if (!v) return setF({ ...f, correlationIdPrefix: "", eventIdPrefix: "" });
+                if (v.startsWith("evt_")) setF({ ...f, eventIdPrefix: v, correlationIdPrefix: "" });
+                else setF({ ...f, correlationIdPrefix: v, eventIdPrefix: "" });
+              }}
+            />
+            {(f.eventIdPrefix || f.correlationIdPrefix) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setF({ ...f, correlationIdPrefix: "", eventIdPrefix: "" })}
+              >
+                Limpar
+              </Button>
+            )}
+          </div>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>

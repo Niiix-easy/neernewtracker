@@ -17,6 +17,7 @@ import {
   setMonitorSettings,
   runDuplicateCheck,
   listMonitorSettingsAudit,
+  getMonitorRunSummary,
 } from "@/lib/monitor-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/duplicate-monitor")({
@@ -30,6 +31,13 @@ function DuplicateMonitorPage() {
   const save = useServerFn(setMonitorSettings);
   const runCheck = useServerFn(runDuplicateCheck);
   const listAudit = useServerFn(listMonitorSettingsAudit);
+  const loadSummary = useServerFn(getMonitorRunSummary);
+
+  const summaryQuery = useQuery({
+    queryKey: ["monitor-run-summary"],
+    queryFn: () => loadSummary(),
+    refetchInterval: 30_000,
+  });
 
   const auditQuery = useQuery({
     queryKey: ["monitor-settings-audit"],
@@ -82,7 +90,7 @@ function DuplicateMonitorPage() {
       if (r.triggered) toast.warning(`Taxa ${(r.rate * 100).toFixed(1)}% > limite`);
       else toast.success(`OK — taxa ${(r.rate * 100).toFixed(1)}%`);
     } catch (e: any) { toast.error(String(e?.message ?? e)); }
-    finally { setRunning(false); }
+    finally { setRunning(false); summaryQuery.refetch(); }
   }
 
   if (loading) return <div className="container py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>;
@@ -96,6 +104,58 @@ function DuplicateMonitorPage() {
           têm precedência sobre as env vars.
         </p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Resumo do monitor</CardTitle>
+          <CardDescription>
+            Última execução do <b>Executar check</b>, quantos eventos foram avaliados e quantas duplicatas
+            dispararam alerta. Atualiza a cada 30s.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summaryQuery.isLoading ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : summaryQuery.data?.last ? (
+            <div className="grid gap-3 md:grid-cols-4 text-sm">
+              <div>
+                <div className="text-muted-foreground text-xs">Última execução</div>
+                <div className="font-medium">{new Date(summaryQuery.data.last.created_at).toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground text-xs">Eventos avaliados</div>
+                <div className="font-medium">{summaryQuery.data.last.window_evaluated}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground text-xs">Duplicatas</div>
+                <div className="font-medium">
+                  {summaryQuery.data.last.duplicates}
+                  <span className="text-muted-foreground ml-1">
+                    ({(Number(summaryQuery.data.last.rate) * 100).toFixed(1)}%)
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground text-xs">Status</div>
+                <Badge variant={summaryQuery.data.last.triggered ? "destructive" : "secondary"}>
+                  {summaryQuery.data.last.triggered ? "⚠️ alerta disparado" : "✔ dentro do limite"}
+                </Badge>
+              </div>
+              <div className="md:col-span-4 text-xs text-muted-foreground pt-2 border-t">
+                Últimas 24h: <b>{summaryQuery.data.runs24h}</b> execuções •{" "}
+                <b>{summaryQuery.data.triggered24h}</b> com alerta
+                {summaryQuery.data.last.correlation_filter && (
+                  <> • filtro: <code>{summaryQuery.data.last.correlation_filter}</code></>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma execução registrada ainda. Rode <b>Executar check</b> abaixo.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <Alert>
         <ShieldCheck className="h-4 w-4" />

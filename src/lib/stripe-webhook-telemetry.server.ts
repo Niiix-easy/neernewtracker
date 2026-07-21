@@ -15,6 +15,10 @@ export type StripeWebhookTelemetry = {
   source: "real" | "mock";
   outcome: WebhookOutcome;
   error?: string;
+  /** Cabeçalhos relevantes já sanitizados (ex.: Stripe-Signature). */
+  headers?: Record<string, string> | null;
+  /** Campos explicativos (motivo, duplicateOfEventId, etc). */
+  metadata?: Record<string, unknown> | null;
 };
 
 export function newCorrelationId(prefix = "swh"): string {
@@ -105,10 +109,31 @@ async function recordDelivery(t: StripeWebhookTelemetry): Promise<void> {
       outcome: t.outcome,
       duplicate: t.outcome === "duplicate",
       error: t.error ?? null,
+      headers: t.headers ?? null,
+      metadata: t.metadata ?? null,
     });
   } catch (e) {
     console.error("[stripe-webhook-telemetry] persist error:", e);
   }
+}
+
+/** Extrai apenas headers seguros para armazenar (sem PII). */
+export function sanitizeStripeHeaders(request: Request): Record<string, string> {
+  const wanted = [
+    "stripe-signature",
+    "stripe-version",
+    "user-agent",
+    "content-type",
+    "x-mock-token", // presente/ausente, valor mascarado abaixo
+  ];
+  const out: Record<string, string> = {};
+  for (const k of wanted) {
+    const v = request.headers.get(k);
+    if (!v) continue;
+    if (k === "x-mock-token") out[k] = "***"; // nunca ecoar token
+    else out[k] = v;
+  }
+  return out;
 }
 
 export async function reportStripeWebhook(t: StripeWebhookTelemetry): Promise<void> {

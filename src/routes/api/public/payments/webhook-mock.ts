@@ -15,6 +15,7 @@ import { processStripeWebhookEvent } from "@/lib/stripe-webhook-handler";
 import {
   reportStripeWebhook,
   newCorrelationId,
+  sanitizeStripeHeaders,
 } from "@/lib/stripe-webhook-telemetry.server";
 
 let _supabase: ReturnType<typeof createClient> | null = null;
@@ -43,6 +44,7 @@ export const Route = createFileRoute("/api/public/payments/webhook-mock")({
     handlers: {
       POST: async ({ request }) => {
         const correlationId = newCorrelationId("swh_mock");
+        const headers = sanitizeStripeHeaders(request);
         if (process.env.STRIPE_WEBHOOK_MOCK_ENABLED !== "true") {
           return new Response(
             JSON.stringify({ error: "mock_disabled", correlationId }),
@@ -83,6 +85,8 @@ export const Route = createFileRoute("/api/public/payments/webhook-mock")({
               env: "sandbox",
               source: "mock",
               outcome: "duplicate",
+              headers,
+              metadata: { reason: "event_id_already_processed", duplicateOfEventId: event.id },
             });
             return Response.json(
               { received: true, mock: true, duplicate: true, eventId: event.id, correlationId },
@@ -98,6 +102,7 @@ export const Route = createFileRoute("/api/public/payments/webhook-mock")({
             env: "sandbox",
             source: "mock",
             outcome: "processed",
+            headers,
           });
           return Response.json(
             { received: true, mock: true, eventId: event.id, correlationId },
@@ -113,6 +118,8 @@ export const Route = createFileRoute("/api/public/payments/webhook-mock")({
             source: "mock",
             outcome: "failed",
             error: message,
+            headers,
+            metadata: { reason: "handler_error" },
           });
           return new Response(
             JSON.stringify({ error: "mock_processing_error", correlationId }),

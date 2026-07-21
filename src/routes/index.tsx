@@ -357,25 +357,73 @@ function ProblemSection() {
           </h2>
         </div>
         <div className="mt-14 grid gap-3 md:grid-cols-2">
-          {items.map((i) => (
+function TrustLogos() {
+  const brands = ["Hotmart", "Kiwify", "Stripe", "Mercado Pago", "Meta", "Google Ads", "TikTok", "Eduzz", "PagSeguro", "TikTok Ads"];
+  return (
+    <section className="border-y border-border/40 bg-card/20 py-10">
+      <div className="mx-auto max-w-6xl px-6">
+        <p className="mb-6 text-center text-xs uppercase tracking-widest text-muted-foreground">
+          Integrado com plataformas usadas por +10.000 infoprodutores
+        </p>
+        <AutoCarousel
+          delay={2200}
+          itemClassName="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/6"
+        >
+          {brands.map((b) => (
             <div
-              key={i.bad}
-              className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-card/40 p-4 md:grid-cols-2"
+              key={b}
+              className="flex h-14 items-center justify-center rounded-lg border border-border/50 bg-card/40 text-sm font-semibold text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
             >
-              <div className="flex items-start gap-3 text-muted-foreground line-through decoration-destructive/60">
-                <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive">
-                  ✕
-                </span>
-                <span className="text-sm">{i.bad}</span>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/20 text-primary">
-                  <Check className="h-3 w-3" />
-                </span>
-                <span className="text-sm font-medium">{i.good}</span>
-              </div>
+              {b}
             </div>
           ))}
+        </AutoCarousel>
+      </div>
+    </section>
+  );
+}
+
+function ProblemSection() {
+  const items = [
+    { bad: "Planilha manual toda segunda", good: "Dashboard atualizado a cada segundo" },
+    { bad: "Não sei qual criativo vendeu", good: "Cada venda amarrada ao UTM de origem" },
+    { bad: "Meta diz X, Hotmart diz Y", good: "Fonte única da verdade por atribuição" },
+    { bad: "Assinatura de webhook quebrada", good: "HMAC validado + idempotência automática" },
+    { bad: "Relatório sai atrasado", good: "ROAS em tempo real, sem sync" },
+  ];
+  return (
+    <section className="py-20 md:py-28">
+      <div className="mx-auto max-w-5xl px-6">
+        <div className="text-center">
+          <span className="text-xs font-bold uppercase tracking-widest text-primary">O problema</span>
+          <h2 className="mt-3 text-3xl font-bold md:text-5xl">
+            Você gasta R$ 10k/mês em anúncios,
+            <br />
+            <span className="text-primary">mas não sabe o que funciona.</span>
+          </h2>
+        </div>
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2">
+            {items.map((i) => (
+              <div
+                key={i.bad}
+                className="h-full grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-card/40 p-5 md:grid-cols-2"
+              >
+                <div className="flex items-start gap-3 text-muted-foreground line-through decoration-destructive/60">
+                  <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive">
+                    ✕
+                  </span>
+                  <span className="text-sm">{i.bad}</span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/20 text-primary">
+                    <Check className="h-3 w-3" />
+                  </span>
+                  <span className="text-sm font-medium">{i.good}</span>
+                </div>
+              </div>
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

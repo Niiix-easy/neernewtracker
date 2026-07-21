@@ -190,6 +190,34 @@ export async function runPlansSync(opts: {
       details: { ...summary, source: opts.source },
     });
 
+    // Aggregate entry in plan_change_history for cron/webhook runs so admins
+    // can audit each automated execution (planos sincronizados/atualizados/etc).
+    if (opts.source !== "admin") {
+      try {
+        await admin.from("plan_change_history").insert({
+          plan_id: null,
+          plan_slug: `__run__:${opts.source}`,
+          actor_user_id: opts.actorUserId,
+          action: `${opts.source}_run_summary`,
+          field: "summary",
+          old_value: null,
+          new_value: {
+            env: summary.env,
+            total: summary.total,
+            created: summary.created,
+            unchanged: summary.unchanged,
+            skipped: summary.skipped,
+            errors: summary.errors,
+          },
+          delta_cents: null,
+        });
+      } catch {
+        // best-effort
+      }
+    }
+
+
+
     return summary;
   } catch (e) {
     const msg = (e as Error).message;

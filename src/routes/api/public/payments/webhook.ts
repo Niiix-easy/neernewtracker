@@ -5,6 +5,7 @@ import { processStripeWebhookEvent } from "@/lib/stripe-webhook-handler";
 import {
   reportStripeWebhook,
   newCorrelationId,
+  sanitizeStripeHeaders,
 } from "@/lib/stripe-webhook-telemetry.server";
 import {
   sendSubscriptionEmail,

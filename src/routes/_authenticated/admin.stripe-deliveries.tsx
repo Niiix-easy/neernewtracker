@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { useOfflineSnapshot } from "@/hooks/use-offline-snapshot";
+import { WifiOff } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -968,7 +970,12 @@ function StripeDeliveriesPage() {
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      const payload = { delivery: d, subscriptionEvent: se, relatedEvents: rel };
+                      const payload = {
+                        delivery: d,
+                        subscriptionEvent: se,
+                        relatedEvents: rel,
+                        reprocessAudit: audit,
+                      };
                       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement("a");
@@ -978,10 +985,63 @@ function StripeDeliveriesPage() {
                       a.click();
                       a.remove();
                       setTimeout(() => URL.revokeObjectURL(url), 1000);
-                      toast.success("Logs detalhados exportados");
+                      toast.success("JSON consolidado exportado (delivery + auditoria)");
                     }}
                   >
-                    <FileJson className="h-3 w-3 mr-1" /> Exportar logs (JSON)
+                    <FileJson className="h-3 w-3 mr-1" /> JSON consolidado
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      // CSV consolidado: 1 linha por tentativa de reprocesso + 1 linha "delivery"
+                      const cols: CsvColumn<any>[] = [
+                        { key: "kind", header: "kind", value: (r) => r.kind },
+                        { key: "at", header: "created_at", value: (r) => r.created_at ?? "" },
+                        { key: "actor", header: "actor_id", value: (r) => r.actor_id ?? "" },
+                        { key: "action", header: "action", value: (r) => r.action ?? "" },
+                        { key: "correlation_id", header: "correlation_id", value: (r) => r.correlation_id ?? "" },
+                        { key: "stripe_event_id", header: "stripe_event_id", value: (r) => r.stripe_event_id ?? "" },
+                        { key: "delivery_id", header: "delivery_id", value: () => d.id },
+                        { key: "outcome", header: "outcome", value: (r) => r.outcome ?? "" },
+                        { key: "reason", header: "reason", value: (r) => r.reason ?? "" },
+                        { key: "error", header: "error", value: (r) => r.error ?? "" },
+                        { key: "headers", header: "headers_json", value: (r) => r.headers ? JSON.stringify(r.headers) : "" },
+                        { key: "metadata", header: "metadata_json", value: (r) => r.metadata ? JSON.stringify(r.metadata) : "" },
+                        { key: "payload", header: "payload_json", value: (r) => r.payload ? JSON.stringify(r.payload) : "" },
+                      ];
+                      const rows = [
+                        {
+                          kind: "delivery",
+                          created_at: d.created_at,
+                          actor_id: "",
+                          action: "received",
+                          correlation_id: d.correlation_id,
+                          stripe_event_id: d.stripe_event_id,
+                          outcome: d.outcome,
+                          reason: d.metadata?.reason ?? "",
+                          error: d.error ?? "",
+                          headers: d.headers,
+                          metadata: d.metadata,
+                        },
+                        ...(audit ?? []).map((a: any) => ({
+                          kind: "reprocess_attempt",
+                          created_at: a.created_at,
+                          actor_id: a.actor_id,
+                          action: a.action,
+                          correlation_id: (a.payload as any)?.newCorrelationId ?? (a.payload as any)?.correlationId ?? "",
+                          stripe_event_id: d.stripe_event_id,
+                          outcome: (a.payload as any)?.outcome ?? "",
+                          reason: (a.payload as any)?.reason ?? "",
+                          error: (a.payload as any)?.finalError ?? (a.payload as any)?.error ?? "",
+                          payload: a.payload,
+                        })),
+                      ];
+                      downloadCsv(`stripe-delivery-${d.id}-consolidated.csv`, toCsv(rows, cols));
+                      toast.success(`CSV consolidado exportado (${rows.length} linhas: delivery + ${audit.length} tentativa(s))`);
+                    }}
+                  >
+                    <Download className="h-3 w-3 mr-1" /> CSV consolidado
                   </Button>
                 </div>
 

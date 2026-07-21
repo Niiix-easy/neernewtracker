@@ -60,7 +60,12 @@ function RunDetailsPage() {
 
   function exportCsv() {
     if (!filtered.length) return toast.error("Sem entregas para exportar");
+    const runId = q.data?.run.id ?? "";
+    const runCreatedAt = q.data?.run.created_at ?? "";
     const csv = toCsv(filtered, [
+      { key: "run_id", header: "run_id", value: () => runId },
+      { key: "run_created_at", header: "run_created_at", value: () => runCreatedAt },
+      { key: "delivery_id", header: "delivery_id", value: (r: any) => r.id },
       { key: "created_at", header: "created_at", value: (r: any) => r.created_at },
       { key: "outcome", header: "outcome", value: (r: any) => r.outcome },
       { key: "duplicate", header: "duplicate", value: (r: any) => (r.duplicate ? "true" : "false") },

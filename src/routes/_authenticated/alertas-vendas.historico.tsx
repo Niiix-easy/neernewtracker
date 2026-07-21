@@ -18,7 +18,7 @@ import { listAlertEvaluationsPaged } from "@/lib/notification-prefs.functions";
 import { listSalesAlertRules } from "@/lib/marketplace-analytics.functions";
 import { ChevronLeft, ChevronRight, History } from "lucide-react";
 
-export const Route = createFileRoute("/_authenticated/alertas-vendas.historico")({
+export const Route = createFileRoute("/_authenticated/alertas-vendas/historico")({
   head: () => ({ meta: [{ title: "Histórico de alertas — NerTracker" }] }),
   component: HistPage,
 });

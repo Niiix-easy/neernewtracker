@@ -321,8 +321,7 @@ function StripeDeliveriesPage() {
         setItemStates((prev) => ({ ...prev, [id]: { status: "processing" } }));
         try {
           const r: any = await processItem({ data: { jobId: job.id, deliveryId: id } });
-          latestJob = r.job ?? latestJob;
-          const result = r.result ?? r.skipped ? r.result : null;
+          const result = r.result ?? null;
           if (result) {
             if (result.skipped) setItemStates((prev) => ({ ...prev, [id]: { status: "skipped", priorAt: result.priorAt ?? null, correlationId: result.priorCorrelationId } }));
             else if (result.ok) setItemStates((prev) => ({ ...prev, [id]: { status: "done", correlationId: result.correlationId } }));

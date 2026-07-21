@@ -515,20 +515,22 @@ function HowItWorks() {
             Do zero ao ROAS em <span className="text-primary">4 passos</span>
           </h2>
         </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-4">
-          {steps.map((s) => (
-            <div
-              key={s.n}
-              className="relative rounded-xl border border-border/60 bg-card/40 p-6 transition hover:border-primary/40"
-            >
-              <div className="mb-3 text-xs font-mono font-bold text-primary/60">{s.n}</div>
-              <div className="mb-3 grid h-10 w-10 place-items-center rounded-lg bg-primary/15 text-primary">
-                <s.icon className="h-5 w-5" />
+        <div className="mt-14">
+          <AutoCarousel itemClassName="md:basis-1/2 lg:basis-1/4" delay={4200}>
+            {steps.map((s) => (
+              <div
+                key={s.n}
+                className="relative h-full rounded-xl border border-border/60 bg-card/40 p-6 transition hover:border-primary/40"
+              >
+                <div className="mb-3 text-xs font-mono font-bold text-primary/60">{s.n}</div>
+                <div className="mb-3 grid h-10 w-10 place-items-center rounded-lg bg-primary/15 text-primary">
+                  <s.icon className="h-5 w-5" />
+                </div>
+                <div className="text-base font-semibold">{s.title}</div>
+                <div className="mt-1.5 text-sm text-muted-foreground">{s.desc}</div>
               </div>
-              <div className="text-base font-semibold">{s.title}</div>
-              <div className="mt-1.5 text-sm text-muted-foreground">{s.desc}</div>
-            </div>
-          ))}
+            ))}
+          </AutoCarousel>
         </div>
       </div>
     </section>

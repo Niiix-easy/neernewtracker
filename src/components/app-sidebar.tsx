@@ -31,6 +31,7 @@ import {
   Trash,
   ShieldAlert,
   PlayCircle,
+  Store,
 } from "lucide-react";
 import {
   Sidebar,
@@ -51,7 +52,7 @@ const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Campanhas", url: "/campanhas", icon: Target },
-  { title: "Gerador UTM", url: "/utm-builder", icon: Link2 },
+  { title: "Gerador Ner", url: "/utm-builder", icon: Link2 },
   { title: "Eventos", url: "/eventos", icon: Activity },
   { title: "Convidar amigos", url: "/convidar", icon: Users },
 ];
@@ -64,6 +65,7 @@ const financeItems = [
 
 const configItems = [
   { title: "Integrações", url: "/integracoes", icon: Plug },
+  { title: "Marketplaces", url: "/marketplaces", icon: Store },
   { title: "Notificações", url: "/notificacoes", icon: Bell },
   { title: "Webhooks", url: "/webhooks", icon: Webhook },
   { title: "Assistente IA", url: "/assistente", icon: Bot },
@@ -109,7 +111,7 @@ export function AppSidebar() {
             <div className="leading-tight">
               <div className="font-semibold text-sm">NerTracker</div>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-                UTM · Atribuição · ROAS
+                Ner · Atribuição · ROAS
               </div>
             </div>
           )}

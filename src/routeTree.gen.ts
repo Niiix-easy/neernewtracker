@@ -22,6 +22,7 @@ import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
 import { Route as AuthenticatedPrivacidadeRouteImport } from './routes/_authenticated/privacidade'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
+import { Route as AuthenticatedMarketplacesRouteImport } from './routes/_authenticated/marketplaces'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
 import { Route as AuthenticatedEventosRouteImport } from './routes/_authenticated/eventos'
 import { Route as AuthenticatedDespesasRouteImport } from './routes/_authenticated/despesas'
@@ -135,6 +136,12 @@ const AuthenticatedNotificacoesRoute =
   AuthenticatedNotificacoesRouteImport.update({
     id: '/notificacoes',
     path: '/notificacoes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedMarketplacesRoute =
+  AuthenticatedMarketplacesRouteImport.update({
+    id: '/marketplaces',
+    path: '/marketplaces',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedIntegracoesRoute =
@@ -426,6 +433,7 @@ export interface FileRoutesByFullPath {
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/resumo': typeof AuthenticatedResumoRoute
@@ -488,6 +496,7 @@ export interface FileRoutesByTo {
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/resumo': typeof AuthenticatedResumoRoute
@@ -552,6 +561,7 @@ export interface FileRoutesById {
   '/_authenticated/despesas': typeof AuthenticatedDespesasRoute
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRoute
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
@@ -616,6 +626,7 @@ export interface FileRouteTypes {
     | '/despesas'
     | '/eventos'
     | '/integracoes'
+    | '/marketplaces'
     | '/notificacoes'
     | '/privacidade'
     | '/resumo'
@@ -678,6 +689,7 @@ export interface FileRouteTypes {
     | '/despesas'
     | '/eventos'
     | '/integracoes'
+    | '/marketplaces'
     | '/notificacoes'
     | '/privacidade'
     | '/resumo'
@@ -741,6 +753,7 @@ export interface FileRouteTypes {
     | '/_authenticated/despesas'
     | '/_authenticated/eventos'
     | '/_authenticated/integracoes'
+    | '/_authenticated/marketplaces'
     | '/_authenticated/notificacoes'
     | '/_authenticated/privacidade'
     | '/_authenticated/resumo'
@@ -900,6 +913,13 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/notificacoes'
       preLoaderRoute: typeof AuthenticatedNotificacoesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/marketplaces': {
+      id: '/_authenticated/marketplaces'
+      path: '/marketplaces'
+      fullPath: '/marketplaces'
+      preLoaderRoute: typeof AuthenticatedMarketplacesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/integracoes': {
@@ -1349,6 +1369,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDespesasRoute: typeof AuthenticatedDespesasRoute
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
+  AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRoute
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
   AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
@@ -1368,6 +1389,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDespesasRoute: AuthenticatedDespesasRoute,
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
+  AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRoute,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
   AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
@@ -1411,13 +1433,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

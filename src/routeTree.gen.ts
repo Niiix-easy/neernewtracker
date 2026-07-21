@@ -66,6 +66,7 @@ import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/p
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
+import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -384,6 +385,12 @@ const ApiPublicHooksLgpdCleanupRoute =
     path: '/api/public/hooks/lgpd-cleanup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AuthenticatedAdminDuplicateMonitorRunIdRoute =
+  AuthenticatedAdminDuplicateMonitorRunIdRouteImport.update({
+    id: '/$runId',
+    path: '/$runId',
+    getParentRoute: () => AuthenticatedAdminDuplicateMonitorRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -414,7 +421,7 @@ export interface FileRoutesByFullPath {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
-  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
+  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
@@ -437,6 +444,7 @@ export interface FileRoutesByFullPath {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
+  '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -472,7 +480,7 @@ export interface FileRoutesByTo {
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
-  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
+  '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
@@ -495,6 +503,7 @@ export interface FileRoutesByTo {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
+  '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -532,7 +541,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
-  '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRoute
+  '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
@@ -555,6 +564,7 @@ export interface FileRoutesById {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
+  '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
@@ -615,6 +625,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
+    | '/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -673,6 +684,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin'
+    | '/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -732,6 +744,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
+    | '/_authenticated/admin/duplicate-monitor/$runId'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
@@ -1159,8 +1172,30 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksLgpdCleanupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/duplicate-monitor/$runId': {
+      id: '/_authenticated/admin/duplicate-monitor/$runId'
+      path: '/$runId'
+      fullPath: '/admin/duplicate-monitor/$runId'
+      preLoaderRoute: typeof AuthenticatedAdminDuplicateMonitorRunIdRouteImport
+      parentRoute: typeof AuthenticatedAdminDuplicateMonitorRoute
+    }
   }
 }
+
+interface AuthenticatedAdminDuplicateMonitorRouteChildren {
+  AuthenticatedAdminDuplicateMonitorRunIdRoute: typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+}
+
+const AuthenticatedAdminDuplicateMonitorRouteChildren: AuthenticatedAdminDuplicateMonitorRouteChildren =
+  {
+    AuthenticatedAdminDuplicateMonitorRunIdRoute:
+      AuthenticatedAdminDuplicateMonitorRunIdRoute,
+  }
+
+const AuthenticatedAdminDuplicateMonitorRouteWithChildren =
+  AuthenticatedAdminDuplicateMonitorRoute._addFileChildren(
+    AuthenticatedAdminDuplicateMonitorRouteChildren,
+  )
 
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
@@ -1171,7 +1206,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
-  AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRoute
+  AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
@@ -1200,7 +1235,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
-    AuthenticatedAdminDuplicateMonitorRoute,
+    AuthenticatedAdminDuplicateMonitorRouteWithChildren,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,

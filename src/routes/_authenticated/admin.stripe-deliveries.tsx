@@ -943,6 +943,8 @@ function StripeDeliveriesPage() {
             const d = detailQuery.data.delivery;
             const se = detailQuery.data.subscriptionEvent;
             const rel = detailQuery.data.relatedEvents;
+            const audit = (detailQuery.data as any).reprocessAudit ?? [];
+
             return (
               <div className="space-y-4 text-sm">
                 <div className="flex items-center gap-2 flex-wrap">

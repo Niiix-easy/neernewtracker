@@ -6,12 +6,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, CheckCircle2, Package, RefreshCcw, Store, TrendingUp } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, Package, RefreshCcw, Store, TrendingUp } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMarketplaceMetrics } from "@/lib/marketplace-sync.functions";
+import { getSalesComparison } from "@/lib/marketplace-analytics.functions";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
   head: () => ({ meta: [{ title: "Integrações — NerTracker" }] }),
@@ -23,10 +24,15 @@ const fmt = (v: number) =>
 
 function IntegracoesDashboard() {
   const metricsFn = useServerFn(getMarketplaceMetrics);
+  const compareFn = useServerFn(getSalesComparison);
   const { data = [], isLoading, refetch } = useQuery({
     queryKey: ["mp-metrics"],
     queryFn: () => metricsFn(),
     refetchInterval: 60_000,
+  });
+  const { data: comparison = [] } = useQuery({
+    queryKey: ["mp-comparison-30"],
+    queryFn: () => compareFn({ data: { days: 30 } }),
   });
 
   const totals = data.reduce(
@@ -64,7 +70,41 @@ function IntegracoesDashboard() {
         />
       </div>
 
+      {comparison.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <BarChart3 className="h-4 w-4 text-primary" /> Comparação entre marketplaces (30d)
+            </CardTitle>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/vendas-mp">Ver dashboard completo →</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {comparison.map((c: any) => {
+                const max = Math.max(...comparison.map((x: any) => x.gross), 1);
+                return (
+                  <div key={c.platform} className="space-y-1">
+                    <div className="flex justify-between text-sm">
+                      <span className="font-medium capitalize">{c.platform}</span>
+                      <span className="text-muted-foreground">
+                        {c.orders} pedidos · <b className="text-foreground">{fmt(c.gross)}</b> · líquido {fmt(c.net)}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full bg-primary" style={{ width: `${(c.gross / max) * 100}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {isLoading && <p className="text-sm text-muted-foreground">Carregando conexões…</p>}
+
       {!isLoading && data.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center">

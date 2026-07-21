@@ -476,6 +476,56 @@ export type Database = {
           },
         ]
       }
+      marketplace_sales_alert_rules: {
+        Row: {
+          connection_id: string | null
+          created_at: string
+          enabled: boolean
+          id: string
+          last_drop_pct: number | null
+          last_notified_at: string | null
+          platform: string
+          threshold_pct: number
+          updated_at: string
+          user_id: string
+          window_days: number
+        }
+        Insert: {
+          connection_id?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_drop_pct?: number | null
+          last_notified_at?: string | null
+          platform: string
+          threshold_pct?: number
+          updated_at?: string
+          user_id: string
+          window_days?: number
+        }
+        Update: {
+          connection_id?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_drop_pct?: number | null
+          last_notified_at?: string | null
+          platform?: string
+          threshold_pct?: number
+          updated_at?: string
+          user_id?: string
+          window_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_sales_alert_rules_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       marketplace_sync_runs: {
         Row: {
           connection_id: string

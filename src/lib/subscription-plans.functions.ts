@@ -207,10 +207,16 @@ export const upsertPlan = createServerFn({ method: "POST" })
 
 export const togglePlanActive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({
+      id: z.string().uuid(),
+      active: z.boolean(),
+      reason: z.string().max(500).optional(),
+    }).parse(input)
+  )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "togglePlanActive");
+    await assertNotLocked(context, "togglePlanActive", { plan_id: data.id });
     const { data: before } = await context.supabase
       .from("subscription_plans")
       .select("slug, active")
@@ -222,17 +228,19 @@ export const togglePlanActive = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     const slug = (before as any)?.slug ?? "";
-    await logHistory(context, data.id, slug, data.active ? "activated" : "deactivated", "active", (before as any)?.active, data.active, null);
-    await logAudit(context, data.active ? "plan_activated" : "plan_deactivated", data.id, { slug });
+    await logHistory(context, data.id, slug, data.active ? "activated" : "deactivated", "active", (before as any)?.active, { to: data.active, reason: data.reason ?? null }, null);
+    await logAudit(context, data.active ? "plan_activated" : "plan_deactivated", data.id, { slug, reason: data.reason ?? null });
     return { ok: true };
   });
 
 export const deletePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({ id: z.string().uuid(), reason: z.string().max(500).optional() }).parse(input)
+  )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    await assertNotLocked(context);
+    await assertAdmin(context, "deletePlan");
+    await assertNotLocked(context, "deletePlan", { plan_id: data.id });
     const { data: before } = await context.supabase
       .from("subscription_plans")
       .select("slug")
@@ -240,9 +248,11 @@ export const deletePlan = createServerFn({ method: "POST" })
       .maybeSingle();
     const { error } = await context.supabase.from("subscription_plans").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await logAudit(context, "plan_deleted", data.id, { slug: (before as any)?.slug });
+    await logHistory(context, data.id, (before as any)?.slug ?? "", "deleted", null, null, { reason: data.reason ?? null }, null);
+    await logAudit(context, "plan_deleted", data.id, { slug: (before as any)?.slug, reason: data.reason ?? null });
     return { ok: true };
   });
+
 
 const historyFilterSchema = z.object({
   planId: z.string().uuid().optional(),

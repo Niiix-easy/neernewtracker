@@ -100,8 +100,7 @@ function StripeDeliveriesPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchResult, setBatchResult] = useState<any | null>(null);
-  // Estado por item para exibir enfileirado / processando / concluído / erro
-  // durante o lote. Chaves = delivery id.
+  const [currentJobId, setCurrentJobId] = useState<string | null>(null);
   type ItemState = {
     status: "queued" | "processing" | "done" | "error" | "skipped";
     correlationId?: string;
@@ -109,6 +108,20 @@ function StripeDeliveriesPage() {
     priorAt?: string | null;
   };
   const [itemStates, setItemStates] = useState<Record<string, ItemState>>({});
+
+  const createJob = useServerFn(createBatchReprocessJob);
+  const processItem = useServerFn(processBatchJobItem);
+  const getJob = useServerFn(getBatchReprocessJob);
+  const listActive = useServerFn(listActiveBatchReprocessJobs);
+  const cancelJob = useServerFn(cancelBatchReprocessJob);
+
+  // Ao montar, verifica se há um job em execução deste admin nas últimas 24h
+  // para retomar automaticamente (sobrevive a F5 / abertura em outra aba).
+  const activeJobsQ = useQuery({
+    queryKey: ["batch-reprocess-active"],
+    queryFn: () => listActive(),
+    refetchOnWindowFocus: true,
+  });
 
   const range = resolveRange(f);
   const q = useQuery({

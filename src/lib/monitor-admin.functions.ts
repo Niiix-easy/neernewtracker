@@ -272,7 +272,8 @@ const runsSchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   status: z.enum(["all", "triggered", "ok"]).default("all"),
-  limit: z.number().int().min(1).max(500).default(100),
+  limit: z.number().int().min(1).max(500).default(50),
+  offset: z.number().int().min(0).max(100_000).default(0),
 });
 
 export const listMonitorCheckRuns = createServerFn({ method: "POST" })
@@ -281,20 +282,66 @@ export const listMonitorCheckRuns = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as any);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q = (supabaseAdmin as any)
+    const admin = supabaseAdmin as any;
+
+    let q = admin
       .from("monitor_check_runs")
-      .select("id, actor_id, window_evaluated, duplicates, rate, threshold, triggered, correlation_filter, sample_event_ids, sample_correlation_ids, created_at")
+      .select("id, actor_id, window_evaluated, duplicates, rate, threshold, triggered, correlation_filter, sample_event_ids, sample_correlation_ids, created_at", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.from) q = q.gte("created_at", data.from);
     if (data.to) q = q.lte("created_at", data.to);
     if (data.status === "triggered") q = q.eq("triggered", true);
     else if (data.status === "ok") q = q.eq("triggered", false);
-    const { data: rows, error } = await q;
+    const { data: rows, error, count } = await q;
     if (error) throw error;
-    return { rows: rows ?? [] };
+    return { rows: rows ?? [], total: count ?? 0, limit: data.limit, offset: data.offset };
   });
+
+/* ─────────── monitor run details ─────────── */
+
+const runDetailsSchema = z.object({ runId: z.string().uuid() });
+
+export const getMonitorRunDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => runDetailsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context as any);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { data: run, error } = await admin
+      .from("monitor_check_runs")
+      .select("*")
+      .eq("id", data.runId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!run) throw new Error("Run não encontrada");
+
+    // Aproxima "as entregas que o check avaliou" pegando as últimas
+    // window_evaluated entregas anteriores ao created_at do run, aplicando o
+    // correlation_filter quando existir. Cobre o caso real (o check lê nessa
+    // mesma ordem) sem exigir uma tabela extra de join.
+    let dq = admin
+      .from("stripe_webhook_deliveries")
+      .select("id, correlation_id, stripe_event_id, event_type, env, source, outcome, duplicate, error, created_at")
+      .lte("created_at", run.created_at)
+      .order("created_at", { ascending: false })
+      .limit(Math.min(Math.max(run.window_evaluated ?? 100, 1), 500));
+    if (run.correlation_filter) dq = dq.like("correlation_id", `${run.correlation_filter}%`);
+    const { data: deliveries, error: dErr } = await dq;
+    if (dErr) throw dErr;
+
+    const list = deliveries ?? [];
+    const sampleIds = new Set<string>(run.sample_event_ids ?? []);
+    const enriched = list.map((row: any) => ({
+      ...row,
+      is_sample: !!(row.stripe_event_id && sampleIds.has(row.stripe_event_id)),
+    }));
+
+    return { run, deliveries: enriched };
+  });
+
 
 /* ─────────── reprocess failed delivery ─────────── */
 

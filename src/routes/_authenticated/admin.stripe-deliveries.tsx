@@ -118,6 +118,9 @@ function StripeDeliveriesPage() {
   const getJob = useServerFn(getBatchReprocessJob);
   const listActive = useServerFn(listActiveBatchReprocessJobs);
   const cancelJob = useServerFn(cancelBatchReprocessJob);
+  const listReprocessed = useServerFn(listReprocessedDeliveryIds);
+  const autoRetry = useServerFn(autoRetryFailedDeliveries);
+  const [autoRetrying, setAutoRetrying] = useState(false);
 
   // Ao montar, verifica se há um job em execução deste admin nas últimas 24h
   // para retomar automaticamente (sobrevive a F5 / abertura em outra aba).

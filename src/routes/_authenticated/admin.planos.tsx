@@ -183,6 +183,11 @@ function AdminPlanosPage() {
   // Cooldown client-side por (slug|env), espelha rate limit servidor (15s / 5-per-min).
   const [singleSyncCooldowns, setSingleSyncCooldowns] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());
+  // Progresso da re-sincronização individual (por slug|env): passos executados,
+  // passo atual e mensagem final (sucesso/erro). Renderizado no drawer em tempo real.
+  const [singleSyncProgress, setSingleSyncProgress] = useState<
+    Record<string, { steps: string[]; step: number; done: boolean; error?: string; ok?: string }>
+  >({});
   const [form, setForm] = useState(empty);
 
 

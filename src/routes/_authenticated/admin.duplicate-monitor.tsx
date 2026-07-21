@@ -68,6 +68,7 @@ function DuplicateMonitorPage() {
       setSecret("");
       const s = await load();
       setMeta({ has_secret: s.has_secret, secret_preview: s.secret_preview, updated_at: s.updated_at });
+      auditQuery.refetch();
     } catch (e: any) {
       toast.error(String(e?.message ?? e));
     } finally { setSaving(false); }

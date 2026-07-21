@@ -1293,37 +1293,93 @@ function AdminPlanosPage() {
                 Deixe vazio para exportar execuções de todos os planos.
               </p>
             </div>
+
+            <div className="rounded-md border p-2">
+              <div className="mb-1 flex items-center justify-between">
+                <Label className="text-xs">Colunas do CSV</Label>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    className="text-[10px] text-muted-foreground underline"
+                    onClick={() => setRunsCsvCols(new Set(RUNS_CSV_COLUMNS.map((c) => c.key)))}
+                  >
+                    marcar todas
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[10px] text-muted-foreground underline"
+                    onClick={() => setRunsCsvCols(new Set())}
+                  >
+                    limpar
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {RUNS_CSV_COLUMNS.map((c) => {
+                  const checked = runsCsvCols.has(c.key);
+                  return (
+                    <label key={c.key} className="flex items-center gap-2 text-[11px]">
+                      <input
+                        type="checkbox"
+                        className="h-3 w-3 accent-primary"
+                        checked={checked}
+                        onChange={() =>
+                          setRunsCsvCols((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(c.key)) next.delete(c.key);
+                            else next.add(c.key);
+                            return next;
+                          })
+                        }
+                      />
+                      <span>{c.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <DialogFooter className="gap-2">
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
             <Button variant="outline" onClick={() => setRunsExportOpen(false)} disabled={!!runsExporting}>
               Cancelar
             </Button>
-            {(["csv", "json"] as const).map((fmt) => (
+            {(["csv", "json", "both"] as const).map((fmt) => (
               <Button
                 key={fmt}
-                variant={fmt === "json" ? "default" : "outline"}
-                disabled={!!runsExporting}
+                variant={fmt === "both" ? "default" : "outline"}
+                disabled={!!runsExporting || (fmt !== "json" && runsCsvCols.size === 0)}
                 onClick={async () => {
                   setRunsExporting(fmt);
                   try {
-                    const args: any = { format: fmt, limit: 5000 };
+                    // Sempre buscamos JSON para gerar o CSV configurável no cliente.
+                    const args: any = { format: "json", limit: 5000 };
                     if (runsFrom) args.from = new Date(`${runsFrom}T00:00:00`).toISOString();
                     if (runsTo) args.to = new Date(`${runsTo}T23:59:59.999`).toISOString();
                     args.types = runsType === "all" ? ["cron", "webhook"] : [runsType];
                     if (runsEnv !== "all") args.env = runsEnv;
                     if (runsSlug.trim()) args.slug = runsSlug.trim();
                     const res = (await exportHistoryFn({ data: args })) as { filename: string; content: string; rowCount: number };
-                    const mime = fmt === "csv" ? "text/csv;charset=utf-8" : "application/json";
-                    const blob = new Blob([res.content], { type: mime });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
+
                     const envTag = runsEnv === "all" ? "" : `-${runsEnv}`;
                     const slugTag = runsSlug.trim() ? `-${runsSlug.trim()}` : "";
-                    a.download = res.filename.replace("plan-change-history", `plan-runs${envTag}${slugTag}`);
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    toast.success(`${res.rowCount} execução(ões) exportada(s).`);
+                    const baseName = res.filename
+                      .replace("plan-change-history", `plan-runs${envTag}${slugTag}`)
+                      .replace(/\.(csv|json)$/i, "");
+
+                    if (fmt === "json" || fmt === "both") {
+                      downloadTextContent(`${baseName}.json`, res.content, "application/json");
+                    }
+                    if (fmt === "csv" || fmt === "both") {
+                      const selectedCols = RUNS_CSV_COLUMNS.filter((c) => runsCsvCols.has(c.key));
+                      const csv = buildRunsCsvFromJson(res.content, selectedCols);
+                      downloadTextContent(`${baseName}.csv`, csv.content, "text/csv;charset=utf-8");
+                    }
+
+                    toast.success(
+                      fmt === "both"
+                        ? `${res.rowCount} execução(ões) exportada(s) como CSV + JSON.`
+                        : `${res.rowCount} execução(ões) exportada(s).`
+                    );
                   } catch (e) {
                     toast.error((e as Error).message);
                   } finally {
@@ -1335,10 +1391,12 @@ function AdminPlanosPage() {
                   <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                 ) : fmt === "csv" ? (
                   <Download className="mr-2 h-3.5 w-3.5" />
-                ) : (
+                ) : fmt === "json" ? (
                   <FileJson className="mr-2 h-3.5 w-3.5" />
+                ) : (
+                  <Download className="mr-2 h-3.5 w-3.5" />
                 )}
-                {fmt.toUpperCase()}
+                {fmt === "both" ? "CSV + JSON" : fmt.toUpperCase()}
               </Button>
             ))}
 

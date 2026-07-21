@@ -382,7 +382,7 @@ export const getPlanSyncState = createServerFn({ method: "GET" })
 export const getPlansSystemConfig = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context);
+    await assertAdmin(context, "getPlansSystemConfig");
     const monitorSecretConfigured = !!process.env.MONITOR_SHARED_SECRET;
     const stripeSandboxConfigured = !!process.env.STRIPE_SANDBOX_API_KEY;
     const stripeLiveConfigured = !!process.env.STRIPE_LIVE_API_KEY;

@@ -33,6 +33,7 @@ import {
   togglePlanActive,
   deletePlan,
   listPlanHistory,
+  exportPlanHistory,
   getPlanSyncState,
   syncPlansWithStripe,
 } from "@/lib/subscription-plans.functions";
@@ -101,6 +102,7 @@ function AdminPlanosPage() {
   const toggleFn = useServerFn(togglePlanActive);
   const deleteFn = useServerFn(deletePlan);
   const historyFn = useServerFn(listPlanHistory);
+  const exportHistoryFn = useServerFn(exportPlanHistory);
   const syncStateFn = useServerFn(getPlanSyncState);
   const syncFn = useServerFn(syncPlansWithStripe);
 
@@ -109,8 +111,11 @@ function AdminPlanosPage() {
   const [syncState, setSyncState] = useState<SyncState | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [exporting, setExporting] = useState<null | "csv" | "json">(null);
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyFrom, setHistoryFrom] = useState("");
+  const [historyTo, setHistoryTo] = useState("");
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";
@@ -154,6 +159,55 @@ function AdminPlanosPage() {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, locked]);
+
+  const historyDateArgs = () => {
+    const args: { from?: string; to?: string } = {};
+    if (historyFrom) args.from = new Date(`${historyFrom}T00:00:00`).toISOString();
+    if (historyTo) args.to = new Date(`${historyTo}T23:59:59.999`).toISOString();
+    return args;
+  };
+
+  const reloadHistory = async () => {
+    try {
+      const h = (await historyFn({
+        data: { limit: 200, ...historyDateArgs() },
+      })) as HistoryRow[];
+      setHistory(h);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    if (!historyOpen || !allowed) return;
+    void reloadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyOpen, historyFrom, historyTo, allowed]);
+
+  const runExport = async (format: "csv" | "json") => {
+    setExporting(format);
+    try {
+      const res = (await exportHistoryFn({
+        data: { format, limit: 5000, ...historyDateArgs() },
+      })) as { filename: string; content: string; rowCount: number };
+      const blob = new Blob([res.content], {
+        type: format === "csv" ? "text/csv;charset=utf-8" : "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exportado — ${res.rowCount} registro(s).`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setExporting(null);
+    }
+  };
 
   if (gateLoading || !allowed)
     return (
@@ -483,10 +537,50 @@ function AdminPlanosPage() {
 
       {/* History dialog */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Histórico de mudanças</DialogTitle>
           </DialogHeader>
+          <div className="mb-3 flex flex-wrap items-end gap-2 border-b pb-3">
+            <div className="grid gap-1">
+              <Label htmlFor="hist-from" className="text-xs">De</Label>
+              <Input
+                id="hist-from"
+                type="date"
+                value={historyFrom}
+                onChange={(e) => setHistoryFrom(e.target.value)}
+                className="h-8 w-40"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="hist-to" className="text-xs">Até</Label>
+              <Input
+                id="hist-to"
+                type="date"
+                value={historyTo}
+                onChange={(e) => setHistoryTo(e.target.value)}
+                className="h-8 w-40"
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => { setHistoryFrom(""); setHistoryTo(""); }}
+              className="h-8"
+            >
+              Limpar
+            </Button>
+            <div className="ml-auto flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => runExport("csv")} disabled={!!exporting}>
+                {exporting === "csv" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                CSV
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => runExport("json")} disabled={!!exporting}>
+                {exporting === "json" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                JSON
+              </Button>
+            </div>
+          </div>
           <div className="max-h-[60vh] overflow-auto">
             <Table>
               <TableHeader>

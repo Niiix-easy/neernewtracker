@@ -106,6 +106,32 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
             }
           };
 
+          // Reconciliação de preços/produtos Stripe → estado local dos planos.
+          let reconciliation: { handled: boolean; drift: boolean; planSlug?: string | null; reason?: string } | undefined;
+          if (event.type.startsWith("price.") || event.type.startsWith("product.")) {
+            try {
+              const { reconcileStripePriceEvent } = await import(
+                "@/lib/plans-stripe-reconcile.server"
+              );
+              reconciliation = await reconcileStripePriceEvent({
+                eventType: event.type,
+                correlationId,
+                env,
+                object: (event as any).data?.object ?? {},
+              });
+            } catch (e) {
+              console.error(
+                JSON.stringify({
+                  level: "error",
+                  channel: "stripe-webhook",
+                  correlationId,
+                  msg: "plan reconciliation failed",
+                  error: e instanceof Error ? e.message : String(e),
+                }),
+              );
+            }
+          }
+
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           await processStripeWebhookEvent(event, env, supabase as any, notify);
           await reportStripeWebhook({
@@ -116,9 +142,10 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
             source: "real",
             outcome: "processed",
             headers,
+            metadata: reconciliation ? { reconciliation } : undefined,
           });
           return Response.json(
-            { received: true, correlationId },
+            { received: true, correlationId, reconciliation },
             { headers: { "x-correlation-id": correlationId } },
           );
         } catch (e) {

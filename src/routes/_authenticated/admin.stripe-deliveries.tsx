@@ -1062,6 +1062,64 @@ function StripeDeliveriesPage() {
                   </div>
                 )}
 
+                {audit.length > 0 && (
+                  <div>
+                    <div className="font-medium mb-2 flex items-center justify-between">
+                      <span>Histórico de reprocessamento ({audit.length})</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        idempotência por delivery_id
+                      </Badge>
+                    </div>
+                    <div className="space-y-1 max-h-64 overflow-y-auto">
+                      {audit.map((a: any) => {
+                        const p = a.payload ?? {};
+                        const isAttempt = !!p.autoRetry && !p.autoRetrySummary;
+                        const isSummary = !!p.autoRetrySummary;
+                        return (
+                          <div key={a.id} className="text-xs border rounded p-2 bg-muted/20">
+                            <div className="flex justify-between gap-2">
+                              <span className="flex items-center gap-2 flex-wrap">
+                                {isSummary && <Badge variant="secondary">auto-retry summary</Badge>}
+                                {isAttempt && <Badge variant="outline">tentativa #{p.attempt}</Badge>}
+                                {!isAttempt && !isSummary && <Badge variant="outline">manual</Badge>}
+                                {p.force && <Badge variant="destructive" className="text-[10px]">force</Badge>}
+                                {p.batch && <Badge variant="outline" className="text-[10px]">batch</Badge>}
+                                {p.skipped && <Badge variant="secondary" className="text-[10px]">⏭ pulado (idempotência)</Badge>}
+                                {p.ok === true && <Badge className="text-[10px]">✔ ok</Badge>}
+                                {p.ok === false && p.skipped !== true && <Badge variant="destructive" className="text-[10px]">✖ fail</Badge>}
+                              </span>
+                              <span className="text-muted-foreground whitespace-nowrap">
+                                {new Date(a.created_at).toLocaleString()}
+                              </span>
+                            </div>
+                            {a.details && (
+                              <div className="mt-1 text-muted-foreground font-mono text-[10px]">{a.details}</div>
+                            )}
+                            {p.error && (
+                              <div className="mt-1 text-destructive break-all">{p.error}</div>
+                            )}
+                            {(p.correlationId || p.newCorrelationId) && (
+                              <div className="mt-1 font-mono text-[10px] break-all">
+                                cid: {p.correlationId ?? p.newCorrelationId}
+                                {typeof p.delayMs === "number" && <> • delay: {p.delayMs}ms</>}
+                              </div>
+                            )}
+                            {isSummary && Array.isArray(p.history) && (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer text-[10px] text-muted-foreground">Ver histórico ({p.history.length} tentativas)</summary>
+                                <pre className="mt-1 text-[10px] bg-background rounded p-1 overflow-x-auto max-h-40">
+                                  {JSON.stringify(p.history, null, 2)}
+                                </pre>
+                              </details>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+
                 <div>
                   <div className="font-medium mb-2">
                     Evento de assinatura {se ? "vinculado" : "(não encontrado)"}

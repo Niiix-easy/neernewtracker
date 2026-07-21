@@ -43,11 +43,11 @@ export const saveRetentionSettings = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     try {
       await context.supabase.from("admin_sensitive_audit").insert({
-        actor_user_id: context.userId,
+        actor_id: context.userId,
         action: "retention_settings_save",
-        target_type: "retention_settings",
-        target_id: "default",
-        details: data as any,
+        route: "/admin/retention",
+        target: "default",
+        payload: data as any,
       });
     } catch { /* ignore */ }
     return { ok: true };
@@ -95,11 +95,11 @@ export const runRetentionNow = createServerFn({ method: "POST" })
     const summary = await runRetentionCleanup(context.supabase);
     try {
       await context.supabase.from("admin_sensitive_audit").insert({
-        actor_user_id: context.userId,
+        actor_id: context.userId,
         action: "retention_cleanup_manual",
-        target_type: "retention_settings",
-        target_id: "default",
-        details: summary as any,
+        route: "/admin/retention",
+        target: "default",
+        payload: summary as any,
       });
     } catch { /* ignore */ }
     return summary;

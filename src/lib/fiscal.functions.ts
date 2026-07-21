@@ -124,11 +124,12 @@ export const testFiscalConnection = createServerFn({ method: "POST" })
     // Auditoria best-effort
     try {
       await context.supabase.from("admin_sensitive_audit").insert({
-        actor_user_id: context.userId,
+        actor_id: context.userId,
         action: "fiscal_test_connection",
-        target_type: "fiscal_config",
-        target_id: cfg?.id ?? null,
-        details: { status, environment: env, detail: detail.slice(0, 400) } as any,
+        route: "/admin/fiscal-sefaz",
+        target: cfg?.id ?? "fiscal_config",
+        details: `status=${status} env=${env}`,
+        payload: { status, environment: env, detail: detail.slice(0, 400) } as any,
       });
     } catch { /* ignore */ }
     return { status, detail, environment: env };

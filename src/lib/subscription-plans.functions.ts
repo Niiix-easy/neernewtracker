@@ -211,11 +211,16 @@ export const deletePlan = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+const historyFilterSchema = z.object({
+  planId: z.string().uuid().optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  limit: z.number().int().min(1).max(5000).default(50),
+});
+
 export const listPlanHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ planId: z.string().uuid().optional(), limit: z.number().int().min(1).max(200).default(50) }).parse(input ?? {})
-  )
+  .inputValidator((input: unknown) => historyFilterSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     let q = (context.supabase as any)
@@ -224,9 +229,73 @@ export const listPlanHistory = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false })
       .limit(data.limit);
     if (data.planId) q = q.eq("plan_id", data.planId);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
     return rows ?? [];
+  });
+
+export const exportPlanHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    historyFilterSchema.extend({
+      format: z.enum(["csv", "json"]).default("csv"),
+    }).parse(input ?? {})
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    let q = (context.supabase as any)
+      .from("plan_change_history")
+      .select("id,created_at,plan_id,plan_slug,actor_user_id,action,field,old_value,new_value,delta_cents")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.planId) q = q.eq("plan_id", data.planId);
+    if (data.from) q = q.gte("created_at", data.from);
+    if (data.to) q = q.lte("created_at", data.to);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    const items = (rows ?? []) as Array<Record<string, unknown>>;
+
+    if (data.format === "json") {
+      return {
+        format: "json" as const,
+        filename: `plan-change-history-${new Date().toISOString().slice(0, 10)}.json`,
+        content: JSON.stringify(items, null, 2),
+        rowCount: items.length,
+      };
+    }
+
+    // CSV com escape RFC-4180 + proteção contra CSV injection.
+    const header = [
+      "created_at",
+      "plan_id",
+      "plan_slug",
+      "actor_user_id",
+      "action",
+      "field",
+      "old_value",
+      "new_value",
+      "delta_cents",
+    ];
+    const esc = (v: unknown): string => {
+      if (v === null || v === undefined) return "";
+      let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      if (/[",\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
+      return s;
+    };
+    const lines = [header.join(",")];
+    for (const r of items) {
+      lines.push(header.map((h) => esc(r[h])).join(","));
+    }
+    return {
+      format: "csv" as const,
+      filename: `plan-change-history-${new Date().toISOString().slice(0, 10)}.csv`,
+      content: lines.join("\n"),
+      rowCount: items.length,
+    };
   });
 
 export const getPlanSyncState = createServerFn({ method: "GET" })

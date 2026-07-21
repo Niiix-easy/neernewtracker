@@ -82,6 +82,7 @@ import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/publi
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
 import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
+import { Route as ApiPublicHooksPlansSyncRouteImport } from './routes/api/public/hooks/plans-sync'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/public/hooks/fiscal-sync'
@@ -500,6 +501,11 @@ const ApiPublicHooksRetentionCleanupRoute =
     path: '/api/public/hooks/retention-cleanup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksPlansSyncRoute = ApiPublicHooksPlansSyncRouteImport.update({
+  id: '/api/public/hooks/plans-sync',
+  path: '/api/public/hooks/plans-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksMarketplaceSyncRoute =
   ApiPublicHooksMarketplaceSyncRouteImport.update({
     id: '/api/public/hooks/marketplace-sync',
@@ -616,6 +622,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -697,6 +704,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -780,6 +788,7 @@ export interface FileRoutesById {
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
+  '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -863,6 +872,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
@@ -944,6 +954,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
@@ -1026,6 +1037,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
+    | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/monitors/duplicate-rate'
@@ -1053,6 +1065,7 @@ export interface RootRouteChildren {
   ApiPublicHooksFiscalSyncRoute: typeof ApiPublicHooksFiscalSyncRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
+  ApiPublicHooksPlansSyncRoute: typeof ApiPublicHooksPlansSyncRoute
   ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
@@ -1575,6 +1588,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksRetentionCleanupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/plans-sync': {
+      id: '/api/public/hooks/plans-sync'
+      path: '/api/public/hooks/plans-sync'
+      fullPath: '/api/public/hooks/plans-sync'
+      preLoaderRoute: typeof ApiPublicHooksPlansSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/marketplace-sync': {
       id: '/api/public/hooks/marketplace-sync'
       path: '/api/public/hooks/marketplace-sync'
@@ -1846,6 +1866,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksFiscalSyncRoute: ApiPublicHooksFiscalSyncRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
+  ApiPublicHooksPlansSyncRoute: ApiPublicHooksPlansSyncRoute,
   ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,

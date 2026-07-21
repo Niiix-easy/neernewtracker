@@ -376,9 +376,27 @@ function BatchJobsPage() {
                               variant="ghost"
                               disabled={!(j.results ?? []).length}
                               onClick={() => exportJobJson(j)}
-                              title="JSON completo do job"
+                              title="JSON do lote (apenas resultados)"
                             >
                               <FileJson className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={consolidatingJobId === j.id}
+                              onClick={() => exportConsolidated(j.id, "csv")}
+                              title="CSV CONSOLIDADO: request/response, headers, auditoria por delivery"
+                            >
+                              {consolidatingJobId === j.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><Download className="h-3 w-3 mr-1" />CSV+</>}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={consolidatingJobId === j.id}
+                              onClick={() => exportConsolidated(j.id, "json")}
+                              title="JSON CONSOLIDADO: request/response, headers, auditoria por delivery"
+                            >
+                              {consolidatingJobId === j.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><FileJson className="h-3 w-3 mr-1" />JSON+</>}
                             </Button>
                           </div>
                         </TableCell>

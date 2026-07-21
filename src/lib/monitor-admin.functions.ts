@@ -99,8 +99,18 @@ export const getStripeDeliveryDetails = createServerFn({ method: "POST" })
       relatedEvents = we ?? [];
     }
 
-    return { delivery, subscriptionEvent, relatedEvents };
+    // Auditoria de reprocessamento (inclui histórico de auto-retry por tentativa).
+    const { data: audit } = await admin
+      .from("admin_sensitive_audit")
+      .select("id, actor_id, details, payload, created_at")
+      .eq("action", "stripe_delivery_reprocess")
+      .contains("payload", { originalDeliveryId: delivery.id })
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    return { delivery, subscriptionEvent, relatedEvents, reprocessAudit: audit ?? [] };
   });
+
 
 /* ─────────── monitor settings ─────────── */
 

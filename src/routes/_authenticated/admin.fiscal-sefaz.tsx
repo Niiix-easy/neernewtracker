@@ -574,12 +574,14 @@ function FiscalSefazPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-2 md:grid-cols-[1fr_160px_160px_160px_auto]">
+          <div className="grid gap-2 md:grid-cols-[1fr_200px_160px_160px_160px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem…"
+              <Input className="pl-7" placeholder="Buscar por endpoint, status, mensagem, delivery id…"
                 value={logSearch} onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }} />
             </div>
+            <Input placeholder="Delivery ID exato"
+              value={logDelivery} onChange={(e) => { setLogDelivery(e.target.value); setLogPage(1); }} />
             <Select value={logEnv} onValueChange={(v: any) => { setLogEnv(v); setLogPage(1); }}>
               <SelectTrigger><SelectValue placeholder="Ambiente" /></SelectTrigger>
               <SelectContent>

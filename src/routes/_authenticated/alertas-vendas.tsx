@@ -265,8 +265,12 @@ function AlertasVendasPage() {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <History className="h-4 w-4" /> Histórico de avaliações
+              <History className="h-4 w-4" /> Histórico recente
+              <a href="/alertas-vendas/historico" className="ml-3 text-xs text-primary underline">
+                ver histórico completo →
+              </a>
             </CardTitle>
+
             <div className="flex items-center gap-2">
               {[7, 30, 90].map((d) => (
                 <Button key={d} size="sm" variant={historyDays === d ? "default" : "outline"}

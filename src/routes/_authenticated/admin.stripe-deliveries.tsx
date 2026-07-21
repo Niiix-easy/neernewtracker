@@ -92,6 +92,15 @@ function StripeDeliveriesPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchResult, setBatchResult] = useState<any | null>(null);
+  // Estado por item para exibir enfileirado / processando / concluído / erro
+  // durante o lote. Chaves = delivery id.
+  type ItemState = {
+    status: "queued" | "processing" | "done" | "error" | "skipped";
+    correlationId?: string;
+    error?: string;
+    priorAt?: string | null;
+  };
+  const [itemStates, setItemStates] = useState<Record<string, ItemState>>({});
 
   const range = resolveRange(f);
   const q = useQuery({

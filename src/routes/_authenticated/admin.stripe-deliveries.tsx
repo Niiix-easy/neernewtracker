@@ -322,6 +322,29 @@ function StripeDeliveriesPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Resultados</CardTitle></CardHeader>
         <CardContent>
+          <div className="mb-3 flex items-center gap-2">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <Input
+              className="max-w-md"
+              placeholder="Busca rápida por correlation_id ou stripe_event_id (prefixo evt_ vira event id)…"
+              value={f.eventIdPrefix || f.correlationIdPrefix}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                if (!v) return setF({ ...f, correlationIdPrefix: "", eventIdPrefix: "" });
+                if (v.startsWith("evt_")) setF({ ...f, eventIdPrefix: v, correlationIdPrefix: "" });
+                else setF({ ...f, correlationIdPrefix: v, eventIdPrefix: "" });
+              }}
+            />
+            {(f.eventIdPrefix || f.correlationIdPrefix) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setF({ ...f, correlationIdPrefix: "", eventIdPrefix: "" })}
+              >
+                Limpar
+              </Button>
+            )}
+          </div>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>

@@ -26,7 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search } from "lucide-react";
+import { Pencil, Plus, Trash2, Loader2, RefreshCw, Download, History, ExternalLink, Lock, AlertTriangle, Power, CheckCircle2, Eye, Search, GitCompare, FileJson, Radio, RadioTower } from "lucide-react";
 import { useRequireRole } from "@/lib/require-role";
 import {
   listAllPlans,
@@ -37,6 +37,7 @@ import {
   exportPlanHistory,
   getPlanSyncState,
   syncPlansWithStripe,
+  syncSinglePlanWithStripe,
   getPlansSystemConfig,
 } from "@/lib/subscription-plans.functions";
 
@@ -124,6 +125,7 @@ function AdminPlanosPage() {
   const syncStateFn = useServerFn(getPlanSyncState);
   const syncFn = useServerFn(syncPlansWithStripe);
   const configFn = useServerFn(getPlansSystemConfig);
+  const syncSingleFn = useServerFn(syncSinglePlanWithStripe);
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -149,6 +151,12 @@ function AdminPlanosPage() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [pendingReason, setPendingReason] = useState("");
   const [pendingSubmitting, setPendingSubmitting] = useState(false);
+  const [runsExportOpen, setRunsExportOpen] = useState(false);
+  const [runsFrom, setRunsFrom] = useState("");
+  const [runsTo, setRunsTo] = useState("");
+  const [runsType, setRunsType] = useState<"all" | "cron" | "webhook">("all");
+  const [runsExporting, setRunsExporting] = useState<null | "csv" | "json">(null);
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "live" | "fallback">("connecting");
   const [form, setForm] = useState(empty);
 
   const locked = syncState?.status === "running";

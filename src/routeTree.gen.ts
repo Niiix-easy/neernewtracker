@@ -38,6 +38,7 @@ import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
+import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/public/plans-sync-stream'
 import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
@@ -242,6 +243,12 @@ const ApiPublicPwaManifestRoute = ApiPublicPwaManifestRouteImport.update({
   path: '/api/public/pwa-manifest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicPlansSyncStreamRoute =
+  ApiPublicPlansSyncStreamRouteImport.update({
+    id: '/api/public/plans-sync-stream',
+    path: '/api/public/plans-sync-stream',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicModuleHealthStreamRoute =
   ApiPublicModuleHealthStreamRouteImport.update({
     id: '/api/public/module-health-stream',
@@ -614,6 +621,7 @@ export interface FileRoutesByFullPath {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -696,6 +704,7 @@ export interface FileRoutesByTo {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -780,6 +789,7 @@ export interface FileRoutesById {
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
@@ -864,6 +874,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
@@ -946,6 +957,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
@@ -1029,6 +1041,7 @@ export interface FileRouteTypes {
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
@@ -1059,6 +1072,7 @@ export interface RootRouteChildren {
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
   ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
+  ApiPublicPlansSyncStreamRoute: typeof ApiPublicPlansSyncStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -1278,6 +1292,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/pwa-manifest'
       fullPath: '/api/public/pwa-manifest'
       preLoaderRoute: typeof ApiPublicPwaManifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/plans-sync-stream': {
+      id: '/api/public/plans-sync-stream'
+      path: '/api/public/plans-sync-stream'
+      fullPath: '/api/public/plans-sync-stream'
+      preLoaderRoute: typeof ApiPublicPlansSyncStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/module-health-stream': {
@@ -1859,6 +1880,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
   ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
+  ApiPublicPlansSyncStreamRoute: ApiPublicPlansSyncStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
@@ -1879,13 +1901,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -1,24 +1,24 @@
 /**
- * /marketplaces — tela para o usuário conectar múltiplas contas por
- * plataforma (Shopify, WooCommerce, Nuvemshop, Hotmart, Kiwify, Eduzz,
- * Mercado Livre, Shopee). RLS garante isolamento por usuário.
+ * /marketplaces — conexões multi-marketplace com ações reais:
+ * validar credenciais, sincronizar agora, mapear canais.
  *
- * Observação: este módulo só armazena credenciais fornecidas pelo próprio
- * usuário. A troca real com cada API acontece nos jobs de sync (fora do
- * escopo desta rodada) — que devem ler `credentials` server-side.
+ * RLS garante isolamento por usuário. Credenciais permanecem em
+ * `marketplace_connections.credentials` (JSONB) até a Fase 4 do roadmap
+ * migrar para armazenamento criptografado.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Plus, Trash2, Store } from "lucide-react";
+import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -40,6 +40,12 @@ import {
   deleteMarketplaceConnection,
   type MarketplacePlatform,
 } from "@/lib/marketplace-connections.functions";
+import {
+  validateMarketplaceCredentials,
+  syncMarketplaceConnection,
+  listChannelsForConnection,
+  saveChannelMappings,
+} from "@/lib/marketplace-sync.functions";
 
 export const Route = createFileRoute("/_authenticated/marketplaces")({
   head: () => ({ meta: [{ title: "Marketplaces — NerTracker" }] }),
@@ -51,13 +57,20 @@ function MarketplacesPage() {
   const listFn = useServerFn(listMarketplaceConnections);
   const upsertFn = useServerFn(upsertMarketplaceConnection);
   const deleteFn = useServerFn(deleteMarketplaceConnection);
+  const validateFn = useServerFn(validateMarketplaceCredentials);
+  const syncFn = useServerFn(syncMarketplaceConnection);
+  const listChannelsFn = useServerFn(listChannelsForConnection);
+  const saveChannelsFn = useServerFn(saveChannelMappings);
 
   const { data = [] } = useQuery({ queryKey: ["marketplaces"], queryFn: () => listFn() });
 
   const [open, setOpen] = useState(false);
-  const [platform, setPlatform] = useState<MarketplacePlatform>("shopify");
+  const [platform, setPlatform] = useState<MarketplacePlatform>("woocommerce");
   const [label, setLabel] = useState("");
   const [creds, setCreds] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [channelDialog, setChannelDialog] = useState<{ id: string; label: string } | null>(null);
+  const [channels, setChannels] = useState<Array<{ id: string; name: string; enabled: boolean }>>([]);
 
   const upsertMut = useMutation({
     mutationFn: (input: {
@@ -83,8 +96,59 @@ function MarketplacesPage() {
     },
   });
 
-  const currentPlatform = MARKETPLACE_PLATFORMS.find((p) => p.id === platform)!;
+  async function handleValidate(id: string) {
+    setBusyId(id);
+    try {
+      const res = await validateFn({ data: { connectionId: id } });
+      if (res.ok) toast.success(`Válida — ${res.account ?? "credenciais aceitas"}`);
+      else toast.error(`Inválida — ${res.error ?? "verifique os campos"}`);
+      qc.invalidateQueries({ queryKey: ["marketplaces"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
+  async function handleSync(id: string) {
+    setBusyId(id);
+    try {
+      const r = await syncFn({ data: { connectionId: id } });
+      toast.success(
+        `Sync ok — ${r.ordersNew} novos, ${r.ordersUpd} atualizados, ${r.productsNew + r.productsUpd} produtos.`,
+      );
+      qc.invalidateQueries({ queryKey: ["marketplaces"] });
+      qc.invalidateQueries({ queryKey: ["mp-metrics"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na sync");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function openChannels(conn: { id: string; account_label: string }) {
+    setChannelDialog({ id: conn.id, label: conn.account_label });
+    try {
+      const list = await listChannelsFn({ data: { connectionId: conn.id } });
+      setChannels(list);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao carregar canais");
+      setChannelDialog(null);
+    }
+  }
+
+  async function persistChannels() {
+    if (!channelDialog) return;
+    try {
+      await saveChannelsFn({ data: { connectionId: channelDialog.id, channels } });
+      toast.success("Canais atualizados.");
+      setChannelDialog(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha");
+    }
+  }
+
+  const currentPlatform = MARKETPLACE_PLATFORMS.find((p) => p.id === platform)!;
   const byPlatform = MARKETPLACE_PLATFORMS.map((p) => ({
     ...p,
     connections: data.filter((d) => d.platform === p.id),
@@ -94,7 +158,7 @@ function MarketplacesPage() {
     <div>
       <PageHeader
         title="Marketplaces conectados"
-        description="Conecte múltiplas contas por plataforma. Cada conta é isolada e sincronizada individualmente."
+        description="Conecte múltiplas contas por plataforma. Autorização única — as credenciais ficam salvas."
       />
 
       <div className="mb-6 flex justify-end">
@@ -122,39 +186,61 @@ function MarketplacesPage() {
               {p.connections.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between rounded-md border border-border/60 bg-card/40 p-3"
+                  className="rounded-md border border-border/60 bg-card/40 p-3"
                 >
-                  <div>
-                    <div className="text-sm font-medium">{c.account_label}</div>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                      <Badge
-                        className={
-                          c.status === "connected"
-                            ? "bg-primary/15 text-primary"
-                            : c.status === "error"
-                            ? "bg-destructive/15 text-destructive"
-                            : "bg-muted text-muted-foreground"
-                        }
-                      >
-                        {c.status}
-                      </Badge>
-                      {c.last_sync_at && (
-                        <span>sync: {new Date(c.last_sync_at).toLocaleString("pt-BR")}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{c.account_label}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <Badge
+                          className={
+                            c.status === "connected"
+                              ? "bg-primary/15 text-primary"
+                              : c.status === "error"
+                              ? "bg-destructive/15 text-destructive"
+                              : "bg-muted text-muted-foreground"
+                          }
+                        >
+                          {c.status}
+                        </Badge>
+                        {c.last_sync_at && (
+                          <span>sync: {new Date(c.last_sync_at).toLocaleString("pt-BR")}</span>
+                        )}
+                      </div>
+                      {c.error_message && (
+                        <p className="mt-1 text-xs text-destructive">{c.error_message}</p>
                       )}
                     </div>
-                    {c.error_message && (
-                      <p className="mt-1 text-xs text-destructive">{c.error_message}</p>
-                    )}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => {
+                        if (confirm(`Remover "${c.account_label}"?`)) deleteMut.mutate(c.id);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => {
-                      if (confirm(`Remover "${c.account_label}"?`)) deleteMut.mutate(c.id);
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === c.id}
+                      onClick={() => handleValidate(c.id)}
+                    >
+                      <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Validar
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={busyId === c.id}
+                      onClick={() => handleSync(c.id)}
+                    >
+                      <RefreshCcw className="mr-1 h-3.5 w-3.5" /> Sincronizar
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => openChannels(c)}>
+                      <Layers className="mr-1 h-3.5 w-3.5" /> Canais
+                    </Button>
+                  </div>
                 </div>
               ))}
             </CardContent>
@@ -220,6 +306,39 @@ function MarketplacesPage() {
             >
               Conectar
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!channelDialog} onOpenChange={(o) => !o && setChannelDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Canais / lojas — {channelDialog?.label}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            {channels.length === 0 && (
+              <p className="text-sm text-muted-foreground">Nenhum canal disponível.</p>
+            )}
+            {channels.map((c, i) => (
+              <label key={c.id} className="flex items-center gap-3 rounded border border-border/60 p-2 text-sm">
+                <Checkbox
+                  checked={c.enabled}
+                  onCheckedChange={(v) => {
+                    const copy = [...channels];
+                    copy[i] = { ...c, enabled: !!v };
+                    setChannels(copy);
+                  }}
+                />
+                <span className="flex-1">{c.name}</span>
+                <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setChannelDialog(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={persistChannels}>Salvar canais</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

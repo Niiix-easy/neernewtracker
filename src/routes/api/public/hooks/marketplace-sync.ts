@@ -35,6 +35,10 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
             .select("id")
             .single();
           const runId = runIns.data?.id;
+          if (!runId) {
+            results.push({ id: c.id, ok: false, error: "failed to create run" });
+            continue;
+          }
           const started = Date.now();
           try {
             const adapter = getAdapter(c.platform as MarketplacePlatform);

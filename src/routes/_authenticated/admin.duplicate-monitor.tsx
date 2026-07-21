@@ -441,9 +441,17 @@ function DuplicateMonitorPage() {
               <Input type="number" min={10} max={500} value={runFilters.limit}
                 onChange={(e) => setRunFilters({ ...runFilters, limit: Number(e.target.value) || 100 })} />
             </div>
+            <div className="md:col-span-4">
+              <Label>Buscar correlation_id</Label>
+              <Input
+                placeholder="ex.: swh_replay_… — casa em correlation_filter e nas amostras"
+                value={runFilters.correlationSearch}
+                onChange={(e) => setRunFilters({ ...runFilters, correlationSearch: e.target.value })}
+              />
+            </div>
             <div className="md:col-span-4 flex gap-2">
               <Button size="sm" variant="ghost"
-                onClick={() => setRunFilters({ from: "", to: "", status: "all", limit: 100 })}>
+                onClick={() => setRunFilters({ from: "", to: "", status: "all", correlationSearch: "", limit: 100 })}>
                 Limpar filtros
               </Button>
             </div>

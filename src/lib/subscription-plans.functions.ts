@@ -272,6 +272,8 @@ const historyFilterSchema = z.object({
   offset: z.number().int().min(0).default(0),
   search: z.string().max(200).optional(),
   types: z.array(z.enum(["drift", "stripe", "cron", "webhook", "blocked", "edit"])).optional(),
+  env: z.enum(["sandbox", "live"]).optional(),
+  slug: z.string().max(120).optional(),
 });
 
 function applyHistoryFilters(query: any, data: z.infer<typeof historyFilterSchema>) {
@@ -279,6 +281,7 @@ function applyHistoryFilters(query: any, data: z.infer<typeof historyFilterSchem
   if (data.planId) q = q.eq("plan_id", data.planId);
   if (data.from) q = q.gte("created_at", data.from);
   if (data.to) q = q.lte("created_at", data.to);
+  if (data.slug) q = q.eq("plan_slug", data.slug);
   if (data.search) {
     // Escape % _ for ILIKE
     const s = data.search.replace(/[%_]/g, "\\$&");
@@ -288,8 +291,13 @@ function applyHistoryFilters(query: any, data: z.infer<typeof historyFilterSchem
     const actions = Array.from(new Set(data.types.flatMap((t) => TYPE_FILTERS[t] ?? [])));
     if (actions.length > 0) q = q.in("action", actions);
   }
+  if (data.env) {
+    // env vive dentro de new_value/old_value (jsonb) — usa filtro server-side em ambos os campos.
+    q = q.or(`new_value->>env.eq.${data.env},old_value->>env.eq.${data.env}`);
+  }
   return q;
 }
+
 
 export const listPlanHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

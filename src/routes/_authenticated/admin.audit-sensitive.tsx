@@ -13,7 +13,9 @@
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, FileJson, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";

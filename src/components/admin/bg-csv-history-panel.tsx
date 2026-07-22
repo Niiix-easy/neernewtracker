@@ -315,6 +315,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [scheduleWhen, setScheduleWhen] = useState<string>("");
 
+  // ── Cancelamento de agendamento: confirmação + estado "cancelando…"
+  const [pendingScheduleCancel, setPendingScheduleCancel] = useState<string | null>(null);
+  const [cancelingScheduleIds, setCancelingScheduleIds] = useState<Set<string>>(() => new Set());
+
+  // ── Edição de agendamento (data/hora + destinatários/alvos)
+  const [editingSchedule, setEditingSchedule] = useState<ScheduledBulkResend | null>(null);
+  const [editScheduleWhen, setEditScheduleWhen] = useState<string>("");
+  const [editScheduleTargets, setEditScheduleTargets] = useState<Array<{ jobId: string; notifIdx: number }>>([]);
+  const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState<string | null>(null);
+
+  // ── Sentinel para auto-carregamento incremental (virtualização leve)
+  const jobsSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // ── Import de presets (input file oculto)
+  const presetsImportInputRef = useRef<HTMLInputElement | null>(null);
+
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
 

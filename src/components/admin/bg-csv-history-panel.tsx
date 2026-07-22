@@ -1565,6 +1565,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFSort(p.sort ?? "recent");
     setFReasons(new Set(p.reasons ?? []));
     setFLastErrors(new Set(p.lastErrors ?? []));
+    setActiveFilterPresetName(p.name);
     toast.info(`Perfil "${p.name}" aplicado.`);
   }, [filterPresets, ALL_STATUS]);
   const deleteFilterPreset = useCallback((id: string) => {

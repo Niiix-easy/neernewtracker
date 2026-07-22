@@ -157,56 +157,159 @@ function Page() {
         </CardContent>
       </Card>
 
-      {diff && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              Resultado <span className="ml-2 text-xs text-muted-foreground">checksum {diff.checksum.slice(0, 12)}…</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex flex-wrap gap-2">
-              <Badge>Adicionados: {diff.added.length}</Badge>
-              <Badge variant="outline">Removidos: {diff.removed.length}</Badge>
-              <Badge className="bg-amber-500/15 text-amber-600">Alterados: {diff.changed.length}</Badge>
-              <Badge variant="secondary">Iguais: {diff.unchanged}</Badge>
-              <Badge variant="outline">Cutoff: {new Date(diff.cutoff).toLocaleString("pt-BR")}</Badge>
+      {diff && <SideBySide diff={diff} />}
+    </div>
+  );
+}
+
+const SEVERITIES = ["critical", "error", "warn", "info"] as const;
+type Sev = typeof SEVERITIES[number];
+type Kind = "added" | "removed" | "changed" | "unchanged";
+
+function SideBySide({ diff }: { diff: any }) {
+  const [sevFilter, setSevFilter] = useState<Record<Sev, boolean>>({
+    critical: true, error: true, warn: true, info: true,
+  });
+  const [kindFilter, setKindFilter] = useState<Record<Kind, boolean>>({
+    added: true, removed: true, changed: true, unchanged: false,
+  });
+  const [q, setQ] = useState("");
+
+  const items = useMemo(() => {
+    const acc: Array<{ kind: Kind; key: string; before: any | null; after: any | null; fields?: string[] }> = [];
+    if (kindFilter.added) {
+      for (const r of diff.added) acc.push({ kind: "added", key: `${r.scanner_name}:${r.internal_id}`, before: null, after: r });
+    }
+    if (kindFilter.removed) {
+      for (const r of diff.removed) acc.push({ kind: "removed", key: `${r.scanner_name}:${r.internal_id}`, before: r, after: null });
+    }
+    if (kindFilter.changed) {
+      for (const c of diff.changed) {
+        acc.push({
+          kind: "changed",
+          key: `${c.current.scanner_name}:${c.current.internal_id}`,
+          before: c.previous,
+          after: c.current,
+          fields: c.fields,
+        });
+      }
+    }
+    const needle = q.toLowerCase().trim();
+    return acc.filter((it) => {
+      const ref = it.after ?? it.before;
+      if (!sevFilter[(ref?.severity as Sev) ?? "warn"]) return false;
+      if (needle) {
+        const hay = `${ref?.internal_id ?? ""} ${ref?.finding_name ?? ""} ${ref?.rationale ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [diff, sevFilter, kindFilter, q]);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">
+          Lado a lado ({items.length}) <span className="ml-2 text-xs text-muted-foreground">antes / depois</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">Severidade:</Label>
+            {SEVERITIES.map((s) => (
+              <label key={s} className="flex items-center gap-1 text-xs">
+                <input
+                  type="checkbox"
+                  checked={sevFilter[s]}
+                  onChange={(e) => setSevFilter((f) => ({ ...f, [s]: e.target.checked }))}
+                />
+                {s}
+              </label>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">Tipo:</Label>
+            {(["added","removed","changed","unchanged"] as Kind[]).map((k) => (
+              <label key={k} className="flex items-center gap-1 text-xs">
+                <input
+                  type="checkbox"
+                  checked={kindFilter[k]}
+                  onChange={(e) => setKindFilter((f) => ({ ...f, [k]: e.target.checked }))}
+                />
+                {k}
+              </label>
+            ))}
+          </div>
+          <input
+            className="ml-auto rounded border bg-background px-2 py-1 text-xs"
+            placeholder="Buscar por id, nome, motivo..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+
+        <div className="max-h-[70vh] space-y-2 overflow-y-auto">
+          {items.map((it, i) => (
+            <div key={i} className="grid grid-cols-1 gap-2 rounded-md border p-2 md:grid-cols-2">
+              <Side title="Antes" data={it.before} highlight={it.kind === "changed" ? it.fields : undefined} tone="prev" />
+              <Side title="Depois" data={it.after} highlight={it.kind === "changed" ? it.fields : undefined} tone="cur" />
+              <div className="col-span-full flex items-center justify-between text-[10px] text-muted-foreground">
+                <div>
+                  <Badge variant="outline" className="mr-1 text-[10px]">{it.kind}</Badge>
+                  <span className="font-mono">{it.key}</span>
+                </div>
+                {it.fields && <div>Campos alterados: {it.fields.join(", ")}</div>}
+              </div>
             </div>
-            {diff.added.length > 0 && (
-              <div>
-                <div className="mb-1 text-xs font-medium">Adicionados</div>
-                <ul className="space-y-1 text-xs">
-                  {diff.added.map((r: any) => (
-                    <li key={r.id}>+ <b>{r.internal_id}</b> · {r.severity} · {r.status}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {diff.changed.length > 0 && (
-              <div>
-                <div className="mb-1 text-xs font-medium">Alterados</div>
-                <ul className="space-y-1 text-xs">
-                  {diff.changed.map((c: any) => (
-                    <li key={c.current.id}>
-                      ~ <b>{c.current.internal_id}</b> · {c.fields.join(", ")}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {diff.removed.length > 0 && (
-              <div>
-                <div className="mb-1 text-xs font-medium">Removidos</div>
-                <ul className="space-y-1 text-xs">
-                  {diff.removed.map((r: any) => (
-                    <li key={r.id}>− {r.internal_id} (era {r.status})</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          ))}
+          {items.length === 0 && (
+            <div className="p-6 text-center text-sm text-muted-foreground">
+              Nenhum item para os filtros atuais.
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Side({
+  title,
+  data,
+  highlight,
+  tone,
+}: {
+  title: string;
+  data: any | null;
+  highlight?: string[];
+  tone: "prev" | "cur";
+}) {
+  const hl = new Set(highlight ?? []);
+  const bg = tone === "prev" ? "bg-red-500/5" : "bg-emerald-500/5";
+  return (
+    <div className={`rounded border p-2 ${bg}`}>
+      <div className="mb-1 text-[10px] font-medium uppercase text-muted-foreground">{title}</div>
+      {!data ? (
+        <div className="text-xs italic text-muted-foreground">— ausente —</div>
+      ) : (
+        <div className="space-y-1 text-xs">
+          <div><b>{data.internal_id}</b> · {data.finding_name ?? ""}</div>
+          <div className={hl.has("severity") ? "font-semibold text-amber-600" : ""}>
+            severidade: {data.severity}
+          </div>
+          <div className={hl.has("status") ? "font-semibold text-amber-600" : ""}>
+            status: {data.status}
+          </div>
+          <div className={hl.has("rationale") ? "font-semibold text-amber-600" : ""}>
+            motivo: <span className="text-muted-foreground">{data.rationale ?? "—"}</span>
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {data.handled_at ? new Date(data.handled_at).toLocaleString("pt-BR") : ""}
+          </div>
+        </div>
       )}
     </div>
   );
 }
+

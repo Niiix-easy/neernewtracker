@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import {
   listMarketplaceIntegrationStatus,
   triggerMarketplaceSyncNow,
 } from "@/lib/marketplace-status.functions";
+
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({
   ssr: false,
@@ -64,6 +65,11 @@ function Page() {
           <CardTitle className="text-base">Integrações ({rows.length})</CardTitle>
           <div className="flex items-center gap-2">
             <Input placeholder="Buscar..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-credential-audit">
+                <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar
@@ -80,6 +86,7 @@ function Page() {
             </Button>
           </div>
         </CardHeader>
+
         <CardContent>
           <div className="rounded-md border">
             <Table>
@@ -92,6 +99,8 @@ function Page() {
                   <TableHead>Runs 24h</TableHead>
                   <TableHead>Falhas 24h</TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead>Última run</TableHead>
+
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -124,15 +133,27 @@ function Page() {
                     <TableCell className="max-w-[280px] truncate text-xs text-red-600">
                       {r.error_message ?? ""}
                     </TableCell>
+                    <TableCell>
+                      {r.last_run ? (
+                        <Button asChild variant="ghost" size="sm">
+                          <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: r.last_run.id }}>
+                            <ExternalLink className="mr-1 h-3 w-3" /> Ver
+                          </Link>
+                        </Button>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
                 )}
+
               </TableBody>
             </Table>
           </div>

@@ -983,14 +983,18 @@ export type Database = {
       }
       marketplace_sync_runs: {
         Row: {
+          attempt: number
           connection_id: string
           duration_ms: number | null
           error_message: string | null
           finished_at: string | null
           id: string
           kind: string
+          max_attempts: number
+          next_retry_at: string | null
           orders_new: number
           orders_updated: number
+          parent_run_id: string | null
           platform: string
           products_new: number
           products_updated: number
@@ -999,14 +1003,18 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          attempt?: number
           connection_id: string
           duration_ms?: number | null
           error_message?: string | null
           finished_at?: string | null
           id?: string
           kind?: string
+          max_attempts?: number
+          next_retry_at?: string | null
           orders_new?: number
           orders_updated?: number
+          parent_run_id?: string | null
           platform: string
           products_new?: number
           products_updated?: number
@@ -1015,14 +1023,18 @@ export type Database = {
           user_id: string
         }
         Update: {
+          attempt?: number
           connection_id?: string
           duration_ms?: number | null
           error_message?: string | null
           finished_at?: string | null
           id?: string
           kind?: string
+          max_attempts?: number
+          next_retry_at?: string | null
           orders_new?: number
           orders_updated?: number
+          parent_run_id?: string | null
           platform?: string
           products_new?: number
           products_updated?: number
@@ -1036,6 +1048,13 @@ export type Database = {
             columns: ["connection_id"]
             isOneToOne: false
             referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_sync_runs_parent_run_id_fkey"
+            columns: ["parent_run_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_sync_runs"
             referencedColumns: ["id"]
           },
         ]

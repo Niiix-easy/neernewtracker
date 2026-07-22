@@ -91,25 +91,57 @@ export const upsertMarketplaceConnection = createServerFn({ method: "POST" })
       status: "connected" as const,
       error_message: null,
     };
-    if (data.id) {
-      const { data: row, error } = await context.supabase
-        .from("marketplace_connections")
-        .update(payload)
-        .eq("id", data.id)
-        .eq("user_id", context.userId)
-        .select("*")
-        .single();
-      if (error) throw new Error(error.message);
-      return row;
+    const isReconnect = Boolean(data.id);
+    let row: any;
+    let ok = true;
+    let errMsg: string | null = null;
+    try {
+      if (data.id) {
+        const { data: r, error } = await context.supabase
+          .from("marketplace_connections")
+          .update(payload)
+          .eq("id", data.id)
+          .eq("user_id", context.userId)
+          .select("*")
+          .single();
+        if (error) throw new Error(error.message);
+        row = r;
+      } else {
+        const { data: r, error } = await context.supabase
+          .from("marketplace_connections")
+          .insert(payload)
+          .select("*")
+          .single();
+        if (error) throw new Error(error.message);
+        row = r;
+      }
+    } catch (e) {
+      ok = false;
+      errMsg = e instanceof Error ? e.message : String(e);
     }
-    const { data: row, error } = await context.supabase
-      .from("marketplace_connections")
-      .insert(payload)
-      .select("*")
-      .single();
-    if (error) throw new Error(error.message);
+
+    // Auditoria da ação de reconectar (sem tokens no payload)
+    if (isReconnect) {
+      await context.supabase.from("admin_sensitive_audit").insert({
+        action: "marketplace_credential_reconnect",
+        actor_id: context.userId,
+        route: "/marketplaces/credentials",
+        target: `marketplace_connections:${data.id}`,
+        details: ok ? "Credenciais atualizadas via reconectar" : `Reconectar falhou: ${errMsg}`,
+        payload: {
+          platform: data.platform,
+          account_label: data.accountLabel,
+          connection_id: data.id,
+          fields_changed: Object.keys(data.credentials),
+          ok,
+          error: errMsg,
+        },
+      });
+    }
+    if (!ok) throw new Error(errMsg ?? "Falha ao salvar");
     return row;
   });
+
 
 export const deleteMarketplaceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

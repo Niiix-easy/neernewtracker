@@ -1,8 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink, RotateCw, Radio } from "lucide-react";
+import {
+  RefreshCw,
+  PlayCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ShieldCheck,
+  ExternalLink,
+  RotateCw,
+  Radio,
+  Clock,
+  BarChart3,
+} from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,9 +21,27 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   listMarketplaceIntegrationStatus,
+  listMarketplaceFailureStats,
   triggerMarketplaceSyncNow,
   retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
@@ -30,20 +59,87 @@ export const Route = createFileRoute("/_authenticated/admin/marketplace-status")
   component: Page,
 });
 
+const BACKOFF_MINUTES = [2, 8, 32, 128];
+function backoffReason(attempt: number, maxAttempts: number): string {
+  if (attempt >= maxAttempts) return "Tentativas esgotadas";
+  const idx = Math.min(Math.max(attempt - 1, 0), BACKOFF_MINUTES.length - 1);
+  const mins = BACKOFF_MINUTES[idx];
+  return `Backoff exponencial · tentativa ${attempt}/${maxAttempts} · +${mins}min`;
+}
+
+function formatEta(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (diffMs <= 0) return "agora";
+  const mins = Math.round(diffMs / 60_000);
+  if (mins < 60) return `em ${mins}min`;
+  const hrs = Math.round(mins / 60);
+  return `em ${hrs}h`;
+}
+
+type RetryParams = {
+  scope: "incremental" | "full" | "orders_only" | "products_only";
+  batchSize: number;
+  seed: string;
+  reason: string;
+};
+
 function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const listFn = useServerFn(listMarketplaceIntegrationStatus);
+  const statsFn = useServerFn(listMarketplaceFailureStats);
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
   const retryFn = useServerFn(retryMarketplaceIntegration);
   const [q, setQ] = useState("");
   const [live, setLive] = useState(true);
+  const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [retryTarget, setRetryTarget] = useState<null | { connectionId: string; platform: string; label: string }>(null);
+  const [retryParams, setRetryParams] = useState<RetryParams>({
+    scope: "incremental",
+    batchSize: 100,
+    seed: "",
+    reason: "",
+  });
   const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-status"],
     queryFn: () => listFn(),
-    refetchInterval: live ? 5_000 : false,
+    // Fallback polling quando SSE não está aberto
+    refetchInterval: live && sseStatus !== "open" ? 8_000 : false,
     enabled: role.allowed,
   });
+  const stats = useQuery({
+    queryKey: ["admin", "marketplace-failure-stats"],
+    queryFn: () => statsFn(),
+    refetchInterval: live && sseStatus !== "open" ? 15_000 : false,
+    enabled: role.allowed,
+  });
+
+  // SSE — atualiza sob demanda em vez de polling puro
+  const esRef = useRef<EventSource | null>(null);
+  useEffect(() => {
+    if (!role.allowed || !live || typeof window === "undefined") return;
+    try {
+      const es = new EventSource("/api/public/marketplace-status-stream");
+      esRef.current = es;
+      setSseStatus("connecting");
+      es.addEventListener("hello", () => setSseStatus("open"));
+      es.addEventListener("tick", () => {
+        refetch();
+        stats.refetch();
+      });
+      es.onerror = () => {
+        setSseStatus("polling");
+        try { es.close(); } catch { /* noop */ }
+      };
+      return () => {
+        try { es.close(); } catch { /* noop */ }
+        esRef.current = null;
+      };
+    } catch {
+      setSseStatus("polling");
+    }
+  }, [role.allowed, live, refetch, stats]);
 
 
   const rows = useMemo(() => {
@@ -59,19 +155,77 @@ function Page() {
 
   if (!role.allowed) return <AccessDeniedCard />;
 
+  const openRetry = (r: { connectionId: string; platform: string; account_label: string }) => {
+    setRetryTarget({ connectionId: r.connectionId, platform: r.platform, label: r.account_label });
+    setRetryParams({ scope: "incremental", batchSize: 100, seed: "", reason: "" });
+  };
+  const confirmRetry = async () => {
+    if (!retryTarget) return;
+    setRetrying(retryTarget.connectionId);
+    try {
+      const res = await retryFn({
+        data: {
+          connectionId: retryTarget.connectionId,
+          scope: retryParams.scope,
+          batchSize: retryParams.batchSize,
+          seed: retryParams.seed || undefined,
+          reason: retryParams.reason || undefined,
+        },
+      });
+      toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
+      setRetryTarget(null);
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
+    } finally {
+      setRetrying(null);
+    }
+  };
+
   return (
     <div className="space-y-4 p-4 md:p-6">
       <PageHeader
         title="Status de auto-sync por marketplace"
         description="Sincronização automática (a cada 15 minutos via cron) e execuções manuais recentes."
       />
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <BarChart3 className="h-4 w-4" /> Falhas por categoria
+            <span className="text-xs text-muted-foreground font-normal">
+              (24h: {stats.data?.total24h ?? 0} · 7d: {stats.data?.total7d ?? 0})
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+            {(stats.data?.categories ?? ["auth", "rate_limit", "timeout", "validation", "network", "other"]).map((c) => {
+              const v24 = stats.data?.stats24h?.[c] ?? 0;
+              const v7 = stats.data?.stats7d?.[c] ?? 0;
+              return (
+                <div key={c} className="rounded-md border p-3">
+                  <div className="text-xs uppercase text-muted-foreground">{c}</div>
+                  <div className="text-lg font-semibold">
+                    {v24}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">/24h</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">7d: {v7}</div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-base flex items-center gap-2">
             Integrações ({rows.length})
             {live && (
               <Badge variant="outline" className="gap-1 text-emerald-600">
-                <Radio className="h-3 w-3 animate-pulse" /> Ao vivo
+                <Radio className="h-3 w-3 animate-pulse" />
+                {sseStatus === "open" ? "Ao vivo (SSE)" : sseStatus === "connecting" ? "Conectando…" : "Ao vivo (polling)"}
               </Badge>
             )}
             {dataUpdatedAt ? (
@@ -121,12 +275,18 @@ function Page() {
                   <TableHead>Runs 24h</TableHead>
                   <TableHead>Falhas 24h</TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead>Próx. retry</TableHead>
                   <TableHead>Última run</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((r) => (
+                {rows.map((r) => {
+                  const lr: any = r.last_run;
+                  const nextRetry = lr?.next_retry_at as string | null | undefined;
+                  const attempt = lr?.attempt ?? 0;
+                  const maxAttempts = lr?.max_attempts ?? 4;
+                  return (
                   <TableRow key={r.connectionId}>
                     <TableCell className="font-medium">{r.platform}</TableCell>
                     <TableCell>{r.account_label}</TableCell>
@@ -152,8 +312,22 @@ function Page() {
                         "0"
                       )}
                     </TableCell>
-                    <TableCell className="max-w-[280px] truncate text-xs text-red-600">
+                    <TableCell className="max-w-[240px] truncate text-xs text-red-600">
                       {r.error_message ?? ""}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {nextRetry ? (
+                        <div className="flex flex-col">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3" /> {new Date(nextRetry).toLocaleString("pt-BR")}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {formatEta(nextRetry)} · {backoffReason(attempt, maxAttempts)}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       {r.last_run ? (
@@ -171,39 +345,94 @@ function Page() {
                         variant="outline"
                         size="sm"
                         disabled={retrying === r.connectionId}
-                        onClick={async () => {
-                          setRetrying(r.connectionId);
-                          try {
-                            const res = await retryFn({ data: { connectionId: r.connectionId } });
-                            toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
-                            refetch();
-                          } catch (e) {
-                            toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
-                          } finally {
-                            setRetrying(null);
-                          }
-                        }}
+                        onClick={() => openRetry(r)}
                       >
                         <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
                         Retentar
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={10} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
                 )}
-
-
               </TableBody>
             </Table>
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={!!retryTarget} onOpenChange={(o) => !o && setRetryTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reexecutar sincronização</DialogTitle>
+            <DialogDescription>
+              {retryTarget?.platform} · {retryTarget?.label} — os parâmetros ficam registrados no
+              histórico da integração (admin_sensitive_audit) para reproduzir a falha.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="scope">Escopo</Label>
+                <Select
+                  value={retryParams.scope}
+                  onValueChange={(v) => setRetryParams((p) => ({ ...p, scope: v as RetryParams["scope"] }))}
+                >
+                  <SelectTrigger id="scope"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="incremental">Incremental</SelectItem>
+                    <SelectItem value="full">Full</SelectItem>
+                    <SelectItem value="orders_only">Somente pedidos</SelectItem>
+                    <SelectItem value="products_only">Somente produtos</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="batch">Tamanho do lote</Label>
+                <Input
+                  id="batch"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={retryParams.batchSize}
+                  onChange={(e) => setRetryParams((p) => ({ ...p, batchSize: Number(e.target.value) || 100 }))}
+                />
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="seed">Seed / cursor (opcional)</Label>
+              <Input
+                id="seed"
+                placeholder="ex.: order_id ou cursor de paginação"
+                value={retryParams.seed}
+                onChange={(e) => setRetryParams((p) => ({ ...p, seed: e.target.value }))}
+              />
+            </div>
+            <div>
+              <Label htmlFor="reason">Motivo</Label>
+              <Textarea
+                id="reason"
+                placeholder="Descreva o motivo da reexecução (fica no histórico)"
+                value={retryParams.reason}
+                onChange={(e) => setRetryParams((p) => ({ ...p, reason: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRetryTarget(null)}>Cancelar</Button>
+            <Button onClick={confirmRetry} disabled={!!retrying}>
+              <RotateCw className={"mr-2 h-4 w-4 " + (retrying ? "animate-spin" : "")} />
+              Confirmar retry
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1947,31 +1947,74 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Informe um motivo por job (opcional). Cada ação é registrada na auditoria.
             </DialogDescription>
           </DialogHeader>
-          {/* Resumo antes de confirmar: Job ID, tipo, expiração */}
-          <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
-            <div className="mb-1 font-medium">
-              Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
-              {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
-            </div>
-            <ul className="max-h-32 space-y-0.5 overflow-y-auto">
-              {bulkDialog?.ids.map((id) => {
-                const r = rows.find((x) => x.id === id);
-                const exp = r ? expiryLabel(r.finished_at) : null;
-                return (
-                  <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
-                    <Hash className="h-2.5 w-2.5 text-muted-foreground" />
-                    <span className="font-mono">{id.slice(0, 8)}…</span>
-                    <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
-                    {exp && r?.status === "completed" && (
-                      <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
-                        {exp.text}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          {/* Resumo agregado: quantidade por tipo/formato e expiração */}
+          {(() => {
+            const items = (bulkDialog?.ids ?? []).map((id) => rows.find((x) => x.id === id)).filter(Boolean) as typeof rows;
+            const byKind = items.reduce<Record<string, number>>((acc, r) => {
+              const k = `${r.kind}/${r.format}`;
+              acc[k] = (acc[k] ?? 0) + 1;
+              return acc;
+            }, {});
+            let expired = 0;
+            let expWarn = 0;
+            let expOk = 0;
+            for (const r of items) {
+              if (r.status !== "completed") continue;
+              const e = expiryLabel(r.finished_at);
+              if (!e) continue;
+              if (e.expired) expired++;
+              else if (e.warning) expWarn++;
+              else expOk++;
+            }
+            return (
+              <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
+                <div className="mb-1 font-medium">
+                  Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
+                  {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
+                </div>
+                <div className="mb-1 flex flex-wrap gap-1">
+                  {Object.entries(byKind).map(([k, n]) => (
+                    <Badge key={k} variant="secondary" className="text-[10px]">
+                      {k}: {n}
+                    </Badge>
+                  ))}
+                  {expired > 0 && (
+                    <Badge variant="destructive" className="text-[10px]">
+                      {expired} link(s) expirado(s)
+                    </Badge>
+                  )}
+                  {expWarn > 0 && (
+                    <Badge variant="outline" className="text-[10px] text-amber-600">
+                      {expWarn} expiram em breve
+                    </Badge>
+                  )}
+                  {expOk > 0 && (
+                    <Badge variant="outline" className="text-[10px]">
+                      {expOk} link(s) válido(s)
+                    </Badge>
+                  )}
+                </div>
+                <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+                  {bulkDialog?.ids.map((id) => {
+                    const r = rows.find((x) => x.id === id);
+                    const exp = r ? expiryLabel(r.finished_at) : null;
+                    return (
+                      <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
+                        <Hash className="h-2.5 w-2.5 text-muted-foreground" />
+                        <span className="font-mono">{id.slice(0, 8)}…</span>
+                        <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
+                        {exp && r?.status === "completed" && (
+                          <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
+                            {exp.text}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })()}
           {/* Painel de progresso em tempo real */}
           {bulkProgress && (() => {
             const p = bulkProgress;

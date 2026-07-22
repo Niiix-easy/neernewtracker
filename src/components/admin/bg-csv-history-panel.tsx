@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
-  ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
+  ChevronDown, ChevronRight, ChevronUp, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
   ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
 } from "lucide-react";
@@ -124,6 +124,43 @@ function saveReportCols(cols: FailureReportColumn[]): void {
 }
 
 // ────────────────────────────────────────────────────────────────────
+// PRESETS de colunas do relatório (ordem + visibilidade, persistente)
+// ────────────────────────────────────────────────────────────────────
+export type FailureReportPreset = {
+  id: string;
+  name: string;
+  cols: FailureReportColumn[]; // ordem = ordem de saída
+  createdAt: number;
+};
+const REPORT_PRESETS_LS = "nertracker.bg-csv.failureReport.presets.v1";
+function loadReportPresets(): FailureReportPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(REPORT_PRESETS_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    const set = new Set<string>(FAILURE_REPORT_COLUMNS);
+    return arr
+      .filter((p: unknown): p is FailureReportPreset =>
+        !!p && typeof (p as FailureReportPreset).id === "string"
+        && typeof (p as FailureReportPreset).name === "string"
+        && Array.isArray((p as FailureReportPreset).cols))
+      .map((p) => ({
+        ...p,
+        cols: p.cols.filter((c: string): c is FailureReportColumn => set.has(c)),
+      }))
+      .filter((p) => p.cols.length > 0);
+  } catch { return []; }
+}
+function saveReportPresets(presets: FailureReportPreset[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(REPORT_PRESETS_LS, JSON.stringify(presets)); } catch { /* ignore */ }
+}
+
+
+
+// ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)
 // ────────────────────────────────────────────────────────────────────
 export type ScheduledBulkResend = {
@@ -224,6 +261,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ── Colunas do relatório de falhas (persistente por navegador)
   const [reportCols, setReportColsState] = useState<FailureReportColumn[]>(() => loadReportCols());
   const [reportColsOpen, setReportColsOpen] = useState(false);
+
+  // ── Presets de colunas do relatório (ordem + visibilidade)
+  const [reportPresets, setReportPresetsState] = useState<FailureReportPreset[]>(() => loadReportPresets());
+  const [newPresetName, setNewPresetName] = useState<string>("");
+
+  // ── Paginação incremental do histórico
+  const [visibleJobs, setVisibleJobs] = useState<number>(20);
+  const [notifPageByJob, setNotifPageByJob] = useState<Record<string, number>>({});
+  const NOTIF_PAGE_SIZE = 10;
+
 
   // ── Agendamentos de reenvio em lote (persistente)
   const [schedules, setSchedules] = useState<ScheduledBulkResend[]>(() => loadSchedules());
@@ -596,9 +643,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ────────────────────────────────────────────────────────────────
   const toggleReportCol = useCallback((c: FailureReportColumn) => {
     setReportColsState((prev) => {
-      const set = new Set(prev);
-      if (set.has(c)) set.delete(c); else set.add(c);
-      const next = FAILURE_REPORT_COLUMNS.filter((x) => set.has(x));
+      // preserva ordem de inserção: append ao ativar, remove ao desativar
+      const idx = prev.indexOf(c);
+      const next = idx >= 0 ? prev.filter((x) => x !== c) : [...prev, c];
       saveReportCols(next);
       return next;
     });
@@ -607,6 +654,56 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setReportColsState([...FAILURE_REPORT_COLUMNS]);
     saveReportCols([...FAILURE_REPORT_COLUMNS]);
   }, []);
+  const moveReportCol = useCallback((c: FailureReportColumn, dir: -1 | 1) => {
+    setReportColsState((prev) => {
+      const i = prev.indexOf(c);
+      if (i < 0) return prev;
+      const j = i + dir;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = prev.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      saveReportCols(next);
+      return next;
+    });
+  }, []);
+  const persistPresets = useCallback((updater: (prev: FailureReportPreset[]) => FailureReportPreset[]) => {
+    setReportPresetsState((prev) => {
+      const next = updater(prev);
+      saveReportPresets(next);
+      return next;
+    });
+  }, []);
+  const saveCurrentAsPreset = useCallback(() => {
+    const name = newPresetName.trim();
+    if (!name) { toast.error("Informe um nome para o preset."); return; }
+    if (reportCols.length === 0) { toast.error("Selecione ao menos uma coluna."); return; }
+    persistPresets((prev) => {
+      const existing = prev.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+      const preset: FailureReportPreset = {
+        id: existing >= 0 ? prev[existing].id : (crypto.randomUUID?.() ?? `p_${Date.now()}`),
+        name,
+        cols: [...reportCols],
+        createdAt: Date.now(),
+      };
+      const next = prev.slice();
+      if (existing >= 0) next[existing] = preset; else next.push(preset);
+      return next;
+    });
+    setNewPresetName("");
+    toast.success(`Preset "${name}" salvo (${reportCols.length} coluna(s)).`);
+  }, [newPresetName, reportCols, persistPresets]);
+  const applyPreset = useCallback((id: string) => {
+    const p = reportPresets.find((x) => x.id === id);
+    if (!p) return;
+    setReportColsState([...p.cols]);
+    saveReportCols([...p.cols]);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  }, [reportPresets]);
+  const deletePreset = useCallback((id: string) => {
+    persistPresets((prev) => prev.filter((p) => p.id !== id));
+    toast.info("Preset removido.");
+  }, [persistPresets]);
+
 
   // ────────────────────────────────────────────────────────────────
   // Agendamentos: persistência + poller
@@ -868,6 +965,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, []);
 
   // Aplicação de filtros/ordenação sobre a lista de jobs.
+  // Reset paginação sempre que filtros/ordenação mudarem
+  useEffect(() => { setVisibleJobs(20); }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors]);
+
   const filteredJobs = useMemo(() => {
     const fromMs = fFrom ? new Date(fFrom).getTime() : null;
     const toMs = fTo ? new Date(fTo).getTime() : null;
@@ -1359,33 +1459,145 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       Colunas ({reportCols.length}/{FAILURE_REPORT_COLUMNS.length})
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="w-72 p-3 space-y-2" data-testid="bg-csv-failures-report-cols-popover">
+                  <PopoverContent align="end" className="w-96 p-3 space-y-3" data-testid="bg-csv-failures-report-cols-popover">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium">Colunas do relatório</span>
                       <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={resetReportCols}>
                         Restaurar tudo
                       </Button>
                     </div>
-                    <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto pr-1">
-                      {FAILURE_REPORT_COLUMNS.map((c) => {
-                        const checked = reportCols.includes(c);
-                        return (
+
+                    {/* Presets salvos */}
+                    <div className="space-y-1.5 rounded border p-2 bg-muted/30" data-testid="bg-csv-report-presets">
+                      <div className="text-[11px] font-medium">Presets salvos</div>
+                      {reportPresets.length === 0 && (
+                        <div className="text-[10px] text-muted-foreground italic">
+                          Nenhum preset — configure colunas/ordem e salve abaixo.
+                        </div>
+                      )}
+                      {reportPresets.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center gap-1 text-[11px]"
+                          data-testid={`bg-csv-report-preset-${p.id}`}
+                        >
+                          <button
+                            type="button"
+                            className="flex-1 min-w-0 truncate text-left hover:underline"
+                            onClick={() => applyPreset(p.id)}
+                            title={`Aplicar preset (${p.cols.length} coluna(s))`}
+                            data-testid="bg-csv-report-preset-apply"
+                          >
+                            {p.name}{" "}
+                            <span className="text-muted-foreground">({p.cols.length})</span>
+                          </button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 w-5 p-0"
+                            onClick={() => deletePreset(p.id)}
+                            data-testid="bg-csv-report-preset-delete"
+                            title="Remover preset"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-1 pt-1">
+                        <input
+                          type="text"
+                          value={newPresetName}
+                          onChange={(e) => setNewPresetName(e.target.value)}
+                          placeholder="Nome do preset…"
+                          className="h-6 flex-1 rounded border bg-background px-2 text-[11px]"
+                          data-testid="bg-csv-report-preset-name"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={saveCurrentAsPreset}
+                          disabled={!newPresetName.trim() || reportCols.length === 0}
+                          data-testid="bg-csv-report-preset-save"
+                        >
+                          Salvar
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Colunas ativas (ordem = ordem de saída no CSV/JSON) */}
+                    <div>
+                      <div className="text-[11px] font-medium mb-1">
+                        Ativas ({reportCols.length}) — arraste com ↑/↓ para reordenar
+                      </div>
+                      <ul className="space-y-1 max-h-40 overflow-auto pr-1" data-testid="bg-csv-report-cols-active">
+                        {reportCols.map((c, i) => (
+                          <li
+                            key={c}
+                            className="flex items-center gap-1 text-[11px] rounded border bg-background px-2 py-1"
+                            data-testid={`bg-csv-report-col-active-${c}`}
+                          >
+                            <span className="text-muted-foreground tabular-nums w-4">{i + 1}.</span>
+                            <span className="flex-1 truncate" title={c}>{c}</span>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => moveReportCol(c, -1)}
+                              disabled={i === 0}
+                              data-testid="bg-csv-report-col-up"
+                              title="Mover para cima"
+                            >
+                              <ChevronUp className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => moveReportCol(c, 1)}
+                              disabled={i === reportCols.length - 1}
+                              data-testid="bg-csv-report-col-down"
+                              title="Mover para baixo"
+                            >
+                              <ChevronDown className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => toggleReportCol(c)}
+                              data-testid={`bg-csv-failures-report-col-${c}`}
+                              title="Remover coluna"
+                            >
+                              <XCircle className="h-3 w-3" />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Colunas disponíveis (não ativas) */}
+                    <div>
+                      <div className="text-[11px] font-medium mb-1">Disponíveis</div>
+                      <div className="grid grid-cols-2 gap-1 max-h-40 overflow-auto pr-1">
+                        {FAILURE_REPORT_COLUMNS.filter((c) => !reportCols.includes(c)).map((c) => (
                           <label key={c} className="flex items-center gap-2 text-[11px] cursor-pointer">
                             <Checkbox
-                              checked={checked}
+                              checked={false}
                               onCheckedChange={() => toggleReportCol(c)}
                               data-testid={`bg-csv-failures-report-col-${c}`}
                             />
                             <span className="truncate" title={c}>{c}</span>
                           </label>
-                        );
-                      })}
+                        ))}
+                        {FAILURE_REPORT_COLUMNS.every((c) => reportCols.includes(c)) && (
+                          <span className="text-[10px] text-muted-foreground italic col-span-2">
+                            Todas as colunas estão ativas.
+                          </span>
+                        )}
+                      </div>
                     </div>
+
                     <p className="text-[10px] text-muted-foreground">
-                      A seleção é aplicada aos próximos downloads CSV/JSON e persiste no navegador.
+                      Ordem e visibilidade se aplicam aos próximos downloads CSV/JSON e persistem no navegador.
                     </p>
                   </PopoverContent>
                 </Popover>
+
                 <Button
                   size="sm"
                   variant="outline"
@@ -1516,7 +1728,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               Nenhum job corresponde aos filtros. <button className="underline" onClick={resetFilters}>limpar filtros</button>
             </div>
           )}
-          {filteredJobs.map((job) => {
+          {filteredJobs.slice(0, visibleJobs).map((job) => {
             const started = new Date(job.startedAt).toLocaleString("pt-BR");
             const duration = job.finishedAt ? Math.round((job.finishedAt - job.startedAt) / 1000) : null;
             const statusVariant =
@@ -1792,92 +2004,175 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           : <AlertCircle className="h-3 w-3 text-red-600" />
                       )}
                     </button>
-                    {showNotif && (
-                      <ul className="mt-1 space-y-1 border-l pl-3" data-testid="bg-csv-notif-list">
-                        {notifs.map((n, i) => ({ n, originalIdx: i }))
-                          .slice()
-                          .reverse()
-                          .map(({ n, originalIdx }) => {
-                            const resendKey = `${job.id}:${originalIdx}`;
-                            const isSelected = selectedFails[job.id]?.has(originalIdx) ?? false;
-                            const statusLabel = n.skipped ? "pulado" : (n.ok ? "enviado" : "falhou");
-                            const statusVariant: "default" | "destructive" | "secondary" =
-                              n.skipped ? "secondary" : (n.ok ? "default" : "destructive");
-                            return (
-                              <li
-                                key={`${n.at}-${originalIdx}`}
-                                className="text-[11px] flex flex-wrap items-center gap-2"
-                                data-testid="bg-csv-notif-row"
-                                data-ok={n.ok ? "1" : "0"}
-                                data-skipped={n.skipped ? "1" : "0"}
-                              >
-                                {!n.ok && !n.skipped && (
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleFailSelection(job.id, originalIdx)}
-                                    className="h-3 w-3"
-                                    data-testid="bg-csv-notif-select"
-                                    title="Selecionar para reenvio em lote"
-                                  />
-                                )}
-                                <span className="text-muted-foreground shrink-0 tabular-nums">
-                                  {new Date(n.at).toLocaleString("pt-BR")}
-                                </span>
-                                <Badge variant={statusVariant} className="text-[10px] px-1 py-0">
-                                  {statusLabel}
-                                </Badge>
-                                <span className="font-mono">{n.recipient ?? "—"}</span>
-                                {n.reason && (
-                                  <span
-                                    className="text-[10px] text-muted-foreground italic"
-                                    data-testid="bg-csv-notif-reason"
-                                  >
-                                    · {n.reason}
+                    {showNotif && (() => {
+                      const notifPage = notifPageByJob[job.id] ?? 1;
+                      const totalShown = Math.min(notifs.length, notifPage * NOTIF_PAGE_SIZE);
+                      const ordered = notifs.map((n, i) => ({ n, originalIdx: i })).slice().reverse();
+                      const visible = ordered.slice(0, totalShown);
+                      const remaining = notifs.length - visible.length;
+                      return (
+                        <>
+                          <ul className="mt-1 space-y-1 border-l pl-3" data-testid="bg-csv-notif-list">
+                            {visible.map(({ n, originalIdx }) => {
+                              const resendKey = `${job.id}:${originalIdx}`;
+                              const isSelected = selectedFails[job.id]?.has(originalIdx) ?? false;
+                              const statusLabel = n.skipped ? "pulado" : (n.ok ? "enviado" : "falhou");
+                              const statusVariant: "default" | "destructive" | "secondary" =
+                                n.skipped ? "secondary" : (n.ok ? "default" : "destructive");
+                              return (
+                                <li
+                                  key={`${n.at}-${originalIdx}`}
+                                  className="text-[11px] flex flex-wrap items-center gap-2"
+                                  data-testid="bg-csv-notif-row"
+                                  data-ok={n.ok ? "1" : "0"}
+                                  data-skipped={n.skipped ? "1" : "0"}
+                                >
+                                  {!n.ok && !n.skipped && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => toggleFailSelection(job.id, originalIdx)}
+                                      className="h-3 w-3"
+                                      data-testid="bg-csv-notif-select"
+                                      title="Selecionar para reenvio em lote"
+                                    />
+                                  )}
+                                  <span className="text-muted-foreground shrink-0 tabular-nums">
+                                    {new Date(n.at).toLocaleString("pt-BR")}
                                   </span>
-                                )}
-                                {!n.ok && n.error && (
-                                  <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
-                                )}
-                                {!n.ok && !n.skipped && (
-                                  <>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="ml-auto h-6 px-2 text-[10px]"
-                                      data-testid="bg-csv-notif-log"
-                                      onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
-                                      title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                  <Badge variant={statusVariant} className="text-[10px] px-1 py-0">
+                                    {statusLabel}
+                                  </Badge>
+                                  <span className="font-mono">{n.recipient ?? "—"}</span>
+                                  {n.reason && (
+                                    <span
+                                      className="text-[10px] text-muted-foreground italic"
+                                      data-testid="bg-csv-notif-reason"
                                     >
-                                      <ListTree className="h-3 w-3 mr-1" />
-                                      Ver log
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-6 px-2 text-[10px]"
-                                      data-testid="bg-csv-notif-resend"
-                                      disabled={resendingKey === resendKey || bulkRunning}
-                                      onClick={() => void resendFailedNotification(job, originalIdx)}
-                                      title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
-                                    >
-                                      <Send className="h-3 w-3 mr-1" />
-                                      {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
-                                    </Button>
-                                  </>
-                                )}
-                              </li>
-                            );
-                          })}
-                      </ul>
-                    )}
+                                      · {n.reason}
+                                    </span>
+                                  )}
+                                  {!n.ok && n.error && (
+                                    <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
+                                  )}
+                                  {!n.ok && !n.skipped && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="ml-auto h-6 px-2 text-[10px]"
+                                        data-testid="bg-csv-notif-log"
+                                        onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
+                                        title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                      >
+                                        <ListTree className="h-3 w-3 mr-1" />
+                                        Ver log
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 px-2 text-[10px]"
+                                        data-testid="bg-csv-notif-resend"
+                                        disabled={resendingKey === resendKey || bulkRunning}
+                                        onClick={() => void resendFailedNotification(job, originalIdx)}
+                                        title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
+                                      >
+                                        <Send className="h-3 w-3 mr-1" />
+                                        {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
+                                      </Button>
+                                    </>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {remaining > 0 && (
+                            <div
+                              className="flex items-center justify-between gap-2 mt-1 pl-3 text-[10px]"
+                              data-testid="bg-csv-notif-loadmore-bar"
+                            >
+                              <span className="text-muted-foreground tabular-nums">
+                                {visible.length}/{notifs.length} notificações
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                                  onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: (s[job.id] ?? 1) + 1 }))}
+                                  data-testid="bg-csv-notif-loadmore"
+                                >
+                                  Carregar +{Math.min(NOTIF_PAGE_SIZE, remaining)}
+                                </Button>
+                                <Button
+                                  size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                                  onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: Math.ceil(notifs.length / NOTIF_PAGE_SIZE) }))}
+                                  data-testid="bg-csv-notif-loadall"
+                                >
+                                  Ver todas
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {notifPage > 1 && (
+                            <div className="flex justify-end mt-1 pl-3">
+                              <Button
+                                size="sm" variant="ghost" className="h-5 px-2 text-[10px]"
+                                onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: 1 }))}
+                                data-testid="bg-csv-notif-collapse"
+                              >
+                                Recolher
+                              </Button>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+
                   </div>
                 )}
               </div>
             );
           })}
+          {filteredJobs.length > visibleJobs && (
+            <div
+              className="flex items-center justify-between gap-2 rounded border bg-muted/30 p-2 text-[11px]"
+              data-testid="bg-csv-jobs-loadmore-bar"
+            >
+              <span className="text-muted-foreground tabular-nums">
+                Mostrando <strong>{visibleJobs.toLocaleString("pt-BR")}</strong> de{" "}
+                <strong>{filteredJobs.length.toLocaleString("pt-BR")}</strong> jobs
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm" variant="outline" className="h-7 px-2 text-[11px]"
+                  onClick={() => setVisibleJobs((n) => n + 20)}
+                  data-testid="bg-csv-jobs-loadmore"
+                >
+                  Carregar mais 20
+                </Button>
+                <Button
+                  size="sm" variant="ghost" className="h-7 px-2 text-[11px]"
+                  onClick={() => setVisibleJobs(filteredJobs.length)}
+                  data-testid="bg-csv-jobs-loadall"
+                >
+                  Ver todos
+                </Button>
+              </div>
+            </div>
+          )}
+          {visibleJobs > 20 && filteredJobs.length > 20 && (
+            <div className="flex justify-end">
+              <Button
+                size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                onClick={() => setVisibleJobs(20)}
+                data-testid="bg-csv-jobs-collapse"
+              >
+                Recolher para 20
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
+
 
       {/* Confirmação de cancelamento */}
       <AlertDialog open={!!cancelTarget} onOpenChange={(o) => { if (!o) setCancelTarget(null); }}>
@@ -1913,12 +2208,32 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-[11px] space-y-1"
           data-testid="bg-csv-schedules-panel"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <CalendarClock className="h-3 w-3 text-primary" />
             <span className="font-medium">Reenvios agendados</span>
-            <span className="text-muted-foreground">
-              ({pendingSchedules.length} pendente(s))
+            <span
+              className="text-muted-foreground tabular-nums"
+              data-testid="bg-csv-schedules-count"
+              data-tick={tick}
+            >
+              ({pendingSchedules.filter((s) => s.status === "pending").length} na fila
+              {" · "}{pendingSchedules.filter((s) => s.status === "running").length} executando)
             </span>
+            {(() => {
+              const nextMs = Math.min(
+                ...pendingSchedules
+                  .filter((s) => s.status === "pending")
+                  .map((s) => s.scheduledFor - Date.now()),
+              );
+              return isFinite(nextMs) ? (
+                <span
+                  className="ml-auto text-[10px] text-muted-foreground"
+                  data-testid="bg-csv-schedules-next"
+                >
+                  próximo em <span className="font-mono">{fmtRemaining(nextMs)}</span>
+                </span>
+              ) : null;
+            })()}
           </div>
           <ul className="space-y-1">
             {pendingSchedules.map((s) => {
@@ -1936,9 +2251,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
                     {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
                   </Badge>
+                  {!isRunning && (
+                    <span
+                      className="text-[10px] text-muted-foreground font-mono"
+                      data-testid="bg-csv-schedule-countdown"
+                    >
+                      {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                    </span>
+                  )}
                   <span className="text-muted-foreground">
                     {s.targets.length} alvo(s)
                   </span>
+
                   <div className="flex-1" />
                   {!isRunning && (
                     <Button

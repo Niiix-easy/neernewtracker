@@ -423,13 +423,30 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   };
   const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
-  // Janela recente para filtrar terminações (em minutos).
-  const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
-  // Ordenação da lista de terminações no painel.
-  const [terminalSort, setTerminalSort] = useState<"recent" | "jobid" | "filename">("recent");
-  // Confirmação de reexecução a partir do painel de terminações.
-  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent | null>(null);
+  // Filtro/janela/ordenação/busca do painel — persistidos por painel (kind+conn).
+  const [terminalStatusFilter, setTerminalStatusFilter] = usePersistedState<"all" | "completed" | "failed" | "canceled">(
+    `${persistBase}:terminalStatus`,
+    "all",
+  );
+  const [terminalWindowMin, setTerminalWindowMin] = usePersistedState<number>(
+    `${persistBase}:terminalWindow`,
+    60,
+  );
+  const [terminalSort, setTerminalSort] = usePersistedState<"recent" | "jobid" | "filename">(
+    `${persistBase}:terminalSort`,
+    "recent",
+  );
+  const [terminalSearch, setTerminalSearch] = usePersistedState<string>(
+    `${persistBase}:terminalSearch`,
+    "",
+  );
+  // Seleção múltipla de terminações para reexecução em lote.
+  const [terminalSelected, setTerminalSelected] = useState<Set<string>>(new Set());
+  // Confirmação de reexecução: aceita 1 ou N itens (bulk quando length > 1).
+  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
+  // Rastreia jobs recém-reexecutados para emitir toasts intermediários
+  // (queued/running) até o próximo estado terminal.
+  const retryTrackedRef = useRef<Map<string, string>>(new Map());
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);

@@ -423,6 +423,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       st: auditStatusesArr,
       kd: auditKindsArr,
       pl: previewLimit,
+      ats: attemptsSearch,
+      atp: attemptsPage,
     },
     (p) => {
       if (p.mine !== undefined) setMineOnly(p.mine === "1");
@@ -438,6 +440,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       if (p.st !== undefined) setAuditStatusesArr(p.st ? p.st.split(",").filter(Boolean) : []);
       if (p.kd !== undefined) setAuditKindsArr(p.kd ? p.kd.split(",").filter(Boolean) : []);
       if (p.pl !== undefined) setPreviewLimit(Math.max(1, Number(p.pl) || 20));
+      if (p.ats !== undefined) setAttemptsSearch(p.ats);
+      if (p.atp !== undefined) setAttemptsPage(Math.max(0, Number(p.atp) || 0));
     },
   );
 

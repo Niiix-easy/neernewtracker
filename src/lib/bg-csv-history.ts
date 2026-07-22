@@ -69,6 +69,12 @@ export type BgCsvJob = {
   stepsLog?: BgCsvStep[];
   /** Auditoria de tentativas de envio por e-mail (uma entrada por tentativa). */
   notifications?: BgCsvNotification[];
+  /** Fila: instante em que entrou na fila (status "queued"). */
+  queuedAt?: number | null;
+  /** Fila: posição inicial na fila ao ser enfileirado. */
+  queuePosition?: number | null;
+  /** Fila: tempo total (ms) que ficou aguardando slot antes de rodar. */
+  queueWaitedMs?: number | null;
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -152,10 +158,10 @@ export async function getBgCsvText(id: string): Promise<string | null> {
   return (v as string) ?? null;
 }
 
-/** Encontra job retomável mais recente: running (interrompido por reload) OU failed (retomar da etapa quebrada). */
+/** Encontra job retomável mais recente: queued (não rodou), running (interrompido por reload) OU failed (retomar da etapa quebrada). */
 export async function findResumableJob(): Promise<BgCsvJob | null> {
   const all = await listBgCsvJobs();
-  return all.find((j) => j.status === "running" || j.status === "failed") ?? null;
+  return all.find((j) => j.status === "queued" || j.status === "running" || j.status === "failed") ?? null;
 }
 
 /** Sinaliza cancelamento cooperativo — o loop de exportação lê este flag a cada página. */

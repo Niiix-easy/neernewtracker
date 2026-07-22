@@ -4637,6 +4637,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 toast.error("Falha ao exportar tentativas.", {
                   description: e instanceof Error ? e.message : String(e),
                 });
+              } finally {
+                setExportingKind(null);
               }
             };
             return (

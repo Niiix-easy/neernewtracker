@@ -1254,3 +1254,84 @@ function ConcurrencyControl({ stats }: { stats: BgCsvSlotStats }) {
     </div>
   );
 }
+
+/**
+ * Controle de RETENÇÃO local do histórico de exports em background.
+ * O usuário define por quantos dias manter jobs terminais e links
+ * expirados; a poda é executada automaticamente ao montar o painel.
+ */
+function RetentionControl({
+  days,
+  onChange,
+  lastPrune,
+}: {
+  days: number;
+  onChange: (n: number) => void;
+  lastPrune: { removedJobs: number; clearedLinks: number } | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<number>(days);
+
+  useEffect(() => {
+    if (open) setValue(days);
+  }, [open, days]);
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen((v) => !v)}
+        data-testid="bg-csv-retention-btn"
+        title={`Retenção local: ${days} dia(s)`}
+        className="h-7 px-2 text-[11px]"
+      >
+        <ArchiveX className="h-3 w-3 mr-1" />
+        {days}d
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 mt-1 z-20 w-72 rounded-md border bg-popover p-3 shadow-md"
+          data-testid="bg-csv-retention-popover"
+        >
+          <div className="text-xs font-medium mb-1">Retenção do histórico</div>
+          <div className="text-[11px] text-muted-foreground mb-2">
+            Jobs terminais (concluídos, falhados, cancelados) e links expirados
+            mais antigos que o limite são removidos automaticamente do navegador.
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={value}
+              onChange={(e) => setValue(Number(e.target.value))}
+              className="h-8 w-20 rounded border bg-background px-2 text-sm"
+              data-testid="bg-csv-retention-input"
+            />
+            <span className="text-[11px] text-muted-foreground">dia(s)</span>
+            <div className="flex-1" />
+            <Button
+              size="sm"
+              className="h-8"
+              onClick={() => {
+                const clamped = Math.max(1, Math.min(365, Math.round(value)));
+                onChange(clamped);
+                setOpen(false);
+              }}
+              data-testid="bg-csv-retention-apply"
+            >
+              Aplicar
+            </Button>
+          </div>
+          {lastPrune && (
+            <div className="mt-2 text-[11px] text-muted-foreground" data-testid="bg-csv-retention-last-prune">
+              Última poda: <strong>{lastPrune.removedJobs}</strong> job(s) removido(s),
+              {" "}<strong>{lastPrune.clearedLinks}</strong> link(s) expirado(s) limpo(s).
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

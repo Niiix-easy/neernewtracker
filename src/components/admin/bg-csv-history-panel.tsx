@@ -1858,7 +1858,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     toast.success(
       `Conjunto filtrado (${format.toUpperCase()}) baixado — ${jobsRows.length} job(s), ${notifRows.length} falha(s).`,
     );
-  }, [filteredJobs, reportCols]);
+  }, [filteredJobs, reportCols, fSort, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors]);
 
   // ────────────────────────────────────────────────────────────────
   // "Virtualização" leve: auto-carrega mais itens quando o sentinel

@@ -521,6 +521,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado.`);
+    } catch {
+      toast.error(`Falha ao copiar ${label.toLowerCase()}.`);
+    }
+  };
+  const expiresAtIso = (finishedAt: string | null): string | null => {
+    if (!finishedAt) return null;
+    return new Date(new Date(finishedAt).getTime() + DOWNLOAD_TTL_HOURS * 3600 * 1000).toISOString();
+  };
+
   const openPreview = async (id: string, filename: string) => {
     setPreviewFor({ id, filename });
     if (previewCache[id]) return;

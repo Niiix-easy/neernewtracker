@@ -142,7 +142,13 @@ function esc(v: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
-function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): string {
+function renderIndexHtml(
+  diffs: DiffFile[],
+  outDir: string,
+  runId: string | undefined,
+  summary: ReturnType<typeof buildRunSummary>,
+  comparison: unknown | null,
+): string {
   const rel = (p?: string) => (p ? relative(outDir, p) : "");
   const artifactLinks = (d: DiffFile) =>
     (["pdf", "csv", "json"] as const)
@@ -163,15 +169,19 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
           ? `<span class="badge warn">${d.tolerated.length} TOLERADA</span>`
           : `<span class="badge ok">OK</span>`;
       const allReasons = [...d.divergent, ...d.tolerated].map((r) => r.reason).join(" ");
-      const divReasons = d.divergent.map((r) => esc(r.reason)).join(", ") || "—";
-      const tolReasons = d.tolerated.map((r) => esc(r.reason)).join(", ") || "—";
+      const reasonLink = (reason: string) =>
+        `<a class="reason-link" href="diff-details.html?combo=${encodeURIComponent(d.slug)}&reason=${encodeURIComponent(reason)}">${esc(reason)}</a>`;
+      const divReasons = d.divergent.map((r) => reasonLink(r.reason)).join(", ") || "—";
+      const tolReasons = d.tolerated.map((r) => reasonLink(r.reason)).join(", ") || "—";
       const search = `${d.slug} ${d.comparisonMode} ${allReasons}`.toLowerCase();
+      const detailsHref = `diff-details.html?combo=${encodeURIComponent(d.slug)}`;
       return `<tr class="row status-${statusClass}"
+        data-slug="${esc(d.slug)}"
         data-status="${statusClass}"
         data-search="${esc(search)}"
         data-divergent="${d.divergent.length}"
         data-tolerated="${d.tolerated.length}">
-        <td><strong>${esc(d.slug)}</strong><br><small>${esc(d.generatedAt)}</small></td>
+        <td><strong><a href="${esc(detailsHref)}">${esc(d.slug)}</a></strong><br><small>${esc(d.generatedAt)}</small></td>
         <td>${statusLabel}</td>
         <td><code>${esc(d.comparisonMode)}</code> · def=${d.toleranceConfig.defaultTolerance}</td>
         <td class="reasons"><span class="lbl fail-lbl">Fora:</span> ${divReasons}<br>
@@ -191,6 +201,9 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
     ? `Cross-format diff — run ${esc(runId)} (${total} combos)`
     : `Cross-format diff — index (${total} combos)`;
 
+  const summaryJson = JSON.stringify(summary).replace(/</g, "\\u003c");
+  const comparisonJson = JSON.stringify(comparison).replace(/</g, "\\u003c");
+
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>${title}</title>
@@ -203,6 +216,8 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
   .toolbar{margin:16px 0;display:flex;gap:12px;flex-wrap:wrap;align-items:center;}
   .toolbar input[type=search]{padding:6px 10px;border:1px solid #ccc;border-radius:6px;min-width:280px;font-size:14px;}
   .toolbar label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;user-select:none;}
+  .toolbar button{padding:6px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:13px;}
+  .toolbar button:hover{background:#f2f2f2;}
   .toolbar .count{color:#555;font-size:12px;margin-left:auto;}
   table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;}
@@ -211,6 +226,14 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
   .lbl{font-weight:600;font-size:11px;} .fail-lbl{color:#a10000;} .warn-lbl{color:#996500;}
   tr.hidden{display:none;} mark{background:#ffec99;padding:0 2px;border-radius:2px;}
+  .flash{position:fixed;bottom:16px;right:16px;background:#111;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;}
+  .flash.show{opacity:.95;}
+  #comparison-panel{margin:16px 0;padding:12px;border:1px solid #ddd;border-radius:6px;background:#fafbfc;display:none;}
+  #comparison-panel.show{display:block;}
+  #comparison-panel h2{margin:0 0 8px;font-size:16px;}
+  #comparison-panel details{margin:6px 0;}
+  .cat{font-weight:600;} .cat-new{color:#a10000;} .cat-res{color:#046c1a;} .cat-still{color:#996500;}
+  .reason-link{color:inherit;text-decoration:underline dotted;}
 </style></head><body>
   <h1>${title}</h1>
   <p class="totals">
@@ -226,8 +249,16 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button">Limpar</button>
+    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ Exportar CSV</button>
+    <button id="share" type="button" title="Copiar URL com o estado atual">🔗 Copiar link</button>
+    <button id="toggle-cmp" type="button" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count"></span>
   </div>
+
+  <section id="comparison-panel" aria-live="polite">
+    <h2>Comparação entre runs</h2>
+    <div id="comparison-body"></div>
+  </section>
 
   <table id="grid">
     <thead><tr>
@@ -237,6 +268,10 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>
 
+  <div id="flash" class="flash" role="status"></div>
+
+<script id="run-summary" type="application/json">${summaryJson}</script>
+<script id="run-comparison" type="application/json">${comparisonJson}</script>
 <script>
 (function(){
   const q = document.getElementById('q');
@@ -244,22 +279,26 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
   const cbWithin = document.getElementById('show-within');
   const cbOk = document.getElementById('show-ok');
   const clearBtn = document.getElementById('clear');
+  const exportBtn = document.getElementById('export-csv');
+  const shareBtn = document.getElementById('share');
+  const cmpBtn = document.getElementById('toggle-cmp');
+  const cmpPanel = document.getElementById('comparison-panel');
+  const cmpBody = document.getElementById('comparison-body');
   const countEl = document.getElementById('count');
+  const flashEl = document.getElementById('flash');
   const rows = Array.from(document.querySelectorAll('tr.row'));
+  const summary = JSON.parse(document.getElementById('run-summary').textContent || 'null');
+  const comparison = JSON.parse(document.getElementById('run-comparison').textContent || 'null');
 
+  function flash(msg){ flashEl.textContent = msg; flashEl.classList.add('show'); setTimeout(()=>flashEl.classList.remove('show'), 1600); }
   function escapeReg(s){ return s.replace(/[.*+?^\${}()|[\\]\\\\]/g,'\\\\$&'); }
 
   function highlight(row, term){
-    // remove marcações antigas
-    row.querySelectorAll('mark').forEach(m => {
-      const t = document.createTextNode(m.textContent || '');
-      m.replaceWith(t);
-    });
+    row.querySelectorAll('mark').forEach(m => { const t=document.createTextNode(m.textContent||''); m.replaceWith(t); });
     if (!term) return;
     const re = new RegExp(escapeReg(term), 'ig');
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null);
-    const nodes = [];
-    let n; while ((n = walker.nextNode())) nodes.push(n);
+    const nodes = []; let n; while ((n = walker.nextNode())) nodes.push(n);
     for (const node of nodes){
       const text = node.nodeValue || '';
       if (!re.test(text)) { re.lastIndex = 0; continue; }
@@ -268,9 +307,7 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
       let last = 0, m;
       while ((m = re.exec(text))){
         if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        const mk = document.createElement('mark');
-        mk.textContent = m[0];
-        frag.appendChild(mk);
+        const mk = document.createElement('mark'); mk.textContent = m[0]; frag.appendChild(mk);
         last = m.index + m[0].length;
         if (m[0].length === 0) re.lastIndex++;
       }
@@ -279,49 +316,254 @@ function renderIndexHtml(diffs: DiffFile[], outDir: string, runId?: string): str
     }
   }
 
-  function apply(){
-    const term = (q.value || '').trim().toLowerCase();
-    const allow = { out: cbOut.checked, within: cbWithin.checked, ok: cbOk.checked };
-    let visible = 0;
-    for (const row of rows){
-      const st = row.dataset.status;
-      const search = row.dataset.search || '';
-      const matches = !term || search.includes(term);
-      const statusOk = allow[st];
-      const show = matches && statusOk;
-      row.classList.toggle('hidden', !show);
-      if (show){ visible++; highlight(row, term); }
-      else highlight(row, '');
-    }
-    countEl.textContent = visible + ' / ' + rows.length + ' visíveis';
+  function currentState(){
+    return { term:(q.value||'').trim(), out:cbOut.checked, within:cbWithin.checked, ok:cbOk.checked, cmp:cmpPanel.classList.contains('show') };
+  }
+  function serializeState(s){
     const url = new URL(window.location.href);
-    if (term) url.searchParams.set('q', term); else url.searchParams.delete('q');
-    url.searchParams.set('s', [allow.out?'o':'',allow.within?'w':'',allow.ok?'k':''].filter(Boolean).join(''));
-    history.replaceState(null, '', url);
+    if (s.term) url.searchParams.set('q', s.term); else url.searchParams.delete('q');
+    url.searchParams.set('s', [s.out?'o':'', s.within?'w':'', s.ok?'k':''].filter(Boolean).join(''));
+    if (s.cmp) url.searchParams.set('cmp','1'); else url.searchParams.delete('cmp');
+    return url;
   }
 
-  // restaura estado da URL
+  function apply(){
+    const st = currentState();
+    const term = st.term.toLowerCase();
+    const allow = { out:st.out, within:st.within, ok:st.ok };
+    let visible = 0;
+    for (const row of rows){
+      const s = row.dataset.status, search = row.dataset.search || '';
+      const show = (!term || search.includes(term)) && allow[s];
+      row.classList.toggle('hidden', !show);
+      if (show){ visible++; highlight(row, term); } else highlight(row, '');
+    }
+    countEl.textContent = visible + ' / ' + rows.length + ' visíveis';
+    history.replaceState(null, '', serializeState(st));
+  }
+
   (function restore(){
     const url = new URL(window.location.href);
     const term = url.searchParams.get('q'); if (term) q.value = term;
     const s = url.searchParams.get('s');
-    if (s !== null){
-      cbOut.checked = s.includes('o');
-      cbWithin.checked = s.includes('w');
-      cbOk.checked = s.includes('k');
-    }
+    if (s !== null){ cbOut.checked = s.includes('o'); cbWithin.checked = s.includes('w'); cbOk.checked = s.includes('k'); }
+    if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); renderComparison(); }
   })();
 
   q.addEventListener('input', apply);
   [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', apply));
   clearBtn.addEventListener('click', () => {
-    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; apply();
+    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; apply(); flash('Filtros limpos');
   });
+
+  function csvCell(v){ const s=v==null?'':String(v); return '"' + s.replace(/"/g,'""').replace(/\\r?\\n/g,' ') + '"'; }
+  function checksumStr(cs, kind, algo){ return (cs && cs[kind] && cs[kind][algo]) || ''; }
+
+  exportBtn.addEventListener('click', () => {
+    const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
+      'divergent_reasons','tolerated_reasons',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
+    const lines = [headers.map(csvCell).join(',')];
+    const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
+    for (const c of (summary && summary.combos || [])){
+      if (!visibleSlugs.has(c.slug)) continue;
+      const cs = c.checksums || {}, links = c.links || {};
+      lines.push([
+        c.slug, c.status, c.counts.divergent, c.counts.tolerated,
+        c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
+        c.divergentReasons.map(r=>r.reason).join('|'),
+        c.toleratedReasons.map(r=>r.reason).join('|'),
+        checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+        checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+        links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
+      ].map(csvCell).join(','));
+    }
+    const blob = new Blob([lines.join('\\n') + '\\n'], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'cross-format-diff-filtered.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
+  });
+
+  shareBtn.addEventListener('click', async () => {
+    const url = serializeState(currentState()).toString();
+    try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+    catch { window.prompt('Copie o link:', url); }
+  });
+
+  function renderComparison(){
+    if (!comparison){
+      cmpBody.innerHTML = '<em>Nenhum run-diff-comparison.json embutido. Gere com <code>bun scripts/compare-runs.ts --baseline &lt;A&gt; --candidate &lt;B&gt; --out &lt;esta-pasta&gt;</code> e reagregue o index.</em>';
+      return;
+    }
+    const t = comparison.totals || {};
+    const parts = ['<p><strong>Baseline:</strong> <code>' + (comparison.baseline && comparison.baseline.runId || '—') + '</code> · ' +
+      '<strong>Candidate:</strong> <code>' + (comparison.candidate && comparison.candidate.runId || '—') + '</code></p>',
+      '<p><span class="badge fail">' + (t.newlyDivergentReasons||0) + ' novos</span> ' +
+      '<span class="badge ok">' + (t.resolvedReasons||0) + ' resolvidos</span> ' +
+      '<span class="badge warn">' + (t.toleranceShiftReasons||0) + ' shifts</span> · ' +
+      (t.pairedCombos||0) + ' combos pareados</p>'];
+    const linkReason = (slug, reason) => 'diff-details.html?combo=' + encodeURIComponent(slug) + '&reason=' + encodeURIComponent(reason);
+    for (const c of (comparison.combos || [])){
+      if (!c.newlyDivergent.length && !c.resolved.length && !c.stillDivergent.length && !c.toleranceShift.length) continue;
+      const list = (arr, cls, label) => arr.length
+        ? '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
+          arr.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + '</div>'
+        : '';
+      parts.push('<details><summary><strong>' + c.slug + '</strong> — ' +
+        c.baselineStatus + ' → ' + c.candidateStatus + '</summary>' +
+        list(c.newlyDivergent, 'cat-new', '🔴 newlyDivergent') +
+        list(c.resolved, 'cat-res', '🟢 resolved') +
+        list(c.stillDivergent, 'cat-still', '🟡 stillDivergent') +
+        list(c.toleranceShift, 'cat-still', '🔁 toleranceShift') +
+        '</details>');
+    }
+    cmpBody.innerHTML = parts.join('');
+  }
+  cmpBtn.addEventListener('click', () => {
+    const show = !cmpPanel.classList.contains('show');
+    cmpPanel.classList.toggle('show', show);
+    if (show) renderComparison();
+    history.replaceState(null, '', serializeState(currentState()));
+  });
+
   apply();
 })();
 </script>
 </body></html>`;
 }
+
+function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runId?: string): string {
+  const title = runId ? `Diff details — run ${esc(runId)}` : `Diff details`;
+  const summaryJson = JSON.stringify(summary).replace(/</g, "\\u003c");
+  return `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>${title}</title>
+<style>
+  body{font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;margin:24px;color:#111;max-width:1100px;}
+  h1{margin:0 0 8px;font-size:20px;} h2{margin:20px 0 8px;font-size:16px;}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0;}
+  select,button{padding:6px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:13px;}
+  button{cursor:pointer;} button:hover{background:#f2f2f2;}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:4px 12px;font-size:13px;}
+  .kv dt{color:#555;} .kv dd{margin:0;}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
+  table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
+  th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;} th{background:#f6f8fa;}
+  .badge{padding:2px 6px;border-radius:4px;font-size:12px;}
+  .ok{background:#e6ffed;color:#046c1a;} .warn{background:#fff8e1;color:#996500;} .fail{background:#ffe6e6;color:#a10000;}
+  .empty{color:#666;font-style:italic;padding:12px;border:1px dashed #ccc;border-radius:6px;}
+  a.back{color:#0366d6;text-decoration:none;} a.back:hover{text-decoration:underline;}
+</style></head><body>
+  <p><a class="back" href="index.html">← voltar ao index</a></p>
+  <h1>${title}</h1>
+  <div class="bar">
+    <label>Combo: <select id="combo"></select></label>
+    <label>Motivo: <select id="reason"></select></label>
+    <button id="share" type="button">🔗 Copiar link</button>
+  </div>
+  <div id="body"></div>
+<script id="run-summary" type="application/json">${summaryJson}</script>
+<script>
+(function(){
+  const summary = JSON.parse(document.getElementById('run-summary').textContent || 'null');
+  const combos = (summary && summary.combos) || [];
+  const comboSel = document.getElementById('combo');
+  const reasonSel = document.getElementById('reason');
+  const body = document.getElementById('body');
+  const shareBtn = document.getElementById('share');
+  const params = new URLSearchParams(location.search);
+
+  function esc(v){ return String(v==null?'':v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  function fillCombos(){
+    comboSel.innerHTML = '<option value="">— escolher —</option>' +
+      combos.map(c => '<option value="' + esc(c.slug) + '">' + esc(c.slug) + ' (' + c.status + ')</option>').join('');
+  }
+  function fillReasons(combo){
+    const all = [...(combo?.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
+                 ...(combo?.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'}))];
+    reasonSel.innerHTML = '<option value="">(todos)</option>' +
+      all.map(r => '<option value="' + esc(r.reason) + '">' + esc(r.reason) + ' — ' + r.cat + '</option>').join('');
+  }
+  function renderReasonRow(r, cat){
+    return '<tr><td>' + esc(r.reason) + '</td>' +
+      '<td><span class="badge ' + (cat==='divergent'?'fail':'warn') + '">' + cat + '</span></td>' +
+      '<td>' + r.pdf + '</td><td>' + r.csv + '</td><td>' + r.json + '</td>' +
+      '<td>Δpdf=' + r.deltaPdf + ' · Δcsv=' + r.deltaCsv + '</td>' +
+      '<td>tol=' + r.toleranceApplied + '</td></tr>';
+  }
+  function render(){
+    const slug = comboSel.value;
+    const combo = combos.find(c => c.slug === slug);
+    if (!combo){ body.innerHTML = '<div class="empty">Selecione um combo acima.</div>'; return; }
+    const reasonName = reasonSel.value;
+    const cs = combo.checksums || {};
+    const links = combo.links || {};
+    let filtered = [...(combo.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
+                    ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'}))];
+    if (reasonName) filtered = filtered.filter(r => r.reason === reasonName);
+    const reasonsSection = filtered.length
+      ? '<table><thead><tr><th>Motivo</th><th>Categoria</th><th>PDF</th><th>CSV</th><th>JSON</th><th>Δ</th><th>Tolerância</th></tr></thead><tbody>' +
+          filtered.map(r => renderReasonRow(r, r.cat)).join('') + '</tbody></table>'
+      : '<div class="empty">Nenhuma divergência para este filtro.</div>';
+    const checksumRow = (kind) => {
+      const c = cs[kind] || {}; const link = links[kind];
+      return '<tr><td><strong>' + kind.toUpperCase() + '</strong></td>' +
+        '<td><code>' + esc(c.md5 || '—') + '</code></td>' +
+        '<td><code>' + esc(c.sha256 || '—') + '</code></td>' +
+        '<td>' + (link ? '<a href="' + esc(link) + '">baixar</a>' : '—') + '</td></tr>';
+    };
+    body.innerHTML =
+      '<h2>Combo <code>' + esc(combo.slug) + '</code> — <span class="badge ' +
+        (combo.status==='out_of_tolerance'?'fail':combo.status==='within_tolerance'?'warn':'ok') + '">' + combo.status + '</span></h2>' +
+      '<dl class="kv">' +
+        '<dt>Modo</dt><dd><code>' + esc(combo.comparisonMode) + '</code></dd>' +
+        '<dt>Tolerância padrão</dt><dd>' + esc(combo.toleranceConfig?.defaultTolerance) + '</dd>' +
+        '<dt>Divergentes / Toleradas</dt><dd>' + combo.counts.divergent + ' / ' + combo.counts.tolerated + '</dd>' +
+        '<dt>Snapshot de filtros</dt><dd><pre style="margin:0;white-space:pre-wrap;">' + esc(JSON.stringify(combo.filtersSnapshot||{}, null, 2)) + '</pre></dd>' +
+      '</dl>' +
+      '<h2>Checksums e artefatos</h2>' +
+      '<table><thead><tr><th>Formato</th><th>MD5</th><th>SHA-256</th><th>Artefato</th></tr></thead><tbody>' +
+        checksumRow('pdf') + checksumRow('csv') + checksumRow('json') +
+      '</tbody></table>' +
+      '<p style="margin-top:10px;">' +
+        (links.diffHtml ? '<a href="' + esc(links.diffHtml) + '">Diff HTML completo</a> · ' : '') +
+        (links.checksums ? '<a href="' + esc(links.checksums) + '">Checksums (arquivo)</a> · ' : '') +
+        (links.diffJson ? '<a href="' + esc(links.diffJson) + '">reason-diff JSON</a>' : '') +
+      '</p>' +
+      '<h2>Divergências</h2>' + reasonsSection;
+    const url = new URL(location.href);
+    url.searchParams.set('combo', slug);
+    if (reasonName) url.searchParams.set('reason', reasonName); else url.searchParams.delete('reason');
+    history.replaceState(null, '', url);
+  }
+
+  fillCombos();
+  const initialCombo = params.get('combo');
+  if (initialCombo && combos.some(c => c.slug === initialCombo)){
+    comboSel.value = initialCombo;
+    fillReasons(combos.find(c => c.slug === initialCombo));
+    const initialReason = params.get('reason');
+    if (initialReason) reasonSel.value = initialReason;
+  }
+  comboSel.addEventListener('change', () => {
+    fillReasons(combos.find(c => c.slug === comboSel.value));
+    reasonSel.value = ''; render();
+  });
+  reasonSel.addEventListener('change', render);
+  shareBtn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(location.href); shareBtn.textContent='✓ Copiado'; setTimeout(()=>shareBtn.textContent='🔗 Copiar link',1500); }
+    catch { window.prompt('Copie o link:', location.href); }
+  });
+  render();
+})();
+</script>
+</body></html>`;
+}
+
 
 function renderResumoMd(diffs: DiffFile[], outDir: string, runId?: string): string {
   const rel = (p?: string) => (p ? relative(outDir, p) : "");

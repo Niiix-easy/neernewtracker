@@ -426,6 +426,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
   // Janela recente para filtrar terminações (em minutos).
   const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
+  // Ordenação da lista de terminações no painel.
+  const [terminalSort, setTerminalSort] = useState<"recent" | "jobid" | "filename">("recent");
+  // Confirmação de reexecução a partir do painel de terminações.
+  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent | null>(null);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);

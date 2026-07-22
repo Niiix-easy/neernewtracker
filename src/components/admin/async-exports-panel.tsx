@@ -260,9 +260,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     setAuditKindsArr(Array.from(fn(new Set(auditKindsArr))));
   const [auditBusy, setAuditBusy] = useState(false);
 
-  // Drawer: paginação/busca de transições e auditoria (persistidas)
+  // Drawer: paginação/busca/ordenação/filtros de transições e auditoria (persistidos)
   const [txSearch, setTxSearch] = usePersistedState<string>(`${persistBase}:txSearch`, "");
   const [txPage, setTxPage] = usePersistedState<number>(`${persistBase}:txPage`, 0);
+  const [txSort, setTxSort] = usePersistedState<"asc" | "desc">(`${persistBase}:txSort`, "desc");
+  const [txStatusArr, setTxStatusArr] = usePersistedState<string[]>(`${persistBase}:txStatuses`, []);
+  const txStatusFilter = useMemo(() => new Set(txStatusArr), [txStatusArr]);
   const [auditSearch, setAuditSearch] = usePersistedState<string>(`${persistBase}:auditSearch`, "");
   const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
@@ -271,6 +274,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewFor, setPreviewFor] = useState<{ id: string; filename: string } | null>(null);
   const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
 
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;

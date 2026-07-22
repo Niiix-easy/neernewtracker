@@ -54,17 +54,46 @@ function Page() {
     enabled: role.allowed,
   });
 
-  const items = query.data?.items ?? [];
+  const items = (query.data?.items ?? []) as any[];
   const conn = query.data?.connection as any;
+  const windows = (query.data?.maintenanceWindows ?? []) as Array<{
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    reason: string | null;
+    suppress_alerts: boolean;
+    suppress_retries: boolean;
+  }>;
+
+  // Combina eventos + marcadores de janela (start/end) em uma linha do tempo única.
+  const merged = useMemo(() => {
+    type Row =
+      | ({ __type: "event" } & any)
+      | { __type: "window-start" | "window-end"; id: string; at: string; window: (typeof windows)[number] };
+    const rows: Row[] = items.map((it) => ({ __type: "event", ...it }));
+    for (const w of windows) {
+      rows.push({ __type: "window-start", id: `${w.id}-start`, at: w.starts_at, window: w });
+      rows.push({ __type: "window-end", id: `${w.id}-end`, at: w.ends_at, window: w });
+    }
+    rows.sort((a, b) => {
+      const at = a.__type === "event" ? a.started_at : a.at;
+      const bt = b.__type === "event" ? b.started_at : b.at;
+      return bt.localeCompare(at);
+    });
+    return rows;
+  }, [items, windows]);
+
   const counts = useMemo(() => {
-    const c: Record<string, number> = { failed: 0, success: 0, recovery: 0 };
+    const c = { failed: 0, success: 0, recovery: 0, suppressed: 0 };
     for (const it of items) {
       if (it.status === "failed") c.failed++;
       else if (it.status === "success") c.success++;
       if (it.event === "recovery") c.recovery++;
+      if (it.in_maintenance) c.suppressed++;
     }
     return c;
   }, [items]);
+
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ connection: conn, items, generatedAt: new Date().toISOString() }, null, 2)], {

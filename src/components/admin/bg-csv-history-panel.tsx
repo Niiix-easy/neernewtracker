@@ -2432,6 +2432,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               </div>
             </div>
           )}
+          {/* Sentinel para auto-carregar mais itens ao rolar (virtualização leve). */}
+          {filteredJobs.length > visibleJobs && (
+            <div ref={jobsSentinelRef} data-testid="bg-csv-jobs-sentinel" aria-hidden className="h-1" />
+          )}
           {visibleJobs > 20 && filteredJobs.length > 20 && (
             <div className="flex justify-end">
               <Button

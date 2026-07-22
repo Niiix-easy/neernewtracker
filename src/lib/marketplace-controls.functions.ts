@@ -1,10 +1,13 @@
 /**
  * Controles admin do auto-sync por marketplace:
  *  - Pausar/retomar auto-sync por conexão (persistido em marketplace_connections
- *    e auditado em admin_sensitive_audit).
+ *    e auditado em admin_sensitive_audit). Suporta operação em lote.
  *  - Timeline cronológica de tentativas por integração com busca e filtros.
  *  - Configuração de thresholds e destinatários de alertas por (platform,
  *    category) em marketplace_sync_alert_configs.
+ *  - Teste manual de envio de alerta (Slack/email) a partir de uma config.
+ *  - Histórico detalhado de auditoria por integração (admin_sensitive_audit).
+ *  - Janelas de manutenção por conexão (marketplace_maintenance_windows).
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -73,6 +76,64 @@ export const setMarketplaceAutoSyncPaused = createServerFn({ method: "POST" })
       },
     });
     return { ok: true, paused: data.paused };
+  });
+
+// ----- Ações em lote ------------------------------------------------------
+
+const BulkPauseInput = z.object({
+  connectionIds: z.array(z.string().uuid()).min(1).max(100),
+  paused: z.boolean(),
+  reason: z.string().max(500).optional(),
+});
+
+export const bulkSetAutoSyncPaused = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => BulkPauseInput.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: conns, error: cErr } = await context.supabase
+      .from("marketplace_connections")
+      .select("id, platform, account_label, auto_sync_paused")
+      .in("id", data.connectionIds);
+    if (cErr) throw new Error(cErr.message);
+
+    const patch = data.paused
+      ? {
+          auto_sync_paused: true,
+          auto_sync_paused_at: new Date().toISOString(),
+          auto_sync_paused_reason: data.reason ?? null,
+          auto_sync_paused_by: context.userId,
+        }
+      : {
+          auto_sync_paused: false,
+          auto_sync_paused_at: null,
+          auto_sync_paused_reason: null,
+          auto_sync_paused_by: null,
+        };
+    const { error } = await context.supabase
+      .from("marketplace_connections")
+      .update(patch)
+      .in("id", data.connectionIds);
+    if (error) throw new Error(error.message);
+
+    const rows = (conns ?? []).map((c: any) => ({
+      action: data.paused ? "marketplace_autosync_pause_bulk" : "marketplace_autosync_resume_bulk",
+      actor_id: context.userId,
+      route: "/admin/marketplace-status",
+      target: "marketplace_connections",
+      details: `[Lote] ${data.paused ? "Pausou" : "Retomou"} — ${c.platform} / ${c.account_label}${data.reason ? ` (${data.reason})` : ""}`,
+      payload: {
+        connection_id: c.id,
+        platform: c.platform,
+        previous_paused: !!c.auto_sync_paused,
+        new_paused: data.paused,
+        reason: data.reason ?? null,
+        bulk_size: data.connectionIds.length,
+        at: new Date().toISOString(),
+      },
+    }));
+    if (rows.length) await context.supabase.from("admin_sensitive_audit").insert(rows);
+    return { ok: true, updated: (conns ?? []).length, paused: data.paused };
   });
 
 // ----- Timeline por integração -------------------------------------------
@@ -233,6 +294,225 @@ export const deleteMarketplaceAlertConfig = createServerFn({ method: "POST" })
       target: `marketplace_sync_alert_configs:${data.id}`,
       details: "Removeu configuração de alerta",
       payload: { id: data.id },
+    });
+    return { ok: true };
+  });
+
+// ----- Teste manual de envio de alerta -----------------------------------
+
+export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ configId: z.string().uuid(), note: z.string().max(300).optional() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: cfg, error } = await context.supabase
+      .from("marketplace_sync_alert_configs")
+      .select("*")
+      .eq("id", data.configId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!cfg) throw new Error("config_not_found");
+
+    const results: { channel: "slack" | "email"; ok: boolean; message: string }[] = [];
+    const stamp = new Date().toISOString();
+    const subject = `[TESTE] Alerta ${cfg.platform}/${cfg.category}`;
+    const body =
+      `🧪 *Teste de alerta* — ${cfg.platform} / ${cfg.category}\n` +
+      `Severidade mín.: ${cfg.min_severity} · Threshold 24h: ${cfg.threshold_24h}\n` +
+      `Disparado por admin em ${stamp}${data.note ? `\nNota: ${data.note}` : ""}`;
+
+    if (cfg.slack_webhook_url) {
+      try {
+        const res = await fetch(cfg.slack_webhook_url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: body }),
+        });
+        results.push({
+          channel: "slack",
+          ok: res.ok,
+          message: res.ok ? `HTTP ${res.status}` : `HTTP ${res.status} — ${(await res.text()).slice(0, 200)}`,
+        });
+      } catch (e) {
+        results.push({ channel: "slack", ok: false, message: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (cfg.email_to) {
+      const { error: mailErr } = await context.supabase.from("webhook_notifications_sent").insert({
+        channel: "email",
+        recipient: cfg.email_to,
+        subject,
+        body,
+        severity: cfg.min_severity,
+        metadata: { test: true, config_id: cfg.id, platform: cfg.platform, category: cfg.category },
+      });
+      results.push({
+        channel: "email",
+        ok: !mailErr,
+        message: mailErr ? mailErr.message : `Enfileirado para ${cfg.email_to}`,
+      });
+    }
+
+    await context.supabase.from("admin_sensitive_audit").insert({
+      action: "marketplace_alert_config_test",
+      actor_id: context.userId,
+      route: "/admin/marketplace-alert-configs",
+      target: `marketplace_sync_alert_configs:${cfg.id}`,
+      details: `Teste de alerta ${cfg.platform}/${cfg.category}`,
+      payload: { config_id: cfg.id, results, note: data.note ?? null, at: stamp },
+    });
+    return { ok: results.every((r) => r.ok), results };
+  });
+
+// ----- Histórico detalhado de auditoria por integração -------------------
+
+export const listMarketplaceIntegrationAuditHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        connectionId: z.string().uuid(),
+        action: z.string().max(80).optional(),
+        search: z.string().max(200).optional(),
+        sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 30),
+        limit: z.number().int().min(1).max(1000).default(300),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const since = new Date(Date.now() - data.sinceHours * 3600 * 1000).toISOString();
+    let q = context.supabase
+      .from("admin_sensitive_audit")
+      .select("id, action, actor_id, route, target, details, payload, created_at")
+      .gte("created_at", since)
+      .contains("payload", { connection_id: data.connectionId })
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.action) q = q.eq("action", data.action);
+    if (data.search) q = q.ilike("details", `%${data.search}%`);
+    const { data: items, error } = await q;
+    if (error) throw new Error(error.message);
+    return { items: items ?? [], generatedAt: new Date().toISOString() };
+  });
+
+// ----- Janelas de manutenção ---------------------------------------------
+
+const MaintenanceWindowSchema = z.object({
+  id: z.string().uuid().optional(),
+  connectionId: z.string().uuid(),
+  startsAt: z.string().min(1),
+  endsAt: z.string().min(1),
+  reason: z.string().max(500).optional(),
+  suppressAlerts: z.boolean().default(true),
+  suppressRetries: z.boolean().default(true),
+});
+
+export const listMaintenanceWindows = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({ connectionId: z.string().uuid().optional(), activeOnly: z.boolean().default(false) })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = context.supabase
+      .from("marketplace_maintenance_windows")
+      .select("*, marketplace_connections(platform, account_label)")
+      .order("starts_at", { ascending: false })
+      .limit(500);
+    if (data.connectionId) q = q.eq("connection_id", data.connectionId);
+    if (data.activeOnly) {
+      const now = new Date().toISOString();
+      q = q.lte("starts_at", now).gte("ends_at", now);
+    }
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+export const upsertMaintenanceWindow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => MaintenanceWindowSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const startsAt = new Date(data.startsAt);
+    const endsAt = new Date(data.endsAt);
+    if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) throw new Error("invalid_dates");
+    if (endsAt <= startsAt) throw new Error("end_before_start");
+
+    const row = {
+      connection_id: data.connectionId,
+      starts_at: startsAt.toISOString(),
+      ends_at: endsAt.toISOString(),
+      reason: data.reason ?? null,
+      suppress_alerts: data.suppressAlerts,
+      suppress_retries: data.suppressRetries,
+    };
+    let out;
+    if (data.id) {
+      const { data: upd, error } = await context.supabase
+        .from("marketplace_maintenance_windows")
+        .update(row)
+        .eq("id", data.id)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      out = upd;
+    } else {
+      const { data: ins, error } = await context.supabase
+        .from("marketplace_maintenance_windows")
+        .insert({ ...row, created_by: context.userId })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      out = ins;
+    }
+
+    await context.supabase.from("admin_sensitive_audit").insert({
+      action: data.id ? "marketplace_maintenance_update" : "marketplace_maintenance_create",
+      actor_id: context.userId,
+      route: "/admin/marketplace-maintenance",
+      target: `marketplace_maintenance_windows:${out.id}`,
+      details: `Janela de manutenção ${data.id ? "atualizada" : "criada"} — ${startsAt.toISOString()} → ${endsAt.toISOString()}${data.reason ? ` (${data.reason})` : ""}`,
+      payload: {
+        connection_id: data.connectionId,
+        window_id: out.id,
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        suppress_alerts: row.suppress_alerts,
+        suppress_retries: row.suppress_retries,
+        reason: data.reason ?? null,
+      },
+    });
+    return out;
+  });
+
+export const deleteMaintenanceWindow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: existing } = await context.supabase
+      .from("marketplace_maintenance_windows")
+      .select("connection_id, starts_at, ends_at")
+      .eq("id", data.id)
+      .maybeSingle();
+    const { error } = await context.supabase
+      .from("marketplace_maintenance_windows")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await context.supabase.from("admin_sensitive_audit").insert({
+      action: "marketplace_maintenance_delete",
+      actor_id: context.userId,
+      route: "/admin/marketplace-maintenance",
+      target: `marketplace_maintenance_windows:${data.id}`,
+      details: "Removeu janela de manutenção",
+      payload: { window_id: data.id, connection_id: (existing as any)?.connection_id ?? null },
     });
     return { ok: true };
   });

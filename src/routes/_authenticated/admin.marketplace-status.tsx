@@ -350,10 +350,32 @@ function Page() {
 
 
         <CardContent>
+          {selectedIds.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 rounded-md border bg-muted/40 p-2 text-sm">
+              <span className="text-muted-foreground">{selectedIds.length} selecionadas</span>
+              <div className="flex-1" />
+              <Button size="sm" variant="outline" onClick={() => setBulkOpen({ paused: true })}>
+                <Pause className="mr-1 h-3 w-3" /> Pausar selecionadas
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setBulkOpen({ paused: false })}>
+                <Play className="mr-1 h-3 w-3" /> Retomar selecionadas
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>Limpar</Button>
+            </div>
+          )}
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8">
+                    <Checkbox
+                      checked={rows.length > 0 && selectedIds.length === rows.length}
+                      onCheckedChange={(v) =>
+                        setSelectedIds(v ? rows.map((r) => r.connectionId) : [])
+                      }
+                      aria-label="Selecionar todas"
+                    />
+                  </TableHead>
                   <TableHead>Plataforma</TableHead>
                   <TableHead>Conta</TableHead>
                   <TableHead>Status</TableHead>

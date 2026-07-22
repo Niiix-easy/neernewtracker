@@ -3198,41 +3198,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   )}
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium mb-1">Etapas do job (feed)</div>
+                  <div className="text-[11px] font-medium mb-1">
+                    Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                  </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
                   ) : (
-                    <ol className="space-y-1">
-                      {steps.map((s, i) => {
-                        const dur = typeof s.durationMs === "number" ? s.durationMs : null;
-                        const finishedAt = s.at;
-                        const startedAt = dur !== null ? s.at - dur : null;
-                        return (
-                          <li key={i} className="rounded border p-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
-                              <span className="text-muted-foreground tabular-nums">
-                                {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
-                                {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
-                              </span>
-                              {dur !== null && (
-                                <span className="text-muted-foreground">· Δ {dur}ms</span>
-                              )}
-                              {typeof s.attempts === "number" && s.attempts > 1 && (
-                                <span className="text-amber-600 dark:text-amber-400">
-                                  · {s.attempts} tentativa(s)
-                                </span>
-                              )}
-                            </div>
-                            {s.lastError && (
-                              <div className="mt-1 text-red-600 dark:text-red-400 break-all">
-                                {s.lastError}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
+                    <DrawerStepsList steps={steps} />
                   )}
                 </div>
                 <div className="pt-1">

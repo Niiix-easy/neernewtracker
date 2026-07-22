@@ -727,31 +727,46 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     }
     bulkCancelRef.current = false;
     setBulkRunning(true);
-    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
+    const attemptsLog: BulkAttemptEntry[] = [];
+    const pushAttempt = (entry: Omit<BulkAttemptEntry, "at">) => {
+      attemptsLog.unshift({ ...entry, at: Date.now() });
+      // Mantém últimas 100 tentativas na UI para não crescer sem limite.
+      if (attemptsLog.length > 100) attemptsLog.length = 100;
+    };
+    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0, attempts: [] });
     let sent = 0, skipped = 0, failed = 0, missing = 0, done = 0;
     let canceled = false;
     for (const t of targets) {
       if (bulkCancelRef.current) { canceled = true; break; }
+      // Registra "em andamento" ANTES da chamada para dar feedback ao vivo.
+      pushAttempt({ jobId: t.jobId, notifIdx: t.notifIdx, status: "running" });
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
       const job = jobs.find((j) => j.id === t.jobId);
       if (!job) {
-        // Notificação já expirou ou o job foi apagado — contabilizamos como missing.
         missing++; done++;
-        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        attemptsLog[0] = { ...attemptsLog[0], status: "missing", at: Date.now() };
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
         continue;
       }
       const notif = (job.notifications ?? [])[t.notifIdx];
       if (!notif || notif.ok || notif.skipped) {
-        // Já resolvido desde o agendamento — pula sem reenviar.
         skipped++; done++;
-        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        attemptsLog[0] = { ...attemptsLog[0], status: "skipped", at: Date.now(), reason: "já resolvida" };
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
         continue;
       }
       const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
+      const status: BulkAttemptEntry["status"] = r.skipped ? "skipped" : r.ok ? "sent" : "failed";
       if (r.skipped) skipped++;
       else if (r.ok) sent++;
       else failed++;
       done++;
-      setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+      attemptsLog[0] = {
+        ...attemptsLog[0], status, at: Date.now(),
+        recipient: notif.recipient ?? null,
+        reason: r.skipped ? "idempotência" : r.ok ? null : (r as { error?: string }).error ?? null,
+      };
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
     }
     setBulkRunning(false);
     const source = opts?.source ?? "manual";

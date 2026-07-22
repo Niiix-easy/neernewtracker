@@ -30,8 +30,8 @@ import {
 } from "@/components/ui/dialog";
 import { useRequireRole } from "@/lib/require-role";
 import {
-  loadSensitiveAudit, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
-  type SensitiveAuditEntry,
+  loadSensitiveAudit, loadSensitiveAuditPage, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
+  type SensitiveAuditEntry, type AuditCursor,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
 import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
@@ -86,6 +86,10 @@ function Page() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
+  // Cursor keyset — evita OFFSET caro em coleções grandes. `nextCursor`
+  // aponta para a próxima página de registros mais antigos.
+  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Live update state
   type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";
@@ -100,17 +104,54 @@ function Page() {
 
   const reload = useCallback(async () => {
     try {
-      const next = await loadSensitiveAudit(1000);
-      setEntries((prev) => {
-        if (prev.length > 0 && next.length > prev.length) {
-          toast.info(`Novo registro de auditoria (${next.length - prev.length}).`);
-        }
-        return next;
+      // Primeira página via cursor (keyset) — filtros de coluna aplicados server-side.
+      const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+        limit: 100,
+        cursor: null,
+        target: integration.trim() || undefined,
+        actorEmail: userQ.trim() || undefined,
+        from: from || undefined,
+        to: to || undefined,
       });
+      setEntries((prev) => {
+        if (prev.length > 0 && items.length > prev.length) {
+          toast.info(`Novo registro de auditoria (${items.length - prev.length}).`);
+        }
+        return items;
+      });
+      setNextCursor(nc);
     } catch {
       /* silencioso: RLS ou offline */
     }
-  }, []);
+  }, [integration, userQ, from, to]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+        limit: 100,
+        cursor: nextCursor,
+        target: integration.trim() || undefined,
+        actorEmail: userQ.trim() || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      });
+      // Dedup por id — Realtime pode ter adicionado durante a navegação.
+      setEntries((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        const merged = [...prev];
+        for (const it of items) if (!seen.has(it.id)) merged.push(it);
+        return merged;
+      });
+      setNextCursor(nc);
+      toast.success(`+${items.length} registro(s) carregado(s).`);
+    } catch (e) {
+      toast.error("Falha ao carregar mais", { description: (e as Error).message });
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore, integration, userQ, from, to]);
 
   useEffect(() => {
     if (!allowed) return;

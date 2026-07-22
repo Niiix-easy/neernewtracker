@@ -1,10 +1,122 @@
 /**
  * Endpoint de cron: itera todas as conexões `connected` e roda sync
- * incremental (últimos 30 dias). Chamado por pg_cron a cada 15min via
- * pg_net + apikey do projeto.
+ * incremental. Suporta retentativas automáticas com backoff exponencial
+ * (2m, 8m, 32m, 128m) via linhas `pending` na tabela `marketplace_sync_runs`
+ * com `next_retry_at` e `parent_run_id`.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { getAdapter, type MarketplacePlatform } from "@/lib/marketplaces";
+
+const BACKOFF_MINUTES = [2, 8, 32, 128];
+
+function nextRetryAt(attempt: number): string | null {
+  // attempt: número da tentativa que acabou de falhar (1-based)
+  const idx = Math.min(attempt - 1, BACKOFF_MINUTES.length - 1);
+  const mins = BACKOFF_MINUTES[idx];
+  if (!mins) return null;
+  return new Date(Date.now() + mins * 60_000).toISOString();
+}
+
+async function runOne(
+  supabaseAdmin: any,
+  run: {
+    id: string;
+    user_id: string;
+    connection_id: string;
+    platform: MarketplacePlatform;
+    attempt: number;
+    max_attempts: number;
+    parent_run_id: string | null;
+  },
+  credentials: Record<string, string>,
+) {
+  const started = Date.now();
+  await supabaseAdmin
+    .from("marketplace_sync_runs")
+    .update({ status: "running", started_at: new Date().toISOString() })
+    .eq("id", run.id);
+  try {
+    const adapter = getAdapter(run.platform);
+    const since = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    const orders = await adapter.fetchOrders(credentials, since);
+    let n = 0;
+    let u = 0;
+    for (const o of orders) {
+      const { data } = await supabaseAdmin
+        .from("marketplace_orders")
+        .upsert(
+          {
+            user_id: run.user_id,
+            connection_id: run.connection_id,
+            platform: run.platform,
+            external_id: o.external_id,
+            status: o.status,
+            currency: o.currency ?? "BRL",
+            gross_amount: o.gross_amount,
+            fees_amount: o.fees_amount,
+            shipping_amount: o.shipping_amount,
+            items: o.items as never,
+            raw_payload: (o.raw ?? null) as never,
+            ordered_at: o.ordered_at ?? null,
+          },
+          { onConflict: "connection_id,external_id" },
+        )
+        .select("id, created_at, updated_at")
+        .single();
+      if (data && data.created_at === data.updated_at) n++;
+      else u++;
+    }
+    await supabaseAdmin
+      .from("marketplace_sync_runs")
+      .update({
+        status: "success",
+        orders_new: n,
+        orders_updated: u,
+        finished_at: new Date().toISOString(),
+        duration_ms: Date.now() - started,
+      })
+      .eq("id", run.id);
+    await supabaseAdmin
+      .from("marketplace_connections")
+      .update({ last_sync_at: new Date().toISOString(), status: "connected", error_message: null })
+      .eq("id", run.connection_id);
+    return { id: run.connection_id, ok: true, attempt: run.attempt };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await supabaseAdmin
+      .from("marketplace_sync_runs")
+      .update({
+        status: "failed",
+        error_message: msg,
+        finished_at: new Date().toISOString(),
+        duration_ms: Date.now() - started,
+      })
+      .eq("id", run.id);
+
+    // Agenda retry se ainda há tentativas
+    if (run.attempt < run.max_attempts) {
+      const retryAt = nextRetryAt(run.attempt);
+      await supabaseAdmin.from("marketplace_sync_runs").insert({
+        user_id: run.user_id,
+        connection_id: run.connection_id,
+        platform: run.platform,
+        kind: "retry",
+        status: "pending",
+        attempt: run.attempt + 1,
+        max_attempts: run.max_attempts,
+        next_retry_at: retryAt,
+        parent_run_id: run.parent_run_id ?? run.id,
+        error_message: `Aguardando retry após: ${msg.slice(0, 200)}`,
+      });
+    } else {
+      await supabaseAdmin
+        .from("marketplace_connections")
+        .update({ status: "error", error_message: msg })
+        .eq("id", run.connection_id);
+    }
+    return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
+  }
+}
 
 export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
   server: {
@@ -16,12 +128,33 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const results: Array<{ id: string; ok: boolean; error?: string; attempt: number }> = [];
+
+        // 1) Processa retries pendentes cujo next_retry_at já venceu
+        const nowIso = new Date().toISOString();
+        const { data: pending } = await supabaseAdmin
+          .from("marketplace_sync_runs")
+          .select("id, user_id, connection_id, platform, attempt, max_attempts, parent_run_id")
+          .eq("status", "pending")
+          .lte("next_retry_at", nowIso)
+          .limit(50);
+
+        for (const p of pending ?? []) {
+          const { data: conn } = await supabaseAdmin
+            .from("marketplace_connections")
+            .select("credentials, status")
+            .eq("id", p.connection_id)
+            .maybeSingle();
+          if (!conn) continue;
+          results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>));
+        }
+
+        // 2) Ciclo normal de sincronização (attempt=1) por conexão connected
         const { data: conns } = await supabaseAdmin
           .from("marketplace_connections")
           .select("id, user_id, platform, credentials")
           .eq("status", "connected");
 
-        const results: Array<{ id: string; ok: boolean; error?: string }> = [];
         for (const c of conns ?? []) {
           const runIns = await supabaseAdmin
             .from("marketplace_sync_runs")
@@ -31,74 +164,28 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
               platform: c.platform,
               kind: "cron",
               status: "running",
+              attempt: 1,
+              max_attempts: 4,
             })
             .select("id")
             .single();
           const runId = runIns.data?.id;
-          if (!runId) {
-            results.push({ id: c.id, ok: false, error: "failed to create run" });
-            continue;
-          }
-          const started = Date.now();
-          try {
-            const adapter = getAdapter(c.platform as MarketplacePlatform);
-            const since = new Date(Date.now() - 3 * 24 * 3600 * 1000);
-            const orders = await adapter.fetchOrders(c.credentials as Record<string, string>, since);
-            let n = 0;
-            let u = 0;
-            for (const o of orders) {
-              const { data } = await supabaseAdmin
-                .from("marketplace_orders")
-                .upsert(
-                  {
-                    user_id: c.user_id,
-                    connection_id: c.id,
-                    platform: c.platform,
-                    external_id: o.external_id,
-                    status: o.status,
-                    currency: o.currency ?? "BRL",
-                    gross_amount: o.gross_amount,
-                    fees_amount: o.fees_amount,
-                    shipping_amount: o.shipping_amount,
-                    items: o.items as never,
-                    raw_payload: (o.raw ?? null) as never,
-                    ordered_at: o.ordered_at ?? null,
-                  },
-                  { onConflict: "connection_id,external_id" },
-                )
-                .select("id, created_at, updated_at")
-                .single();
-              if (data && data.created_at === data.updated_at) n++;
-              else u++;
-            }
-            await supabaseAdmin
-              .from("marketplace_sync_runs")
-              .update({
-                status: "success",
-                orders_new: n,
-                orders_updated: u,
-                finished_at: new Date().toISOString(),
-                duration_ms: Date.now() - started,
-              })
-              .eq("id", runId);
-            await supabaseAdmin
-              .from("marketplace_connections")
-              .update({ last_sync_at: new Date().toISOString() })
-              .eq("id", c.id);
-            results.push({ id: c.id, ok: true });
-          } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
-            await supabaseAdmin
-              .from("marketplace_sync_runs")
-              .update({
-                status: "failed",
-                error_message: msg,
-                finished_at: new Date().toISOString(),
-                duration_ms: Date.now() - started,
-              })
-              .eq("id", runId);
-            results.push({ id: c.id, ok: false, error: msg });
-          }
+          if (!runId) continue;
+          results.push(
+            await runOne(
+              supabaseAdmin,
+              {
+                id: runId,
+                user_id: c.user_id,
+                connection_id: c.id,
+                platform: c.platform as MarketplacePlatform,
+                attempt: 1,
+                max_attempts: 4,
+                parent_run_id: null,
+              },
+              c.credentials as Record<string, string>,
+            ),
+          );
         }
 
         return new Response(JSON.stringify({ processed: results.length, results }), {

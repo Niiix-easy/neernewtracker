@@ -273,6 +273,9 @@ export const getAdminExport = createServerFn({ method: "POST" })
     return row;
   });
 
+// Downloads expiram 24h após o job concluir. Depois disso o admin precisa re-gerar.
+const DOWNLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
 export const downloadAdminExport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
@@ -280,13 +283,58 @@ export const downloadAdminExport = createServerFn({ method: "POST" })
     await assertAdmin(context.supabase, context.userId);
     const { data: row, error } = await context.supabase
       .from("admin_export_jobs")
-      .select("filename, format, content, status")
+      .select("filename, format, content, status, finished_at")
       .eq("id", data.id)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) throw new Error("not_found");
     if (row.status !== "completed") throw new Error("not_ready");
-    return { filename: row.filename, format: row.format, content: row.content };
+    if (row.finished_at) {
+      const finishedMs = new Date(row.finished_at).getTime();
+      if (Date.now() - finishedMs > DOWNLOAD_TTL_MS) {
+        throw new Error("download_expired");
+      }
+    }
+    const expiresAt = row.finished_at
+      ? new Date(new Date(row.finished_at).getTime() + DOWNLOAD_TTL_MS).toISOString()
+      : null;
+    return { filename: row.filename, format: row.format, content: row.content, expires_at: expiresAt };
+  });
+
+export const retryAdminExport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: job, error } = await context.supabase
+      .from("admin_export_jobs")
+      .select("id, status")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!job) throw new Error("not_found");
+    if (job.status !== "failed" && job.status !== "completed") {
+      throw new Error(`cannot_retry_${job.status}`);
+    }
+    // Reseta o job antes de rodar de novo.
+    await context.supabase
+      .from("admin_export_jobs")
+      .update({
+        status: "queued",
+        error_message: null,
+        content: null,
+        row_count: 0,
+        size_bytes: 0,
+        started_at: null,
+        finished_at: null,
+      })
+      .eq("id", data.id);
+    try {
+      await runExportJob(context.supabase, data.id);
+    } catch {
+      // erro já persistido em runExportJob
+    }
+    return { jobId: data.id };
   });
 
 export const deleteAdminExport = createServerFn({ method: "POST" })

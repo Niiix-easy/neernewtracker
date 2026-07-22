@@ -413,6 +413,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
+  const persistBase = `admin-exports:${kind}:${connectionId}`;
+  const now = useNow(30_000);
   // Feed de terminações não vistas (badge no header) — id + status + filename.
   type TerminalEvent = {
     id: string;
@@ -448,8 +450,6 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
 
-  const persistBase = `admin-exports:${kind}:${connectionId}`;
-  const now = useNow(30_000);
 
   // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
   const [selected, setSelected] = useState<Set<string>>(new Set());

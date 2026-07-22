@@ -393,6 +393,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           format,
           sinceHours: Math.max(1, auditSinceDays) * 24,
           actorId: auditActorId.trim() || undefined,
+          statuses: auditStatuses.size > 0 ? (Array.from(auditStatuses) as any) : undefined,
+          exportKinds: auditKinds.size > 0 ? (Array.from(auditKinds) as any) : undefined,
         },
       });
       toast.success(`Export ${format.toUpperCase()} do histórico de auditoria enfileirado.`);
@@ -404,6 +406,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       setAuditBusy(false);
     }
   };
+
+  // Reset paginação/busca do drawer quando trocar de job
+  useEffect(() => {
+    setTxSearch("");
+    setTxPage(0);
+    setAuditSearch("");
+    setAuditPage(0);
+  }, [detailsId]);
+
 
   const details: any = detailsQuery.data;
 

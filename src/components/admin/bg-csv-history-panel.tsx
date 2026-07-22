@@ -968,6 +968,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <option value="rows_desc">Mais linhas</option>
                     <option value="size_desc">Maior tamanho</option>
                     <option value="status">Status (A→Z)</option>
+                    <option value="attempts_desc">Mais tentativas (falhas intermitentes)</option>
+                    <option value="reason">Motivo (A→Z)</option>
                   </select>
                 </label>
                 <label className="text-[11px] flex flex-col gap-0.5">

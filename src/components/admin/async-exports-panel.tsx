@@ -677,6 +677,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             <Button variant="secondary" size="sm" onClick={() => setAuditDialogOpen(true)}>
               <History className="mr-2 h-4 w-4" /> Exportar auditoria
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => copyShareLink()}
+              title="Copiar link com filtros/paginação atuais"
+            >
+              <Link2 className="h-4 w-4" />
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => q.refetch()}>
               <RefreshCw className={"h-4 w-4 " + (q.isFetching ? "animate-spin" : "")} />
             </Button>

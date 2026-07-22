@@ -840,6 +840,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
+            <BackoffConfigControl policies={backoffPolicies} />
             <ConcurrencyControl stats={slotStats} />
           </div>
         </CardHeader>
@@ -894,6 +895,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
+            <BackoffConfigControl policies={backoffPolicies} />
             <ConcurrencyControl stats={slotStats} />
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />

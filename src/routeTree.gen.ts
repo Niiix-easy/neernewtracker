@@ -70,6 +70,7 @@ import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
+import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
@@ -442,6 +443,12 @@ const AuthenticatedAdminMarketplaceStatusRoute =
     path: '/marketplace-status',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminMarketplaceCredentialAuditRoute =
+  AuthenticatedAdminMarketplaceCredentialAuditRouteImport.update({
+    id: '/marketplace-credential-audit',
+    path: '/marketplace-credential-audit',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
@@ -683,6 +690,7 @@ export interface FileRoutesByFullPath {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -778,6 +786,7 @@ export interface FileRoutesByTo {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -875,6 +884,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -972,6 +982,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-credential-audit'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
@@ -1067,6 +1078,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-credential-audit'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
@@ -1163,6 +1175,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
+    | '/_authenticated/admin/marketplace-credential-audit'
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
@@ -1675,6 +1688,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMarketplaceStatusRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/marketplace-credential-audit': {
+      id: '/_authenticated/admin/marketplace-credential-audit'
+      path: '/marketplace-credential-audit'
+      fullPath: '/admin/marketplace-credential-audit'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/lgpd-cleanup': {
       id: '/_authenticated/admin/lgpd-cleanup'
       path: '/lgpd-cleanup'
@@ -1956,6 +1976,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
+  AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
@@ -2000,6 +2021,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
+  AuthenticatedAdminMarketplaceCredentialAuditRoute:
+    AuthenticatedAdminMarketplaceCredentialAuditRoute,
   AuthenticatedAdminMarketplaceStatusRoute:
     AuthenticatedAdminMarketplaceStatusRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:

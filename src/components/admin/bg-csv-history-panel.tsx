@@ -3968,6 +3968,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }));
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
               const base = `bg-csv-job-${jobId.slice(0, 8)}-attempts-${stamp}`;
+              const download = (blob: Blob, filename: string) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              };
               try {
                 if (format === "json") {
                   const payload = {

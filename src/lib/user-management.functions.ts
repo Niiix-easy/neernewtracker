@@ -102,3 +102,53 @@ export const setUserRole = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+
+const userIdSchema = z.object({ userId: z.string().uuid() });
+const banSchema = z.object({ userId: z.string().uuid(), banned: z.boolean() });
+
+export const setUserBanned = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => banSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    if (data.userId === context.userId) {
+      throw new Error("Você não pode bloquear a si mesmo.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const attrs = data.banned
+      ? ({ ban_duration: "876000h" } as unknown as never) // ~100 anos
+      : ({ ban_duration: "none" } as unknown as never);
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, attrs);
+    if (error) throw new Error(error.message);
+    await supabaseAdmin.from("admin_sensitive_audit").insert({
+      actor_id: context.userId,
+      action: data.banned ? "user.block" : "user.unblock",
+      route: "/admin/usuarios",
+      target: data.userId,
+      details: data.banned ? "block" : "unblock",
+      payload: { userId: data.userId, banned: data.banned } as never,
+    });
+    return { ok: true };
+  });
+
+export const deleteUserById = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => userIdSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    if (data.userId === context.userId) {
+      throw new Error("Você não pode excluir a si mesmo.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+    if (error) throw new Error(error.message);
+    await supabaseAdmin.from("admin_sensitive_audit").insert({
+      actor_id: context.userId,
+      action: "user.delete",
+      route: "/admin/usuarios",
+      target: data.userId,
+      details: "delete",
+      payload: { userId: data.userId } as never,
+    });
+    return { ok: true };
+  });

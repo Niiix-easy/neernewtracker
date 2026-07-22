@@ -4755,18 +4755,59 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </div>
                 </div>
 
-                {failRows.length > 0 && (
-                  <div className="rounded border p-2" data-testid="bg-csv-job-agg-fail-summary">
-                    <div className="text-[11px] font-medium mb-1">Resumo de falhas por motivo</div>
-                    <ul className="space-y-0.5 font-mono text-[10px]">
-                      {failRows.map(([reason, n]) => (
-                        <li key={reason} className="flex items-center gap-2">
-                          <span className="truncate flex-1" title={reason}>{reason}</span>
-                          <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
-                            {n}
+                {failRowsAll.length > 0 && (
+                  <div className="rounded border p-2 space-y-1" data-testid="bg-csv-job-agg-fail-summary">
+                    <div className="flex items-center gap-2">
+                      <div className="text-[11px] font-medium">Resumo de falhas por motivo</div>
+                      {selectedReasonFilters.size > 0 && (
+                        <>
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] px-1 py-0 border-primary/40 text-primary"
+                            data-testid="bg-csv-job-agg-reason-filter-count"
+                          >
+                            filtrando {selectedReasonFilters.size} motivo(s)
                           </Badge>
-                        </li>
-                      ))}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReasonFilters(new Set())}
+                            className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                            data-testid="bg-csv-job-agg-reason-filter-clear"
+                          >
+                            limpar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">
+                      Clique num motivo para restringir as tentativas exportadas (CSV/JSON/PDF).
+                    </div>
+                    <ul className="space-y-0.5 font-mono text-[10px]">
+                      {failRowsAll.map(([reason, n]) => {
+                        const active = selectedReasonFilters.has(reason);
+                        return (
+                          <li key={reason} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleReason(reason)}
+                              className={
+                                "truncate flex-1 text-left rounded px-1 py-0.5 hover:bg-muted transition-colors " +
+                                (active ? "bg-primary/10 text-primary" : "")
+                              }
+                              title={active ? `Remover filtro: ${reason}` : `Filtrar por: ${reason}`}
+                              aria-pressed={active}
+                              data-testid="bg-csv-job-agg-reason-chip"
+                              data-reason={reason}
+                              data-active={active ? "true" : "false"}
+                            >
+                              {active ? "☑ " : "☐ "}{reason}
+                            </button>
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
+                              {n}
+                            </Badge>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}

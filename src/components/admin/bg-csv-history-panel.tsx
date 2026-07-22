@@ -795,6 +795,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       createdLabel: new Date().toLocaleString("pt-BR"),
       targets,
       status: "pending",
+      history: [{ at: Date.now(), action: "created" }],
     };
     persistSchedules((prev) => [entry, ...prev]);
     toast.success(
@@ -805,16 +806,124 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setScheduleWhen("");
   }, [selectedFails, persistSchedules]);
 
-  const cancelSchedule = useCallback((id: string) => {
+  /** Passo 1: abre a confirmação (não cancela ainda). */
+  const requestCancelSchedule = useCallback((id: string) => {
+    setPendingScheduleCancel(id);
+  }, []);
+
+  /** Passo 2: confirma cancelamento — exibe "cancelando…" e aplica após 400ms para feedback visual. */
+  const confirmCancelSchedule = useCallback(() => {
+    const id = pendingScheduleCancel;
+    if (!id) return;
+    setPendingScheduleCancel(null);
+    setCancelingScheduleIds((prev) => { const n = new Set(prev); n.add(id); return n; });
     persistSchedules((prev) => prev.map((s) => s.id === id
-      ? { ...s, status: s.status === "pending" ? "canceled" : s.status }
+      ? { ...s, history: [...(s.history ?? []), { at: Date.now(), action: "cancel_requested" }] }
       : s));
-    toast.info("Agendamento cancelado.");
-  }, [persistSchedules]);
+    // Simula estado transitório para o contador ao vivo reagir e o usuário perceber.
+    window.setTimeout(() => {
+      persistSchedules((prev) => prev.map((s) => s.id === id
+        ? { ...s, status: s.status === "pending" ? "canceled" : s.status,
+            history: [...(s.history ?? []), { at: Date.now(), action: "canceled" }] }
+        : s));
+      setCancelingScheduleIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
+      toast.info("Agendamento cancelado.");
+    }, 400);
+  }, [pendingScheduleCancel, persistSchedules]);
 
   const removeSchedule = useCallback((id: string) => {
     persistSchedules((prev) => prev.filter((s) => s.id !== id));
   }, [persistSchedules]);
+
+  /** Abre o editor com valores atuais do agendamento (data/hora + alvos). */
+  const openEditSchedule = useCallback((sch: ScheduledBulkResend) => {
+    setEditingSchedule(sch);
+    const d = new Date(sch.scheduledFor);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setEditScheduleWhen(
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    );
+    setEditScheduleTargets([...sch.targets]);
+  }, []);
+
+  const saveEditSchedule = useCallback(() => {
+    const sch = editingSchedule;
+    if (!sch) return;
+    const nextWhen = new Date(editScheduleWhen).getTime();
+    if (!isFinite(nextWhen)) { toast.error("Horário inválido."); return; }
+    if (nextWhen <= Date.now()) { toast.error("Escolha um horário no futuro."); return; }
+    if (editScheduleTargets.length === 0) { toast.error("Mantenha ao menos um alvo."); return; }
+    const changes: ScheduleHistoryEntry["changes"] = [];
+    if (nextWhen !== sch.scheduledFor) {
+      changes.push({
+        field: "scheduledFor",
+        before: new Date(sch.scheduledFor).toISOString(),
+        after: new Date(nextWhen).toISOString(),
+      });
+    }
+    const beforeKeys = sch.targets.map((t) => `${t.jobId}:${t.notifIdx}`).sort();
+    const afterKeys = editScheduleTargets.map((t) => `${t.jobId}:${t.notifIdx}`).sort();
+    if (JSON.stringify(beforeKeys) !== JSON.stringify(afterKeys)) {
+      changes.push({ field: "targets", before: beforeKeys, after: afterKeys });
+    }
+    persistSchedules((prev) => prev.map((s) => s.id === sch.id
+      ? {
+          ...s,
+          scheduledFor: nextWhen,
+          targets: [...editScheduleTargets],
+          history: [...(s.history ?? []), { at: Date.now(), action: "edited", changes }],
+        }
+      : s));
+    setEditingSchedule(null);
+    toast.success(
+      changes.length === 0
+        ? "Agendamento salvo (sem mudanças detectadas)."
+        : `Agendamento atualizado — ${changes.length} campo(s) alterado(s).`,
+    );
+  }, [editingSchedule, editScheduleWhen, editScheduleTargets, persistSchedules]);
+
+  // ── Import/Export de presets de colunas do relatório
+  const exportPresetsFile = useCallback(() => {
+    if (reportPresets.length === 0) { toast.info("Nenhum preset para exportar."); return; }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const blob = new Blob([serializeReportPresetsFile(reportPresets)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `bg-csv-report-presets-${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`${reportPresets.length} preset(s) exportado(s).`);
+  }, [reportPresets]);
+
+  const importPresetsFile = useCallback(async (file: File) => {
+    try {
+      const raw = await file.text();
+      const incoming = parseReportPresetsFile(raw);
+      if (incoming.length === 0) { toast.error("Arquivo não contém presets válidos."); return; }
+      persistPresets((prev) => {
+        const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
+        const merged = [...prev];
+        let renamed = 0;
+        for (const p of incoming) {
+          let name = p.name;
+          if (existingNames.has(name.toLowerCase())) {
+            name = `${p.name} (importado ${new Date().toLocaleString("pt-BR")})`;
+            renamed++;
+          }
+          merged.push({ ...p, id: crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`, name });
+          existingNames.add(name.toLowerCase());
+        }
+        toast.success(
+          `${incoming.length} preset(s) importado(s).`,
+          renamed > 0 ? { description: `${renamed} renomeado(s) por conflito de nome.` } : undefined,
+        );
+        return merged;
+      });
+    } catch (e) {
+      toast.error("Falha ao importar presets.", { description: (e as Error).message });
+    }
+  }, [persistPresets]);
+
 
   // Poller: a cada 15s, dispara agendamentos vencidos (um por vez).
   useEffect(() => {

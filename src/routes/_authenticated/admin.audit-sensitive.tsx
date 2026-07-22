@@ -41,9 +41,11 @@ import { telemetryStatus } from "@/lib/telemetry.functions";
 import { listBackfillHistory } from "@/lib/backfill-history.functions";
 import {
   saveBgCsvJob, saveBgCsvRows, getBgCsvRows, saveBgCsvText,
-  findResumableJob, fmtBytes,
+  findResumableJob, fmtBytes, getBgCsvJob, requestCancelBgCsvJob,
   type BgCsvJob, type BgCsvFilters,
 } from "@/lib/bg-csv-history";
+import { shareBgCsv } from "@/lib/bg-csv-share.functions";
+import { useServerFn } from "@tanstack/react-start";
 import { BgCsvHistoryPanel } from "@/components/admin/bg-csv-history-panel";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -141,6 +143,13 @@ function Page() {
   const [bgHistoryKey, setBgHistoryKey] = useState(0);
   const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
+  const [notifyOnDone, setNotifyOnDone] = useState<boolean>(() => {
+    try { return localStorage.getItem("bg-csv-notify-email") === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("bg-csv-notify-email", notifyOnDone ? "1" : "0"); } catch { /* noop */ }
+  }, [notifyOnDone]);
+  const shareBgCsvFn = useServerFn(shareBgCsv);
 
 
   // Live update state
@@ -505,7 +514,44 @@ function Page() {
       onAutoClose: () => setTimeout(() => URL.revokeObjectURL(url), 500),
     });
     setBgHistoryKey((k) => k + 1);
-  }, [buildCsv]);
+
+    // Upload + notificação por e-mail (opt-in). Best-effort — não bloqueia o toast/local.
+    if (notifyOnDone) {
+      try {
+        const b64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const r = String(reader.result || "");
+            const idx = r.indexOf(",");
+            resolve(idx >= 0 ? r.slice(idx + 1) : r);
+          };
+          reader.onerror = () => reject(reader.error ?? new Error("read error"));
+          reader.readAsDataURL(blob);
+        });
+        const res = await shareBgCsvFn({
+          data: {
+            jobId: job.id, filename: job.filename, csvBase64: b64,
+            notifyEmail: true, rows: all.length, sizeBytes,
+          },
+        });
+        const j2 = await getBgCsvJob(job.id);
+        if (j2) {
+          await saveBgCsvJob({
+            ...j2,
+            sharedUrl: res.signedUrl,
+            sharedUrlExpiresAt: new Date(res.expiresAt).getTime(),
+            notifiedAt: res.emailed ? Date.now() : null,
+          });
+        }
+        setBgHistoryKey((k) => k + 1);
+        if (res.emailed) toast.success("Notificação enviada por e-mail.");
+        else if (res.emailReason) toast.warning("Link seguro gerado, mas e-mail falhou.", { description: res.emailReason });
+      } catch (e) {
+        toast.error("Falha ao gerar link/enviar e-mail", { description: (e as Error).message });
+      }
+    }
+  }, [buildCsv, notifyOnDone, shareBgCsvFn]);
+
 
   const runBgCsv = useCallback(async (opts: {
     resumeFrom?: BgCsvJob | null;
@@ -551,10 +597,17 @@ function Page() {
 
     const PAGE = 500;
     const MAX_PAGES = 200;
+    let pageIndex = 0;
     try {
       for (let i = 0; i < MAX_PAGES; i++) {
-        if (bgCancelRef.current) {
-          const canceled: BgCsvJob = { ...job, status: "canceled", finishedAt: Date.now(), rows: all.length, cursor };
+        pageIndex = i;
+        // Cancelamento cooperativo: ref local (mesma sessão) OU flag persistida (via painel).
+        const persisted = await getBgCsvJob(jobId);
+        if (bgCancelRef.current || persisted?.cancelRequested) {
+          const canceled: BgCsvJob = {
+            ...job, status: "canceled", finishedAt: Date.now(),
+            rows: all.length, cursor, cancelRequested: false, failedAtPage: i,
+          };
           await saveBgCsvJob(canceled);
           toast.warning("Exportação em background cancelada.");
           setBgCsv(null);
@@ -573,7 +626,7 @@ function Page() {
         cursor = nc;
         // Checkpoint a cada página — permite retomar exatamente daqui.
         await saveBgCsvRows(jobId, all);
-        await saveBgCsvJob({ ...job, rows: all.length, cursor });
+        await saveBgCsvJob({ ...job, rows: all.length, cursor, failedAtPage: null });
         setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
         if (!nc) break;
         await new Promise((r) => setTimeout(r, 0));
@@ -583,10 +636,12 @@ function Page() {
       const err = e as Error;
       const failed: BgCsvJob = {
         ...job, status: "failed", finishedAt: Date.now(),
-        rows: all.length, cursor, errorMessage: err.message,
+        rows: all.length, cursor, errorMessage: err.message, failedAtPage: pageIndex,
       };
       await saveBgCsvJob(failed);
-      toast.error("Falha na exportação em background", { description: err.message });
+      toast.error(`Falha no export (página ${pageIndex + 1}). Use "Retomar" para continuar.`, {
+        description: err.message,
+      });
       setBgHistoryKey((k) => k + 1);
     } finally {
       setBgCsv(null);
@@ -594,7 +649,12 @@ function Page() {
   }, [bgScopeCurrent, integration, incident, userQ, q, from, to, sorted, finalizeBgCsv]);
 
   const handleExportCsvBackground = useCallback(async () => {
-    if (bgCsv) { bgCancelRef.current = true; toast.info("Cancelando exportação em segundo plano…"); return; }
+    if (bgCsv) {
+      bgCancelRef.current = true;
+      if (bgCsv.id) await requestCancelBgCsvJob(bgCsv.id);
+      toast.info("Cancelando exportação em segundo plano…");
+      return;
+    }
     await runBgCsv({});
   }, [bgCsv, runBgCsv]);
 
@@ -728,6 +788,14 @@ function Page() {
                 disabled={!!bgCsv}
               />
               <span>Só filtro atual</span>
+            </label>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Ao concluir, faz upload do CSV para storage seguro, gera link com validade de 24h e envia por e-mail para você.">
+              <Checkbox
+                checked={notifyOnDone}
+                onCheckedChange={(v) => setNotifyOnDone(!!v)}
+                data-testid="audit-bg-notify-email"
+              />
+              <span>Notificar por e-mail ao terminar</span>
             </label>
             <Button
               variant={bgCsv ? "destructive" : "outline"} size="sm"
@@ -961,8 +1029,9 @@ function Page() {
         >
           <PlayCircle className="h-4 w-4 text-amber-600" />
           <div className="text-sm flex-1 min-w-0">
-            Exportação em background interrompida: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados.
-            Continuar do cursor salvo?
+            {resumable.status === "failed"
+              ? <>Exportação em background <strong>falhou</strong> na página {(resumable.failedAtPage ?? 0) + 1}: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados. Retomar a partir da etapa que quebrou?</>
+              : <>Exportação em background interrompida: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados. Continuar do cursor salvo?</>}
           </div>
           <Button
             size="sm"

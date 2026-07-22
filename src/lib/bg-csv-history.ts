@@ -36,6 +36,16 @@ export type BgCsvJob = {
   sizeBytes: number;
   filename: string;
   errorMessage?: string | null;
+  /** Sinal cooperativo: quando true, o loop de exportação deve cancelar na próxima iteração. */
+  cancelRequested?: boolean;
+  /** Etapa/página onde a exportação falhou, para resumo/UX. */
+  failedAtPage?: number | null;
+  /** URL assinada (temporária) gerada ao compartilhar via Storage. */
+  sharedUrl?: string | null;
+  sharedUrlExpiresAt?: number | null;
+  /** E-mail para notificação ao concluir (opt-in). */
+  notifyEmail?: string | null;
+  notifiedAt?: number | null;
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -119,11 +129,19 @@ export async function getBgCsvText(id: string): Promise<string | null> {
   return (v as string) ?? null;
 }
 
-/** Encontra job "running" mais recente (candidato à retomada após reload). */
+/** Encontra job retomável mais recente: running (interrompido por reload) OU failed (retomar da etapa quebrada). */
 export async function findResumableJob(): Promise<BgCsvJob | null> {
   const all = await listBgCsvJobs();
-  return all.find((j) => j.status === "running") ?? null;
+  return all.find((j) => j.status === "running" || j.status === "failed") ?? null;
 }
+
+/** Sinaliza cancelamento cooperativo — o loop de exportação lê este flag a cada página. */
+export async function requestCancelBgCsvJob(id: string): Promise<void> {
+  const j = await getBgCsvJob(id);
+  if (!j) return;
+  await saveBgCsvJob({ ...j, cancelRequested: true });
+}
+
 
 /** Formata bytes para exibição humana. */
 export function fmtBytes(n: number): string {

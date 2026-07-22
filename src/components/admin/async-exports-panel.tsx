@@ -930,16 +930,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const retry = async (id: string) => {
     const reason = window.prompt("Motivo da re-tentativa (opcional):", "") ?? undefined;
     setRetrying(id);
+    // Marca o job como "rastreado" para emitir toasts intermediários
+    // (queued/running) até o próximo estado terminal.
+    retryTrackedRef.current.set(id, "pending");
     try {
       await retryFn({ data: { id, reason: reason || undefined } });
-      toast.success("Export reenviado à fila — acompanhando em tempo real.");
+      const shortId = String(id).slice(0, 8);
+      toast.info(`Reexecução enfileirada — #${shortId}`, {
+        description: `Job ${id} · aguardando estados: queued → running → conclusão.`,
+        duration: 6000,
+      });
       q.refetch();
     } catch (e) {
+      retryTrackedRef.current.delete(id);
       toast.error(e instanceof Error ? e.message : "Falha ao re-tentar");
     } finally {
       setRetrying(null);
     }
   };
+
 
   const cancel = async (id: string) => {
     const reason = window.prompt("Motivo do cancelamento (opcional):", "") ?? undefined;

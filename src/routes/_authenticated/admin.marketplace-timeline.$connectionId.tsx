@@ -47,6 +47,9 @@ function Page() {
   const [search, setSearch] = useState("");
   const [sinceHours, setSinceHours] = useState(24 * 7);
   const [limit] = useState(200);
+  // Filtros dedicados ao drawer de eventos suprimidos em janelas de manutenção.
+  const [suppressedCategory, setSuppressedCategory] = useState<(typeof CATEGORIES)[number]>("any");
+  const [suppressedSearch, setSuppressedSearch] = useState("");
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-timeline", connectionId, category, status, search, sinceHours],

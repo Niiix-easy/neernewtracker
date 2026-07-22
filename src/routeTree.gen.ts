@@ -41,6 +41,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
 import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/public/plans-sync-stream'
+import { Route as ApiPublicPixelRouteImport } from './routes/api/public/pixel'
 import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
 import { Route as ApiPublicMarketplaceStatusStreamRouteImport } from './routes/api/public/marketplace-status-stream'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
@@ -68,7 +69,9 @@ import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
+import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
+import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
@@ -280,6 +283,11 @@ const ApiPublicPlansSyncStreamRoute =
     path: '/api/public/plans-sync-stream',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicPixelRoute = ApiPublicPixelRouteImport.update({
+  id: '/api/public/pixel',
+  path: '/api/public/pixel',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicModuleHealthStreamRoute =
   ApiPublicModuleHealthStreamRouteImport.update({
     id: '/api/public/module-health-stream',
@@ -438,10 +446,22 @@ const AuthenticatedAdminPwaSettingsRoute =
     path: '/pwa-settings',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPwaDiagnosticsRoute =
+  AuthenticatedAdminPwaDiagnosticsRouteImport.update({
+    id: '/pwa-diagnostics',
+    path: '/pwa-diagnostics',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
     path: '/planos',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminPixelEventsRoute =
+  AuthenticatedAdminPixelEventsRouteImport.update({
+    id: '/pixel-events',
+    path: '/pixel-events',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminModuleHealthRoute =
@@ -754,7 +774,9 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
@@ -782,6 +804,7 @@ export interface FileRoutesByFullPath {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -858,7 +881,9 @@ export interface FileRoutesByTo {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
@@ -886,6 +911,7 @@ export interface FileRoutesByTo {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
@@ -964,7 +990,9 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
@@ -992,6 +1020,7 @@ export interface FileRoutesById {
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
+  '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
@@ -1070,7 +1099,9 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
     | '/admin/security-diff-run'
@@ -1098,6 +1129,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
@@ -1174,7 +1206,9 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
     | '/admin/security-diff-run'
@@ -1202,6 +1236,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin'
@@ -1279,7 +1314,9 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
+    | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
+    | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
     | '/_authenticated/admin/security-diff-run'
@@ -1307,6 +1344,7 @@ export interface FileRouteTypes {
     | '/api/public/audit-stream'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
+    | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
     | '/api/admin/'
@@ -1345,6 +1383,7 @@ export interface RootRouteChildren {
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
   ApiPublicMarketplaceStatusStreamRoute: typeof ApiPublicMarketplaceStatusStreamRoute
   ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
+  ApiPublicPixelRoute: typeof ApiPublicPixelRoute
   ApiPublicPlansSyncStreamRoute: typeof ApiPublicPlansSyncStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
@@ -1589,6 +1628,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPlansSyncStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/pixel': {
+      id: '/api/public/pixel'
+      path: '/api/public/pixel'
+      fullPath: '/api/public/pixel'
+      preLoaderRoute: typeof ApiPublicPixelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/module-health-stream': {
       id: '/api/public/module-health-stream'
       path: '/api/public/module-health-stream'
@@ -1778,11 +1824,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPwaSettingsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/pwa-diagnostics': {
+      id: '/_authenticated/admin/pwa-diagnostics'
+      path: '/pwa-diagnostics'
+      fullPath: '/admin/pwa-diagnostics'
+      preLoaderRoute: typeof AuthenticatedAdminPwaDiagnosticsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/planos': {
       id: '/_authenticated/admin/planos'
       path: '/planos'
       fullPath: '/admin/planos'
       preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/pixel-events': {
+      id: '/_authenticated/admin/pixel-events'
+      path: '/pixel-events'
+      fullPath: '/admin/pixel-events'
+      preLoaderRoute: typeof AuthenticatedAdminPixelEventsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/module-health': {
@@ -2144,7 +2204,9 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
+  AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
+  AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
@@ -2200,7 +2262,9 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
+  AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
+  AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
@@ -2375,6 +2439,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
   ApiPublicMarketplaceStatusStreamRoute: ApiPublicMarketplaceStatusStreamRoute,
   ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
+  ApiPublicPixelRoute: ApiPublicPixelRoute,
   ApiPublicPlansSyncStreamRoute: ApiPublicPlansSyncStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
@@ -2397,13 +2462,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

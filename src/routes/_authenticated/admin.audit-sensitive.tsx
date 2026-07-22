@@ -604,6 +604,15 @@ function Page() {
               <FileDown className="h-4 w-4 mr-2" /> CSV
             </Button>
             <Button
+              variant={bgCsv ? "destructive" : "outline"} size="sm"
+              onClick={() => void handleExportCsvBackground()}
+              data-testid="audit-export-csv-bg"
+              title="Gera CSV completo em segundo plano (todas as páginas via cursor)"
+            >
+              <Zap className="h-4 w-4 mr-2" />
+              {bgCsv ? `Cancelar (${bgCsv.done})` : "CSV em background"}
+            </Button>
+            <Button
               variant="outline" size="sm"
               onClick={handleExportJson}
               data-testid="audit-export-json"

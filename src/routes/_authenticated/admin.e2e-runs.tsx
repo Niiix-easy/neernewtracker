@@ -104,6 +104,42 @@ function E2ERunsPage() {
     });
   }, [rows]);
 
+  // Detecta último batch de reexecução (suite prefixada com "rerun:")
+  const lastRerun = useMemo(() => {
+    const rerunRows = rows.filter((r) => r.suite.startsWith("rerun:"));
+    if (rerunRows.length === 0) return null;
+    // Todos criados quase juntos: agrupa pelos primeiros ~30s
+    const anchor = new Date(rerunRows[0].created_at).getTime();
+    const batch = rerunRows.filter(
+      (r) => Math.abs(anchor - new Date(r.created_at).getTime()) < 30_000,
+    );
+    const byCat: Record<string, number> = {};
+    for (const r of batch) {
+      if (r.status !== "failed") continue;
+      const c = classifyFailure({ errorMessage: r.error_message, logs: r.logs });
+      byCat[c.category] = (byCat[c.category] ?? 0) + 1;
+    }
+    return {
+      created_at: rerunRows[0].created_at,
+      modules: Array.from(new Set(batch.map((b) => b.module))),
+      items: batch,
+      failuresByCategory: byCat,
+      totalFailed: batch.filter((b) => b.status === "failed").length,
+    };
+  }, [rows]);
+
+  // Alertas de falha do cron security-rescan / smoke E2E
+  const cronFailures = useMemo(() => {
+    return rows
+      .filter(
+        (r) =>
+          r.module === "security-smoke" &&
+          r.status === "failed" &&
+          Date.now() - new Date(r.created_at).getTime() < 24 * 60 * 60 * 1000,
+      )
+      .slice(0, 5);
+  }, [rows]);
+
   function download(name: string, mime: string, content: string) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);

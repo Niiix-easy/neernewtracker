@@ -247,7 +247,7 @@ async function runExportJob(supabase: any, jobId: string) {
         "error_message",
         "in_maintenance",
       ];
-    } else {
+    } else if (job.kind === "audit") {
       const p = job.params as z.infer<typeof AuditParams>;
       const since = new Date(Date.now() - p.sinceHours * 3600 * 1000).toISOString();
       let q = supabase
@@ -274,6 +274,54 @@ async function runExportJob(supabase: any, jobId: string) {
         payload: typeof i.payload === "object" ? JSON.stringify(i.payload) : String(i.payload ?? ""),
       }));
       headers = ["id", "created_at", "action", "actor_id", "route", "target", "details", "payload"];
+    } else {
+      // exports_audit — histórico de auditoria das ações do painel de exports
+      const p = job.params as z.infer<typeof ExportsAuditParams>;
+      const since = new Date(Date.now() - p.sinceHours * 3600 * 1000).toISOString();
+      let q = supabase
+        .from("admin_sensitive_audit")
+        .select("id, action, actor_id, route, target, details, payload, created_at")
+        .in("action", p.actions)
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(p.limit);
+      if (p.actorId) q = q.eq("actor_id", p.actorId);
+      const { data: items, error } = await q;
+      if (error) throw new Error(error.message);
+
+      rows = (items ?? []).map((i: any) => {
+        const pl = (i.payload ?? {}) as Record<string, any>;
+        return {
+          id: i.id,
+          created_at: i.created_at,
+          action: i.action,
+          actor_id: i.actor_id ?? "",
+          job_id: pl.job_id ?? "",
+          connection_id: pl.connection_id ?? "",
+          export_kind: pl.kind ?? "",
+          format: pl.format ?? "",
+          trigger: pl.trigger ?? "",
+          previous_status: pl.previous_status ?? "",
+          reason: pl.reason ?? "",
+          details: i.details ?? "",
+          payload: JSON.stringify(pl),
+        };
+      });
+      headers = [
+        "id",
+        "created_at",
+        "action",
+        "actor_id",
+        "job_id",
+        "connection_id",
+        "export_kind",
+        "format",
+        "trigger",
+        "previous_status",
+        "reason",
+        "details",
+        "payload",
+      ];
     }
 
     if (await isCanceled(supabase, jobId)) {

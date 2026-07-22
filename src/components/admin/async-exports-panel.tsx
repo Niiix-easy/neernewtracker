@@ -3229,7 +3229,17 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       </Sheet>
 
       {/* Prévia CSV/JSON das tentativas selecionadas — usuário confirma antes de baixar. */}
-      <Dialog open={!!selectedPreview} onOpenChange={(o) => !o && setSelectedPreview(null)}>
+      <Dialog
+        open={!!selectedPreview}
+        onOpenChange={(o) => {
+          if (!o) {
+            setSelectedPreview(null);
+            setSampleFilename("");
+          } else if (selectedPreview && !sampleFilename) {
+            setSampleFilename(selectedPreview.filename);
+          }
+        }}
+      >
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>Prévia do download ({selectedPreview?.format?.toUpperCase()})</DialogTitle>

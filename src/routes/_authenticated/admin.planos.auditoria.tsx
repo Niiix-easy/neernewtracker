@@ -300,6 +300,7 @@ function AuditoriaPage() {
             });
             const payload = {
               source: "admin.planos.auditoria.live",
+              request_id: requestId,
               latency_ms: latencyMs,
               lag_ms: lagMs,
               fetched: nextRows.length,

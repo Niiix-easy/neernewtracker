@@ -238,6 +238,9 @@ function SecurityFindingsPage() {
             <Button variant="outline" size="sm" onClick={exportPdf}>
               <FileText className="h-4 w-4 mr-1" /> PDF
             </Button>
+            <Button variant="default" size="sm" onClick={requestRescan} disabled={busy}>
+              <RefreshCw className={`h-4 w-4 mr-1 ${busy ? "animate-spin" : ""}`} /> Solicitar re-scan
+            </Button>
             <Button variant="outline" size="sm" onClick={reload} disabled={busy}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Recarregar"}
             </Button>

@@ -1322,11 +1322,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         <CardContent>
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
+            const searchTerm = terminalSearch.trim().toLowerCase();
             const filtered = terminalUnread
               .filter(
                 (t) =>
                   t.at >= cutoff &&
-                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter) &&
+                  (searchTerm === "" ||
+                    t.id.toLowerCase().includes(searchTerm) ||
+                    t.filename.toLowerCase().includes(searchTerm)),
               )
               .slice()
               .sort((a, b) => {

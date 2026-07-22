@@ -159,11 +159,45 @@ function saveReportPresets(presets: FailureReportPreset[]): void {
   try { window.localStorage.setItem(REPORT_PRESETS_LS, JSON.stringify(presets)); } catch { /* ignore */ }
 }
 
+/** Serializa presets para um arquivo JSON portável entre navegadores/ambientes. */
+export function serializeReportPresetsFile(presets: FailureReportPreset[]): string {
+  return JSON.stringify(
+    { kind: "bg-csv.failureReport.presets", version: 1, exportedAt: new Date().toISOString(), presets },
+    null,
+    2,
+  );
+}
+
+/** Faz parse defensivo do arquivo de presets, ignorando entradas inválidas/duplicadas. */
+export function parseReportPresetsFile(raw: string): FailureReportPreset[] {
+  try {
+    const obj = JSON.parse(raw);
+    const list: unknown = Array.isArray(obj) ? obj : obj?.presets;
+    if (!Array.isArray(list)) return [];
+    const set = new Set<string>(FAILURE_REPORT_COLUMNS);
+    return list
+      .filter((p: unknown): p is FailureReportPreset =>
+        !!p && typeof (p as FailureReportPreset).name === "string"
+        && Array.isArray((p as FailureReportPreset).cols))
+      .map((p) => ({
+        id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`),
+        name: p.name,
+        cols: p.cols.filter((c: string): c is FailureReportColumn => set.has(c)),
+        createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+      }))
+      .filter((p) => p.cols.length > 0);
+  } catch { return []; }
+}
 
 
 // ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)
 // ────────────────────────────────────────────────────────────────────
+export type ScheduleHistoryEntry = {
+  at: number;
+  action: "created" | "edited" | "canceled" | "cancel_requested";
+  changes?: Array<{ field: "scheduledFor" | "targets"; before: unknown; after: unknown }>;
+};
 export type ScheduledBulkResend = {
   id: string;                                      // uuid
   scheduledFor: number;                            // epoch ms
@@ -173,6 +207,8 @@ export type ScheduledBulkResend = {
   status: "pending" | "running" | "done" | "canceled" | "expired";
   lastRunAt?: number | null;
   result?: { sent: number; skipped: number; failed: number; missing: number } | null;
+  /** Auditoria de mudanças: created/edited/canceled com diff. */
+  history?: ScheduleHistoryEntry[];
 };
 const SCHED_LS = "nertracker.bg-csv.schedResends.v1";
 function loadSchedules(): ScheduledBulkResend[] {
@@ -181,7 +217,8 @@ function loadSchedules(): ScheduledBulkResend[] {
     const raw = window.localStorage.getItem(SCHED_LS);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? (arr as ScheduledBulkResend[]) : [];
+    if (!Array.isArray(arr)) return [];
+    return (arr as ScheduledBulkResend[]).map((s) => ({ ...s, history: Array.isArray(s.history) ? s.history : [] }));
   } catch { return []; }
 }
 function saveSchedules(list: ScheduledBulkResend[]): void {

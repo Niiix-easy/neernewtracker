@@ -650,6 +650,43 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /** Filtros locais de intervalo temporal para as tentativas do jobAggDrawer. */
   const [attemptFromInput, setAttemptFromInput] = useState<string>("");
   const [attemptToInput, setAttemptToInput] = useState<string>("");
+  /**
+   * Filtro por REASON no drawer agregado. Quando não vazio, restringe as
+   * tentativas consideradas (e todos os exports: CSV/JSON/Falhas/Resumo/PDF)
+   * às tentativas cujo `reason` está no set. Interativo: chips na lista
+   * "Resumo de falhas por motivo" alternam a seleção.
+   */
+  const [selectedReasonFilters, setSelectedReasonFilters] = useState<Set<string>>(new Set());
+  /**
+   * Tamanho de página da lista de tentativas dentro do drawer. `0` = "todas".
+   * Persistido em localStorage (`bg-csv-attempts-page-size`) e no URL
+   * (`bgcsvps`) para manter consistente após reload / link compartilhado.
+   */
+  const [attemptsPageSize, setAttemptsPageSize] = useState<number>(() => {
+    if (typeof window === "undefined") return 50;
+    const raw = window.localStorage.getItem("bg-csv-attempts-page-size");
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= 0 ? n : 50;
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("bg-csv-attempts-page-size", String(attemptsPageSize));
+  }, [attemptsPageSize]);
+  /**
+   * Mensagem de erro exibida DENTRO do drawer quando um export é
+   * bloqueado (ex.: permissão negada). Sinalizada por
+   * `localStorage['bg-csv-export-forbidden']` — permite testar
+   * o fluxo em E2E e integrar com um gate de permissões real depois.
+   */
+  const [drawerExportError, setDrawerExportError] = useState<string | null>(null);
+  const isExportForbidden = useCallback((): string | null => {
+    if (typeof window === "undefined") return null;
+    const flag = window.localStorage.getItem("bg-csv-export-forbidden");
+    if (!flag) return null;
+    return flag === "1" || flag.toLowerCase() === "true"
+      ? "Você não tem permissão para exportar dados agregados deste job."
+      : flag;
+  }, []);
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 

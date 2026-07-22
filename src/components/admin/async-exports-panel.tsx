@@ -1217,6 +1217,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
   const rows = (q.data ?? []) as Array<any>;
 
+  // Métricas agregadas dos últimos N jobs (atualizadas em tempo real via q.data).
+  const metrics = useMemo(() => {
+    const total = rows.length;
+    const by: Record<string, number> = { completed: 0, failed: 0, canceled: 0, running: 0, queued: 0 };
+    let sumMs = 0, sumN = 0;
+    const perStatus: Record<string, { sum: number; n: number }> = {};
+    for (const r of rows) {
+      const st = String(r.status || "");
+      if (by[st] != null) by[st] += 1;
+      const start = r.started_at ? new Date(r.started_at).getTime() : (r.created_at ? new Date(r.created_at).getTime() : null);
+      const end = r.finished_at ? new Date(r.finished_at).getTime() : null;
+      if (start && end && end >= start) {
+        const d = end - start;
+        sumMs += d; sumN += 1;
+        (perStatus[st] ??= { sum: 0, n: 0 }).sum += d;
+        perStatus[st].n += 1;
+      }
+    }
+    const terminal = by.completed + by.failed + by.canceled;
+    const successRate = terminal > 0 ? (by.completed / terminal) * 100 : 0;
+    const failureRate = terminal > 0 ? (by.failed / terminal) * 100 : 0;
+    const avgMs = sumN > 0 ? sumMs / sumN : 0;
+    const avgPerStatus = Object.fromEntries(
+      Object.entries(perStatus).map(([k, v]) => [k, v.n ? v.sum / v.n : 0]),
+    );
+    return { total, by, successRate, failureRate, avgMs, avgPerStatus };
+  }, [rows]);
+
+  const fmtDur = (ms: number) => {
+    if (!ms || !isFinite(ms)) return "—";
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    const s = ms / 1000;
+    if (s < 60) return `${s.toFixed(1)}s`;
+    const m = s / 60;
+    if (m < 60) return `${m.toFixed(1)}min`;
+    return `${(m / 60).toFixed(1)}h`;
+  };
+
   // Selection helpers
   const toggleRow = (id: string, checked: boolean) => {
     setSelected((prev) => {
@@ -1495,6 +1533,37 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </div>
         </CardHeader>
         <CardContent>
+          {/* Métricas agregadas dos últimos jobs (tempo real). */}
+          <div
+            data-testid="exports-metrics"
+            className="mb-4 grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-3 text-xs sm:grid-cols-4"
+          >
+            <div>
+              <div className="text-muted-foreground">Últimos jobs</div>
+              <div className="font-semibold" data-testid="exports-metrics-total">{metrics.total}</div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Taxa de sucesso</div>
+              <div className="font-semibold text-emerald-600" data-testid="exports-metrics-success">
+                {metrics.successRate.toFixed(1)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Taxa de falha</div>
+              <div className="font-semibold text-red-600" data-testid="exports-metrics-failure">
+                {metrics.failureRate.toFixed(1)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Tempo médio</div>
+              <div className="font-semibold" data-testid="exports-metrics-avg" title={
+                Object.entries(metrics.avgPerStatus).map(([k, v]) => `${k}: ${fmtDur(v as number)}`).join(" · ") || "sem dados"
+              }>
+                {fmtDur(metrics.avgMs)}
+              </div>
+            </div>
+          </div>
+
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
             const searchTerm = terminalSearch.trim().toLowerCase();

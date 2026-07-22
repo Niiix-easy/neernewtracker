@@ -11,9 +11,11 @@
  *    fallback automático para polling e sincronização entre abas via
  *    evento `storage`.
  */
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy, Zap } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
@@ -38,8 +40,23 @@ import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/
 import { telemetryStatus } from "@/lib/telemetry.functions";
 import { listBackfillHistory } from "@/lib/backfill-history.functions";
 
+const searchSchema = z.object({
+  integration: fallback(z.string(), "").default(""),
+  incident: fallback(z.string(), "").default(""),
+  user: fallback(z.string(), "").default(""),
+  q: fallback(z.string(), "").default(""),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  sort: fallback(z.string(), "createdAt").default("createdAt"),
+  dir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+  size: fallback(z.number().int(), 25).default(25),
+  cursor: fallback(z.string(), "").default(""),
+});
+
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
+  validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
       { title: "Auditoria sensível — Admin" },
@@ -74,22 +91,47 @@ function auditLink(e: SensitiveAuditEntry): string {
 
 function Page() {
   const { allowed, loading } = useRequireRole("admin");
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const decodeCursor = (s: string): AuditCursor | null => {
+    if (!s) return null;
+    try { const o = JSON.parse(atob(s)); return o?.createdAt && o?.id ? o : null; } catch { return null; }
+  };
+  const encodeCursor = (c: AuditCursor | null) => (c ? btoa(JSON.stringify(c)) : "");
   const [entries, setEntries] = useState<SensitiveAuditEntry[]>([]);
-  const [integration, setIntegration] = useState("");
-  const [incident, setIncident] = useState("");
-  const [userQ, setUserQ] = useState("");
-  const [q, setQ] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [integration, setIntegration] = useState(search.integration);
+  const [incident, setIncident] = useState(search.incident);
+  const [userQ, setUserQ] = useState(search.user);
+  const [q, setQ] = useState(search.q);
+  const [from, setFrom] = useState(search.from);
+  const [to, setTo] = useState(search.to);
+  const [sortKey, setSortKey] = useState<SortKey>((search.sort as SortKey) || "createdAt");
+  const [sortDir, setSortDir] = useState<SortDir>((search.dir as SortDir) || "desc");
+  const [page, setPage] = useState<number>(search.page || 1);
+  const [pageSize, setPageSize] = useState<number>(search.size || 25);
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
-  // Cursor keyset — evita OFFSET caro em coleções grandes. `nextCursor`
-  // aponta para a próxima página de registros mais antigos.
-  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(null);
+  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // Sync state -> URL (debounced)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      navigate({
+        search: () => ({
+          integration, incident, user: userQ, q, from, to,
+          sort: sortKey, dir: sortDir, page, size: pageSize,
+          cursor: encodeCursor(nextCursor),
+        }),
+        replace: true,
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [integration, incident, userQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+
+  // Background CSV state
+  const [bgCsv, setBgCsv] = useState<{ done: number; total: number | null } | null>(null);
+  const bgCancelRef = useRef(false);
+
 
   // Live update state
   type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";
@@ -400,6 +442,52 @@ function Page() {
     toast.success(`JSON exportado (${sorted.length} registro(s)).`);
   }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
 
+  const handleExportCsvBackground = useCallback(async () => {
+    if (bgCsv) { bgCancelRef.current = true; toast.info("Cancelando exportação em segundo plano…"); return; }
+    bgCancelRef.current = false;
+    setBgCsv({ done: 0, total: null });
+    const all: SensitiveAuditEntry[] = [];
+    let cursor: AuditCursor | null = null;
+    const PAGE = 500;
+    const MAX_PAGES = 200; // hard cap ~100k rows
+    try {
+      for (let i = 0; i < MAX_PAGES; i++) {
+        if (bgCancelRef.current) { toast.warning("Exportação em background cancelada."); setBgCsv(null); return; }
+        const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+          limit: PAGE,
+          cursor,
+          target: integration.trim() || undefined,
+          actorEmail: userQ.trim() || undefined,
+          from: from || undefined,
+          to: to || undefined,
+        });
+        all.push(...items);
+        setBgCsv({ done: all.length, total: nc ? null : all.length });
+        if (!nc) break;
+        cursor = nc;
+        // yield to UI
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
+      const lines = all.map((e) => [
+        esc(e.createdAt), esc(e.target ?? ""), esc(e.details ?? ""),
+        esc(e.actorEmail ?? e.actorId ?? ""), esc(e.target ?? ""),
+        esc(e.details ?? ""), esc(e.action), esc(e.route), esc(auditLink(e)),
+      ].join(","));
+      const preamble = [
+        `# NerTracker — Auditoria sensível (BG)`,
+        `# Gerado em: ${new Date().toISOString()}`,
+        `# Total: ${all.length}`,
+      ].map((l) => esc(l)).join("\n");
+      downloadCsv(`nertracker-audit-bg-${Date.now()}.csv`, [preamble, header, ...lines].join("\n") + "\n");
+      toast.success(`CSV em background pronto (${all.length} registros).`);
+    } catch (e) {
+      toast.error("Falha na exportação em background", { description: (e as Error).message });
+    } finally {
+      setBgCsv(null);
+    }
+  }, [bgCsv, integration, userQ, from, to]);
+
   const handleExportPdf = useCallback(() => {
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const now = new Date();
@@ -514,6 +602,15 @@ function Page() {
               data-testid="audit-export-csv"
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
+            </Button>
+            <Button
+              variant={bgCsv ? "destructive" : "outline"} size="sm"
+              onClick={() => void handleExportCsvBackground()}
+              data-testid="audit-export-csv-bg"
+              title="Gera CSV completo em segundo plano (todas as páginas via cursor)"
+            >
+              <Zap className="h-4 w-4 mr-2" />
+              {bgCsv ? `Cancelar (${bgCsv.done})` : "CSV em background"}
             </Button>
             <Button
               variant="outline" size="sm"

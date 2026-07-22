@@ -1338,6 +1338,86 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           <ArrowUpDown className="mr-1 h-3 w-3" />
                           {txSort === "asc" ? "Mais antigos" : "Mais recentes"}
                         </Button>
+                        {/* Presets */}
+                        <Select
+                          value=""
+                          onValueChange={(v) => {
+                            if (v === "__save__") return saveCurrentPreset();
+                            const p = presets.find((x) => x.name === v);
+                            if (p) applyPreset(p);
+                          }}
+                        >
+                          <SelectTrigger className="h-7 w-[130px] text-[11px]">
+                            <div className="flex items-center gap-1">
+                              <Bookmark className="h-3 w-3" />
+                              <SelectValue placeholder="Presets" />
+                            </div>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {presets.length === 0 && (
+                              <div className="px-2 py-1 text-[11px] text-muted-foreground">
+                                Nenhum preset salvo
+                              </div>
+                            )}
+                            {presets.map((p) => (
+                              <SelectItem key={p.name} value={p.name} className="text-[11px]">
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span>{p.name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      deletePreset(p.name);
+                                    }}
+                                    className="text-muted-foreground hover:text-destructive"
+                                    aria-label={`Remover preset ${p.name}`}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="__save__" className="text-[11px]">
+                              <span className="flex items-center gap-1">
+                                <Save className="h-3 w-3" /> Salvar atual…
+                              </span>
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {/* Download filtrado */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={txFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              txFiltered,
+                              `job-${details.job.id}-transitions.csv`,
+                              "csv",
+                            )
+                          }
+                          title="Baixar apenas as transições atualmente visíveis"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={txFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              txFiltered,
+                              `job-${details.job.id}-transitions.json`,
+                              "json",
+                            )
+                          }
+                          title="Baixar apenas as transições atualmente visíveis"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
+                        </Button>
                       </div>
                     </div>
                     {knownStatuses.length > 0 && (

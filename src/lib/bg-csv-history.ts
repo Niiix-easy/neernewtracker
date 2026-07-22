@@ -233,3 +233,77 @@ export function fmtBytes(n: number): string {
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
   return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Política de retenção do histórico local
+// ─────────────────────────────────────────────────────────────────────────────
+// O histórico vive só no IndexedDB do navegador. Sem uma retenção,
+// jobs, etapas e CSVs antigos ficam para sempre — inchando o storage e
+// mantendo links assinados EXPIRADOS visíveis. Este bloco permite ao
+// usuário definir por quantos dias manter registros, e faz a limpeza
+// automaticamente na próxima montagem do painel.
+
+const RETENTION_STORAGE_KEY = "bg-csv-retention-days";
+export const BG_CSV_RETENTION_MIN_DAYS = 1;
+export const BG_CSV_RETENTION_MAX_DAYS = 365;
+export const BG_CSV_RETENTION_DEFAULT_DAYS = 30;
+
+export function getRetentionDays(): number {
+  try {
+    const raw = localStorage.getItem(RETENTION_STORAGE_KEY);
+    if (raw == null) return BG_CSV_RETENTION_DEFAULT_DAYS;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return BG_CSV_RETENTION_DEFAULT_DAYS;
+    return Math.min(
+      BG_CSV_RETENTION_MAX_DAYS,
+      Math.max(BG_CSV_RETENTION_MIN_DAYS, Math.floor(n)),
+    );
+  } catch {
+    return BG_CSV_RETENTION_DEFAULT_DAYS;
+  }
+}
+
+export function setRetentionDays(n: number): number {
+  const clamped = Math.min(
+    BG_CSV_RETENTION_MAX_DAYS,
+    Math.max(BG_CSV_RETENTION_MIN_DAYS, Math.floor(n)),
+  );
+  try { localStorage.setItem(RETENTION_STORAGE_KEY, String(clamped)); } catch { /* noop */ }
+  return clamped;
+}
+
+export type BgCsvPruneResult = {
+  removedJobs: number;
+  clearedLinks: number; // jobs com sharedUrl expirado que tiveram link removido
+  cutoff: number;
+};
+
+/**
+ * Remove jobs finalizados (completed/canceled/failed) mais antigos que a
+ * janela de retenção, incluindo suas linhas e CSVs. Preserva sempre jobs
+ * ativos (running/queued) para não interromper exportações.
+ * Também apaga metadados de link assinado JÁ EXPIRADO em jobs preservados,
+ * mantendo o histórico visualmente limpo (o link expirou de qualquer jeito).
+ */
+export async function pruneOldBgCsvJobs(days = getRetentionDays()): Promise<BgCsvPruneResult> {
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const all = await listBgCsvJobs();
+  let removedJobs = 0;
+  let clearedLinks = 0;
+  for (const j of all) {
+    const isTerminal = j.status === "completed" || j.status === "canceled" || j.status === "failed";
+    const ref = j.finishedAt ?? j.startedAt;
+    if (isTerminal && ref < cutoff) {
+      await deleteBgCsvJob(j.id);
+      removedJobs++;
+      continue;
+    }
+    // Limpa marcações de link expirado (não invalida no servidor — só metadados locais).
+    if (j.sharedUrl && j.sharedUrlExpiresAt && j.sharedUrlExpiresAt < Date.now() - 24 * 60 * 60 * 1000) {
+      await saveBgCsvJob({ ...j, sharedUrl: null, sharedUrlExpiresAt: null });
+      clearedLinks++;
+    }
+  }
+  return { removedJobs, clearedLinks, cutoff };
+}
+

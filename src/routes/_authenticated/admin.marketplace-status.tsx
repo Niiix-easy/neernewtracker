@@ -122,7 +122,7 @@ function Page() {
                   <TableHead>Falhas 24h</TableHead>
                   <TableHead>Erro</TableHead>
                   <TableHead>Última run</TableHead>
-
+                  <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -166,15 +166,38 @@ function Page() {
                         "—"
                       )}
                     </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={retrying === r.connectionId}
+                        onClick={async () => {
+                          setRetrying(r.connectionId);
+                          try {
+                            const res = await retryFn({ data: { connectionId: r.connectionId } });
+                            toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
+                            refetch();
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
+                          } finally {
+                            setRetrying(null);
+                          }
+                        }}
+                      >
+                        <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
+                        Retentar
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
                 )}
+
 
               </TableBody>
             </Table>

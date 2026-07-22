@@ -687,6 +687,71 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       ? "Você não tem permissão para exportar dados agregados deste job."
       : flag;
   }, []);
+  /**
+   * Loading do export ativo no drawer (evita cliques duplicados e dá
+   * feedback visual). Um único kind por vez — a UI desabilita TODOS os
+   * botões de export enquanto qualquer um deles roda.
+   * kinds: "csv" | "json" | "failed-csv" | "failed-json"
+   *      | "summary-csv" | "summary-json" | "summary-pdf"
+   */
+  const [exportingKind, setExportingKind] = useState<string | null>(null);
+  const isExporting = exportingKind !== null;
+  /** Estado do botão "copiar URL do drawer" (feedback visual efêmero). */
+  const [copyDrawerUrlState, setCopyDrawerUrlState] = useState<"idle" | "ok" | "err">("idle");
+  const copyDrawerUrl = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopyDrawerUrlState("ok");
+      toast.success("URL do drawer copiada.");
+    } catch (e) {
+      setCopyDrawerUrlState("err");
+      toast.error("Falha ao copiar URL.", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      window.setTimeout(() => setCopyDrawerUrlState("idle"), 1800);
+    }
+  }, []);
+  /**
+   * Presets do drawer agregado: { name, from, to, reasons, pageSize }.
+   * Persistidos em localStorage — permitem restaurar rapidamente um
+   * recorte típico (ex.: "últimas 24h + timeout").
+   */
+  type DrawerPreset = {
+    name: string;
+    from: string;
+    to: string;
+    reasons: string[];
+    pageSize: number;
+  };
+  const DRAWER_PRESETS_KEY = "bg-csv-drawer-presets";
+  const [drawerPresets, setDrawerPresets] = useState<DrawerPreset[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(DRAWER_PRESETS_KEY);
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (p): p is DrawerPreset =>
+          !!p && typeof p === "object" &&
+          typeof (p as DrawerPreset).name === "string" &&
+          typeof (p as DrawerPreset).from === "string" &&
+          typeof (p as DrawerPreset).to === "string" &&
+          Array.isArray((p as DrawerPreset).reasons) &&
+          typeof (p as DrawerPreset).pageSize === "number",
+      );
+    } catch {
+      return [];
+    }
+  });
+  const persistDrawerPresets = useCallback((next: DrawerPreset[]) => {
+    setDrawerPresets(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(DRAWER_PRESETS_KEY, JSON.stringify(next));
+    }
+  }, []);
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 
@@ -4326,7 +4391,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
              * intervalo temporal, reason filter e mostra range/counts/reasons.
              */
             const exportSummaryPdf = async () => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
+              setExportingKind("summary-pdf");
               try {
                 const [{ default: jsPDF }, autoTableMod] = await Promise.all([
                   import("jspdf"),
@@ -4349,7 +4415,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 doc.text(rangeLine, 40, 92);
                 doc.text(
                   `Tentativas consideradas: ${attempts.length} de ${allAttempts.length}` +
-                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : ""),
+                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : "") +
+                    (attemptsPageSize > 0 ? ` · page size: ${attemptsPageSize}` : " · page size: todas"),
                   40,
                   108,
                 );
@@ -4384,6 +4451,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 const msg = e instanceof Error ? e.message : String(e);
                 setDrawerExportError(`Falha ao gerar PDF: ${msg}`);
                 toast.error("Falha ao gerar PDF do resumo", { description: msg });
+              } finally {
+                setExportingKind(null);
               }
             };
             /**
@@ -4393,7 +4462,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
              * subconjunto e inclui os metadados do range no cabeçalho.
              */
             const exportSummary = (format: "csv" | "json") => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
+              setExportingKind(format === "csv" ? "summary-csv" : "summary-json");
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
               const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
               const rangeMeta = {
@@ -4464,11 +4534,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 toast.error("Falha ao exportar resumo agregado.", {
                   description: e instanceof Error ? e.message : String(e),
                 });
+              } finally {
+                setExportingKind(null);
               }
             };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
               const onlyFailed = opts?.onlyFailed === true;
+              setExportingKind(
+                onlyFailed
+                  ? (format === "csv" ? "failed-csv" : "failed-json")
+                  : (format === "csv" ? "csv" : "json"),
+              );
               const source = onlyFailed
                 ? attempts.filter((a) => a.status === "failed")
                 : attempts;
@@ -4560,6 +4637,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 toast.error("Falha ao exportar tentativas.", {
                   description: e instanceof Error ? e.message : String(e),
                 });
+              } finally {
+                setExportingKind(null);
               }
             };
             return (
@@ -4573,24 +4652,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("csv")}
-                    disabled={attempts.length === 0}
+                    disabled={attempts.length === 0 || isExporting}
+                    aria-busy={exportingKind === "csv"}
                     title="Exportar TODAS as tentativas em CSV (ordem cronológica, coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    CSV
+                    {exportingKind === "csv" ? "gerando…" : "CSV"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("json")}
-                    disabled={attempts.length === 0}
+                    disabled={attempts.length === 0 || isExporting}
+                    aria-busy={exportingKind === "json"}
                     title="Exportar TODAS as tentativas em JSON (com resumo e coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
-                    JSON
+                    {exportingKind === "json" ? "gerando…" : "JSON"}
                   </Button>
                   {(() => {
                     const failedCount = summary.failed;
@@ -4602,13 +4683,14 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           variant="outline"
                           className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
                           onClick={() => exportAttempts("csv", { onlyFailed: true })}
-                          disabled={failedCount === 0}
+                          disabled={failedCount === 0 || isExporting}
+                          aria-busy={exportingKind === "failed-csv"}
                           title="Exportar SOMENTE tentativas com status = failed em CSV (ordem cronológica)"
                           data-testid="bg-csv-job-agg-export-failed-csv"
                         >
                           <FileText className="h-3 w-3 mr-1" />
-                          Falhas CSV
-                          {failedCount > 0 && (
+                          {exportingKind === "failed-csv" ? "gerando…" : "Falhas CSV"}
+                          {failedCount > 0 && exportingKind !== "failed-csv" && (
                             <Badge variant="destructive" className="ml-1 h-4 px-1 text-[9px]">
                               {failedCount}
                             </Badge>
@@ -4619,12 +4701,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           variant="outline"
                           className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
                           onClick={() => exportAttempts("json", { onlyFailed: true })}
-                          disabled={failedCount === 0}
+                          disabled={failedCount === 0 || isExporting}
+                          aria-busy={exportingKind === "failed-json"}
                           title="Exportar SOMENTE tentativas com status = failed em JSON (ordem cronológica)"
                           data-testid="bg-csv-job-agg-export-failed-json"
                         >
                           <FileJson className="h-3 w-3 mr-1" />
-                          Falhas JSON
+                          {exportingKind === "failed-json" ? "gerando…" : "Falhas JSON"}
                         </Button>
                       </>
                     );
@@ -4635,38 +4718,65 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportSummary("csv")}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-csv"}
                     title="Exportar resumo agregado (contagens por status e por reason) em CSV"
                     data-testid="bg-csv-job-agg-export-summary-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    Resumo CSV
+                    {exportingKind === "summary-csv" ? "gerando…" : "Resumo CSV"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportSummary("json")}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-json"}
                     title="Exportar resumo agregado (contagens por status e por reason) em JSON"
                     data-testid="bg-csv-job-agg-export-summary-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
-                    Resumo JSON
+                    {exportingKind === "summary-json" ? "gerando…" : "Resumo JSON"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => void exportSummaryPdf()}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-pdf"}
                     title="Exportar resumo agregado (contagens por status e por reason) em PDF"
                     data-testid="bg-csv-job-agg-export-summary-pdf"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    Resumo PDF
+                    {exportingKind === "summary-pdf" ? "gerando…" : "Resumo PDF"}
                   </Button>
                   <div className="flex-1" />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={
+                      "h-6 px-2 text-[10px] " +
+                      (copyDrawerUrlState === "ok"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : copyDrawerUrlState === "err"
+                        ? "text-destructive"
+                        : "")
+                    }
+                    onClick={() => void copyDrawerUrl()}
+                    title="Copiar a URL atual do drawer (inclui intervalo, reason, page size e focusJobId)"
+                    data-testid="bg-csv-job-agg-copy-url"
+                  >
+                    {copyDrawerUrlState === "ok" ? (
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                    ) : copyDrawerUrlState === "err" ? (
+                      <XCircle className="h-3 w-3 mr-1" />
+                    ) : (
+                      <Share2 className="h-3 w-3 mr-1" />
+                    )}
+                    {copyDrawerUrlState === "ok" ? "URL copiada!" : "Copiar URL"}
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -4811,6 +4921,86 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     </ul>
                   </div>
                 )}
+
+                {/* Presets do drawer — salva/aplica intervalo + reason + page size */}
+                <div
+                  className="rounded border p-2 space-y-1"
+                  data-testid="bg-csv-job-agg-presets"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-muted-foreground text-[10px]">Presets do drawer:</span>
+                    {drawerPresets.length === 0 && (
+                      <span className="text-[10px] italic text-muted-foreground">
+                        nenhum salvo ainda
+                      </span>
+                    )}
+                    {drawerPresets.map((p) => (
+                      <div key={p.name} className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttemptFromInput(p.from);
+                            setAttemptToInput(p.to);
+                            setSelectedReasonFilters(new Set(p.reasons));
+                            setAttemptsPageSize(p.pageSize);
+                            toast.success(`Preset "${p.name}" aplicado.`);
+                          }}
+                          className="h-6 px-2 text-[10px] rounded border bg-background hover:bg-muted"
+                          title={`Aplicar preset (from=${p.from || "—"}, to=${p.to || "—"}, reasons=${p.reasons.length}, pageSize=${p.pageSize})`}
+                          data-testid="bg-csv-job-agg-preset-apply"
+                          data-preset-name={p.name}
+                        >
+                          {p.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            persistDrawerPresets(drawerPresets.filter((x) => x.name !== p.name));
+                            toast.success(`Preset "${p.name}" removido.`);
+                          }}
+                          className="h-6 px-1 text-[10px] rounded border bg-background text-destructive hover:bg-destructive/10"
+                          title="Excluir preset"
+                          aria-label={`Excluir preset ${p.name}`}
+                          data-testid="bg-csv-job-agg-preset-delete"
+                          data-preset-name={p.name}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex-1" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = window.prompt(
+                          "Nome do preset (intervalo + reason + page size):",
+                          "",
+                        )?.trim();
+                        if (!name) return;
+                        const preset: DrawerPreset = {
+                          name,
+                          from: attemptFromInput,
+                          to: attemptToInput,
+                          reasons: Array.from(selectedReasonFilters),
+                          pageSize: attemptsPageSize,
+                        };
+                        const next = [
+                          ...drawerPresets.filter((p) => p.name !== name),
+                          preset,
+                        ];
+                        persistDrawerPresets(next);
+                        toast.success(`Preset "${name}" salvo.`);
+                      }}
+                      className="h-6 px-2 text-[10px] rounded border bg-background hover:bg-muted"
+                      title="Salvar filtros atuais como preset"
+                      data-testid="bg-csv-job-agg-preset-save"
+                    >
+                      + salvar como preset
+                    </button>
+                  </div>
+                </div>
+
+
 
                 <div
                   className="rounded border p-2 space-y-1"

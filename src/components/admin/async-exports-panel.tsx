@@ -1131,6 +1131,57 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
   const details: any = detailsQuery.data;
 
+  // Rehidrata seleção de tentativas ao abrir o drawer, respeitando a expiração
+  // do link (finished_at + 24h). Persiste as mudanças enquanto a seleção estiver
+  // dentro da janela — se expirou, limpa o storage e a seleção.
+  useEffect(() => {
+    if (!detailsId) {
+      setSelectedAttempts(new Set());
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(`${persistBase}:selectedAttempts`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        parsed.jobId === detailsId &&
+        typeof parsed.expiresAt === "number" &&
+        parsed.expiresAt > Date.now() &&
+        Array.isArray(parsed.ids)
+      ) {
+        setSelectedAttempts(new Set(parsed.ids.map(Number).filter(Number.isFinite)));
+      } else {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [detailsId, persistBase]);
+  useEffect(() => {
+    if (!detailsId) return;
+    try {
+      if (selectedAttempts.size === 0) {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+        return;
+      }
+      const finishedAt = details?.job?.finished_at ?? null;
+      const base = finishedAt ? new Date(finishedAt).getTime() : Date.now();
+      const expiresAt = base + DOWNLOAD_TTL_HOURS * 3600 * 1000;
+      if (expiresAt <= Date.now()) {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+        return;
+      }
+      window.localStorage.setItem(
+        `${persistBase}:selectedAttempts`,
+        JSON.stringify({ jobId: detailsId, ids: Array.from(selectedAttempts), expiresAt }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [selectedAttempts, detailsId, details?.job?.finished_at, persistBase]);
+
+
   return (
     <>
       <Card>

@@ -3148,6 +3148,158 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         </div>
       )}
 
+      {/* Dialog: REVISÃO pré-execução do reenvio em lote (falhas + colunas + backoff) */}
+      <Dialog open={!!reviewMode} onOpenChange={(o) => { if (!o) setReviewMode(null); }}>
+        <DialogContent className="max-w-2xl" data-testid="bg-csv-bulk-review-dialog">
+          <DialogHeader>
+            <DialogTitle>
+              {reviewMode === "schedule" ? "Revisar antes de agendar" : "Revisar antes de reenviar"}
+            </DialogTitle>
+            <DialogDescription>
+              Confira o conjunto final de falhas, as colunas do relatório e a política de
+              backoff. Idempotência ativa (janela 2 min) evita reenvios duplicados.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1 text-xs max-h-[60vh] overflow-auto">
+            {/* Conjunto final */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-targets">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <SendHorizonal className="h-3 w-3 text-primary" />
+                Conjunto final ({selectedFailsCount} notificação(ões) em {Object.keys(selectedFails).length} job(s))
+              </div>
+              {selectedFailsCount === 0 ? (
+                <div className="text-muted-foreground italic">
+                  Nenhuma notificação selecionada. Feche este diálogo e selecione ao menos uma falha.
+                </div>
+              ) : (
+                <ul className="max-h-40 overflow-auto space-y-0.5 font-mono text-[10px]">
+                  {Object.entries(selectedFails).map(([jobId, set]) => {
+                    const job = jobs.find((j) => j.id === jobId);
+                    return (
+                      <li key={jobId} className="flex items-center gap-2 border-b py-0.5 last:border-b-0">
+                        <span className="truncate max-w-[220px]" title={jobId}>
+                          {job?.filename ?? jobId.slice(0, 12) + "…"}
+                        </span>
+                        <span className="text-muted-foreground">({jobId.slice(0, 8)}…)</span>
+                        <div className="flex-1" />
+                        <Badge variant="outline" className="text-[9px] px-1 py-0">
+                          {set.size} falha(s)
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {/* Colunas do relatório */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-columns">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <Columns3 className="h-3 w-3" />
+                Colunas do relatório de falhas ({reportCols.length})
+              </div>
+              {reportCols.length === 0 ? (
+                <div className="text-destructive">
+                  Nenhuma coluna selecionada — o botão "Relatório" ficará desabilitado.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1">
+                  {reportCols.map((c) => (
+                    <Badge key={c} variant="secondary" className="text-[10px] px-1 py-0 font-mono">
+                      {c}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Política de backoff por etapa */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-backoff">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <RotateCw className="h-3 w-3" />
+                Política de backoff por etapa
+              </div>
+              <div className="overflow-auto">
+                <table className="w-full text-[10px] font-mono">
+                  <thead className="text-muted-foreground">
+                    <tr>
+                      <th className="text-left px-1 font-normal">etapa</th>
+                      <th className="text-right px-1 font-normal">tentativas</th>
+                      <th className="text-right px-1 font-normal">base ms</th>
+                      <th className="text-right px-1 font-normal">máx ms</th>
+                      <th className="text-right px-1 font-normal">fator</th>
+                      <th className="text-right px-1 font-normal">jitter</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {STEP_CODES.map((sc) => {
+                      const pol = backoffPolicies[sc];
+                      const def = DEFAULT_POLICY_BY_STEP[sc];
+                      const changed = pol && def && (
+                        pol.maxAttempts !== def.maxAttempts ||
+                        pol.baseDelayMs !== def.baseDelayMs ||
+                        pol.maxDelayMs !== def.maxDelayMs ||
+                        pol.factor !== def.factor ||
+                        pol.jitterMs !== def.jitterMs
+                      );
+                      return (
+                        <tr key={sc} className={`border-t ${changed ? "" : "opacity-70"}`}>
+                          <td className="px-1">{sc}{changed && <span className="text-amber-500"> *</span>}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.maxAttempts ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.baseDelayMs ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.maxDelayMs ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.factor ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.jitterMs ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="text-[10px] text-muted-foreground mt-1">
+                  * personalizada em relação ao padrão.
+                </div>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setReviewMode(null)} data-testid="bg-csv-bulk-review-cancel">
+              Voltar
+            </Button>
+            <Button
+              size="sm"
+              disabled={selectedFailsCount === 0}
+              data-testid="bg-csv-bulk-review-confirm"
+              onClick={() => {
+                const mode = reviewMode;
+                setReviewMode(null);
+                if (mode === "run") {
+                  void bulkResendSelectedFailedNotifications();
+                } else if (mode === "schedule") {
+                  const d = new Date(Date.now() + 15 * 60_000);
+                  const pad = (n: number) => String(n).padStart(2, "0");
+                  setScheduleWhen(
+                    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                  );
+                  setScheduleDialogOpen(true);
+                }
+              }}
+            >
+              {reviewMode === "schedule" ? (
+                <>
+                  <CalendarClock className="h-3 w-3 mr-1" />
+                  Continuar para agendamento
+                </>
+              ) : (
+                <>
+                  <SendHorizonal className="h-3 w-3 mr-1" />
+                  Confirmar e reenviar
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Dialog: agendar reenvio em lote */}
       <AlertDialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
         <AlertDialogContent data-testid="bg-csv-schedule-dialog">

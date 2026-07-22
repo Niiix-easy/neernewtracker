@@ -965,6 +965,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, []);
 
   // Aplicação de filtros/ordenação sobre a lista de jobs.
+  // Reset paginação sempre que filtros/ordenação mudarem
+  useEffect(() => { setVisibleJobs(20); }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors]);
+
   const filteredJobs = useMemo(() => {
     const fromMs = fFrom ? new Date(fFrom).getTime() : null;
     const toMs = fTo ? new Date(fTo).getTime() : null;

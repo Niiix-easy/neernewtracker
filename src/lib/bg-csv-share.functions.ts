@@ -34,6 +34,7 @@ export type ShareBgCsvResult = {
   expiresAt: string; // ISO
   emailed: boolean;
   emailReason?: string | null;
+  recipient?: string | null;
 };
 
 function b64ToBytes(b64: string): Uint8Array {

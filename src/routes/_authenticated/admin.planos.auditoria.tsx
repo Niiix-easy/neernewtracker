@@ -194,6 +194,18 @@ function AuditoriaPage() {
     suppressedDuplicates: [] as Array<{ id: string; requestId: string; at: number; source: "poll" | "stream"; correlationId?: string }>,
   });
   const [streamConnected, setStreamConnected] = useState(false);
+  const [streamHealth, setStreamHealth] = useState<{
+    reconnects: number;
+    lastConnectedAt: number | null;
+    lastDisconnectAt: number | null;
+    lastStatus: string;
+  }>({ reconnects: 0, lastConnectedAt: null, lastDisconnectAt: null, lastStatus: "idle" });
+  // Filtros e paginação dos duplicados suprimidos
+  const [dupFilters, setDupFilters] = useState<{ q: string; requestId: string; correlationId: string; from: string; to: string }>(
+    { q: "", requestId: "", correlationId: "", from: "", to: "" },
+  );
+  const [dupPage, setDupPage] = useState(1);
+  const [dupPageSize, setDupPageSize] = useState<20 | 50 | 100>(20);
   const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
   const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
     if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };

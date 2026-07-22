@@ -11,17 +11,18 @@
 // tentativa é apenas uma execução da função passada.
 
 import { appendBgCsvStep, type BgCsvStep } from "./bg-csv-history";
+import { getBackoffPolicy } from "./bg-csv-backoff-config";
 
 export type BackoffOpts = {
-  /** Nº máximo de tentativas (incluindo a primeira). Default: 3. */
+  /** Nº máximo de tentativas (incluindo a primeira). Default: policy por etapa. */
   maxAttempts?: number;
-  /** Delay inicial em ms. Default: 500. */
+  /** Delay inicial em ms. Default: policy por etapa. */
   baseDelayMs?: number;
-  /** Delay máximo em ms (teto exponencial). Default: 8000. */
+  /** Delay máximo em ms (teto exponencial). Default: policy por etapa. */
   maxDelayMs?: number;
-  /** Multiplicador do backoff. Default: 2 (500 → 1000 → 2000 → 4000…). */
+  /** Multiplicador do backoff. Default: policy por etapa. */
   factor?: number;
-  /** Jitter aleatório em ms (0..jitterMs). Default: 250. */
+  /** Jitter aleatório em ms (0..jitterMs). Default: policy por etapa. */
   jitterMs?: number;
   /**
    * Decide se um erro é retentável. Default: qualquer Error é retentável.
@@ -44,15 +45,12 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Executa `fn` com retentativas em backoff exponencial + jitter.
+ * A política default é lida por ETAPA (`step.code`) a partir de
+ * `bg-csv-backoff-config`, permitindo ao usuário customizar por etapa
+ * sem alterar o call site. Opções explícitas em `opts` continuam vencendo.
+ *
  * Grava um passo no `stepsLog` do job com `attempts`, `durationMs` e
  * `lastError` (se houve falhas antes do sucesso).
- *
- * Uso:
- *   const rows = await runStepWithBackoff(jobId, {
- *     code: "scanning",
- *     label: `Varrendo página ${page}`,
- *     page,
- *   }, () => fetchPage(cursor), { maxAttempts: 3 });
  */
 export async function runStepWithBackoff<T>(
   jobId: string,
@@ -60,12 +58,13 @@ export async function runStepWithBackoff<T>(
   fn: () => Promise<T>,
   opts: BackoffOpts = {},
 ): Promise<BackoffResult<T>> {
+  const policy = getBackoffPolicy(step.code);
   const {
-    maxAttempts = 3,
-    baseDelayMs = 500,
-    maxDelayMs = 8000,
-    factor = 2,
-    jitterMs = 250,
+    maxAttempts = policy.maxAttempts,
+    baseDelayMs = policy.baseDelayMs,
+    maxDelayMs = policy.maxDelayMs,
+    factor = policy.factor,
+    jitterMs = policy.jitterMs,
     isRetryable = () => true,
   } = opts;
 

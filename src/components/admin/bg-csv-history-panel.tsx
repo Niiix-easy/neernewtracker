@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,14 @@ import {
   getMaxConcurrent, setMaxConcurrent, subscribeSlotStats, currentSlotStats,
   BG_CSV_MIN_CONCURRENT, BG_CSV_MAX_CONCURRENT, type BgCsvSlotStats,
 } from "@/lib/bg-csv-concurrency";
+import {
+  getAllBackoffPolicies, setBackoffPolicy, resetBackoffPolicy, resetAllBackoffPolicies,
+  subscribeBackoffPolicies,
+  STEP_CODES,
+  BACKOFF_MIN_ATTEMPTS, BACKOFF_MAX_ATTEMPTS,
+  BACKOFF_MIN_JITTER, BACKOFF_MAX_JITTER,
+  type BackoffPolicy, type BgCsvStepCode,
+} from "@/lib/bg-csv-backoff-config";
 import { useServerFn } from "@tanstack/react-start";
 import { shareBgCsv } from "@/lib/bg-csv-share.functions";
 
@@ -94,7 +102,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [slotStats, setSlotStats] = useState<BgCsvSlotStats>(() => currentSlotStats());
 
   // ── Filtros / busca / ordenação
-  type SortKey = "recent" | "oldest" | "rows_desc" | "size_desc" | "status";
+  type SortKey =
+    | "recent" | "oldest" | "rows_desc" | "size_desc" | "status"
+    | "attempts_desc" | "reason";
   const ALL_STATUS: BgCsvStatus[] = ["queued", "running", "completed", "canceled", "failed"];
   const [showFilters, setShowFilters] = useState(false);
   const [fStatus, setFStatus] = useState<Set<BgCsvStatus>>(new Set(ALL_STATUS));
@@ -103,15 +113,32 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [fFrom, setFFrom] = useState<string>(""); // datetime-local
   const [fTo, setFTo] = useState<string>("");
   const [fSort, setFSort] = useState<SortKey>("recent");
+  /**
+   * Filtros por MOTIVO estruturado (notification.reason) e por padrão de
+   * lastError (etapas do stepsLog). Uso multi-select por seleção explícita
+   * a partir dos valores presentes na base — não é busca textual.
+   */
+  const [fReasons, setFReasons] = useState<Set<string>>(new Set());
+  const [fLastErrors, setFLastErrors] = useState<Set<string>>(new Set());
 
   // ── Seleção de notificações falhadas p/ reenvio em lote
   //     Estrutura: { [jobId]: Set<notifIdx> }
   const [selectedFails, setSelectedFails] = useState<Record<string, Set<number>>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
+  /** Progresso em tempo real do reenvio em lote (parcial acessível ao cancelar). */
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number; total: number; sent: number; skipped: number; failed: number;
+  } | null>(null);
+  const bulkCancelRef = useRef<boolean>(false);
 
   // ── Retenção
   const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());
   const [lastPrune, setLastPrune] = useState<{ removedJobs: number; clearedLinks: number } | null>(null);
+
+  // ── Config de backoff por etapa (assinatura para re-render em mudanças)
+  const [backoffPolicies, setBackoffPolicies] =
+    useState<Record<BgCsvStepCode, BackoffPolicy>>(() => getAllBackoffPolicies());
+  useEffect(() => subscribeBackoffPolicies(() => setBackoffPolicies(getAllBackoffPolicies())), []);
 
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
@@ -400,24 +427,51 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nenhuma notificação falhada selecionada.");
       return;
     }
+    bulkCancelRef.current = false;
     setBulkRunning(true);
-    let sent = 0, skipped = 0, failed = 0;
+    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
+    let sent = 0, skipped = 0, failed = 0, done = 0;
+    let canceled = false;
     for (const t of targets) {
+      if (bulkCancelRef.current) { canceled = true; break; }
       const job = jobs.find((j) => j.id === t.jobId);
-      if (!job) { failed++; continue; }
+      if (!job) {
+        failed++; done++;
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        continue;
+      }
       const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
       if (r.skipped) skipped++;
       else if (r.ok) sent++;
       else failed++;
+      done++;
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed });
     }
     setBulkRunning(false);
-    setSelectedFails({});
-    toast[failed === 0 ? "success" : "warning"](
-      `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
-      { description: `Total processado: ${targets.length}.` },
-    );
+    // Mantém o parcial visível ao cancelar; limpa após alguns segundos.
+    if (canceled) {
+      toast.warning(
+        `Reenvio em lote cancelado — ${done}/${targets.length} processado(s).`,
+        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).` },
+      );
+    } else {
+      setSelectedFails({});
+      toast[failed === 0 ? "success" : "warning"](
+        `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
+        { description: `Total processado: ${targets.length}.` },
+      );
+    }
+    // Deixa o resumo visível por 6s para leitura antes de esconder a barra.
+    setTimeout(() => setBulkProgress((p) => (p && p.done >= p.total) || canceled ? null : p), 6000);
     await reload();
   }, [jobs, reload, resendFailedNotification, selectedFails]);
+
+  /** Solicita cancelamento cooperativo do reenvio em lote em execução. */
+  const cancelBulkResend = useCallback(() => {
+    if (!bulkRunning) return;
+    bulkCancelRef.current = true;
+    toast.info("Cancelamento solicitado — aguardando iteração atual…");
+  }, [bulkRunning]);
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {
@@ -535,6 +589,39 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const runningCount = useMemo(() => jobs.filter((j) => j.status === "running").length, [jobs]);
   const queuedCount = useMemo(() => jobs.filter((j) => j.status === "queued").length, [jobs]);
 
+  // Inventário de MOTIVOS estruturados presentes na base — para chips no filtro.
+  // Considera todos os jobs (não os filtrados) para os chips serem estáveis.
+  const availableReasons = useMemo(() => {
+    const s = new Map<string, number>();
+    for (const j of jobs) for (const n of (j.notifications ?? [])) {
+      if (n.reason) s.set(n.reason, (s.get(n.reason) ?? 0) + 1);
+    }
+    return [...s.entries()].sort((a, b) => b[1] - a[1]);
+  }, [jobs]);
+
+  const availableLastErrors = useMemo(() => {
+    const s = new Map<string, number>();
+    for (const j of jobs) for (const st of (j.stepsLog ?? [])) {
+      if (st.lastError) {
+        // Normaliza: primeira linha, até 80 chars, sem stack.
+        const key = String(st.lastError).split("\n")[0].slice(0, 80);
+        s.set(key, (s.get(key) ?? 0) + 1);
+      }
+    }
+    return [...s.entries()].sort((a, b) => b[1] - a[1]);
+  }, [jobs]);
+
+  const sumAttempts = useCallback((j: BgCsvJob): number => {
+    let total = 0;
+    for (const st of (j.stepsLog ?? [])) total += (st.attempts ?? 1);
+    return total;
+  }, []);
+
+  const primaryReason = useCallback((j: BgCsvJob): string => {
+    const failed = (j.notifications ?? []).find((n) => !n.ok && !n.skipped);
+    return (failed?.reason ?? j.errorMessage ?? "").toString();
+  }, []);
+
   // Aplicação de filtros/ordenação sobre a lista de jobs.
   const filteredJobs = useMemo(() => {
     const fromMs = fFrom ? new Date(fFrom).getTime() : null;
@@ -552,6 +639,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         ].join(" ").toLowerCase();
         if (!hay.includes(errQ)) return false;
       }
+      if (fReasons.size > 0) {
+        const has = (j.notifications ?? []).some((n) => n.reason && fReasons.has(n.reason));
+        if (!has) return false;
+      }
+      if (fLastErrors.size > 0) {
+        const has = (j.stepsLog ?? []).some((s) => {
+          if (!s.lastError) return false;
+          const key = String(s.lastError).split("\n")[0].slice(0, 80);
+          return fLastErrors.has(key);
+        });
+        if (!has) return false;
+      }
       const ref = j.finishedAt ?? j.startedAt;
       if (fromMs !== null && ref < fromMs) return false;
       if (toMs !== null && ref > toMs) return false;
@@ -562,11 +661,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       case "rows_desc": arr.sort((a, b) => b.rows - a.rows); break;
       case "size_desc": arr.sort((a, b) => b.sizeBytes - a.sizeBytes); break;
       case "status": arr.sort((a, b) => a.status.localeCompare(b.status)); break;
+      case "attempts_desc": arr.sort((a, b) => sumAttempts(b) - sumAttempts(a)); break;
+      case "reason": arr.sort((a, b) => primaryReason(a).localeCompare(primaryReason(b))); break;
       case "recent":
       default: arr.sort((a, b) => b.startedAt - a.startedAt); break;
     }
     return arr;
-  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort]);
+  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, sumAttempts, primaryReason]);
 
   const selectedFailsCount = useMemo(
     () => Object.values(selectedFails).reduce((acc, s) => acc + s.size, 0),
@@ -592,6 +693,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFFrom("");
     setFTo("");
     setFSort("recent");
+    setFReasons(new Set());
+    setFLastErrors(new Set());
   }, [ALL_STATUS]);
 
   const activeFiltersCount =
@@ -600,7 +703,131 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     (fError ? 1 : 0) +
     (fFrom ? 1 : 0) +
     (fTo ? 1 : 0) +
-    (fSort !== "recent" ? 1 : 0);
+    (fSort !== "recent" ? 1 : 0) +
+    (fReasons.size > 0 ? 1 : 0) +
+    (fLastErrors.size > 0 ? 1 : 0);
+
+  /**
+   * Gera relatório (CSV ou JSON) das FALHAS filtradas. Inclui:
+   *   - notifications !ok (com reason, error, sourceIdx, dedupeKey, recipient)
+   *   - stepsLog com lastError e attempts>1 (falhas intermitentes)
+   * Ideal para anexar em chamado/atendimento.
+   */
+  const downloadFilteredFailuresReport = useCallback((format: "json" | "csv") => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const rows: Array<{
+      jobId: string;
+      filename: string;
+      status: BgCsvStatus;
+      startedAt: string;
+      finishedAt: string | null;
+      kind: "notification" | "step";
+      code: string;
+      label: string;
+      reason: string;
+      error: string;
+      attempts: number;
+      durationMs: number | null;
+      recipient: string | null;
+      sourceIdx: number | null;
+      dedupeKey: string | null;
+      page: number | null;
+    }> = [];
+    for (const j of filteredJobs) {
+      for (let i = 0; i < (j.notifications ?? []).length; i++) {
+        const n = j.notifications![i];
+        if (n.ok) continue; // relatório é só de falhas (inclui skipped p/ auditoria)
+        rows.push({
+          jobId: j.id,
+          filename: j.filename,
+          status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "notification",
+          code: n.skipped ? "notification.skipped" : "notification.failed",
+          label: `Tentativa em ${new Date(n.at).toLocaleString("pt-BR")}`,
+          reason: n.reason ?? "",
+          error: n.error ?? "",
+          attempts: 1,
+          durationMs: null,
+          recipient: n.recipient ?? null,
+          sourceIdx: n.sourceIdx ?? null,
+          dedupeKey: n.dedupeKey ?? null,
+          page: null,
+        });
+      }
+      for (const s of (j.stepsLog ?? [])) {
+        if (!s.lastError) continue; // só passos com erro
+        rows.push({
+          jobId: j.id,
+          filename: j.filename,
+          status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "step",
+          code: `step.${s.code}`,
+          label: s.label,
+          reason: "",
+          error: s.lastError ?? "",
+          attempts: s.attempts ?? 1,
+          durationMs: s.durationMs ?? null,
+          recipient: null,
+          sourceIdx: null,
+          dedupeKey: null,
+          page: s.page ?? null,
+        });
+      }
+    }
+    if (rows.length === 0) {
+      toast.info("Nenhuma falha nos filtros atuais para relatar.");
+      return;
+    }
+    const filename = `bg-csv-failures-${stamp}.${format}`;
+    let blob: Blob;
+    if (format === "json") {
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        filtersApplied: {
+          status: [...fStatus],
+          jobId: fJobId || null,
+          errorContains: fError || null,
+          from: fFrom || null,
+          to: fTo || null,
+          reasons: [...fReasons],
+          lastErrors: [...fLastErrors],
+          sort: fSort,
+        },
+        totalJobs: filteredJobs.length,
+        totalFailureRows: rows.length,
+        rows,
+      };
+      blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    } else {
+      const header = [
+        "jobId","filename","status","startedAt","finishedAt","kind","code","label",
+        "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
+      ];
+      const lines = [header.join(",")];
+      for (const r of rows) {
+        lines.push([
+          csvCell(r.jobId), csvCell(r.filename), csvCell(r.status),
+          csvCell(r.startedAt), csvCell(r.finishedAt ?? ""),
+          csvCell(r.kind), csvCell(r.code), csvCell(r.label),
+          csvCell(r.reason), csvCell(r.error), csvCell(r.attempts),
+          csvCell(r.durationMs ?? ""), csvCell(r.recipient ?? ""),
+          csvCell(r.sourceIdx ?? ""), csvCell(r.dedupeKey ?? ""),
+          csvCell(r.page ?? ""),
+        ].join(","));
+      }
+      blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s).`);
+  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort]);
 
   if (jobs.length === 0) {
     return (
@@ -613,6 +840,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
+            <BackoffConfigControl policies={backoffPolicies} />
             <ConcurrencyControl stats={slotStats} />
           </div>
         </CardHeader>
@@ -667,6 +895,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
+            <BackoffConfigControl policies={backoffPolicies} />
             <ConcurrencyControl stats={slotStats} />
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
@@ -741,6 +970,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <option value="rows_desc">Mais linhas</option>
                     <option value="size_desc">Maior tamanho</option>
                     <option value="status">Status (A→Z)</option>
+                    <option value="attempts_desc">Mais tentativas (falhas intermitentes)</option>
+                    <option value="reason">Motivo (A→Z)</option>
                   </select>
                 </label>
                 <label className="text-[11px] flex flex-col gap-0.5">
@@ -776,40 +1007,199 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </Button>
                 </div>
               </div>
+
+              {/* Filtro por MOTIVO estruturado (notification.reason) */}
+              {availableReasons.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1" data-testid="bg-csv-filter-reasons">
+                  <span className="text-[11px] text-muted-foreground mr-1">Motivo:</span>
+                  {availableReasons.map(([reason, count]) => {
+                    const on = fReasons.has(reason);
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        data-testid={`bg-csv-filter-reason-${reason}`}
+                        onClick={() => setFReasons((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(reason)) next.delete(reason); else next.add(reason);
+                          return next;
+                        })}
+                        title={`${count} ocorrência(s)`}
+                        className={`text-[10px] rounded px-2 py-0.5 border ${
+                          on
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {reason} <span className="opacity-70">({count})</span>
+                      </button>
+                    );
+                  })}
+                  {fReasons.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFReasons(new Set())}
+                      className="text-[10px] underline text-muted-foreground ml-1"
+                      data-testid="bg-csv-filter-reasons-clear"
+                    >
+                      limpar
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Filtro por LAST ERROR (etapa do stepsLog) */}
+              {availableLastErrors.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1" data-testid="bg-csv-filter-lasterrors">
+                  <span className="text-[11px] text-muted-foreground mr-1">Último erro:</span>
+                  {availableLastErrors.slice(0, 12).map(([err, count]) => {
+                    const on = fLastErrors.has(err);
+                    return (
+                      <button
+                        key={err}
+                        type="button"
+                        data-testid="bg-csv-filter-lasterror-chip"
+                        onClick={() => setFLastErrors((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(err)) next.delete(err); else next.add(err);
+                          return next;
+                        })}
+                        title={`${count} ocorrência(s) — ${err}`}
+                        className={`text-[10px] rounded px-2 py-0.5 border max-w-[240px] truncate ${
+                          on
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {err} <span className="opacity-70">({count})</span>
+                      </button>
+                    );
+                  })}
+                  {availableLastErrors.length > 12 && (
+                    <span className="text-[10px] text-muted-foreground italic">
+                      +{availableLastErrors.length - 12} outros
+                    </span>
+                  )}
+                  {fLastErrors.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFLastErrors(new Set())}
+                      className="text-[10px] underline text-muted-foreground ml-1"
+                      data-testid="bg-csv-filter-lasterrors-clear"
+                    >
+                      limpar
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Ações do filtro: relatório de falhas + reset */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t">
+                <span className="text-[11px] text-muted-foreground">
+                  {filteredJobs.length} job(s) filtrado(s)
+                </span>
+                <div className="flex-1" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadFilteredFailuresReport("csv")}
+                  data-testid="bg-csv-failures-report-csv"
+                  className="h-7 px-2 text-[11px]"
+                  title="Baixar relatório das falhas filtradas em CSV (anexar em chamado)"
+                >
+                  <FileText className="h-3 w-3 mr-1" />
+                  Relatório CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadFilteredFailuresReport("json")}
+                  data-testid="bg-csv-failures-report-json"
+                  className="h-7 px-2 text-[11px]"
+                  title="Baixar relatório das falhas filtradas em JSON"
+                >
+                  <FileJson className="h-3 w-3 mr-1" />
+                  Relatório JSON
+                </Button>
+              </div>
             </div>
           )}
 
           {/* Barra de ação em lote (reenvio de notificações falhadas selecionadas) */}
-          {selectedFailsCount > 0 && (
+          {(selectedFailsCount > 0 || bulkProgress) && (
             <div
-              className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-2"
+              className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-2"
               data-testid="bg-csv-bulk-resend-bar"
             >
-              <SendHorizonal className="h-4 w-4 text-primary" />
-              <span className="text-xs">
-                <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
-                {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
-                {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
-              </span>
-              <div className="flex-1" />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedFails({})}
-                disabled={bulkRunning}
-                data-testid="bg-csv-bulk-resend-clear"
-              >
-                Limpar seleção
-              </Button>
-              <Button
-                size="sm"
-                data-testid="bg-csv-bulk-resend"
-                disabled={bulkRunning}
-                onClick={() => void bulkResendSelectedFailedNotifications()}
-              >
-                <SendHorizonal className="h-3 w-3 mr-1" />
-                {bulkRunning ? "Reenviando…" : "Reenviar em lote"}
-              </Button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <SendHorizonal className="h-4 w-4 text-primary" />
+                <span className="text-xs">
+                  {selectedFailsCount > 0 ? (
+                    <>
+                      <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
+                      {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
+                    </>
+                  ) : (
+                    <>Reenvio em lote encerrado.</>
+                  )}
+                  {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
+                </span>
+                <div className="flex-1" />
+                {!bulkRunning && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => { setSelectedFails({}); setBulkProgress(null); }}
+                    data-testid="bg-csv-bulk-resend-clear"
+                  >
+                    Limpar seleção
+                  </Button>
+                )}
+                {bulkRunning ? (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    data-testid="bg-csv-bulk-resend-cancel"
+                    onClick={cancelBulkResend}
+                  >
+                    <XCircle className="h-3 w-3 mr-1" />
+                    Cancelar
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    data-testid="bg-csv-bulk-resend"
+                    disabled={selectedFailsCount === 0}
+                    onClick={() => void bulkResendSelectedFailedNotifications()}
+                  >
+                    <SendHorizonal className="h-3 w-3 mr-1" />
+                    Reenviar em lote
+                  </Button>
+                )}
+              </div>
+
+              {/* Progresso + resumo parcial (visível durante e após o run) */}
+              {bulkProgress && (
+                <div className="space-y-1" data-testid="bg-csv-bulk-progress">
+                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      Progresso: <strong className="text-foreground tabular-nums">
+                        {bulkProgress.done}/{bulkProgress.total}
+                      </strong>
+                    </span>
+                    <span>· enviados: <strong className="text-foreground">{bulkProgress.sent}</strong></span>
+                    <span>· pulados: <strong className="text-foreground">{bulkProgress.skipped}</strong></span>
+                    <span>· falhas: <strong className="text-foreground">{bulkProgress.failed}</strong></span>
+                    {bulkRunning && bulkCancelRef.current && (
+                      <span className="text-amber-500">· cancelando…</span>
+                    )}
+                  </div>
+                  <Progress
+                    value={bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}
+                    className="h-1.5"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -1350,6 +1740,146 @@ function RetentionControl({
               {" "}<strong>{lastPrune.clearedLinks}</strong> link(s) expirado(s) limpo(s).
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Configuração PERSISTENTE de backoff POR ETAPA do feed de exports em background.
+ * Salva `maxAttempts` e `jitterMs` para cada etapa em `localStorage`, sendo
+ * lidos por `runStepWithBackoff` nas próximas retentativas.
+ */
+function BackoffConfigControl({
+  policies,
+}: {
+  policies: Record<BgCsvStepCode, BackoffPolicy>;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const STEP_LABELS: Record<BgCsvStepCode, string> = {
+    scanning: "Varredura por cursor",
+    assembling: "Montando CSV",
+    finalizing: "Finalizando arquivo",
+    signing: "Assinando link seguro",
+    notifying: "Notificando por e-mail",
+    custom: "Eventos customizados",
+  };
+
+  // Marca "customizado" quando qualquer valor divergir do default_by_step.
+  const customCount = STEP_CODES.reduce((n, code) => {
+    // Se o usuário nunca escreveu overrides, `getAllBackoffPolicies` retorna
+    // defaults. Comparamos com o "shape" default para estimar customização.
+    const p = policies[code];
+    if (p.maxAttempts !== 2 && p.maxAttempts !== 3 && p.maxAttempts !== 4) return n + 1;
+    return n;
+  }, 0);
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen((v) => !v)}
+        data-testid="bg-csv-backoff-btn"
+        title="Configurar retentativas por etapa"
+        className="h-7 px-2 text-[11px]"
+      >
+        <RotateCw className="h-3 w-3 mr-1" />
+        Backoff{customCount > 0 ? ` · ${customCount}` : ""}
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 mt-1 z-20 w-[380px] rounded-md border bg-popover p-3 shadow-md"
+          data-testid="bg-csv-backoff-popover"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-xs font-medium">Backoff por etapa</div>
+              <div className="text-[11px] text-muted-foreground">
+                Tentativas máximas e jitter por etapa. Persistente no navegador.
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 text-[11px]"
+              onClick={() => {
+                resetAllBackoffPolicies();
+                toast.success("Backoff restaurado aos padrões.");
+              }}
+              data-testid="bg-csv-backoff-reset-all"
+            >
+              Restaurar tudo
+            </Button>
+          </div>
+          <div className="space-y-1 max-h-[280px] overflow-auto">
+            {STEP_CODES.map((code) => {
+              const p = policies[code];
+              return (
+                <div
+                  key={code}
+                  className="rounded border p-2"
+                  data-testid={`bg-csv-backoff-row-${code}`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="text-[11px] font-medium">{STEP_LABELS[code]}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetBackoffPolicy(code);
+                        toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                      }}
+                      className="text-[10px] underline text-muted-foreground"
+                      data-testid={`bg-csv-backoff-reset-${code}`}
+                    >
+                      restaurar
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[10px] flex flex-col gap-0.5">
+                      <span className="text-muted-foreground">
+                        Máx. tentativas ({BACKOFF_MIN_ATTEMPTS}–{BACKOFF_MAX_ATTEMPTS})
+                      </span>
+                      <input
+                        type="number"
+                        min={BACKOFF_MIN_ATTEMPTS}
+                        max={BACKOFF_MAX_ATTEMPTS}
+                        value={p.maxAttempts}
+                        onChange={(e) => {
+                          setBackoffPolicy(code, { maxAttempts: Number(e.target.value) });
+                        }}
+                        className="h-7 rounded border bg-background px-2 text-xs"
+                        data-testid={`bg-csv-backoff-attempts-${code}`}
+                      />
+                    </label>
+                    <label className="text-[10px] flex flex-col gap-0.5">
+                      <span className="text-muted-foreground">
+                        Jitter ms ({BACKOFF_MIN_JITTER}–{BACKOFF_MAX_JITTER})
+                      </span>
+                      <input
+                        type="number"
+                        min={BACKOFF_MIN_JITTER}
+                        max={BACKOFF_MAX_JITTER}
+                        step={50}
+                        value={p.jitterMs}
+                        onChange={(e) => {
+                          setBackoffPolicy(code, { jitterMs: Number(e.target.value) });
+                        }}
+                        className="h-7 rounded border bg-background px-2 text-xs"
+                        data-testid={`bg-csv-backoff-jitter-${code}`}
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Delay base <strong>{p.baseDelayMs}ms</strong> · teto{" "}
+                    <strong>{p.maxDelayMs}ms</strong> · fator <strong>{p.factor}×</strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

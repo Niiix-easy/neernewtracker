@@ -427,24 +427,51 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nenhuma notificação falhada selecionada.");
       return;
     }
+    bulkCancelRef.current = false;
     setBulkRunning(true);
-    let sent = 0, skipped = 0, failed = 0;
+    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
+    let sent = 0, skipped = 0, failed = 0, done = 0;
+    let canceled = false;
     for (const t of targets) {
+      if (bulkCancelRef.current) { canceled = true; break; }
       const job = jobs.find((j) => j.id === t.jobId);
-      if (!job) { failed++; continue; }
+      if (!job) {
+        failed++; done++;
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        continue;
+      }
       const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
       if (r.skipped) skipped++;
       else if (r.ok) sent++;
       else failed++;
+      done++;
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed });
     }
     setBulkRunning(false);
-    setSelectedFails({});
-    toast[failed === 0 ? "success" : "warning"](
-      `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
-      { description: `Total processado: ${targets.length}.` },
-    );
+    // Mantém o parcial visível ao cancelar; limpa após alguns segundos.
+    if (canceled) {
+      toast.warning(
+        `Reenvio em lote cancelado — ${done}/${targets.length} processado(s).`,
+        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).` },
+      );
+    } else {
+      setSelectedFails({});
+      toast[failed === 0 ? "success" : "warning"](
+        `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
+        { description: `Total processado: ${targets.length}.` },
+      );
+    }
+    // Deixa o resumo visível por 6s para leitura antes de esconder a barra.
+    setTimeout(() => setBulkProgress((p) => (p && p.done >= p.total) || canceled ? null : p), 6000);
     await reload();
   }, [jobs, reload, resendFailedNotification, selectedFails]);
+
+  /** Solicita cancelamento cooperativo do reenvio em lote em execução. */
+  const cancelBulkResend = useCallback(() => {
+    if (!bulkRunning) return;
+    bulkCancelRef.current = true;
+    toast.info("Cancelamento solicitado — aguardando iteração atual…");
+  }, [bulkRunning]);
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {

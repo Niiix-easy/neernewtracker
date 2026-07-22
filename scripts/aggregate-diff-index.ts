@@ -234,6 +234,17 @@ function renderIndexHtml(
   #comparison-panel details{margin:6px 0;}
   .cat{font-weight:600;} .cat-new{color:#a10000;} .cat-res{color:#046c1a;} .cat-still{color:#996500;}
   .reason-link{color:inherit;text-decoration:underline dotted;}
+  #pagination{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px;color:#555;}
+  #pagination button{padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;}
+  #pagination button:disabled{opacity:.4;cursor:not-allowed;}
+  #pagination select{padding:4px 6px;border:1px solid #ccc;border-radius:6px;}
+  #empty-state,#empty-cmp{display:none;margin:16px 0;padding:20px;border:1px dashed #bbb;border-radius:8px;background:#fafafa;color:#444;text-align:center;}
+  #empty-state.show,#empty-cmp.show{display:block;}
+  #empty-state h3,#empty-cmp h3{margin:0 0 6px;font-size:15px;color:#222;}
+  #empty-state ul,#empty-cmp ul{display:inline-block;text-align:left;margin:8px auto 0;color:#555;}
+  #chart-body svg{max-width:100%;height:auto;display:block;}
+  .chart-actions{display:inline-flex;gap:6px;margin-left:8px;}
+  .chart-actions button{padding:3px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;}
 </style></head><body>
   <h1>${title}</h1>
   <p class="totals">
@@ -249,8 +260,9 @@ function renderIndexHtml(
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button">Limpar</button>
-    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ Exportar CSV</button>
-    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ Comparação (JSON)</button>
+    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
+    <button id="export-cmp-csv" type="button" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
+    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
     <button id="share" type="button" title="Copiar URL com o estado atual">🔗 Copiar link</button>
     <button id="toggle-cmp" type="button" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count"></span>
@@ -259,15 +271,42 @@ function renderIndexHtml(
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
 
   <section id="chart-panel" aria-live="polite" style="margin:12px 0;padding:12px;border:1px solid #e0e0e0;border-radius:6px;background:#fff;display:none;">
-    <h2 style="margin:0 0 8px;font-size:15px;">Distribuição de motivos (comparação)</h2>
+    <h2 style="margin:0 0 8px;font-size:15px;">Distribuição de motivos (comparação)
+      <span class="chart-actions">
+        <button id="export-chart-svg" type="button" title="Exportar gráfico como SVG">SVG</button>
+        <button id="export-chart-png" type="button" title="Exportar gráfico como PNG">PNG</button>
+      </span>
+    </h2>
     <div id="chart-body" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
     <p id="chart-hint" style="margin:8px 0 0;color:#666;font-size:11px;">Sincronizado com os toggles Fora / Toleradas.</p>
   </section>
 
   <section id="comparison-panel" aria-live="polite">
     <h2>Comparação entre runs</h2>
+    <div id="empty-cmp" role="status" aria-live="polite">
+      <h3>Nenhuma divergência encontrada com os filtros atuais</h3>
+      <p>Ajuste a busca ou os toggles <em>Fora / Toleradas / OK</em> para ampliar o escopo.</p>
+      <ul>
+        <li>Limpe a busca (botão <strong>Limpar</strong> ou tecla <kbd>Esc</kbd>).</li>
+        <li>Habilite todos os toggles para ver newlyDivergent, resolved, stillDivergent e toleranceShift.</li>
+        <li>Gere um novo <code>run-diff-comparison.json</code> com <code>bun scripts/compare-runs.ts</code>.</li>
+      </ul>
+    </div>
     <div id="comparison-body"></div>
   </section>
+
+  <div id="pagination" role="navigation" aria-label="Paginação de combos">
+    <button id="pg-first" type="button" title="Primeira página">«</button>
+    <button id="pg-prev" type="button" title="Anterior">‹</button>
+    <span id="pg-info">página 1 / 1</span>
+    <button id="pg-next" type="button" title="Próxima">›</button>
+    <button id="pg-last" type="button" title="Última">»</button>
+    <label>por página
+      <select id="pg-size">
+        <option>25</option><option selected>50</option><option>100</option><option>250</option><option value="0">todas</option>
+      </select>
+    </label>
+  </div>
 
   <table id="grid">
     <thead><tr>
@@ -276,6 +315,16 @@ function renderIndexHtml(
     </tr></thead>
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>
+
+  <div id="empty-state" role="status" aria-live="polite">
+    <h3>Nenhum combo visível com os filtros atuais</h3>
+    <p>Todas as ${diffs.length} linhas foram filtradas. Tente:</p>
+    <ul>
+      <li>Apagar a busca (botão <strong>Limpar</strong>).</li>
+      <li>Marcar novamente os toggles <em>Fora / Toleradas / OK</em>.</li>
+      <li>Compartilhar o link atual e revisar em outro contexto: <button id="empty-share" type="button">🔗 copiar link</button>.</li>
+    </ul>
+  </div>
 
   <div id="flash" class="flash" role="status"></div>
 
@@ -290,16 +339,30 @@ function renderIndexHtml(
   const clearBtn = document.getElementById('clear');
   const exportBtn = document.getElementById('export-csv');
   const exportCmpBtn = document.getElementById('export-cmp-json');
+  const exportCmpCsvBtn = document.getElementById('export-cmp-csv');
+  const exportChartSvgBtn = document.getElementById('export-chart-svg');
+  const exportChartPngBtn = document.getElementById('export-chart-png');
   const shareBtn = document.getElementById('share');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');
   const cmpBody = document.getElementById('comparison-body');
+  const emptyCmp = document.getElementById('empty-cmp');
   const chartPanel = document.getElementById('chart-panel');
   const chartBody = document.getElementById('chart-body');
   const countEl = document.getElementById('count');
   const flashEl = document.getElementById('flash');
   const errBox = document.getElementById('load-errors');
+  const emptyState = document.getElementById('empty-state');
+  const emptyShareBtn = document.getElementById('empty-share');
+  const pgFirst = document.getElementById('pg-first');
+  const pgPrev = document.getElementById('pg-prev');
+  const pgNext = document.getElementById('pg-next');
+  const pgLast = document.getElementById('pg-last');
+  const pgInfo = document.getElementById('pg-info');
+  const pgSize = document.getElementById('pg-size');
   const rows = Array.from(document.querySelectorAll('tr.row'));
+  let currentPage = 1;
+  function pageSize(){ const v = parseInt(pgSize.value,10); return isNaN(v)?50:v; }
 
   function safeParse(id){
     const el = document.getElementById(id);
@@ -378,14 +441,25 @@ function renderIndexHtml(
     const st = currentState();
     const term = st.term.toLowerCase();
     const allow = { out:st.out, within:st.within, ok:st.ok };
-    let visible = 0;
+    const visibleRows = [];
     for (const row of rows){
       const s = row.dataset.status, search = row.dataset.search || '';
       const show = (!term || search.includes(term)) && allow[s];
-      row.classList.toggle('hidden', !show);
-      if (show){ visible++; highlight(row, term); } else highlight(row, '');
+      if (show) visibleRows.push(row); else highlight(row, '');
     }
-    countEl.textContent = visible + ' / ' + rows.length + ' visíveis';
+    // Pagination
+    const size = pageSize();
+    const totalPages = size === 0 ? 1 : Math.max(1, Math.ceil(visibleRows.length / size));
+    if (currentPage > totalPages) currentPage = totalPages;
+    const start = size === 0 ? 0 : (currentPage - 1) * size;
+    const end = size === 0 ? visibleRows.length : Math.min(visibleRows.length, start + size);
+    for (const row of rows){ row.classList.add('hidden'); highlight(row, ''); }
+    for (let i = start; i < end; i++){ const r = visibleRows[i]; r.classList.remove('hidden'); highlight(r, term); }
+    pgInfo.textContent = 'página ' + currentPage + ' / ' + totalPages + ' · ' + visibleRows.length + ' após filtros';
+    pgFirst.disabled = pgPrev.disabled = currentPage <= 1;
+    pgNext.disabled = pgLast.disabled = currentPage >= totalPages;
+    countEl.textContent = visibleRows.length + ' / ' + rows.length + ' visíveis';
+    emptyState.classList.toggle('show', visibleRows.length === 0 && rows.length > 0);
     history.replaceState(null, '', serializeState(st));
     if (cmpPanel.classList.contains('show')){ renderComparison(); renderChart(); }
   }
@@ -399,11 +473,23 @@ function renderIndexHtml(
     if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); chartPanel.style.display='block'; }
   })();
 
-  q.addEventListener('input', applyDebounced);
-  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', apply));
+  q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
+  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));
+  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); });
+  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); });
+  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); });
+  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); });
+  pgSize.addEventListener('change', () => { currentPage = 1; apply(); });
   clearBtn.addEventListener('click', () => {
-    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; apply(); flash('Filtros limpos');
+    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; currentPage=1; apply(); flash('Filtros limpos');
   });
+  if (emptyShareBtn){
+    emptyShareBtn.addEventListener('click', async () => {
+      const url = serializeState(currentState()).toString();
+      try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+      catch { window.prompt('Copie o link:', url); }
+    });
+  }
 
   function csvCell(v){ const s=v==null?'':String(v); return '"' + s.replace(/"/g,'""').replace(/\\r?\\n/g,' ') + '"'; }
   function checksumStr(cs, kind, algo){ return (cs && cs[kind] && cs[kind][algo]) || ''; }
@@ -468,11 +554,16 @@ function renderIndexHtml(
 
   function renderComparison(){
     if (!comparison){
+      emptyCmp.classList.remove('show');
       cmpBody.innerHTML = '<em>Nenhum run-diff-comparison.json embutido. Gere com <code>bun scripts/compare-runs.ts --baseline &lt;A&gt; --candidate &lt;B&gt; --out &lt;esta-pasta&gt;</code> e reagregue o index.</em>';
       return;
     }
     const key = stateKey();
-    if (cmpCache.key === key){ cmpBody.innerHTML = cmpCache.html; return; }
+    if (cmpCache.key === key){
+      cmpBody.innerHTML = cmpCache.html;
+      emptyCmp.classList.toggle('show', cmpCache.empty);
+      return;
+    }
     const t = comparison.totals || {};
     const filtered = filterComparisonCombos();
     const parts = ['<p><strong>Baseline:</strong> <code>' + (comparison.baseline && comparison.baseline.runId || '—') + '</code> · ' +
@@ -482,11 +573,18 @@ function renderIndexHtml(
       '<span class="badge warn">' + (t.toleranceShiftReasons||0) + ' shifts</span> · ' +
       (t.pairedCombos||0) + ' combos pareados · <small>' + filtered.length + ' visíveis com filtros atuais</small></p>'];
     const linkReason = (slug, reason) => 'diff-details.html?combo=' + encodeURIComponent(slug) + '&reason=' + encodeURIComponent(reason);
-    for (const c of filtered){
-      const list = (arr, cls, label) => arr.length
-        ? '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
-          arr.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + '</div>'
-        : '';
+    // Paginação simples (primeiros 100 combos + link "carregar mais")
+    const CHUNK = 100;
+    const chunkedFiltered = filtered.slice(0, CHUNK);
+    for (const c of chunkedFiltered){
+      const REASON_LIMIT = 50;
+      const list = (arr, cls, label) => {
+        if (!arr.length) return '';
+        const limited = arr.slice(0, REASON_LIMIT);
+        const more = arr.length > REASON_LIMIT ? ' <small>(+'+(arr.length-REASON_LIMIT)+' ocultos, use busca)</small>' : '';
+        return '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
+          limited.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + more + '</div>';
+      };
       parts.push('<details><summary><strong>' + c.slug + '</strong> — ' +
         c.baselineStatus + ' → ' + c.candidateStatus + '</summary>' +
         list(c.newlyDivergent, 'cat-new', '🔴 newlyDivergent') +
@@ -495,10 +593,16 @@ function renderIndexHtml(
         list(c.toleranceShift, 'cat-still', '🔁 toleranceShift') +
         '</details>');
     }
-    cmpCache = { key, html: parts.join('') };
-    cmpBody.innerHTML = cmpCache.html;
+    if (filtered.length > CHUNK){
+      parts.push('<p><em>Exibindo primeiros '+CHUNK+' de '+filtered.length+' combos — refine a busca para reduzir.</em></p>');
+    }
+    const empty = filtered.length === 0;
+    cmpCache = { key, html: parts.join(''), empty };
+    cmpBody.innerHTML = empty ? '' : cmpCache.html;
+    emptyCmp.classList.toggle('show', empty);
   }
 
+  let chartTotals = { newlyDivergent:0, resolved:0, stillDivergent:0, toleranceShift:0 };
   function renderChart(){
     if (!comparison){ chartBody.innerHTML='<em>Sem run-diff-comparison.json.</em>'; return; }
     const st = currentState();
@@ -510,20 +614,78 @@ function renderIndexHtml(
       totals.stillDivergent += c.stillDivergent.length;
       totals.toleranceShift += c.toleranceShift.length;
     }
-    const max = Math.max(1, totals.newlyDivergent, totals.resolved, totals.stillDivergent, totals.toleranceShift);
-    const bar = (label, n, color, hidden) => {
-      const w = Math.round((n/max)*100);
-      const op = hidden ? 0.35 : 1;
-      return '<div style="display:grid;grid-template-columns:170px 1fr 40px;gap:8px;align-items:center;opacity:'+op+';">' +
-        '<span>'+label+(hidden?' <small>(filtrado)</small>':'')+'</span>' +
-        '<div style="background:#f0f0f0;border-radius:4px;height:14px;overflow:hidden;"><div style="width:'+w+'%;height:100%;background:'+color+';"></div></div>' +
-        '<strong style="text-align:right;">'+n+'</strong></div>';
-    };
-    chartBody.innerHTML =
-      bar('🔴 newlyDivergent', totals.newlyDivergent, '#d73a49', !st.out) +
-      bar('🟡 stillDivergent', totals.stillDivergent, '#f0a020', !st.out) +
-      bar('🔁 toleranceShift', totals.toleranceShift, '#996500', !st.within) +
-      bar('🟢 resolved',       totals.resolved,       '#22863a', !st.ok);
+    chartTotals = totals;
+    const bars = [
+      { label:'newlyDivergent', emoji:'🔴', n:totals.newlyDivergent, color:'#d73a49', hidden:!st.out },
+      { label:'stillDivergent', emoji:'🟡', n:totals.stillDivergent, color:'#f0a020', hidden:!st.out },
+      { label:'toleranceShift', emoji:'🔁', n:totals.toleranceShift, color:'#996500', hidden:!st.within },
+      { label:'resolved',       emoji:'🟢', n:totals.resolved,       color:'#22863a', hidden:!st.ok },
+    ];
+    const max = Math.max(1, ...bars.map(b=>b.n));
+    // SVG (exportável). Largura fluida via viewBox.
+    const W = 560, rowH = 28, padL = 190, padR = 44, top = 12;
+    const H = top + bars.length * rowH + 6;
+    const barW = W - padL - padR;
+    const svgParts = ['<svg id="chart-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" role="img" aria-label="Distribuição de motivos">',
+      '<rect width="'+W+'" height="'+H+'" fill="#ffffff"/>'];
+    bars.forEach((b,i) => {
+      const y = top + i * rowH;
+      const w = Math.round((b.n/max) * barW);
+      const op = b.hidden ? 0.35 : 1;
+      const label = b.emoji + ' ' + b.label + (b.hidden ? ' (filtrado)' : '');
+      svgParts.push('<text x="10" y="'+(y+15)+'" font-family="system-ui,sans-serif" font-size="12" fill="#111" opacity="'+op+'">'+label+'</text>');
+      svgParts.push('<rect x="'+padL+'" y="'+(y+4)+'" width="'+barW+'" height="14" fill="#f0f0f0" rx="3"/>');
+      svgParts.push('<rect x="'+padL+'" y="'+(y+4)+'" width="'+w+'" height="14" fill="'+b.color+'" opacity="'+op+'" rx="3"/>');
+      svgParts.push('<text x="'+(W-padR+6)+'" y="'+(y+15)+'" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#111" opacity="'+op+'">'+b.n+'</text>');
+    });
+    svgParts.push('</svg>');
+    const totalReasons = bars.reduce((n,b)=>n+b.n,0);
+    if (totalReasons === 0){
+      chartBody.innerHTML = svgParts.join('') + '<p style="margin:8px 0 0;color:#666;">Sem motivos para os filtros atuais — habilite mais toggles ou limpe a busca.</p>';
+    } else {
+      chartBody.innerHTML = svgParts.join('');
+    }
+  }
+
+  function serializeSvg(){
+    const svg = document.getElementById('chart-svg');
+    if (!svg) return null;
+    const clone = svg.cloneNode(true);
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+    return new XMLSerializer().serializeToString(clone);
+  }
+  if (exportChartSvgBtn){
+    exportChartSvgBtn.addEventListener('click', () => {
+      const src = serializeSvg();
+      if (!src){ flash('Abra a comparação primeiro'); return; }
+      downloadBlob('cross-format-diff-chart.svg', 'image/svg+xml;charset=utf-8', src);
+      flash('SVG exportado');
+    });
+  }
+  if (exportChartPngBtn){
+    exportChartPngBtn.addEventListener('click', async () => {
+      const src = serializeSvg();
+      if (!src){ flash('Abra a comparação primeiro'); return; }
+      const svgEl = document.getElementById('chart-svg');
+      const vb = (svgEl.getAttribute('viewBox')||'0 0 560 200').split(' ').map(Number);
+      const scale = 2;
+      const w = Math.round((vb[2]||560) * scale), h = Math.round((vb[3]||200) * scale);
+      const url = URL.createObjectURL(new Blob([src], { type:'image/svg+xml;charset=utf-8' }));
+      try {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload=res; img.onerror=()=>rej(new Error('img')); img.src=url; });
+        const cnv = document.createElement('canvas'); cnv.width=w; cnv.height=h;
+        const ctx = cnv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+        cnv.toBlob(b => {
+          if (!b){ flash('Falha ao gerar PNG'); return; }
+          const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download='cross-format-diff-chart.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+          flash('PNG exportado');
+        }, 'image/png');
+      } catch { flash('Falha ao renderizar PNG'); }
+      finally { URL.revokeObjectURL(url); }
+    });
   }
 
   exportCmpBtn.addEventListener('click', () => {
@@ -547,6 +709,40 @@ function renderIndexHtml(
     };
     downloadBlob('run-diff-comparison-filtered.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
     flash('Comparação exportada (' + filtered.length + ' combo(s))');
+  });
+
+  exportCmpCsvBtn.addEventListener('click', () => {
+    if (!comparison){ flash('Sem run-diff-comparison.json'); return; }
+    const filtered = filterComparisonCombos();
+    const csRef = new Map();
+    for (const c of (summary && summary.combos || [])) csRef.set(c.slug, c);
+    const headers = ['combo','baselineStatus','candidateStatus','category','reason',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_pdf','link_csv','link_json','link_diff_html','link_diff_details'];
+    const linesOut = [headers.map(csvCell).join(',')];
+    let totalRows = 0;
+    for (const c of filtered){
+      const ref = csRef.get(c.slug) || {};
+      const cs = ref.checksums || {}, links = ref.links || {};
+      const push = (cat, arr) => {
+        for (const r of arr){
+          totalRows++;
+          linesOut.push([
+            c.slug, c.baselineStatus, c.candidateStatus, cat, r.reason,
+            checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+            checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+            links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'',
+            'diff-details.html?combo=' + encodeURIComponent(c.slug) + '&reason=' + encodeURIComponent(r.reason),
+          ].map(csvCell).join(','));
+        }
+      };
+      push('newlyDivergent', c.newlyDivergent);
+      push('resolved',       c.resolved);
+      push('stillDivergent', c.stillDivergent);
+      push('toleranceShift', c.toleranceShift);
+    }
+    downloadBlob('run-diff-comparison-filtered.csv', 'text/csv;charset=utf-8', linesOut.join('\\n') + '\\n');
+    flash('CSV de comparação exportado (' + totalRows + ' linha(s))');
   });
 
   shareBtn.addEventListener('click', async () => {

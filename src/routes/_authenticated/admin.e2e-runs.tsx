@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/sheet";
 import { useRequireRole } from "@/lib/require-role";
 import { listE2ERuns } from "@/lib/e2e-runs.functions";
+import { classifyFailure, labelForCategory } from "@/lib/e2e-failure-classifier";
 
 export const Route = createFileRoute("/_authenticated/admin/e2e-runs")({
   head: () => ({

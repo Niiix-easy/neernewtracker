@@ -250,10 +250,19 @@ function renderIndexHtml(
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button">Limpar</button>
     <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ Exportar CSV</button>
+    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ Comparação (JSON)</button>
     <button id="share" type="button" title="Copiar URL com o estado atual">🔗 Copiar link</button>
     <button id="toggle-cmp" type="button" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count"></span>
   </div>
+
+  <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
+
+  <section id="chart-panel" aria-live="polite" style="margin:12px 0;padding:12px;border:1px solid #e0e0e0;border-radius:6px;background:#fff;display:none;">
+    <h2 style="margin:0 0 8px;font-size:15px;">Distribuição de motivos (comparação)</h2>
+    <div id="chart-body" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+    <p id="chart-hint" style="margin:8px 0 0;color:#666;font-size:11px;">Sincronizado com os toggles Fora / Toleradas.</p>
+  </section>
 
   <section id="comparison-panel" aria-live="polite">
     <h2>Comparação entre runs</h2>

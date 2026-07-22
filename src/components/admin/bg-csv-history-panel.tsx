@@ -150,6 +150,27 @@ function saveSchedules(list: ScheduledBulkResend[]): void {
   try { window.localStorage.setItem(SCHED_LS, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
+// ────────────────────────────────────────────────────────────────────
+// DIFF de política de backoff (para preview do reset)
+// ────────────────────────────────────────────────────────────────────
+export type BackoffDiff = {
+  step: BgCsvStepCode;
+  changed: boolean;
+  fields: Array<{ key: keyof BackoffPolicy; before: number; after: number }>;
+};
+export function computeBackoffDiff(
+  current: BackoffPolicy,
+  next: BackoffPolicy,
+  step: BgCsvStepCode,
+): BackoffDiff {
+  const keys: Array<keyof BackoffPolicy> =
+    ["maxAttempts","baseDelayMs","maxDelayMs","factor","jitterMs"];
+  const fields = keys
+    .filter((k) => current[k] !== next[k])
+    .map((k) => ({ key: k, before: current[k] as number, after: next[k] as number }));
+  return { step, changed: fields.length > 0, fields };
+}
+
 
 export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [jobs, setJobs] = useState<BgCsvJob[]>([]);

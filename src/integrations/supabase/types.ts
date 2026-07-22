@@ -14,6 +14,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_live_thresholds: {
+        Row: {
+          duplicates: number
+          latency_ms: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          duplicates?: number
+          latency_ms?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          duplicates?: number
+          latency_ms?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       admin_sensitive_audit: {
         Row: {
           action: string

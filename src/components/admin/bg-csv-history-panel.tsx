@@ -515,6 +515,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       {sharingId === job.id ? "Gerando…" : "Compartilhar"}
                     </Button>
                   )}
+                  {(job.status === "completed" || job.status === "failed" || job.status === "canceled") && (
+                    <>
+                      <Button
+                        size="sm" variant="ghost"
+                        data-testid="bg-csv-report-json"
+                        onClick={() => void downloadJobReport(job, "json")}
+                        title="Baixa relatório completo (etapas, erros, destinatários) em JSON"
+                      >
+                        <FileJson className="h-3 w-3 mr-1" /> Log JSON
+                      </Button>
+                      <Button
+                        size="sm" variant="ghost"
+                        data-testid="bg-csv-report-csv"
+                        onClick={() => void downloadJobReport(job, "csv")}
+                        title="Baixa relatório completo (etapas, erros, destinatários) em CSV"
+                      >
+                        <FileText className="h-3 w-3 mr-1" /> Log CSV
+                      </Button>
+                    </>
+                  )}
                   <Button size="sm" variant="ghost" onClick={() => copyMeta(job)} title="Copiar metadados">
                     <Copy className="h-3 w-3" />
                   </Button>
@@ -522,6 +542,25 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <Trash2 className="h-3 w-3" />
                   </Button>
                 </div>
+
+                {/* Fila: exibe posição/tempo aguardando */}
+                {job.status === "queued" && (
+                  <div
+                    className="mt-2 flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px]"
+                    data-testid="bg-csv-queue-banner"
+                    data-tick={tick}
+                  >
+                    <Clock className="h-3 w-3 text-amber-500" />
+                    <span>
+                      Aguardando slot livre ·
+                      {" "}posição inicial: <strong>{job.queuePosition ?? "?"}</strong> ·
+                      {" "}na fila há <strong>{fmtDurationMs(Date.now() - (job.queuedAt ?? Date.now()))}</strong>
+                    </span>
+                    <span className="text-muted-foreground">
+                      · limite {slotStats.max} · em execução {slotStats.running}
+                    </span>
+                  </div>
+                )}
 
                 {/* Barra de progresso + etapa atual (running) */}
                 {job.status === "running" && (

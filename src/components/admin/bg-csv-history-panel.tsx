@@ -3876,20 +3876,61 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       type="search"
                       value={notifDrawerQuery}
                       onChange={(e) => setNotifDrawerQuery(e.target.value)}
-                      placeholder="Buscar por jobId, reason, lastError ou texto…"
+                      placeholder="Buscar por jobId:, reason:, lastError: ou texto…"
                       className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
                       data-testid="bg-csv-notif-log-search"
                     />
-                    {notifDrawerQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setNotifDrawerQuery("")}
-                        className="text-[10px] text-muted-foreground hover:text-foreground"
-                        title="Limpar busca"
-                      >
-                        ×
-                      </button>
-                    )}
+                    {(() => {
+                      // Ações rápidas: contam tokens e texto livre para permitir
+                      // limpezas parciais sem apagar toda a busca.
+                      const p = parseSearchTokens(notifDrawerQuery);
+                      const hasTokens =
+                        p.jobIds.length + p.reasons.length + p.lastErrors.length > 0;
+                      const hasFree = p.free.length > 0;
+                      return (
+                        <>
+                          {hasTokens && (
+                            <button
+                              type="button"
+                              onClick={() => setNotifDrawerQuery(p.free.join(" "))}
+                              className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                              title="Remover tokens jobId:/reason:/lastError: (mantém texto livre)"
+                              data-testid="bg-csv-notif-log-clear-tokens"
+                            >
+                              limpar tokens
+                            </button>
+                          )}
+                          {(hasTokens || hasFree) && (
+                            <button
+                              type="button"
+                              onClick={() => setNotifDrawerQuery("")}
+                              className="text-[10px] text-muted-foreground hover:text-foreground"
+                              title="Limpar toda a busca"
+                              data-testid="bg-csv-notif-log-clear-all"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetFilters();
+                        toast.success("Filtros redefinidos para o padrão.", {
+                          description: activeFilterPresetName
+                            ? `Perfil "${activeFilterPresetName}" desativado.`
+                            : "Nenhum perfil estava ativo.",
+                        });
+                      }}
+                      className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                      title="Redefinir perfil de filtros e critérios para o estado padrão (sem recarregar)"
+                      data-testid="bg-csv-notif-log-reset-preset"
+                    >
+                      <Undo2 className="h-3 w-3 inline-block mr-0.5" />
+                      redefinir preset
+                    </button>
                   </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>

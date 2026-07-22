@@ -50,6 +50,7 @@ import { useAuth } from "@/lib/mock-auth";
 
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
+  { title: "Minhas contas", url: "/contas", icon: Store },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },
   { title: "Campanhas", url: "/campanhas", icon: Target },

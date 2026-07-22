@@ -13,7 +13,9 @@
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, FileJson, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -337,6 +339,44 @@ function Page() {
     toast.success(`JSON exportado (${sorted.length} registro(s)).`);
   }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
 
+  const handleExportPdf = useCallback(() => {
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    const now = new Date();
+    doc.setFontSize(14);
+    doc.text("NerTracker — Auditoria sensível", 40, 40);
+    doc.setFontSize(9);
+    doc.setTextColor(120);
+    doc.text(
+      `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
+        integration && `integração=${integration}`,
+        incident && `incidente=${incident}`,
+        userQ && `usuário=${userQ}`,
+        q && `busca="${q}"`,
+        from && `de=${from}`,
+        to && `até=${to}`,
+      ].filter(Boolean).join(" · ") || "nenhum"} · Total: ${sorted.length}`,
+      40,
+      58,
+    );
+    autoTable(doc, {
+      startY: 74,
+      head: [["Quando", "Ação", "Executor", "Alvo", "Detalhes"]],
+      body: sorted.map((e) => [
+        new Date(e.createdAt).toLocaleString("pt-BR"),
+        e.action,
+        e.actorEmail ?? e.actorId ?? "—",
+        e.target ?? "—",
+        (e.details ?? "").slice(0, 140),
+      ]),
+      styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 41, 59] },
+      columnStyles: { 4: { cellWidth: 180 } },
+      margin: { left: 40, right: 40 },
+    });
+    doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+    toast.success(`PDF exportado (${sorted.length} registro(s)).`);
+  }, [sorted, integration, incident, userQ, q, from, to]);
+
   if (loading || !allowed) return null;
 
   const sseBadgeClass =
@@ -420,6 +460,13 @@ function Page() {
               data-testid="audit-export-json"
             >
               <FileJson className="h-4 w-4 mr-2" /> JSON
+            </Button>
+            <Button
+              variant="outline" size="sm"
+              onClick={handleExportPdf}
+              data-testid="audit-export-pdf"
+            >
+              <FileText className="h-4 w-4 mr-2" /> PDF
             </Button>
             <Button
               variant="outline" size="sm"

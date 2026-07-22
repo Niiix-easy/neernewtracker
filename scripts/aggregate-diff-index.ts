@@ -279,7 +279,9 @@ function renderIndexHtml(
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button" aria-label="Limpar busca e filtros">Limpar</button>
-    <button id="export-csv" type="button" aria-label="Exportar linhas filtradas em CSV" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
+    <button id="export-csv" type="button" aria-label="Exportar apenas as linhas visíveis da página atual em CSV" title="Exportar CSV da página visível">⬇︎ CSV (página)</button>
+    <button id="export-csv-all" type="button" aria-label="Exportar TODOS os combos filtrados em CSV (ignorando paginação, mantendo busca, toggles e ordenação)" title="Exportar CSV de todos os combos filtrados">⬇︎ CSV (todos filtrados)</button>
+    <button id="export-json-combos" type="button" aria-label="Exportar TODOS os combos filtrados em JSON (busca, toggles, ordenação, links e checksums)" title="Exportar JSON de todos os combos filtrados">⬇︎ JSON (combos)</button>
     <button id="export-cmp-csv" type="button" aria-label="Exportar comparação filtrada em CSV" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
     <button id="export-cmp-json" type="button" aria-label="Exportar comparação filtrada em JSON" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
     <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>
@@ -353,6 +355,7 @@ function renderIndexHtml(
   </div>
 
   <div id="flash" class="flash" role="status"></div>
+  <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <div id="zip-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="zip-title" aria-describedby="zip-desc" aria-hidden="true">
     <div class="zip-dialog">
@@ -456,6 +459,8 @@ function renderIndexHtml(
   }
 
   function flash(msg){ flashEl.textContent = msg; flashEl.classList.add('show'); setTimeout(()=>flashEl.classList.remove('show'), 1600); }
+  const liveEl = document.getElementById('a11y-live');
+  function announce(msg){ if (!liveEl) return; liveEl.textContent = ''; setTimeout(()=>{ liveEl.textContent = msg; }, 30); }
   function escapeReg(s){ return s.replace(/[.*+?^\${}()|[\\]\\\\]/g,'\\\\$&'); }
   function debounce(fn, ms){ let t; return function(){ const a=arguments, ctx=this; clearTimeout(t); t=setTimeout(()=>fn.apply(ctx,a), ms); }; }
 
@@ -536,7 +541,8 @@ function renderIndexHtml(
     currentPage = 1;
     applySort();
     apply();
-    flash(sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida');
+    const msg = sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida';
+    flash(msg); announce(msg);
   }
   for (const [k, el] of Object.entries(sortableThs)){
     if (!el) continue;
@@ -599,9 +605,9 @@ function renderIndexHtml(
     }
     if (isEditable || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); flash('Fora da tolerância: ' + (cbOut.checked?'on':'off')); }
-    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); flash('Toleradas (dentro): ' + (cbWithin.checked?'on':'off')); }
-    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); flash('OK: ' + (cbOk.checked?'on':'off')); }
+    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); const m='Fora da tolerância: ' + (cbOut.checked?'ativado':'desativado'); flash(m); announce(m); }
+    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); const m='Toleradas (dentro): ' + (cbWithin.checked?'ativado':'desativado'); flash(m); announce(m); }
+    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); const m='OK: ' + (cbOk.checked?'ativado':'desativado'); flash(m); announce(m); }
     else if (k === 's'){
       const firstTh = document.querySelector('th.sortable');
       if (firstTh){ e.preventDefault(); firstTh.focus(); flash('Foco em cabeçalho de ordenação'); }
@@ -634,12 +640,16 @@ function renderIndexHtml(
 
 
   q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
-  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));
-  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); });
-  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); });
-  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); });
-  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); });
-  pgSize.addEventListener('change', () => { currentPage = 1; apply(); });
+  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => {
+    currentPage = 1; apply();
+    const labels = { 'show-out':'Fora da tolerância', 'show-within':'Toleradas (dentro)', 'show-ok':'OK' };
+    announce((labels[cb.id]||cb.id) + ': ' + (cb.checked?'ativado':'desativado'));
+  }));
+  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); announce('Primeira página. ' + pgInfo.textContent); });
+  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); announce('Página anterior. ' + pgInfo.textContent); });
+  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); announce('Próxima página. ' + pgInfo.textContent); });
+  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); announce('Última página. ' + pgInfo.textContent); });
+  pgSize.addEventListener('change', () => { currentPage = 1; apply(); announce('Itens por página alterado. ' + pgInfo.textContent); });
   clearBtn.addEventListener('click', () => {
     q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; currentPage=1; apply(); flash('Filtros limpos');
   });
@@ -685,8 +695,94 @@ function renderIndexHtml(
       ].map(csvCell).join(','));
     }
     downloadBlob('cross-format-diff-filtered.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
-    flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
+    const m = 'CSV exportado (' + (lines.length - 1) + ' combo(s) visíveis nesta página)';
+    flash(m); announce(m);
   });
+
+  // Retorna combos filtrados por busca+toggles, na ordem atual da tabela (sort aplicado),
+  // ignorando paginação. Usa dataset das linhas para respeitar exatamente o mesmo estado.
+  function filteredComboObjects(){
+    if (!summary) return [];
+    const st = currentState();
+    const term = st.term.toLowerCase();
+    const allow = { out:st.out, within:st.within, ok:st.ok };
+    const byslug = new Map((summary.combos||[]).map(c => [c.slug, c]));
+    const out = [];
+    for (const r of rows){
+      const s = r.dataset.status, search = r.dataset.search || '';
+      if (!allow[s]) continue;
+      if (term && !search.includes(term)) continue;
+      const c = byslug.get(r.dataset.slug); if (c) out.push(c);
+    }
+    return out;
+  }
+
+  const exportCsvAllBtn = document.getElementById('export-csv-all');
+  if (exportCsvAllBtn) exportCsvAllBtn.addEventListener('click', () => {
+    if (!summary){ flash('Sem summary para exportar'); return; }
+    const items = filteredComboObjects();
+    const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
+      'divergent_reasons','tolerated_reasons',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
+    const lines = [headers.map(csvCell).join(',')];
+    for (const c of items){
+      const cs = c.checksums || {}, links = c.links || {};
+      lines.push([
+        c.slug, c.status, c.counts.divergent, c.counts.tolerated,
+        c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
+        (c.divergentReasons||[]).map(r=>r.reason).join('|'),
+        (c.toleratedReasons||[]).map(r=>r.reason).join('|'),
+        checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+        checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+        links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
+      ].map(csvCell).join(','));
+    }
+    downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
+    const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+    flash(m); announce(m);
+  });
+
+  const exportJsonCombosBtn = document.getElementById('export-json-combos');
+  if (exportJsonCombosBtn) exportJsonCombosBtn.addEventListener('click', () => {
+    if (!summary){ flash('Sem summary para exportar'); return; }
+    const items = filteredComboObjects();
+    const st = currentState();
+    const payload = {
+      schema: 'run-diff-filtered-combos/1',
+      generatedAt: new Date().toISOString(),
+      runId: (summary && summary.runId) || null,
+      state: {
+        search: st.term,
+        toggles: { outOfTolerance: st.out, within: st.within, ok: st.ok },
+        sort: sortState.key ? { key: sortState.key, dir: sortState.dir } : null,
+        pageSize: pageSize(),
+      },
+      totals: {
+        filtered: items.length,
+        totalCombos: rows.length,
+        outOfTolerance: items.filter(c => c.status === 'out_of_tolerance').length,
+        withinTolerance: items.filter(c => c.status === 'within_tolerance').length,
+        ok: items.filter(c => c.status === 'ok').length,
+      },
+      combos: items.map(c => ({
+        slug: c.slug,
+        status: c.status,
+        comparisonMode: c.comparisonMode,
+        toleranceConfig: c.toleranceConfig,
+        counts: c.counts,
+        divergentReasons: c.divergentReasons,
+        toleratedReasons: c.toleratedReasons,
+        links: c.links || {},
+        checksums: c.checksums || {},
+      })),
+    };
+    downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
+    const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+    flash(m); announce(m);
+  });
+
+
 
 
   // Fora → newlyDivergent + stillDivergent · Dentro → toleranceShift · OK → resolved
@@ -1170,9 +1266,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     <label>Combo: <select id="combo" aria-label="Selecionar combo"></select></label>
     <label>Motivo: <select id="reason" aria-label="Filtrar por motivo"></select></label>
     <button id="export-csv" type="button" aria-label="Exportar apenas a divergência do combo e motivo selecionados como CSV" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
+    <button id="export-csv-reasons" type="button" aria-label="Exportar motivos do combo selecionado em CSV respeitando ordenação e busca atuais, incluindo links dos artefatos" title="Exportar motivos (ordenação + busca atuais) em CSV com links dos artefatos">⬇︎ CSV motivos (ordenados)</button>
     <button id="share" type="button" aria-label="Copiar URL da visualização atual">🔗 Copiar link</button>
   </nav>
   <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
+  <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script>
@@ -1264,8 +1362,14 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     history.replaceState(null, '', url);
     // Wire the sortable Motivo header (rendered fresh each render())
     const th = document.getElementById('th-reason');
+    const liveEl = document.getElementById('a11y-live');
+    const announce = (msg) => { if (!liveEl) return; liveEl.textContent=''; setTimeout(()=>{ liveEl.textContent = msg; }, 30); };
     if (th){
-      const cycle = () => { reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : ''; render(); };
+      const cycle = () => {
+        reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : '';
+        render();
+        announce(reasonSort ? ('Motivos ordenados ' + (reasonSort==='asc'?'crescente':'decrescente')) : 'Ordenação de motivos removida');
+      };
       th.addEventListener('click', cycle);
       th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); } });
     }
@@ -1322,6 +1426,47 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
   });
+
+  const exportReasonsBtn = document.getElementById('export-csv-reasons');
+  if (exportReasonsBtn) exportReasonsBtn.addEventListener('click', () => {
+    const slug = comboSel.value;
+    const combo = combos.find(c => c.slug === slug);
+    if (!combo){ alert('Selecione um combo antes de exportar.'); return; }
+    const reasonName = reasonSel.value;
+    let items = [
+      ...(combo.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
+      ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'})),
+    ];
+    if (reasonName) items = items.filter(r => r.reason === reasonName);
+    if (reasonSort === 'asc') items.sort((a,b) => a.reason.localeCompare(b.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    else if (reasonSort === 'desc') items.sort((a,b) => b.reason.localeCompare(a.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    if (!items.length){ alert('Nada para exportar neste filtro.'); return; }
+    const cs = combo.checksums || {}, links = combo.links || {};
+    const cksum = (k,a) => (cs[k] && cs[k][a]) || '';
+    const headers = ['combo','reason','category','sort','pdf','csv','json','deltaPdf','deltaCsv','toleranceApplied',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_pdf','link_csv','link_json','link_diff_html','link_diff_json','link_checksums'];
+    const lines = [headers.map(csvCell).join(',')];
+    for (const r of items){
+      lines.push([
+        combo.slug, r.reason, r.cat, reasonSort || 'none',
+        r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
+        cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
+        cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
+        links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
+      ].map(csvCell).join(','));
+    }
+    const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
+    const name = 'diff-motivos-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-todos') + (reasonSort?('-'+reasonSort):'') + '.csv';
+    const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    const liveEl = document.getElementById('a11y-live');
+    if (liveEl){ liveEl.textContent=''; setTimeout(()=>{ liveEl.textContent = 'CSV de motivos exportado (' + items.length + ' linha(s))'; }, 30); }
+  });
+
   render();
 })();
 </script>

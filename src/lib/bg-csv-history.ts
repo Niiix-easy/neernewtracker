@@ -13,7 +13,7 @@ const STORE_META = "meta";
 const STORE_ROWS = "rows";
 const STORE_CSV = "csv";
 
-export type BgCsvStatus = "running" | "completed" | "canceled" | "failed";
+export type BgCsvStatus = "queued" | "running" | "completed" | "canceled" | "failed";
 
 export type BgCsvFilters = {
   integration?: string;

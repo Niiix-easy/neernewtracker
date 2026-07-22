@@ -635,6 +635,35 @@ function Page() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!bulkOpen} onOpenChange={(o) => !o && setBulkOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {bulkOpen?.paused ? "Pausar em lote" : "Retomar em lote"} ({selectedIds.length})
+            </DialogTitle>
+            <DialogDescription>
+              Esta ação será registrada em auditoria para cada integração afetada.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="bulkReason">Motivo (opcional)</Label>
+            <Textarea
+              id="bulkReason"
+              placeholder="Ex.: janela de manutenção do provedor"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkOpen(null)} disabled={bulkBusy}>Cancelar</Button>
+            <Button onClick={runBulk} disabled={bulkBusy}>
+              {bulkOpen?.paused ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+              Confirmar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

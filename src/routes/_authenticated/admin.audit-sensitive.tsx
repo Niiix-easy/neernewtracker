@@ -1029,8 +1029,9 @@ function Page() {
         >
           <PlayCircle className="h-4 w-4 text-amber-600" />
           <div className="text-sm flex-1 min-w-0">
-            Exportação em background interrompida: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados.
-            Continuar do cursor salvo?
+            {resumable.status === "failed"
+              ? <>Exportação em background <strong>falhou</strong> na página {(resumable.failedAtPage ?? 0) + 1}: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados. Retomar a partir da etapa que quebrou?</>
+              : <>Exportação em background interrompida: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados. Continuar do cursor salvo?</>}
           </div>
           <Button
             size="sm"

@@ -153,7 +153,7 @@ export const getSecurityFindingsDiffForRun = createServerFn({ method: "POST" })
         .maybeSingle();
       if (runErr) throw new Error(runErr.message);
       if (!run) throw new Error("run_not_found");
-      runInfo = run as never;
+      runInfo = run as { id: string; suite: string; module: string; status: string; created_at: string };
       cutoff = run.created_at as string;
     }
     if (!cutoff) cutoff = new Date().toISOString();

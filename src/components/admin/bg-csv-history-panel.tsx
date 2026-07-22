@@ -166,6 +166,8 @@ export type ShareableFilterState = {
   reasons: string[];
   lastErrors: string[];
   preset?: BgCsvFilterPreset | null;
+  /** Se presente, ao abrir o link foca o painel agregado neste jobId e abre o drawer. */
+  focusJobId?: string | null;
 };
 function b64urlEncode(s: string): string {
   const b64 = typeof btoa === "function"
@@ -196,6 +198,7 @@ export function decodeShareState(token: string): ShareableFilterState | null {
       reasons: Array.isArray(obj.reasons) ? obj.reasons : [],
       lastErrors: Array.isArray(obj.lastErrors) ? obj.lastErrors : [],
       preset: obj.preset && typeof obj.preset === "object" ? obj.preset : null,
+      focusJobId: typeof obj.focusJobId === "string" && obj.focusJobId.length > 0 ? obj.focusJobId : null,
     };
   } catch { return null; }
 }

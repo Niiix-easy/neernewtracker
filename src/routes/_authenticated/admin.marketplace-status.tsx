@@ -509,12 +509,64 @@ function Page() {
                 onChange={(e) => setRetryParams((p) => ({ ...p, reason: e.target.value }))}
               />
             </div>
+            <div className="flex items-center justify-between rounded-md border p-2">
+              <div className="flex items-center gap-2 text-sm">
+                <FlaskConical className="h-4 w-4 text-muted-foreground" />
+                <span>Modo simular (valida parâmetros sem executar)</span>
+              </div>
+              <Switch
+                checked={retryParams.simulate}
+                onCheckedChange={(v) => {
+                  setRetryParams((p) => ({ ...p, simulate: v }));
+                  setSimResult(null);
+                }}
+              />
+            </div>
+            {simResult && (
+              <div className="rounded-md border p-2 text-xs space-y-1">
+                <div className={simResult.ok ? "text-emerald-600" : "text-amber-600"}>
+                  {simResult.ok ? "✓ Simulação OK" : "⚠ Simulação com avisos"}
+                </div>
+                {simResult.validations.map((v, i) => (
+                  <div key={i} className={v.ok ? "text-muted-foreground" : "text-amber-700"}>
+                    {v.ok ? "✓" : "⚠"} <strong>{v.field}:</strong> {v.message}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRetryTarget(null)}>Cancelar</Button>
             <Button onClick={confirmRetry} disabled={!!retrying}>
               <RotateCw className={"mr-2 h-4 w-4 " + (retrying ? "animate-spin" : "")} />
-              Confirmar retry
+              {retryParams.simulate ? "Simular" : "Confirmar retry"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!pauseTarget} onOpenChange={(o) => { if (!o) { setPauseTarget(null); setPauseReason(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{pauseTarget?.paused ? "Retomar auto-sync" : "Pausar auto-sync"}</DialogTitle>
+            <DialogDescription>
+              {pauseTarget?.platform} · {pauseTarget?.label} — a mudança é registrada no histórico da integração.
+            </DialogDescription>
+          </DialogHeader>
+          <div>
+            <Label htmlFor="pauseReason">Motivo (opcional)</Label>
+            <Textarea
+              id="pauseReason"
+              placeholder="Ex.: investigando rate limit da API"
+              value={pauseReason}
+              onChange={(e) => setPauseReason(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setPauseTarget(null); setPauseReason(""); }}>Cancelar</Button>
+            <Button onClick={confirmPause} disabled={!!pausingId}>
+              {pauseTarget?.paused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
+              {pauseTarget?.paused ? "Retomar" : "Pausar"}
             </Button>
           </DialogFooter>
         </DialogContent>

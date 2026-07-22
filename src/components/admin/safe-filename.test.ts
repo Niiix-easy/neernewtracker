@@ -81,4 +81,42 @@ describe("safeFilename", () => {
     expect(out.endsWith(".pdf")).toBe(true);
     expect(out.length).toBeLessThanOrEqual(80);
   });
+
+  // ── Truncamento + sufixo ~hash para nomes com chars reservados, espaços
+  //    e prefixos longos: o sufixo aparece SÓ quando trunca, é determinístico
+  //    e mantém extensão + limite de tamanho.
+
+  it("aplica sufixo ~hash apenas quando ocorre truncamento", () => {
+    const curto = safeFilename("relatorio 2025-06.csv", 200);
+    expect(curto).not.toMatch(/~[0-9a-z]{7}/);
+    const longo = safeFilename("a".repeat(400) + ".csv", 80);
+    expect(longo).toMatch(/~[0-9a-z]{7}\.csv$/);
+  });
+
+  it("sufixo ~hash é determinístico entre invocações", () => {
+    const nome = 'a b/c*d?e"f<g>h|i.pdf'.padEnd(400, "z");
+    const a = safeFilename(nome, 60);
+    const b = safeFilename(nome, 60);
+    expect(a).toBe(b);
+    expect(a).toMatch(/~[0-9a-z]{7}\.pdf$/);
+  });
+
+  it("sufixo ~hash muda quando o conteúdo pós-truncamento difere", () => {
+    const base = "p".repeat(300);
+    const n1 = safeFilename(base + " " + "alpha reservado?.pdf", 64);
+    const n2 = safeFilename(base + " " + "beta reservado?.pdf", 64);
+    expect(n1).not.toBe(n2);
+    expect(n1).toMatch(/~[0-9a-z]{7}\.pdf$/);
+    expect(n2).toMatch(/~[0-9a-z]{7}\.pdf$/);
+    expect(n1).not.toMatch(FORBIDDEN);
+    expect(n2).not.toMatch(FORBIDDEN);
+  });
+
+  it("com prefixo longo + reserved chars: sufixo aparece e nome fica válido", () => {
+    const nome = "?".repeat(50) + " " + "x".repeat(400) + ".csv";
+    const out = safeFilename(nome, 96);
+    expect(out).not.toMatch(FORBIDDEN);
+    expect(out).toMatch(/~[0-9a-z]{7}\.csv$/);
+    expect(out.length).toBeLessThanOrEqual(96);
+  });
 });

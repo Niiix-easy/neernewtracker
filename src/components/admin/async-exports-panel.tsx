@@ -422,6 +422,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     at: number;
   };
   const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
+  // Janela recente para filtrar terminações (em minutos).
+  const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);

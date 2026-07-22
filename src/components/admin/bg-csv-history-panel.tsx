@@ -1589,11 +1589,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [filterPresets]);
 
   /**
+   * Estado do feedback visual do botão "Compartilhar filtros":
+   *  - "idle": estado normal (ícone Share2)
+   *  - "ok":   copiado com sucesso (ícone Check verde) — auto-reseta em 1.8s
+   *  - "err":  falhou ao copiar (ícone XCircle vermelho) — auto-reseta em 2.5s
+   */
+  const [shareCopyState, setShareCopyState] = useState<"idle" | "ok" | "err">("idle");
+  const shareCopyResetRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (shareCopyResetRef.current) window.clearTimeout(shareCopyResetRef.current);
+  }, []);
+
+  /**
    * Gera um LINK COMPARTILHÁVEL contendo os critérios atuais + o preset ativo
    * (payload completo) codificados em `?bgcsv=<base64url>`. Copia para o
-   * clipboard. Ao abrir a URL em outro ambiente, os filtros são reidratados.
+   * clipboard. Opcionalmente inclui `focusJobId`: ao abrir o link em outro
+   * ambiente, o drawer agregado desse job é aberto automaticamente.
+   *
+   * Aciona feedback visual no botão (Check/XCircle) além do toast.
    */
-  const copyShareableFilterLink = useCallback(async () => {
+  const copyShareableFilterLink = useCallback(async (opts?: { focusJobId?: string | null }) => {
     const preset =
       activeFilterPresetName
         ? (filterPresets.find((p) => p.name === activeFilterPresetName) ?? null)
@@ -1608,21 +1623,57 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       reasons: [...fReasons],
       lastErrors: [...fLastErrors],
       preset,
+      focusJobId: opts?.focusJobId ?? null,
     };
     const token = encodeShareState(state);
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.set(BG_CSV_SHARE_PARAM, token);
     const link = url.toString();
-    try {
-      await navigator.clipboard?.writeText(link);
-      toast.success("Link compartilhável copiado.", {
-        description: preset
-          ? `Inclui perfil "${preset.name}" + critérios atuais.`
-          : "Inclui critérios atuais (nenhum perfil ativo).",
+
+    const flash = (kind: "ok" | "err", ms: number) => {
+      setShareCopyState(kind);
+      if (shareCopyResetRef.current) window.clearTimeout(shareCopyResetRef.current);
+      shareCopyResetRef.current = window.setTimeout(() => setShareCopyState("idle"), ms);
+    };
+
+    // Copia com fallback (document.execCommand) para ambientes sem Clipboard API.
+    const tryCopy = async (text: string): Promise<boolean> => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch { /* segue p/ fallback */ }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch { return false; }
+    };
+
+    const ok = await tryCopy(link);
+    if (ok) {
+      flash("ok", 1800);
+      toast.success("Link copiado para a área de transferência.", {
+        description: [
+          preset ? `Perfil "${preset.name}"` : "Sem perfil",
+          opts?.focusJobId ? `Foco: job ${opts.focusJobId.slice(0, 8)}…` : "Critérios atuais",
+        ].join(" · "),
       });
-    } catch {
-      // Fallback: mostra o link em um prompt (para ambientes sem clipboard).
+    } else {
+      flash("err", 2500);
+      toast.error("Não foi possível copiar automaticamente.", {
+        description: "Abrimos um prompt com o link para você copiar manualmente.",
+      });
+      // Fallback final: prompt nativo (o usuário pode copiar Ctrl/Cmd+C).
       window.prompt("Copie o link:", link);
     }
   }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, activeFilterPresetName, filterPresets]);
@@ -1630,7 +1681,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /**
    * Reidrata filtros a partir do parâmetro `?bgcsv=` na URL (uma vez, no mount).
    * Se o link inclui `preset` e ele ainda não existir no ambiente atual,
-   * salva automaticamente para reutilização.
+   * salva automaticamente para reutilização. Se `focusJobId` foi enviado,
+   * abre o drawer agregado desse job após um pequeno delay para permitir
+   * que os dados agregados carreguem.
    */
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1658,8 +1711,28 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       });
       setActiveFilterPresetName(decoded.preset.name);
     }
+    if (decoded.focusJobId) {
+      // Abre o drawer agregado. O painel agregado ancora na linha via
+      // `data-testid="bg-csv-bulk-by-job-row-<jobId>"`; tentamos rolar até ela
+      // após o render.
+      const target = decoded.focusJobId;
+      setJobAggDrawer(target);
+      window.setTimeout(() => {
+        try {
+          const row = document.querySelector(
+            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+          ) as HTMLElement | null;
+          row?.scrollIntoView({ behavior: "smooth", block: "center" });
+          row?.classList.add("ring-2", "ring-primary");
+          window.setTimeout(() => row?.classList.remove("ring-2", "ring-primary"), 1800);
+        } catch { /* ignore */ }
+      }, 350);
+    }
     toast.info("Filtros aplicados a partir do link compartilhado.", {
-      description: decoded.preset ? `Perfil "${decoded.preset.name}" também importado.` : undefined,
+      description: [
+        decoded.preset ? `Perfil "${decoded.preset.name}" importado` : null,
+        decoded.focusJobId ? `Foco no job ${decoded.focusJobId.slice(0, 8)}…` : null,
+      ].filter(Boolean).join(" · ") || undefined,
     });
     // Limpa o parâmetro da URL sem recarregar a página.
     params.delete(BG_CSV_SHARE_PARAM);
@@ -1667,6 +1740,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     window.history.replaceState({}, "", clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
 
 
   const importFilterPresetsFile = useCallback(async (file: File) => {

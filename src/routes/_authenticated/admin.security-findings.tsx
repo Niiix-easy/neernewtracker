@@ -178,6 +178,54 @@ function SecurityFindingsPage() {
     doc.save(`security-findings-${new Date().toISOString()}.pdf`);
   }
 
+  function exportDiffJson() {
+    if (!diff) return;
+    const blob = new Blob([JSON.stringify(diff, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `security-diff-${new Date().toISOString()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportDiffPdf() {
+    if (!diff) return;
+    const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ]);
+    const autoTable = (autoTableModule as any).default ?? autoTableModule;
+    const doc = new jsPDF({ orientation: "landscape" });
+    doc.setFontSize(16);
+    doc.text("Comparação de Findings — Diff", 14, 16);
+    doc.setFontSize(10);
+    doc.text(
+      `Gerado em: ${new Date().toLocaleString("pt-BR")}  •  Adicionados: ${diff.added.length}  •  Removidos: ${diff.removed.length}  •  Alterados: ${diff.changed.length}  •  Inalterados: ${diff.unchanged}`,
+      14,
+      24,
+    );
+    const rows: any[] = [];
+    for (const r of diff.added) rows.push(["ADICIONADO", r.internal_id, r.severity, r.status, r.rationale ?? ""]);
+    for (const r of diff.removed) rows.push(["REMOVIDO", r.internal_id, r.severity, r.status, r.rationale ?? ""]);
+    for (const c of diff.changed)
+      rows.push([
+        "ALTERADO",
+        c.current.internal_id,
+        `${c.previous.severity}→${c.current.severity}`,
+        `${c.previous.status}→${c.current.status}`,
+        `campos: ${c.fields.join(", ")}`,
+      ]);
+    autoTable(doc, {
+      startY: 30,
+      head: [["Tipo", "Internal ID", "Severidade", "Status", "Detalhes"]],
+      body: rows,
+      styles: { fontSize: 8, cellPadding: 2, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 41, 59] },
+    });
+    doc.save(`security-diff-${new Date().toISOString()}.pdf`);
+  }
+
   async function markAsFixed(row: Row) {
     setBusy(true);
     try {

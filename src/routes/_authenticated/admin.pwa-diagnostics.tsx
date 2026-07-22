@@ -357,3 +357,139 @@ async function fetchManifest(): Promise<Report["manifest"]> {
     return { url, ok: false, error: (e as Error).message };
   }
 }
+
+async function sha256Hex(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function readFromCache(url: string): Promise<Response | null> {
+  if (!("caches" in window)) return null;
+  const names = await caches.keys();
+  for (const n of names) {
+    const c = await caches.open(n);
+    const hit = await c.match(url);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+async function buildComparison(
+  swScriptUrl: string | null,
+  manifest: Report["manifest"],
+): Promise<Comparison> {
+  // Service Worker: hash cache vs rede
+  let swHashCache: string | null = null;
+  let swHashNetwork: string | null = null;
+  if (swScriptUrl && swScriptUrl !== "(nenhum)") {
+    try {
+      const cached = await readFromCache(swScriptUrl);
+      if (cached) swHashCache = await sha256Hex(await cached.blob());
+    } catch { /* ignore */ }
+    try {
+      const net = await fetch(swScriptUrl, { cache: "no-store" });
+      if (net.ok) swHashNetwork = await sha256Hex(await net.blob());
+    } catch { /* ignore */ }
+  }
+  const swMatch =
+    swHashCache !== null && swHashNetwork !== null ? swHashCache === swHashNetwork : null;
+
+  // Manifest: cache vs rede
+  let manifestCache: Record<string, unknown> | null = null;
+  try {
+    const cached = await readFromCache(manifest.url);
+    if (cached) manifestCache = (await cached.json()) as Record<string, unknown>;
+  } catch { /* ignore */ }
+  const manifestNetwork =
+    manifest.body && typeof manifest.body === "object"
+      ? (manifest.body as Record<string, unknown>)
+      : null;
+
+  const fieldsToCompare = ["name", "short_name", "start_url", "scope", "display", "theme_color", "background_color", "id"];
+  const fields: CompareEntry[] = fieldsToCompare.map((k) => {
+    const cache = manifestCache ? stringify(manifestCache[k]) : null;
+    const network = manifestNetwork ? stringify(manifestNetwork[k]) : null;
+    const match = cache !== null && network !== null ? cache === network : null;
+    return { label: k, cache, network, match };
+  });
+
+  return {
+    swScriptUrl,
+    swHashCache,
+    swHashNetwork,
+    swMatch,
+    manifestUrl: manifest.url,
+    manifestCacheJson: manifestCache ? JSON.stringify(manifestCache) : null,
+    manifestNetworkJson: manifestNetwork ? JSON.stringify(manifestNetwork) : null,
+    fields,
+  };
+}
+
+function stringify(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+function ComparisonCard({ cmp }: { cmp: Comparison }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Comparativo: cache × rede</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-xs">
+        <div className="rounded border p-2">
+          <div className="mb-1 font-semibold">Service Worker (hash SHA-256)</div>
+          <div className="font-mono break-all">script: {cmp.swScriptUrl ?? "(nenhum)"}</div>
+          <div className="mt-1 grid gap-1 md:grid-cols-2">
+            <div><b>cache:</b> <span className="font-mono">{cmp.swHashCache?.slice(0, 24) ?? "—"}…</span></div>
+            <div><b>rede:</b> <span className="font-mono">{cmp.swHashNetwork?.slice(0, 24) ?? "—"}…</span></div>
+          </div>
+          <div className="mt-1">
+            <Badge variant={cmp.swMatch === true ? "default" : cmp.swMatch === false ? "destructive" : "secondary"}>
+              {cmp.swMatch === true
+                ? "SW idêntico"
+                : cmp.swMatch === false
+                ? "SW divergente — cliente com versão antiga"
+                : "SW não comparável"}
+            </Badge>
+          </div>
+        </div>
+
+        <div className="rounded border p-2">
+          <div className="mb-1 font-semibold">Manifest — atributos-chave</div>
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="py-1 pr-3">campo</th>
+                <th className="py-1 pr-3">cache</th>
+                <th className="py-1 pr-3">rede</th>
+                <th className="py-1">status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cmp.fields.map((f) => (
+                <tr key={f.label} className="border-t align-top">
+                  <td className="py-1 pr-3 font-mono">{f.label}</td>
+                  <td className="py-1 pr-3 font-mono break-all">{f.cache ?? "—"}</td>
+                  <td className="py-1 pr-3 font-mono break-all">{f.network ?? "—"}</td>
+                  <td className="py-1">
+                    <Badge variant={f.match === true ? "default" : f.match === false ? "destructive" : "secondary"}>
+                      {f.match === true ? "OK" : f.match === false ? "divergente" : "n/a"}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-muted-foreground">
+            iOS e Android congelam <code>start_url</code>, <code>id</code>, <code>scope</code> e <code>display</code>{" "}
+            no momento da instalação — divergências aqui podem exigir reinstalar o app.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

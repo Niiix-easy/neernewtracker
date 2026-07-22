@@ -86,7 +86,17 @@ export const triggerMarketplaceSyncNow = createServerFn({ method: "POST" })
  */
 export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ connectionId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        connectionId: z.string().uuid(),
+        scope: z.enum(["incremental", "full", "orders_only", "products_only"]).default("incremental"),
+        batchSize: z.number().int().min(1).max(1000).default(100),
+        seed: z.string().max(120).optional(),
+        reason: z.string().max(500).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data: conn, error: cErr } = await context.supabase
@@ -106,6 +116,13 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       .maybeSingle();
     const parentId = (last as any)?.parent_run_id ?? (last as any)?.id ?? null;
 
+    const params = {
+      scope: data.scope,
+      batch_size: data.batchSize,
+      seed: data.seed ?? null,
+      reason: data.reason ?? null,
+    };
+
     const { data: inserted, error } = await context.supabase
       .from("marketplace_sync_runs")
       .insert({
@@ -118,6 +135,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
         max_attempts: 4,
         next_retry_at: new Date().toISOString(),
         parent_run_id: parentId,
+        error_message: data.reason ? `manual_retry: ${data.reason}` : null,
       })
       .select("id")
       .single();
@@ -128,17 +146,77 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       actor_id: context.userId,
       route: "/admin/marketplace-status",
       target: "marketplace_connections",
-      details: `Retry manual para ${(conn as any).platform} / ${(conn as any).account_label}`,
+      details: `Retry manual (${data.scope}) para ${(conn as any).platform} / ${(conn as any).account_label}${data.reason ? ` — ${data.reason}` : ""}`,
       payload: {
         connection_id: conn.id,
         platform: (conn as any).platform,
         run_id: inserted.id,
         parent_run_id: parentId,
+        params,
         at: new Date().toISOString(),
       },
     });
 
-    return { ok: true, runId: inserted.id };
+    return { ok: true, runId: inserted.id, params };
+  });
+
+/**
+ * Estatísticas de falhas categorizadas (auth, rate_limit, timeout, validation,
+ * network, other) em janelas de 24h e 7d, para o painel de priorização.
+ */
+function categorizeError(msg: string | null | undefined): string {
+  const m = (msg ?? "").toLowerCase();
+  if (!m) return "other";
+  if (/(401|403|unauthor|forbidden|token|invalid[_ ]?grant|api[_ ]?key|credential)/.test(m)) return "auth";
+  if (/(429|rate[_ ]?limit|too many requests|quota)/.test(m)) return "rate_limit";
+  if (/(timeout|timed out|etimedout|deadline)/.test(m)) return "timeout";
+  if (/(validation|schema|invalid[_ ]?payload|zod|bad request|400)/.test(m)) return "validation";
+  if (/(network|econnrefused|enotfound|fetch failed|socket|dns|5\d\d)/.test(m)) return "network";
+  return "other";
+}
+
+export const listMarketplaceFailureStats = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const now = Date.now();
+    const since7d = new Date(now - 7 * 24 * 3600 * 1000).toISOString();
+    const since24h = new Date(now - 24 * 3600 * 1000).toISOString();
+    const { data: runs, error } = await context.supabase
+      .from("marketplace_sync_runs")
+      .select("platform, status, error_message, started_at")
+      .eq("status", "failed")
+      .gte("started_at", since7d)
+      .order("started_at", { ascending: false })
+      .limit(5000);
+    if (error) throw new Error(error.message);
+
+    const categories = ["auth", "rate_limit", "timeout", "validation", "network", "other"];
+    const empty = () => Object.fromEntries(categories.map((c) => [c, 0])) as Record<string, number>;
+    const stats24h = empty();
+    const stats7d = empty();
+    const byPlatform: Record<string, { total24h: number; total7d: number; cats: Record<string, number> }> = {};
+
+    for (const r of runs ?? []) {
+      const cat = categorizeError((r as any).error_message);
+      const inLast24h = (r as any).started_at >= since24h;
+      stats7d[cat]++;
+      if (inLast24h) stats24h[cat]++;
+      const p = (r as any).platform ?? "unknown";
+      const entry = byPlatform[p] ?? (byPlatform[p] = { total24h: 0, total7d: 0, cats: empty() });
+      entry.total7d++;
+      entry.cats[cat]++;
+      if (inLast24h) entry.total24h++;
+    }
+    return {
+      generatedAt: new Date().toISOString(),
+      categories,
+      stats24h,
+      stats7d,
+      byPlatform,
+      total24h: Object.values(stats24h).reduce((a, b) => a + b, 0),
+      total7d: Object.values(stats7d).reduce((a, b) => a + b, 0),
+    };
   });
 
 /**

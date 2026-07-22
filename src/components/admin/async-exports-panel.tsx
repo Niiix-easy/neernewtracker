@@ -3162,10 +3162,36 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </>
             );
           })()}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setSelectedPreview(null)}>
               Cancelar
             </Button>
+            {selectedPreview && (() => {
+              const q4 = selectedPreviewSearch.trim().toLowerCase();
+              const filteredAll = q4
+                ? selectedPreview.rows.filter((r) =>
+                    attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
+                  )
+                : selectedPreview.rows;
+              return (
+                <Button
+                  variant="secondary"
+                  disabled={filteredAll.length === 0}
+                  data-testid="attempts-selected-download-filtered"
+                  title="Baixa apenas as linhas visíveis no filtro atual da amostra"
+                  onClick={() => {
+                    const base = selectedPreview.filename.replace(
+                      /\.(csv|json)$/i,
+                      "",
+                    );
+                    const fn = `${base}-filtered.${selectedPreview.format}`;
+                    downloadClientSide(filteredAll, fn, selectedPreview.format);
+                  }}
+                >
+                  <Download className="mr-2 h-4 w-4" /> Baixar amostra filtrada ({filteredAll.length})
+                </Button>
+              );
+            })()}
             <Button
               onClick={() => {
                 if (!selectedPreview) return;
@@ -3183,6 +3209,72 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmação de reexecução a partir do painel de terminações. */}
+      <Dialog open={!!retryConfirm} onOpenChange={(o) => !o && setRetryConfirm(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reexecutar este export?</DialogTitle>
+            <DialogDescription>
+              Um novo job será criado com os mesmos parâmetros deste export.
+            </DialogDescription>
+          </DialogHeader>
+          {retryConfirm && (() => {
+            const exp = expiryLabel(retryConfirm.finishedAt);
+            return (
+              <div className="space-y-1 rounded border bg-muted/30 p-3 text-xs" data-testid="exports-terminal-retry-summary">
+                <div>
+                  <span className="text-muted-foreground">Job ID:</span>{" "}
+                  <span className="font-mono">{retryConfirm.id}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Status atual:</span>{" "}
+                  <Badge
+                    variant={
+                      retryConfirm.status === "completed"
+                        ? "default"
+                        : retryConfirm.status === "failed"
+                        ? "destructive"
+                        : "outline"
+                    }
+                    className="text-[10px]"
+                  >
+                    {retryConfirm.status}
+                  </Badge>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Arquivo:</span>{" "}
+                  <span className="font-mono">{retryConfirm.filename}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Expiração vigente:</span>{" "}
+                  <span className={exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : ""}>
+                    {exp.text}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRetryConfirm(null)}>
+              Cancelar
+            </Button>
+            <Button
+              data-testid="exports-terminal-retry-confirm"
+              disabled={!retryConfirm || retrying === retryConfirm.id}
+              onClick={() => {
+                const t = retryConfirm;
+                if (!t) return;
+                setRetryConfirm(null);
+                retry(t.id);
+              }}
+            >
+              <RotateCcw className="mr-2 h-4 w-4" /> Confirmar reexecução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
+

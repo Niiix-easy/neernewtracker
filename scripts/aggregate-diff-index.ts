@@ -554,11 +554,16 @@ function renderIndexHtml(
 
   function renderComparison(){
     if (!comparison){
+      emptyCmp.classList.remove('show');
       cmpBody.innerHTML = '<em>Nenhum run-diff-comparison.json embutido. Gere com <code>bun scripts/compare-runs.ts --baseline &lt;A&gt; --candidate &lt;B&gt; --out &lt;esta-pasta&gt;</code> e reagregue o index.</em>';
       return;
     }
     const key = stateKey();
-    if (cmpCache.key === key){ cmpBody.innerHTML = cmpCache.html; return; }
+    if (cmpCache.key === key){
+      cmpBody.innerHTML = cmpCache.html;
+      emptyCmp.classList.toggle('show', cmpCache.empty);
+      return;
+    }
     const t = comparison.totals || {};
     const filtered = filterComparisonCombos();
     const parts = ['<p><strong>Baseline:</strong> <code>' + (comparison.baseline && comparison.baseline.runId || '—') + '</code> · ' +
@@ -568,11 +573,18 @@ function renderIndexHtml(
       '<span class="badge warn">' + (t.toleranceShiftReasons||0) + ' shifts</span> · ' +
       (t.pairedCombos||0) + ' combos pareados · <small>' + filtered.length + ' visíveis com filtros atuais</small></p>'];
     const linkReason = (slug, reason) => 'diff-details.html?combo=' + encodeURIComponent(slug) + '&reason=' + encodeURIComponent(reason);
-    for (const c of filtered){
-      const list = (arr, cls, label) => arr.length
-        ? '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
-          arr.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + '</div>'
-        : '';
+    // Paginação simples (primeiros 100 combos + link "carregar mais")
+    const CHUNK = 100;
+    const chunkedFiltered = filtered.slice(0, CHUNK);
+    for (const c of chunkedFiltered){
+      const REASON_LIMIT = 50;
+      const list = (arr, cls, label) => {
+        if (!arr.length) return '';
+        const limited = arr.slice(0, REASON_LIMIT);
+        const more = arr.length > REASON_LIMIT ? ' <small>(+'+(arr.length-REASON_LIMIT)+' ocultos, use busca)</small>' : '';
+        return '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
+          limited.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + more + '</div>';
+      };
       parts.push('<details><summary><strong>' + c.slug + '</strong> — ' +
         c.baselineStatus + ' → ' + c.candidateStatus + '</summary>' +
         list(c.newlyDivergent, 'cat-new', '🔴 newlyDivergent') +
@@ -581,10 +593,16 @@ function renderIndexHtml(
         list(c.toleranceShift, 'cat-still', '🔁 toleranceShift') +
         '</details>');
     }
-    cmpCache = { key, html: parts.join('') };
-    cmpBody.innerHTML = cmpCache.html;
+    if (filtered.length > CHUNK){
+      parts.push('<p><em>Exibindo primeiros '+CHUNK+' de '+filtered.length+' combos — refine a busca para reduzir.</em></p>');
+    }
+    const empty = filtered.length === 0;
+    cmpCache = { key, html: parts.join(''), empty };
+    cmpBody.innerHTML = empty ? '' : cmpCache.html;
+    emptyCmp.classList.toggle('show', empty);
   }
 
+  let chartTotals = { newlyDivergent:0, resolved:0, stillDivergent:0, toleranceShift:0 };
   function renderChart(){
     if (!comparison){ chartBody.innerHTML='<em>Sem run-diff-comparison.json.</em>'; return; }
     const st = currentState();
@@ -596,20 +614,78 @@ function renderIndexHtml(
       totals.stillDivergent += c.stillDivergent.length;
       totals.toleranceShift += c.toleranceShift.length;
     }
-    const max = Math.max(1, totals.newlyDivergent, totals.resolved, totals.stillDivergent, totals.toleranceShift);
-    const bar = (label, n, color, hidden) => {
-      const w = Math.round((n/max)*100);
-      const op = hidden ? 0.35 : 1;
-      return '<div style="display:grid;grid-template-columns:170px 1fr 40px;gap:8px;align-items:center;opacity:'+op+';">' +
-        '<span>'+label+(hidden?' <small>(filtrado)</small>':'')+'</span>' +
-        '<div style="background:#f0f0f0;border-radius:4px;height:14px;overflow:hidden;"><div style="width:'+w+'%;height:100%;background:'+color+';"></div></div>' +
-        '<strong style="text-align:right;">'+n+'</strong></div>';
-    };
-    chartBody.innerHTML =
-      bar('🔴 newlyDivergent', totals.newlyDivergent, '#d73a49', !st.out) +
-      bar('🟡 stillDivergent', totals.stillDivergent, '#f0a020', !st.out) +
-      bar('🔁 toleranceShift', totals.toleranceShift, '#996500', !st.within) +
-      bar('🟢 resolved',       totals.resolved,       '#22863a', !st.ok);
+    chartTotals = totals;
+    const bars = [
+      { label:'newlyDivergent', emoji:'🔴', n:totals.newlyDivergent, color:'#d73a49', hidden:!st.out },
+      { label:'stillDivergent', emoji:'🟡', n:totals.stillDivergent, color:'#f0a020', hidden:!st.out },
+      { label:'toleranceShift', emoji:'🔁', n:totals.toleranceShift, color:'#996500', hidden:!st.within },
+      { label:'resolved',       emoji:'🟢', n:totals.resolved,       color:'#22863a', hidden:!st.ok },
+    ];
+    const max = Math.max(1, ...bars.map(b=>b.n));
+    // SVG (exportável). Largura fluida via viewBox.
+    const W = 560, rowH = 28, padL = 190, padR = 44, top = 12;
+    const H = top + bars.length * rowH + 6;
+    const barW = W - padL - padR;
+    const svgParts = ['<svg id="chart-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" role="img" aria-label="Distribuição de motivos">',
+      '<rect width="'+W+'" height="'+H+'" fill="#ffffff"/>'];
+    bars.forEach((b,i) => {
+      const y = top + i * rowH;
+      const w = Math.round((b.n/max) * barW);
+      const op = b.hidden ? 0.35 : 1;
+      const label = b.emoji + ' ' + b.label + (b.hidden ? ' (filtrado)' : '');
+      svgParts.push('<text x="10" y="'+(y+15)+'" font-family="system-ui,sans-serif" font-size="12" fill="#111" opacity="'+op+'">'+label+'</text>');
+      svgParts.push('<rect x="'+padL+'" y="'+(y+4)+'" width="'+barW+'" height="14" fill="#f0f0f0" rx="3"/>');
+      svgParts.push('<rect x="'+padL+'" y="'+(y+4)+'" width="'+w+'" height="14" fill="'+b.color+'" opacity="'+op+'" rx="3"/>');
+      svgParts.push('<text x="'+(W-padR+6)+'" y="'+(y+15)+'" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#111" opacity="'+op+'">'+b.n+'</text>');
+    });
+    svgParts.push('</svg>');
+    const totalReasons = bars.reduce((n,b)=>n+b.n,0);
+    if (totalReasons === 0){
+      chartBody.innerHTML = svgParts.join('') + '<p style="margin:8px 0 0;color:#666;">Sem motivos para os filtros atuais — habilite mais toggles ou limpe a busca.</p>';
+    } else {
+      chartBody.innerHTML = svgParts.join('');
+    }
+  }
+
+  function serializeSvg(){
+    const svg = document.getElementById('chart-svg');
+    if (!svg) return null;
+    const clone = svg.cloneNode(true);
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+    return new XMLSerializer().serializeToString(clone);
+  }
+  if (exportChartSvgBtn){
+    exportChartSvgBtn.addEventListener('click', () => {
+      const src = serializeSvg();
+      if (!src){ flash('Abra a comparação primeiro'); return; }
+      downloadBlob('cross-format-diff-chart.svg', 'image/svg+xml;charset=utf-8', src);
+      flash('SVG exportado');
+    });
+  }
+  if (exportChartPngBtn){
+    exportChartPngBtn.addEventListener('click', async () => {
+      const src = serializeSvg();
+      if (!src){ flash('Abra a comparação primeiro'); return; }
+      const svgEl = document.getElementById('chart-svg');
+      const vb = (svgEl.getAttribute('viewBox')||'0 0 560 200').split(' ').map(Number);
+      const scale = 2;
+      const w = Math.round((vb[2]||560) * scale), h = Math.round((vb[3]||200) * scale);
+      const url = URL.createObjectURL(new Blob([src], { type:'image/svg+xml;charset=utf-8' }));
+      try {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload=res; img.onerror=()=>rej(new Error('img')); img.src=url; });
+        const cnv = document.createElement('canvas'); cnv.width=w; cnv.height=h;
+        const ctx = cnv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+        cnv.toBlob(b => {
+          if (!b){ flash('Falha ao gerar PNG'); return; }
+          const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download='cross-format-diff-chart.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+          flash('PNG exportado');
+        }, 'image/png');
+      } catch { flash('Falha ao renderizar PNG'); }
+      finally { URL.revokeObjectURL(url); }
+    });
   }
 
   exportCmpBtn.addEventListener('click', () => {
@@ -633,6 +709,40 @@ function renderIndexHtml(
     };
     downloadBlob('run-diff-comparison-filtered.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
     flash('Comparação exportada (' + filtered.length + ' combo(s))');
+  });
+
+  exportCmpCsvBtn.addEventListener('click', () => {
+    if (!comparison){ flash('Sem run-diff-comparison.json'); return; }
+    const filtered = filterComparisonCombos();
+    const csRef = new Map();
+    for (const c of (summary && summary.combos || [])) csRef.set(c.slug, c);
+    const headers = ['combo','baselineStatus','candidateStatus','category','reason',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_pdf','link_csv','link_json','link_diff_html','link_diff_details'];
+    const linesOut = [headers.map(csvCell).join(',')];
+    let totalRows = 0;
+    for (const c of filtered){
+      const ref = csRef.get(c.slug) || {};
+      const cs = ref.checksums || {}, links = ref.links || {};
+      const push = (cat, arr) => {
+        for (const r of arr){
+          totalRows++;
+          linesOut.push([
+            c.slug, c.baselineStatus, c.candidateStatus, cat, r.reason,
+            checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+            checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+            links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'',
+            'diff-details.html?combo=' + encodeURIComponent(c.slug) + '&reason=' + encodeURIComponent(r.reason),
+          ].map(csvCell).join(','));
+        }
+      };
+      push('newlyDivergent', c.newlyDivergent);
+      push('resolved',       c.resolved);
+      push('stillDivergent', c.stillDivergent);
+      push('toleranceShift', c.toleranceShift);
+    }
+    downloadBlob('run-diff-comparison-filtered.csv', 'text/csv;charset=utf-8', linesOut.join('\\n') + '\\n');
+    flash('CSV de comparação exportado (' + totalRows + ' linha(s))');
   });
 
   shareBtn.addEventListener('click', async () => {

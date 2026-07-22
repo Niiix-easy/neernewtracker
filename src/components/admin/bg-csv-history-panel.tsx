@@ -10,6 +10,7 @@ import {
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
+  FileJson, FileText, Send, Settings2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,6 +19,10 @@ import {
   appendBgCsvNotification,
   type BgCsvJob, type BgCsvStep,
 } from "@/lib/bg-csv-history";
+import {
+  getMaxConcurrent, setMaxConcurrent, subscribeSlotStats, currentSlotStats,
+  BG_CSV_MIN_CONCURRENT, BG_CSV_MAX_CONCURRENT, type BgCsvSlotStats,
+} from "@/lib/bg-csv-concurrency";
 import { useServerFn } from "@tanstack/react-start";
 import { shareBgCsv } from "@/lib/bg-csv-share.functions";
 
@@ -47,6 +52,24 @@ function fmtRemaining(ms: number): string {
   return `${s}s`;
 }
 
+function fmtDurationMs(ms: number): string {
+  if (!isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return `${ms}ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(s < 10 ? 2 : 1)}s`;
+  const m = Math.floor(s / 60);
+  const rs = Math.round(s % 60);
+  return `${m}m ${rs}s`;
+}
+
+/** CSV escape defensivo (anti-CWE-1236). */
+function csvCell(v: unknown): string {
+  const s = v == null ? "" : String(v);
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  if (/[",\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
+}
+
 /** Tick para forçar re-render por segundo (contadores/countdown). */
 function useTick(intervalMs: number): number {
   const [t, setT] = useState(0);
@@ -56,6 +79,7 @@ function useTick(intervalMs: number): number {
   }, [intervalMs]);
   return t;
 }
+
 
 export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [jobs, setJobs] = useState<BgCsvJob[]>([]);

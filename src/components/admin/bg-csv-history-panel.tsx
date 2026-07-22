@@ -1005,40 +1005,199 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </Button>
                 </div>
               </div>
+
+              {/* Filtro por MOTIVO estruturado (notification.reason) */}
+              {availableReasons.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1" data-testid="bg-csv-filter-reasons">
+                  <span className="text-[11px] text-muted-foreground mr-1">Motivo:</span>
+                  {availableReasons.map(([reason, count]) => {
+                    const on = fReasons.has(reason);
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        data-testid={`bg-csv-filter-reason-${reason}`}
+                        onClick={() => setFReasons((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(reason)) next.delete(reason); else next.add(reason);
+                          return next;
+                        })}
+                        title={`${count} ocorrência(s)`}
+                        className={`text-[10px] rounded px-2 py-0.5 border ${
+                          on
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {reason} <span className="opacity-70">({count})</span>
+                      </button>
+                    );
+                  })}
+                  {fReasons.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFReasons(new Set())}
+                      className="text-[10px] underline text-muted-foreground ml-1"
+                      data-testid="bg-csv-filter-reasons-clear"
+                    >
+                      limpar
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Filtro por LAST ERROR (etapa do stepsLog) */}
+              {availableLastErrors.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1" data-testid="bg-csv-filter-lasterrors">
+                  <span className="text-[11px] text-muted-foreground mr-1">Último erro:</span>
+                  {availableLastErrors.slice(0, 12).map(([err, count]) => {
+                    const on = fLastErrors.has(err);
+                    return (
+                      <button
+                        key={err}
+                        type="button"
+                        data-testid="bg-csv-filter-lasterror-chip"
+                        onClick={() => setFLastErrors((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(err)) next.delete(err); else next.add(err);
+                          return next;
+                        })}
+                        title={`${count} ocorrência(s) — ${err}`}
+                        className={`text-[10px] rounded px-2 py-0.5 border max-w-[240px] truncate ${
+                          on
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {err} <span className="opacity-70">({count})</span>
+                      </button>
+                    );
+                  })}
+                  {availableLastErrors.length > 12 && (
+                    <span className="text-[10px] text-muted-foreground italic">
+                      +{availableLastErrors.length - 12} outros
+                    </span>
+                  )}
+                  {fLastErrors.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFLastErrors(new Set())}
+                      className="text-[10px] underline text-muted-foreground ml-1"
+                      data-testid="bg-csv-filter-lasterrors-clear"
+                    >
+                      limpar
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Ações do filtro: relatório de falhas + reset */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t">
+                <span className="text-[11px] text-muted-foreground">
+                  {filteredJobs.length} job(s) filtrado(s)
+                </span>
+                <div className="flex-1" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadFilteredFailuresReport("csv")}
+                  data-testid="bg-csv-failures-report-csv"
+                  className="h-7 px-2 text-[11px]"
+                  title="Baixar relatório das falhas filtradas em CSV (anexar em chamado)"
+                >
+                  <FileText className="h-3 w-3 mr-1" />
+                  Relatório CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadFilteredFailuresReport("json")}
+                  data-testid="bg-csv-failures-report-json"
+                  className="h-7 px-2 text-[11px]"
+                  title="Baixar relatório das falhas filtradas em JSON"
+                >
+                  <FileJson className="h-3 w-3 mr-1" />
+                  Relatório JSON
+                </Button>
+              </div>
             </div>
           )}
 
           {/* Barra de ação em lote (reenvio de notificações falhadas selecionadas) */}
-          {selectedFailsCount > 0 && (
+          {(selectedFailsCount > 0 || bulkProgress) && (
             <div
-              className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-2"
+              className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-2"
               data-testid="bg-csv-bulk-resend-bar"
             >
-              <SendHorizonal className="h-4 w-4 text-primary" />
-              <span className="text-xs">
-                <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
-                {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
-                {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
-              </span>
-              <div className="flex-1" />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedFails({})}
-                disabled={bulkRunning}
-                data-testid="bg-csv-bulk-resend-clear"
-              >
-                Limpar seleção
-              </Button>
-              <Button
-                size="sm"
-                data-testid="bg-csv-bulk-resend"
-                disabled={bulkRunning}
-                onClick={() => void bulkResendSelectedFailedNotifications()}
-              >
-                <SendHorizonal className="h-3 w-3 mr-1" />
-                {bulkRunning ? "Reenviando…" : "Reenviar em lote"}
-              </Button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <SendHorizonal className="h-4 w-4 text-primary" />
+                <span className="text-xs">
+                  {selectedFailsCount > 0 ? (
+                    <>
+                      <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
+                      {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
+                    </>
+                  ) : (
+                    <>Reenvio em lote encerrado.</>
+                  )}
+                  {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
+                </span>
+                <div className="flex-1" />
+                {!bulkRunning && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => { setSelectedFails({}); setBulkProgress(null); }}
+                    data-testid="bg-csv-bulk-resend-clear"
+                  >
+                    Limpar seleção
+                  </Button>
+                )}
+                {bulkRunning ? (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    data-testid="bg-csv-bulk-resend-cancel"
+                    onClick={cancelBulkResend}
+                  >
+                    <XCircle className="h-3 w-3 mr-1" />
+                    Cancelar
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    data-testid="bg-csv-bulk-resend"
+                    disabled={selectedFailsCount === 0}
+                    onClick={() => void bulkResendSelectedFailedNotifications()}
+                  >
+                    <SendHorizonal className="h-3 w-3 mr-1" />
+                    Reenviar em lote
+                  </Button>
+                )}
+              </div>
+
+              {/* Progresso + resumo parcial (visível durante e após o run) */}
+              {bulkProgress && (
+                <div className="space-y-1" data-testid="bg-csv-bulk-progress">
+                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      Progresso: <strong className="text-foreground tabular-nums">
+                        {bulkProgress.done}/{bulkProgress.total}
+                      </strong>
+                    </span>
+                    <span>· enviados: <strong className="text-foreground">{bulkProgress.sent}</strong></span>
+                    <span>· pulados: <strong className="text-foreground">{bulkProgress.skipped}</strong></span>
+                    <span>· falhas: <strong className="text-foreground">{bulkProgress.failed}</strong></span>
+                    {bulkRunning && bulkCancelRef.current && (
+                      <span className="text-amber-500">· cancelando…</span>
+                    )}
+                  </div>
+                  <Progress
+                    value={bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}
+                    className="h-1.5"
+                  />
+                </div>
+              )}
             </div>
           )}
 

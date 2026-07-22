@@ -210,7 +210,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   }, [q.data, currentUserId]);
 
   useEffect(() => {
-    const channel = supabase
+    const invalidate = () => {
+      queryClient.invalidateQueries({ queryKey });
+      if (detailsId) queryClient.invalidateQueries({ queryKey: ["admin", "export-details", detailsId] });
+    };
+    const channels: any[] = [];
+
+    // 1) jobs deste contexto (connection_id) — para timeline/audit/suppressed
+    const chConn = supabase
       .channel(`admin-exports-${kind}-${connectionId}`)
       .on(
         "postgres_changes",
@@ -220,21 +227,37 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           table: "admin_export_jobs",
           filter: `connection_id=eq.${connectionId}`,
         },
-        () => {
-          queryClient.invalidateQueries({ queryKey });
-          if (detailsId) queryClient.invalidateQueries({ queryKey: ["admin", "export-details", detailsId] });
-        },
+        invalidate,
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") setRealtime("live");
         else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setRealtime("offline");
       });
+    channels.push(chConn);
+
+    // 2) jobs do usuário atual (inclui exports_audit com connection_id=null)
+    if (currentUserId) {
+      const chUser = supabase
+        .channel(`admin-exports-user-${currentUserId}-${kind}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "admin_export_jobs",
+            filter: `user_id=eq.${currentUserId}`,
+          },
+          invalidate,
+        )
+        .subscribe();
+      channels.push(chUser);
+    }
 
     return () => {
-      supabase.removeChannel(channel);
+      for (const ch of channels) supabase.removeChannel(ch);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectionId, kind, mineOnly, detailsId]);
+  }, [connectionId, kind, mineOnly, detailsId, currentUserId]);
 
   const enqueue = async (format: "csv" | "json") => {
     setBusy(true);

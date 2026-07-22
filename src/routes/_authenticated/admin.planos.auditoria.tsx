@@ -538,10 +538,19 @@ function AuditoriaPage() {
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          setStreamConnected(true);
+          setStreamConnected((was) => {
+            setStreamHealth((h) => ({
+              reconnects: was ? h.reconnects : (h.lastConnectedAt ? h.reconnects + 1 : h.reconnects),
+              lastConnectedAt: Date.now(),
+              lastDisconnectAt: h.lastDisconnectAt,
+              lastStatus: status,
+            }));
+            return true;
+          });
           console.info("[audit-live-stream] connected");
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setStreamConnected(false);
+          setStreamHealth((h) => ({ ...h, lastDisconnectAt: Date.now(), lastStatus: status }));
           console.warn("[audit-live-stream] disconnected", status);
         }
       });

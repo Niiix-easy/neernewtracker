@@ -249,19 +249,81 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [reload, shareBgCsvFn]);
 
   /**
+   * Idempotência de reenvio: janela deslizante de 2 minutos por
+   * (jobId, sourceIdx). Se já houve um envio bem-sucedido no mesmo
+   * bucket, o novo clique é PULADO e registrado como
+   * `skipped=true, reason="duplicate_within_window"`. Isso evita
+   * duplicatas quando o usuário clica repetidamente ou quando
+   * reprocessamentos automáticos ocorrem.
+   */
+  const IDEMPOTENCY_WINDOW_MS = 2 * 60 * 1000;
+  const buildDedupeKey = (jobId: string, sourceIdx: number | null): string => {
+    const bucket = Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS);
+    return `${jobId}:${sourceIdx ?? "root"}:${bucket}`;
+  };
+  const findRecentSuccess = (
+    job: BgCsvJob, sourceIdx: number | null,
+  ): { dedupeKey: string; at: number } | null => {
+    const notifs = job.notifications ?? [];
+    const cutoff = Date.now() - IDEMPOTENCY_WINDOW_MS;
+    for (let i = notifs.length - 1; i >= 0; i--) {
+      const n = notifs[i];
+      if (n.at < cutoff) break;
+      if (n.ok && !n.skipped && (n.sourceIdx ?? null) === sourceIdx) {
+        return { dedupeKey: n.dedupeKey ?? buildDedupeKey(job.id, sourceIdx), at: n.at };
+      }
+    }
+    return null;
+  };
+
+  /**
    * Reenvia notificação por e-mail para o mesmo destinatário e registra a
    * nova tentativa no histórico. O e-mail real é sempre o do usuário
    * autenticado (definido no server-side por `shareBgCsv`), então preservar
    * o destinatário é intrínseco.
    */
-  const resendFailedNotification = useCallback(async (job: BgCsvJob, notifIdx: number) => {
+  const resendFailedNotification = useCallback(async (
+    job: BgCsvJob, notifIdx: number, opts?: { silentSkip?: boolean },
+  ): Promise<{ ok: boolean; skipped: boolean; reason?: string }> => {
     const key = `${job.id}:${notifIdx}`;
+    // ── Idempotência: já teve sucesso recente para esta origem?
+    const recent = findRecentSuccess(job, notifIdx);
+    if (recent) {
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(),
+        recipient: null,
+        ok: false,
+        skipped: true,
+        reason: "duplicate_within_window",
+        sourceIdx: notifIdx,
+        dedupeKey: recent.dedupeKey,
+        error: `Reenvio ignorado — já enviado há ${Math.round((Date.now() - recent.at) / 1000)}s.`,
+      });
+      if (!opts?.silentSkip) {
+        toast.info("Reenvio ignorado (idempotência).", {
+          description: `Já houve envio bem-sucedido nos últimos ${Math.round(IDEMPOTENCY_WINDOW_MS / 60000)} min.`,
+        });
+      }
+      await reload();
+      return { ok: false, skipped: true, reason: "duplicate_within_window" };
+    }
+
     const csv = await getBgCsvText(job.id);
     if (!csv) {
-      toast.error("CSV local indisponível — não é possível reenviar notificação.", {
-        description: "Rode a exportação novamente com os mesmos filtros.",
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(), recipient: null, ok: false,
+        skipped: false, reason: "csv_unavailable",
+        sourceIdx: notifIdx,
+        dedupeKey: buildDedupeKey(job.id, notifIdx),
+        error: "CSV local indisponível.",
       });
-      return;
+      if (!opts?.silentSkip) {
+        toast.error("CSV local indisponível — não é possível reenviar notificação.", {
+          description: "Rode a exportação novamente com os mesmos filtros.",
+        });
+      }
+      await reload();
+      return { ok: false, skipped: false, reason: "csv_unavailable" };
     }
     setResendingKey(key);
     try {
@@ -276,6 +338,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         r.onerror = () => reject(r.error ?? new Error("read error"));
         r.readAsDataURL(blob);
       });
+      const dedupeKey = buildDedupeKey(job.id, notifIdx);
       const res = await shareBgCsvFn({
         data: {
           jobId: job.id, filename: job.filename, csvBase64: b64,
@@ -297,20 +360,64 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         recipient: res.recipient ?? null,
         ok: res.emailed,
         error: res.emailed ? null : (res.emailReason ?? null),
+        reason: res.emailed ? "resent_ok" : (res.emailReason ?? "resend_failed"),
+        sourceIdx: notifIdx,
+        dedupeKey,
       });
-      if (res.emailed) toast.success(`Notificação reenviada${res.recipient ? ` para ${res.recipient}` : ""}.`);
-      else toast.warning("Reenvio falhou novamente.", { description: res.emailReason ?? undefined });
+      if (!opts?.silentSkip) {
+        if (res.emailed) toast.success(`Notificação reenviada${res.recipient ? ` para ${res.recipient}` : ""}.`);
+        else toast.warning("Reenvio falhou novamente.", { description: res.emailReason ?? undefined });
+      }
       await reload();
+      return { ok: res.emailed, skipped: false, reason: res.emailed ? "resent_ok" : (res.emailReason ?? "resend_failed") };
     } catch (e) {
+      const msg = (e as Error).message;
       await appendBgCsvNotification(job.id, {
-        at: Date.now(), recipient: null, ok: false, error: (e as Error).message,
+        at: Date.now(), recipient: null, ok: false, error: msg,
+        reason: "resend_exception",
+        sourceIdx: notifIdx,
+        dedupeKey: buildDedupeKey(job.id, notifIdx),
       });
-      toast.error("Falha ao reenviar notificação", { description: (e as Error).message });
+      if (!opts?.silentSkip) toast.error("Falha ao reenviar notificação", { description: msg });
       await reload();
+      return { ok: false, skipped: false, reason: "resend_exception" };
     } finally {
       setResendingKey(null);
     }
   }, [reload, shareBgCsvFn]);
+
+  /**
+   * Reenvia em lote TODAS as notificações falhadas selecionadas. Preserva o
+   * destinatário (intrínseco ao server) e registra cada tentativa no histórico,
+   * respeitando idempotência (duplicatas dentro da janela são puladas).
+   */
+  const bulkResendSelectedFailedNotifications = useCallback(async () => {
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    if (targets.length === 0) {
+      toast.info("Nenhuma notificação falhada selecionada.");
+      return;
+    }
+    setBulkRunning(true);
+    let sent = 0, skipped = 0, failed = 0;
+    for (const t of targets) {
+      const job = jobs.find((j) => j.id === t.jobId);
+      if (!job) { failed++; continue; }
+      const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
+      if (r.skipped) skipped++;
+      else if (r.ok) sent++;
+      else failed++;
+    }
+    setBulkRunning(false);
+    setSelectedFails({});
+    toast[failed === 0 ? "success" : "warning"](
+      `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
+      { description: `Total processado: ${targets.length}.` },
+    );
+    await reload();
+  }, [jobs, reload, resendFailedNotification, selectedFails]);
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {

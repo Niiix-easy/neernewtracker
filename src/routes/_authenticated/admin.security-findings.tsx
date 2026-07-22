@@ -196,6 +196,29 @@ function SecurityFindingsPage() {
     }
   }
 
+  async function requestRescan() {
+    setBusy(true);
+    try {
+      await record({
+        data: {
+          scanner_name: "manual_request",
+          internal_id: `rescan_${Date.now()}`,
+          finding_name: "Re-scan solicitado via dashboard",
+          severity: "info" as any,
+          status: "open",
+          rationale:
+            "Solicitação registrada. Peça ao agente Lovable para executar o security scanner — o resultado atualizará esta lista automaticamente na próxima carga.",
+        },
+      });
+      toast.success("Re-scan solicitado — peça ao agente Lovable para executar o scanner.");
+      await reload();
+    } catch (e: any) {
+      toast.error(`Erro: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">

@@ -61,6 +61,8 @@ type Comparison = {
 function PwaDiagnosticsPage() {
   const { allowed, loading } = useRequireRole("admin");
   const [report, setReport] = useState<Report | null>(null);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+
   const [busy, setBusy] = useState(false);
   const logsRef = useRef<string[]>([]);
   const bipRef = useRef<boolean>(false);

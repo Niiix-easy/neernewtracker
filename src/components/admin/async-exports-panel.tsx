@@ -782,6 +782,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     const initial: Record<string, string> = {};
     ids.forEach((id) => (initial[id] = ""));
     setBulkReasons(initial);
+    setBulkConfirmed(false);
     setBulkDialog({ action, ids });
   };
 

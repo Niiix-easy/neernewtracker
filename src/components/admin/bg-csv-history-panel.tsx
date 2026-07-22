@@ -377,8 +377,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /** Progresso em tempo real do reenvio em lote (parcial acessível ao cancelar). */
   const [bulkProgress, setBulkProgress] = useState<{
     done: number; total: number; sent: number; skipped: number; failed: number;
+    attempts: BulkAttemptEntry[];
   } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
+
+  // ── Presets de filtros do histórico
+  const [filterPresets, setFilterPresetsState] = useState<BgCsvFilterPreset[]>(() => loadFilterPresets());
+  const [newFilterPresetName, setNewFilterPresetName] = useState<string>("");
 
   // ── Retenção
   const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());

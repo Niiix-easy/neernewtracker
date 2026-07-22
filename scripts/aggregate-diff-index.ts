@@ -387,6 +387,10 @@ function renderIndexHtml(
       <p id="export-desc">Preparando as linhas do filtro atual. Não feche a página.</p>
       <div class="zip-progress-bar" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="export-bar-wrap"><div class="zip-progress-fill" id="export-bar"></div></div>
       <p id="export-status" role="status" aria-live="polite">Iniciando…</p>
+      <p id="export-meta" style="margin:2px 0 0;color:#666;font-size:11px;" aria-hidden="true">0% • decorrido 0s</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="export-cancel" type="button" aria-label="Cancelar exportação em andamento">Cancelar</button>
+      </div>
     </div>
   </div>
 
@@ -776,33 +780,57 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
   const exportStatus = document.getElementById('export-status');
   const exportTitle = document.getElementById('export-title');
   const exportDesc = document.getElementById('export-desc');
+  const exportMeta = document.getElementById('export-meta');
+  const exportCancelBtn = document.getElementById('export-cancel');
+  const CANCELLED = Symbol('cancelled');
+  let exportToken = { cancelled: false, startedAt: 0 };
   function openExportOverlay(title, desc){
     if (!exportOverlay) return;
+    exportToken = { cancelled: false, startedAt: Date.now() };
     if (exportTitle) exportTitle.textContent = title;
     if (exportDesc) exportDesc.textContent = desc;
     if (exportBar) exportBar.style.width = '0%';
     if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow','0');
     if (exportStatus) exportStatus.textContent = 'Iniciando…';
+    if (exportMeta) exportMeta.textContent = '0% • decorrido 0s';
+    if (exportCancelBtn) { exportCancelBtn.disabled = false; exportCancelBtn.textContent = 'Cancelar'; }
     exportOverlay.classList.add('show'); exportOverlay.setAttribute('aria-hidden','false');
   }
+  function fmtSecs(ms){ const s = Math.max(0, Math.round(ms/1000)); return s + 's'; }
   function updateExportProgress(done, total, label){
     const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 100;
     if (exportBar) exportBar.style.width = pct + '%';
     if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow', String(pct));
     if (exportStatus) exportStatus.textContent = label || (done + ' / ' + total + ' (' + pct + '%)');
+    if (exportMeta){
+      const elapsed = Date.now() - (exportToken.startedAt || Date.now());
+      let etaTxt = '';
+      if (done > 0 && done < total){
+        const eta = elapsed * (total - done) / done;
+        etaTxt = ' • ETA ' + fmtSecs(eta);
+      }
+      exportMeta.textContent = pct + '% • decorrido ' + fmtSecs(elapsed) + etaTxt;
+    }
   }
   function closeExportOverlay(){
     if (!exportOverlay) return;
     exportOverlay.classList.remove('show'); exportOverlay.setAttribute('aria-hidden','true');
   }
+  if (exportCancelBtn) exportCancelBtn.addEventListener('click', () => {
+    exportToken.cancelled = true;
+    exportCancelBtn.disabled = true;
+    exportCancelBtn.textContent = 'Cancelando…';
+    if (exportStatus) exportStatus.textContent = 'Cancelando…';
+    announce('Exportação cancelada pelo usuário');
+  });
   function yieldToUI(){ return new Promise(function(r){ setTimeout(r, 0); }); }
   async function processInChunks(items, chunkSize, onItem, onProgress){
     const total = items.length;
     for (let i = 0; i < total; i += chunkSize){
+      if (exportToken.cancelled) throw CANCELLED;
       const end = Math.min(total, i + chunkSize);
       for (let j = i; j < end; j++) onItem(items[j], j);
       onProgress(end, total);
-      // Só cede a UI quando existir uma próxima fatia — evita atraso final.
       if (end < total) await yieldToUI();
     }
   }
@@ -837,6 +865,9 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
       downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
       const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
       flash(m); announce(m);
+    } catch (e) {
+      if (e === CANCELLED){ const m = 'Exportação CSV cancelada'; flash(m); announce(m); }
+      else throw e;
     } finally {
       closeExportOverlay();
       exportCsvAllBtn.removeAttribute('aria-busy'); exportCsvAllBtn.disabled = false;
@@ -885,32 +916,56 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
       downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
       const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
       flash(m); announce(m);
+    } catch (e) {
+      if (e === CANCELLED){ const m = 'Exportação JSON cancelada'; flash(m); announce(m); }
+      else throw e;
     } finally {
       closeExportOverlay();
       exportJsonCombosBtn.removeAttribute('aria-busy'); exportJsonCombosBtn.disabled = false;
     }
   });
 
-  // "Como funciona" modal ---------------------------------------------
+  // "Como funciona" modal — foco preso no diálogo, retorno ao elemento anterior
+  // ao fechar e fechamento com Esc/clique fora.
   const helpOverlay = document.getElementById('help-overlay');
   const helpBtn = document.getElementById('help-how');
   const helpCloseBtn = document.getElementById('help-close');
+  let helpPrevFocus = null;
+  function helpFocusables(){
+    if (!helpOverlay) return [];
+    return Array.from(helpOverlay.querySelectorAll(
+      'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+    ));
+  }
   function openHelp(){
     if (!helpOverlay) return;
+    helpPrevFocus = document.activeElement;
     helpOverlay.classList.add('show'); helpOverlay.setAttribute('aria-hidden','false');
-    if (helpCloseBtn) helpCloseBtn.focus();
+    const f = helpFocusables();
+    (f[0] || helpCloseBtn || helpOverlay).focus();
     announce('Documentação aberta: schema JSON e layout CSV');
   }
   function closeHelp(){
     if (!helpOverlay) return;
     helpOverlay.classList.remove('show'); helpOverlay.setAttribute('aria-hidden','true');
-    if (helpBtn) helpBtn.focus();
+    const back = (helpPrevFocus && document.contains(helpPrevFocus)) ? helpPrevFocus : helpBtn;
+    helpPrevFocus = null;
+    if (back && typeof back.focus === 'function') back.focus();
   }
   if (helpBtn) helpBtn.addEventListener('click', openHelp);
   if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
   if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  if (helpOverlay) helpOverlay.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = helpFocusables();
+    if (!f.length){ e.preventDefault(); return; }
+    const first = f[0], last = f[f.length-1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !helpOverlay.contains(active))){ e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !helpOverlay.contains(active))){ e.preventDefault(); first.focus(); }
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && helpOverlay && helpOverlay.classList.contains('show')) closeHelp();
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.classList.contains('show')){ e.preventDefault(); closeHelp(); return; }
     const target = e.target;
     const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
     if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){
@@ -1667,24 +1722,44 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
     }
   });
 
-  // Modal "Como funciona"
+  // Modal "Como funciona" — foco preso, retorno ao elemento anterior, Esc.
   const helpOverlay = document.getElementById('help-overlay');
   const helpBtn = document.getElementById('help-how');
   const helpCloseBtn = document.getElementById('help-close');
+  let helpPrevFocus = null;
+  function helpFocusables(){
+    if (!helpOverlay) return [];
+    return Array.from(helpOverlay.querySelectorAll(
+      'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+    ));
+  }
   function openHelp(){ if (!helpOverlay) return;
+    helpPrevFocus = document.activeElement;
     helpOverlay.style.display='flex'; helpOverlay.setAttribute('aria-hidden','false');
-    if (helpCloseBtn) helpCloseBtn.focus();
+    const f = helpFocusables();
+    (f[0] || helpCloseBtn || helpOverlay).focus();
     announce2('Documentação aberta: colunas do CSV de motivos');
   }
   function closeHelp(){ if (!helpOverlay) return;
     helpOverlay.style.display='none'; helpOverlay.setAttribute('aria-hidden','true');
-    if (helpBtn) helpBtn.focus();
+    const back = (helpPrevFocus && document.contains(helpPrevFocus)) ? helpPrevFocus : helpBtn;
+    helpPrevFocus = null;
+    if (back && typeof back.focus === 'function') back.focus();
   }
   if (helpBtn) helpBtn.addEventListener('click', openHelp);
   if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
   if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  if (helpOverlay) helpOverlay.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = helpFocusables();
+    if (!f.length){ e.preventDefault(); return; }
+    const first = f[0], last = f[f.length-1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !helpOverlay.contains(active))){ e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !helpOverlay.contains(active))){ e.preventDefault(); first.focus(); }
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex') closeHelp();
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex'){ e.preventDefault(); closeHelp(); return; }
     const t = e.target;
     const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
     if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){

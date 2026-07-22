@@ -283,8 +283,30 @@ function renderIndexHtml(
 
   <section id="comparison-panel" aria-live="polite">
     <h2>Comparação entre runs</h2>
+    <div id="empty-cmp" role="status" aria-live="polite">
+      <h3>Nenhuma divergência encontrada com os filtros atuais</h3>
+      <p>Ajuste a busca ou os toggles <em>Fora / Toleradas / OK</em> para ampliar o escopo.</p>
+      <ul>
+        <li>Limpe a busca (botão <strong>Limpar</strong> ou tecla <kbd>Esc</kbd>).</li>
+        <li>Habilite todos os toggles para ver newlyDivergent, resolved, stillDivergent e toleranceShift.</li>
+        <li>Gere um novo <code>run-diff-comparison.json</code> com <code>bun scripts/compare-runs.ts</code>.</li>
+      </ul>
+    </div>
     <div id="comparison-body"></div>
   </section>
+
+  <div id="pagination" role="navigation" aria-label="Paginação de combos">
+    <button id="pg-first" type="button" title="Primeira página">«</button>
+    <button id="pg-prev" type="button" title="Anterior">‹</button>
+    <span id="pg-info">página 1 / 1</span>
+    <button id="pg-next" type="button" title="Próxima">›</button>
+    <button id="pg-last" type="button" title="Última">»</button>
+    <label>por página
+      <select id="pg-size">
+        <option>25</option><option selected>50</option><option>100</option><option>250</option><option value="0">todas</option>
+      </select>
+    </label>
+  </div>
 
   <table id="grid">
     <thead><tr>
@@ -293,6 +315,16 @@ function renderIndexHtml(
     </tr></thead>
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>
+
+  <div id="empty-state" role="status" aria-live="polite">
+    <h3>Nenhum combo visível com os filtros atuais</h3>
+    <p>Todas as ${diffs.length} linhas foram filtradas. Tente:</p>
+    <ul>
+      <li>Apagar a busca (botão <strong>Limpar</strong>).</li>
+      <li>Marcar novamente os toggles <em>Fora / Toleradas / OK</em>.</li>
+      <li>Compartilhar o link atual e revisar em outro contexto: <button id="empty-share" type="button">🔗 copiar link</button>.</li>
+    </ul>
+  </div>
 
   <div id="flash" class="flash" role="status"></div>
 

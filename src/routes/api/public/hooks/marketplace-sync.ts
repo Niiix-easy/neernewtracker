@@ -2,12 +2,16 @@
  * Endpoint de cron: itera todas as conexões `connected` e roda sync
  * incremental. Suporta retentativas automáticas com backoff exponencial
  * (2m, 8m, 32m, 128m) via linhas `pending` na tabela `marketplace_sync_runs`
- * com `next_retry_at` e `parent_run_id`.
+ * com `next_retry_at` e `parent_run_id`. Dispara alertas em `alert_destinations`
+ * (integration_key='marketplace_sync') quando ocorre falha crítica (max
+ * tentativas esgotadas) ou quando a taxa de falhas em 24h ultrapassa o
+ * limite configurado.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { getAdapter, type MarketplacePlatform } from "@/lib/marketplaces";
 
 const BACKOFF_MINUTES = [2, 8, 32, 128];
+const FAILURE_RATE_THRESHOLD_PCT = 50; // em 24h, com ao menos 4 runs
 
 function nextRetryAt(attempt: number): string | null {
   // attempt: número da tentativa que acabou de falhar (1-based)
@@ -16,6 +20,65 @@ function nextRetryAt(attempt: number): string | null {
   if (!mins) return null;
   return new Date(Date.now() + mins * 60_000).toISOString();
 }
+
+function baseAppUrl(request: Request): string {
+  try {
+    const u = new URL(request.url);
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return "";
+  }
+}
+
+async function dispatchMarketplaceSyncAlert(
+  supabaseAdmin: any,
+  payload: {
+    severity: "warn" | "error" | "critical";
+    title: string;
+    body: string;
+    runId?: string | null;
+    connectionId: string;
+    platform: string;
+    baseUrl: string;
+  },
+) {
+  const { data: dest } = await supabaseAdmin
+    .from("alert_destinations")
+    .select("slack_webhook_url, email_to, enabled, min_severity, cooldown_minutes")
+    .eq("integration_key", "marketplace_sync")
+    .maybeSingle();
+  if (!dest?.enabled) return;
+  const order = { info: 0, warn: 1, error: 2, critical: 3 } as const;
+  const min = (dest.min_severity ?? "warn") as keyof typeof order;
+  if (order[payload.severity] < order[min]) return;
+
+  const link = payload.runId ? `${payload.baseUrl}/admin/marketplace-sync-run/${payload.runId}` : `${payload.baseUrl}/admin/marketplace-status`;
+  const text = `⚠️ *${payload.title}*\n${payload.body}\nRun: ${link}`;
+
+  if (dest.slack_webhook_url) {
+    try {
+      await fetch(dest.slack_webhook_url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+  if (dest.email_to) {
+    // Enfileira via tabela de notificações para o worker de e-mail existente.
+    await supabaseAdmin.from("webhook_notifications_sent").insert({
+      channel: "email",
+      recipient: dest.email_to,
+      subject: payload.title,
+      body: text,
+      severity: payload.severity,
+      metadata: { runId: payload.runId, connectionId: payload.connectionId, platform: payload.platform, link },
+    }).then(() => null).catch(() => null);
+  }
+}
+
 
 async function runOne(
   supabaseAdmin: any,
@@ -29,6 +92,7 @@ async function runOne(
     parent_run_id: string | null;
   },
   credentials: Record<string, string>,
+  baseUrl: string,
 ) {
   const started = Date.now();
   await supabaseAdmin
@@ -113,10 +177,45 @@ async function runOne(
         .from("marketplace_connections")
         .update({ status: "error", error_message: msg })
         .eq("id", run.connection_id);
+      // Alerta crítico: tentativas esgotadas
+      await dispatchMarketplaceSyncAlert(supabaseAdmin, {
+        severity: "critical",
+        title: `Auto-sync ${run.platform}: falha permanente`,
+        body: `Tentativas esgotadas (${run.attempt}/${run.max_attempts}). Erro: ${msg.slice(0, 240)}`,
+        runId: run.id,
+        connectionId: run.connection_id,
+        platform: run.platform,
+        baseUrl,
+      });
+    }
+
+    // Alerta por taxa de falha elevada em 24h (mín. 4 runs)
+    const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { data: last24 } = await supabaseAdmin
+      .from("marketplace_sync_runs")
+      .select("status")
+      .eq("connection_id", run.connection_id)
+      .gte("started_at", since24);
+    const total = (last24 ?? []).length;
+    const failed = (last24 ?? []).filter((r: any) => r.status === "failed").length;
+    if (total >= 4) {
+      const rate = Math.round((failed / total) * 100);
+      if (rate >= FAILURE_RATE_THRESHOLD_PCT) {
+        await dispatchMarketplaceSyncAlert(supabaseAdmin, {
+          severity: "error",
+          title: `Auto-sync ${run.platform}: taxa de falha ${rate}% (24h)`,
+          body: `${failed}/${total} execuções falharam nas últimas 24h. Última mensagem: ${msg.slice(0, 200)}`,
+          runId: run.id,
+          connectionId: run.connection_id,
+          platform: run.platform,
+          baseUrl,
+        });
+      }
     }
     return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
   }
 }
+
 
 export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
   server: {
@@ -129,6 +228,8 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const results: Array<{ id: string; ok: boolean; error?: string; attempt: number }> = [];
+        const baseUrl = baseAppUrl(request);
+
 
         // 1) Processa retries pendentes cujo next_retry_at já venceu
         const nowIso = new Date().toISOString();
@@ -146,7 +247,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
             .eq("id", p.connection_id)
             .maybeSingle();
           if (!conn) continue;
-          results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>));
+          results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
         // 2) Ciclo normal de sincronização (attempt=1) por conexão connected
@@ -184,6 +285,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
                 parent_run_id: null,
               },
               c.credentials as Record<string, string>,
+              baseUrl,
             ),
           );
         }

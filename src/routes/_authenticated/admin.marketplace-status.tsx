@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink } from "lucide-react";
+import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink, RotateCw, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   listMarketplaceIntegrationStatus,
   triggerMarketplaceSyncNow,
+  retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
 
 
@@ -33,13 +34,17 @@ function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const listFn = useServerFn(listMarketplaceIntegrationStatus);
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
+  const retryFn = useServerFn(retryMarketplaceIntegration);
   const [q, setQ] = useState("");
-  const { data, refetch, isFetching } = useQuery({
+  const [live, setLive] = useState(true);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-status"],
     queryFn: () => listFn(),
-    refetchInterval: 30_000,
+    refetchInterval: live ? 5_000 : false,
     enabled: role.allowed,
   });
+
 
   const rows = useMemo(() => {
     const all = data?.rows ?? [];
@@ -62,9 +67,25 @@ function Page() {
       />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-base">Integrações ({rows.length})</CardTitle>
+          <CardTitle className="text-base flex items-center gap-2">
+            Integrações ({rows.length})
+            {live && (
+              <Badge variant="outline" className="gap-1 text-emerald-600">
+                <Radio className="h-3 w-3 animate-pulse" /> Ao vivo
+              </Badge>
+            )}
+            {dataUpdatedAt ? (
+              <span className="text-xs text-muted-foreground font-normal">
+                atualizado {new Date(dataUpdatedAt).toLocaleTimeString("pt-BR")}
+              </span>
+            ) : null}
+          </CardTitle>
           <div className="flex items-center gap-2">
             <Input placeholder="Buscar..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+            <Button variant="outline" size="sm" onClick={() => setLive((v) => !v)}>
+              <Radio className={"mr-2 h-4 w-4 " + (live ? "text-emerald-600" : "")} />
+              {live ? "Pausar" : "Ao vivo"}
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link to="/admin/marketplace-credential-audit">
                 <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
@@ -87,6 +108,7 @@ function Page() {
           </div>
         </CardHeader>
 
+
         <CardContent>
           <div className="rounded-md border">
             <Table>
@@ -100,7 +122,7 @@ function Page() {
                   <TableHead>Falhas 24h</TableHead>
                   <TableHead>Erro</TableHead>
                   <TableHead>Última run</TableHead>
-
+                  <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -144,15 +166,38 @@ function Page() {
                         "—"
                       )}
                     </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={retrying === r.connectionId}
+                        onClick={async () => {
+                          setRetrying(r.connectionId);
+                          try {
+                            const res = await retryFn({ data: { connectionId: r.connectionId } });
+                            toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
+                            refetch();
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
+                          } finally {
+                            setRetrying(null);
+                          }
+                        }}
+                      >
+                        <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
+                        Retentar
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
                 )}
+
 
               </TableBody>
             </Table>

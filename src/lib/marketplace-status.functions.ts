@@ -79,6 +79,69 @@ export const triggerMarketplaceSyncNow = createServerFn({ method: "POST" })
   });
 
 /**
+ * Retentativa manual de uma integração — insere um run `pending` com
+ * `next_retry_at=now()` que será processado no próximo ciclo do cron
+ * (`marketplace-sync`). Registra em `admin_sensitive_audit` e mantém o
+ * histórico via `parent_run_id` ligado ao último run daquela conexão.
+ */
+export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ connectionId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: conn, error: cErr } = await context.supabase
+      .from("marketplace_connections")
+      .select("id, user_id, platform, account_label")
+      .eq("id", data.connectionId)
+      .maybeSingle();
+    if (cErr) throw new Error(cErr.message);
+    if (!conn) throw new Error("connection_not_found");
+
+    const { data: last } = await context.supabase
+      .from("marketplace_sync_runs")
+      .select("id, parent_run_id")
+      .eq("connection_id", conn.id)
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const parentId = (last as any)?.parent_run_id ?? (last as any)?.id ?? null;
+
+    const { data: inserted, error } = await context.supabase
+      .from("marketplace_sync_runs")
+      .insert({
+        user_id: (conn as any).user_id,
+        connection_id: conn.id,
+        platform: (conn as any).platform,
+        kind: "manual_retry",
+        status: "pending",
+        attempt: 1,
+        max_attempts: 4,
+        next_retry_at: new Date().toISOString(),
+        parent_run_id: parentId,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+
+    await context.supabase.from("admin_sensitive_audit").insert({
+      action: "marketplace_sync_manual_retry",
+      actor_id: context.userId,
+      route: "/admin/marketplace-status",
+      target: "marketplace_connections",
+      details: `Retry manual para ${(conn as any).platform} / ${(conn as any).account_label}`,
+      payload: {
+        connection_id: conn.id,
+        platform: (conn as any).platform,
+        run_id: inserted.id,
+        parent_run_id: parentId,
+        at: new Date().toISOString(),
+      },
+    });
+
+    return { ok: true, runId: inserted.id };
+  });
+
+/**
  * Detalhe de uma run do auto-sync (admin) — inclui a árvore de tentativas
  * (parent_run_id) e estatísticas agregadas.
  */

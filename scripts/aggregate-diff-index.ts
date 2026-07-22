@@ -1588,8 +1588,33 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
     setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
   });
 
+  // Overlay de progresso + Como funciona (diff-details)
+  const _expOverlay = document.getElementById('export-overlay');
+  const _expBar = document.getElementById('export-bar');
+  const _expBarWrap = document.getElementById('export-bar-wrap');
+  const _expStatus = document.getElementById('export-status');
+  const _expTitle = document.getElementById('export-title');
+  const _expDesc = document.getElementById('export-desc');
+  const _liveEl2 = document.getElementById('a11y-live');
+  const announce2 = (m) => { if (!_liveEl2) return; _liveEl2.textContent=''; setTimeout(()=>{ _liveEl2.textContent = m; }, 30); };
+  function openExp(t, d){ if (!_expOverlay) return;
+    if (_expTitle) _expTitle.textContent = t;
+    if (_expDesc) _expDesc.textContent = d;
+    if (_expBar) _expBar.style.width='0%';
+    if (_expBarWrap) _expBarWrap.setAttribute('aria-valuenow','0');
+    if (_expStatus) _expStatus.textContent='Iniciando…';
+    _expOverlay.style.display='flex'; _expOverlay.setAttribute('aria-hidden','false');
+  }
+  function progExp(done, total){
+    const pct = total>0 ? Math.min(100, Math.round(done*100/total)) : 100;
+    if (_expBar) _expBar.style.width = pct+'%';
+    if (_expBarWrap) _expBarWrap.setAttribute('aria-valuenow', String(pct));
+    if (_expStatus) _expStatus.textContent = done+' / '+total+' ('+pct+'%)';
+  }
+  function closeExp(){ if (!_expOverlay) return; _expOverlay.style.display='none'; _expOverlay.setAttribute('aria-hidden','true'); }
+
   const exportReasonsBtn = document.getElementById('export-csv-reasons');
-  if (exportReasonsBtn) exportReasonsBtn.addEventListener('click', () => {
+  if (exportReasonsBtn) exportReasonsBtn.addEventListener('click', async () => {
     const slug = comboSel.value;
     const combo = combos.find(c => c.slug === slug);
     if (!combo){ alert('Selecione um combo antes de exportar.'); return; }
@@ -1608,24 +1633,63 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_pdf','link_csv','link_json','link_diff_html','link_diff_json','link_checksums'];
     const lines = [headers.map(csvCell).join(',')];
-    for (const r of items){
-      lines.push([
-        combo.slug, r.reason, r.cat, reasonSort || 'none',
-        r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
-        cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
-        cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
-        links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
-      ].map(csvCell).join(','));
+    openExp('Gerando CSV de motivos…', 'Serializando ' + items.length + ' motivo(s) do combo ' + combo.slug + '.');
+    announce2('Gerando CSV de motivos: ' + items.length + ' linha(s)');
+    exportReasonsBtn.setAttribute('aria-busy','true'); exportReasonsBtn.disabled = true;
+    try {
+      const chunk = 500;
+      for (let i=0;i<items.length;i+=chunk){
+        const end = Math.min(items.length, i+chunk);
+        for (let j=i;j<end;j++){
+          const r = items[j];
+          lines.push([
+            combo.slug, r.reason, r.cat, reasonSort || 'none',
+            r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
+            cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
+            cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
+            links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
+          ].map(csvCell).join(','));
+        }
+        progExp(end, items.length);
+        if (end < items.length) await new Promise(r => setTimeout(r, 0));
+      }
+      const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
+      const name = 'diff-motivos-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-todos') + (reasonSort?('-'+reasonSort):'') + '.csv';
+      const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+      announce2('CSV de motivos exportado (' + items.length + ' linha(s))');
+    } finally {
+      closeExp();
+      exportReasonsBtn.removeAttribute('aria-busy'); exportReasonsBtn.disabled = false;
     }
-    const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
-    const name = 'diff-motivos-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-todos') + (reasonSort?('-'+reasonSort):'') + '.csv';
-    const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
-    const liveEl = document.getElementById('a11y-live');
-    if (liveEl){ liveEl.textContent=''; setTimeout(()=>{ liveEl.textContent = 'CSV de motivos exportado (' + items.length + ' linha(s))'; }, 30); }
+  });
+
+  // Modal "Como funciona"
+  const helpOverlay = document.getElementById('help-overlay');
+  const helpBtn = document.getElementById('help-how');
+  const helpCloseBtn = document.getElementById('help-close');
+  function openHelp(){ if (!helpOverlay) return;
+    helpOverlay.style.display='flex'; helpOverlay.setAttribute('aria-hidden','false');
+    if (helpCloseBtn) helpCloseBtn.focus();
+    announce2('Documentação aberta: colunas do CSV de motivos');
+  }
+  function closeHelp(){ if (!helpOverlay) return;
+    helpOverlay.style.display='none'; helpOverlay.setAttribute('aria-hidden','true');
+    if (helpBtn) helpBtn.focus();
+  }
+  if (helpBtn) helpBtn.addEventListener('click', openHelp);
+  if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
+  if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex') closeHelp();
+    const t = e.target;
+    const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+    if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); openHelp();
+    }
   });
 
   render();

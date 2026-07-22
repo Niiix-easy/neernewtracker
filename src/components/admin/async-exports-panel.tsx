@@ -2781,16 +2781,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
             </DialogDescription>
           </DialogHeader>
-          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
-            <span>Linhas na prévia:</span>
-            <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
-              <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {[20, 100, 500].map((n) => (
-                  <SelectItem key={n} value={String(n)}>{n}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <Input
+              placeholder="Filtrar linhas da amostra…"
+              value={previewSearch}
+              onChange={(e) => setPreviewSearch(e.target.value)}
+              className="h-7 max-w-[220px] text-xs"
+              data-testid="preview-search"
+            />
+            <div className="flex items-center gap-2">
+              <span>Linhas na prévia:</span>
+              <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
+                <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {[20, 100, 500].map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {

@@ -356,6 +356,67 @@ function Page() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Preview do alerta — {preview?.platform}/{preview?.category}
+            </DialogTitle>
+          </DialogHeader>
+          {preview && (
+            <div className="space-y-3">
+              <div className="rounded-md border p-3">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Assunto</div>
+                <div className="mt-1 text-sm">{preview.subject}</div>
+              </div>
+              <div className="rounded-md border p-3">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Mensagem</div>
+                <pre className="mt-1 whitespace-pre-wrap text-sm">{preview.body}</pre>
+              </div>
+              <div>
+                <Label>Nota (opcional)</Label>
+                <Input
+                  value={preview.note}
+                  onChange={(e) => setPreview({ ...preview, note: e.target.value })}
+                  maxLength={300}
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Destinos</div>
+                {preview.targets.length === 0 && (
+                  <div className="text-sm text-muted-foreground">
+                    Nenhum destinatário configurado — cadastre Slack ou e-mail antes de testar.
+                  </div>
+                )}
+                {preview.targets.map((t, i) => (
+                  <div key={i} className="rounded-md border p-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase">{t.channel}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{t.target}</span>
+                    </div>
+                    <pre className="mt-1 overflow-x-auto rounded bg-muted p-2 text-xs">{t.payload}</pre>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPreview(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={runTest}
+              disabled={
+                !!testingId || !preview || preview.targets.length === 0
+              }
+            >
+              {testingId ? "Enviando…" : "Confirmar e enviar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+

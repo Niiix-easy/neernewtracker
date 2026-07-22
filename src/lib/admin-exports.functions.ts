@@ -47,6 +47,15 @@ const EnqueueSchema = z.object({
   params: z.unknown(),
 });
 
+const ExportsAuditParams = z.object({
+  actorId: z.string().uuid().optional(),
+  sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 30),
+  actions: z
+    .array(z.enum(["admin_export_retry", "admin_export_cancel"]))
+    .default(["admin_export_retry", "admin_export_cancel"]),
+  limit: z.number().int().min(1).max(10000).default(5000),
+});
+
 // --------- Helpers --------------------------------------------------------
 
 function csvEscape(v: any): string {

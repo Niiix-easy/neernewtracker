@@ -658,6 +658,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
    */
   const [selectedReasonFilters, setSelectedReasonFilters] = useState<Set<string>>(new Set());
   /**
+   * Preserva o último jobId aberto no drawer para diferenciar
+   * "fechar & reabrir o MESMO job" (mantém filtros) de "abrir OUTRO job"
+   * (reseta filtros). Sem isso, reabrir sem recarregar herda filtros
+   * de um job anterior sem relação.
+   */
+  const lastOpenedJobIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jobAggDrawer) return;
+    if (lastOpenedJobIdRef.current && lastOpenedJobIdRef.current !== jobAggDrawer) {
+      setAttemptFromInput("");
+      setAttemptToInput("");
+      setSelectedReasonFilters(new Set());
+    }
+    lastOpenedJobIdRef.current = jobAggDrawer;
+  }, [jobAggDrawer]);
+  /**
    * Tamanho de página da lista de tentativas dentro do drawer. `0` = "todas".
    * Persistido em localStorage (`bg-csv-attempts-page-size`) e no URL
    * (`bgcsvps`) para manter consistente após reload / link compartilhado.

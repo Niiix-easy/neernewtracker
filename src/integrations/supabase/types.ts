@@ -14,6 +14,73 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_members: {
+        Row: {
+          account_id: string
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["account_role"]
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["account_role"]
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["account_role"]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_members_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      accounts: {
+        Row: {
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          tax_identity_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          tax_identity_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          tax_identity_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounts_tax_identity_id_fkey"
+            columns: ["tax_identity_id"]
+            isOneToOne: false
+            referencedRelation: "tax_identities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       admin_export_jobs: {
         Row: {
           cancel_requested: boolean
@@ -1863,6 +1930,39 @@ export type Database = {
         }
         Relationships: []
       }
+      tax_identities: {
+        Row: {
+          created_at: string
+          document: string
+          document_type: string
+          id: string
+          legal_name: string
+          owner_user_id: string
+          trade_name: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          document: string
+          document_type: string
+          id?: string
+          legal_name: string
+          owner_user_id: string
+          trade_name?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          document?: string
+          document_type?: string
+          id?: string
+          legal_name?: string
+          owner_user_id?: string
+          trade_name?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       telemetry_delivery_log: {
         Row: {
           attempts: number
@@ -1895,6 +1995,32 @@ export type Database = {
           provider?: string
         }
         Relationships: []
+      }
+      user_active_account: {
+        Row: {
+          account_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_active_account_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_notification_preferences: {
         Row: {
@@ -2514,6 +2640,14 @@ export type Database = {
           status: string
         }[]
       }
+      has_account_role: {
+        Args: {
+          _account_id: string
+          _role: Database["public"]["Enums"]["account_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
       has_active_subscription: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -2522,8 +2656,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_account_member: {
+        Args: { _account_id: string; _user_id: string }
+        Returns: boolean
+      }
     }
     Enums: {
+      account_role: "owner" | "admin" | "member"
       app_role: "admin" | "user"
       marketplace_platform:
         | "shopify"
@@ -2662,6 +2801,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      account_role: ["owner", "admin", "member"],
       app_role: ["admin", "user"],
       marketplace_platform: [
         "shopify",

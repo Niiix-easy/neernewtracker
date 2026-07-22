@@ -1,0 +1,2 @@
+ALTER TABLE public.admin_export_jobs DROP CONSTRAINT IF EXISTS admin_export_jobs_kind_check;
+ALTER TABLE public.admin_export_jobs ADD CONSTRAINT admin_export_jobs_kind_check CHECK (kind = ANY (ARRAY['timeline'::text, 'audit'::text, 'suppressed'::text, 'exports_audit'::text]));

@@ -1,6 +1,6 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   FileJson,
@@ -12,6 +12,8 @@ import {
   Wifi,
   WifiOff,
   X,
+  History,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +21,24 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import {
   enqueueAdminExport,
@@ -27,6 +47,10 @@ import {
   deleteAdminExport,
   retryAdminExport,
   cancelAdminExport,
+  getAdminExportDetails,
+  bulkCancelAdminExports,
+  bulkRetryAdminExports,
+  enqueueExportsAuditExport,
 } from "@/lib/admin-exports.functions";
 
 type Props = {
@@ -73,6 +97,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const delFn = useServerFn(deleteAdminExport);
   const retryFn = useServerFn(retryAdminExport);
   const cancelFn = useServerFn(cancelAdminExport);
+  const detailsFn = useServerFn(getAdminExportDetails);
+  const bulkCancelFn = useServerFn(bulkCancelAdminExports);
+  const bulkRetryFn = useServerFn(bulkRetryAdminExports);
+  const enqueueAuditFn = useServerFn(enqueueExportsAuditExport);
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState<string | null>(null);
@@ -86,6 +114,17 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
+
+  // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [bulkDialog, setBulkDialog] = useState<null | { action: "cancel" | "retry"; ids: string[] }>(null);
+  const [bulkReasons, setBulkReasons] = useState<Record<string, string>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [auditDialogOpen, setAuditDialogOpen] = useState(false);
+  const [auditSinceDays, setAuditSinceDays] = useState<number>(30);
+  const [auditActorId, setAuditActorId] = useState<string>("");
+  const [auditBusy, setAuditBusy] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
@@ -101,12 +140,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const q = useQuery({
     queryKey,
     queryFn: () => listFn({ data: { connectionId, kind, limit: 20, mine: mineOnly } }),
-    // Polling é fallback quando o Realtime não confirmar conexão em 4s.
     refetchInterval: realtime === "live" ? false : 4000,
   });
 
-  // Notifica falhas/expirações em tempo real via toast persistente com link
-  // de download quando disponível.
+  const detailsQuery = useQuery({
+    queryKey: ["admin", "export-details", detailsId],
+    queryFn: () => detailsFn({ data: { id: detailsId as string } }),
+    enabled: !!detailsId,
+    refetchInterval: (dq) => {
+      const s = (dq.state.data as any)?.job?.status;
+      return s === "running" || s === "queued" ? 3000 : false;
+    },
+  });
+
   useEffect(() => {
     const rows = (q.data ?? []) as any[];
     for (const r of rows) {
@@ -114,22 +160,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       if (notifiedRef.current.get(r.id) === key) continue;
       const prev = notifiedRef.current.get(r.id);
       notifiedRef.current.set(r.id, key);
-      // Só dispara toast quando é do usuário atual (se identificado) e a transição
-      // é para um estado de "atenção".
       if (currentUserId && r.user_id && r.user_id !== currentUserId) continue;
-      if (!prev) continue; // evita spam ao carregar a lista pela 1ª vez
+      if (!prev) continue;
       if (r.status === "failed") {
-        toast.error(
-          `Export ${r.kind}/${r.format} falhou`,
-          {
-            description: r.error_message ?? "Motivo não informado",
-            duration: 12000,
-            action: {
-              label: "Re-tentar",
-              onClick: () => retry(r.id),
-            },
-          },
-        );
+        toast.error(`Export ${r.kind}/${r.format} falhou`, {
+          description: r.error_message ?? "Motivo não informado",
+          duration: 12000,
+          action: { label: "Re-tentar", onClick: () => retry(r.id) },
+        });
       } else if (r.status === "canceled") {
         toast.warning(`Export ${r.kind}/${r.format} cancelado`, {
           description: r.error_message ?? undefined,
@@ -162,7 +200,6 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data, currentUserId]);
 
-  // Realtime via Supabase — inscreve dentro do useEffect para não vazar canais.
   useEffect(() => {
     const channel = supabase
       .channel(`admin-exports-${kind}-${connectionId}`)
@@ -175,8 +212,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           filter: `connection_id=eq.${connectionId}`,
         },
         () => {
-          // Refetch a lista quando qualquer job da conexão mudar.
           queryClient.invalidateQueries({ queryKey });
+          if (detailsId) queryClient.invalidateQueries({ queryKey: ["admin", "export-details", detailsId] });
         },
       )
       .subscribe((status) => {
@@ -188,7 +225,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectionId, kind, mineOnly]);
+  }, [connectionId, kind, mineOnly, detailsId]);
 
   const enqueue = async (format: "csv" | "json") => {
     setBusy(true);
@@ -257,151 +294,507 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
   const rows = (q.data ?? []) as Array<any>;
 
+  // Selection helpers
+  const toggleRow = (id: string, checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+  const selectableIds = useMemo(
+    () => rows.filter((r) => !currentUserId || r.user_id === currentUserId).map((r) => r.id),
+    [rows, currentUserId],
+  );
+  const cancelableSelected = useMemo(
+    () => rows.filter((r) => selected.has(r.id) && (r.status === "queued" || r.status === "running")),
+    [rows, selected],
+  );
+  const retryableSelected = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          selected.has(r.id) && (r.status === "failed" || r.status === "canceled" || r.status === "completed"),
+      ),
+    [rows, selected],
+  );
+
+  const openBulk = (action: "cancel" | "retry") => {
+    const ids = action === "cancel" ? cancelableSelected.map((r) => r.id) : retryableSelected.map((r) => r.id);
+    if (ids.length === 0) {
+      toast.error(`Nenhum job selecionado é elegível para ${action === "cancel" ? "cancelar" : "re-tentar"}.`);
+      return;
+    }
+    const initial: Record<string, string> = {};
+    ids.forEach((id) => (initial[id] = ""));
+    setBulkReasons(initial);
+    setBulkDialog({ action, ids });
+  };
+
+  const submitBulk = async () => {
+    if (!bulkDialog) return;
+    setBulkBusy(true);
+    try {
+      const items = bulkDialog.ids.map((id) => ({ id, reason: bulkReasons[id]?.trim() || undefined }));
+      const fn = bulkDialog.action === "cancel" ? bulkCancelFn : bulkRetryFn;
+      const out: any = await fn({ data: { items } });
+      const ok = (out.results ?? []).filter((r: any) => r.ok).length;
+      const fail = (out.results ?? []).length - ok;
+      if (fail === 0) toast.success(`${ok} job(s) processado(s).`);
+      else toast.warning(`${ok} ok · ${fail} com erro. Veja detalhes no drawer de cada job.`);
+      setBulkDialog(null);
+      setSelected(new Set());
+      q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const submitAuditExport = async (format: "csv" | "json") => {
+    setAuditBusy(true);
+    try {
+      await enqueueAuditFn({
+        data: {
+          format,
+          sinceHours: Math.max(1, auditSinceDays) * 24,
+          actorId: auditActorId.trim() || undefined,
+        },
+      });
+      toast.success(`Export ${format.toUpperCase()} do histórico de auditoria enfileirado.`);
+      setAuditDialogOpen(false);
+      q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao enfileirar auditoria");
+    } finally {
+      setAuditBusy(false);
+    }
+  };
+
+  const details: any = detailsQuery.data;
+
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div className="flex items-center gap-2">
-          <CardTitle className="text-base">Exports assíncronos</CardTitle>
-          <Badge
-            variant={realtime === "live" ? "default" : realtime === "offline" ? "destructive" : "secondary"}
-            className="text-[10px]"
-          >
-            {realtime === "live" ? (
-              <>
-                <Wifi className="mr-1 h-3 w-3" /> tempo real
-              </>
-            ) : realtime === "offline" ? (
-              <>
-                <WifiOff className="mr-1 h-3 w-3" /> polling
-              </>
-            ) : (
-              "conectando…"
-            )}
-          </Badge>
-          <div className="ml-3 flex items-center gap-2">
-            <Switch id={`mine-${kind}`} checked={mineOnly} onCheckedChange={setMineOnly} />
-            <Label htmlFor={`mine-${kind}`} className="text-xs text-muted-foreground">
-              Só os meus
-            </Label>
+    <>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-base">Exports assíncronos</CardTitle>
+            <Badge
+              variant={realtime === "live" ? "default" : realtime === "offline" ? "destructive" : "secondary"}
+              className="text-[10px]"
+            >
+              {realtime === "live" ? (
+                <>
+                  <Wifi className="mr-1 h-3 w-3" /> tempo real
+                </>
+              ) : realtime === "offline" ? (
+                <>
+                  <WifiOff className="mr-1 h-3 w-3" /> polling
+                </>
+              ) : (
+                "conectando…"
+              )}
+            </Badge>
+            <div className="ml-3 flex items-center gap-2">
+              <Switch id={`mine-${kind}`} checked={mineOnly} onCheckedChange={setMineOnly} />
+              <Label htmlFor={`mine-${kind}`} className="text-xs text-muted-foreground">
+                Só os meus
+              </Label>
+            </div>
           </div>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => enqueue("csv")} disabled={busy}>
-            <FileSpreadsheet className="mr-2 h-4 w-4" /> Gerar CSV
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => enqueue("json")} disabled={busy}>
-            <FileJson className="mr-2 h-4 w-4" /> Gerar JSON
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => q.refetch()}>
-            <RefreshCw className={"h-4 w-4 " + (q.isFetching ? "animate-spin" : "")} />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 && (
-          <div className="text-sm text-muted-foreground">
-            {mineOnly
-              ? "Você ainda não gerou exports neste contexto. Use os botões acima para gerar CSV/JSON em background."
-              : "Nenhum export gerado ainda. Use os botões acima para gerar CSV/JSON em background — o status atualiza automaticamente."}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => enqueue("csv")} disabled={busy}>
+              <FileSpreadsheet className="mr-2 h-4 w-4" /> Gerar CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => enqueue("json")} disabled={busy}>
+              <FileJson className="mr-2 h-4 w-4" /> Gerar JSON
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setAuditDialogOpen(true)}>
+              <History className="mr-2 h-4 w-4" /> Exportar auditoria
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => q.refetch()}>
+              <RefreshCw className={"h-4 w-4 " + (q.isFetching ? "animate-spin" : "")} />
+            </Button>
           </div>
-        )}
-        <ul className="divide-y">
-          {rows.map((r) => {
-            const exp = expiryLabel(r.finished_at);
-            const isRunning = r.status === "queued" || r.status === "running";
-            const failed = r.status === "failed";
-            const completed = r.status === "completed";
-            const canceled = r.status === "canceled";
-            const mine = currentUserId && r.user_id === currentUserId;
-            return (
-              <li key={r.id} className="py-2 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
+        </CardHeader>
+        <CardContent>
+          {selected.size > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2 text-xs">
+              <span>
+                <strong>{selected.size}</strong> selecionado(s)
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openBulk("retry")}
+                disabled={retryableSelected.length === 0}
+              >
+                <RotateCcw className="mr-1 h-3 w-3" /> Re-tentar em lote ({retryableSelected.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openBulk("cancel")}
+                disabled={cancelableSelected.length === 0}
+              >
+                <X className="mr-1 h-3 w-3" /> Cancelar em lote ({cancelableSelected.length})
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Limpar seleção
+              </Button>
+            </div>
+          )}
+
+          {rows.length === 0 && (
+            <div className="text-sm text-muted-foreground">
+              {mineOnly
+                ? "Você ainda não gerou exports neste contexto. Use os botões acima para gerar CSV/JSON em background."
+                : "Nenhum export gerado ainda. Use os botões acima para gerar CSV/JSON em background — o status atualiza automaticamente."}
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={selectableIds.length > 0 && selectableIds.every((id) => selected.has(id))}
+                onCheckedChange={(v) => {
+                  if (v) setSelected(new Set(selectableIds));
+                  else setSelected(new Set());
+                }}
+              />
+              <span>Selecionar meus jobs visíveis</span>
+            </div>
+          )}
+
+          <ul className="divide-y">
+            {rows.map((r) => {
+              const exp = expiryLabel(r.finished_at);
+              const isRunning = r.status === "queued" || r.status === "running";
+              const failed = r.status === "failed";
+              const completed = r.status === "completed";
+              const canceled = r.status === "canceled";
+              const mine = currentUserId && r.user_id === currentUserId;
+              return (
+                <li key={r.id} className="py-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Checkbox
+                      checked={selected.has(r.id)}
+                      onCheckedChange={(v) => toggleRow(r.id, !!v)}
+                      disabled={!mine}
+                      aria-label="Selecionar job"
+                    />
+                    <Badge
+                      variant={
+                        completed
+                          ? "default"
+                          : failed
+                            ? "destructive"
+                            : canceled
+                              ? "outline"
+                              : "secondary"
+                      }
+                    >
+                      {r.status}
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => setDetailsId(r.id)}
+                      className="font-mono text-xs underline-offset-2 hover:underline"
+                      title="Ver detalhes"
+                    >
+                      {r.format.toUpperCase()}
+                    </button>
+                    {mine && (
+                      <Badge variant="outline" className="text-[10px]">
+                        meu
+                      </Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(r.created_at).toLocaleString("pt-BR")}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {r.row_count} linhas · {(r.size_bytes / 1024).toFixed(1)} KB
+                    </span>
+                    {completed && (
+                      <span
+                        className={
+                          "flex items-center gap-1 text-xs " +
+                          (exp.expired ? "text-red-600" : "text-muted-foreground")
+                        }
+                      >
+                        <Clock className="h-3 w-3" /> {exp.text}
+                      </span>
+                    )}
+                    <div className="ml-auto flex gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setDetailsId(r.id)} title="Detalhes">
+                        <Info className="h-3 w-3" />
+                      </Button>
+                      {completed && !exp.expired && (
+                        <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
+                          <Download className="mr-1 h-3 w-3" /> Baixar
+                        </Button>
+                      )}
+                      {isRunning && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={canceling === r.id}
+                          onClick={() => cancel(r.id)}
+                        >
+                          <X className={"mr-1 h-3 w-3 " + (canceling === r.id ? "animate-spin" : "")} />
+                          Cancelar
+                        </Button>
+                      )}
+                      {(failed || canceled || (completed && exp.expired)) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={retrying === r.id}
+                          onClick={() => retry(r.id)}
+                        >
+                          <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === r.id ? "animate-spin" : "")} />
+                          {failed || canceled ? "Re-tentar" : "Re-gerar"}
+                        </Button>
+                      )}
+                      {!isRunning && (
+                        <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {failed && r.error_message && (
+                    <div className="mt-1 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                      <strong>Motivo:</strong> {r.error_message}
+                    </div>
+                  )}
+                  {canceled && r.error_message && (
+                    <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300">
+                      <strong>Cancelamento:</strong> {r.error_message}
+                    </div>
+                  )}
+                  {isRunning && (
+                    <div className="mt-1 h-1 w-full overflow-hidden rounded bg-muted">
+                      <div className="h-full w-1/3 animate-pulse bg-primary" />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
+
+      {/* Drawer de detalhes do job */}
+      <Sheet open={!!detailsId} onOpenChange={(o) => !o && setDetailsId(null)}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
+          <SheetHeader>
+            <SheetTitle>Detalhes do export</SheetTitle>
+            <SheetDescription>Parâmetros, transições e histórico de auditoria do job.</SheetDescription>
+          </SheetHeader>
+          {detailsQuery.isLoading && (
+            <div className="mt-6 text-sm text-muted-foreground">Carregando…</div>
+          )}
+          {details && (
+            <div className="mt-4 space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Status</div>
                   <Badge
                     variant={
-                      completed
+                      details.job.status === "completed"
                         ? "default"
-                        : failed
+                        : details.job.status === "failed"
                           ? "destructive"
-                          : canceled
+                          : details.job.status === "canceled"
                             ? "outline"
                             : "secondary"
                     }
                   >
-                    {r.status}
+                    {details.job.status}
                   </Badge>
-                  <span className="font-mono text-xs">{r.format.toUpperCase()}</span>
-                  {mine && <Badge variant="outline" className="text-[10px]">meu</Badge>}
-                  <span className="text-xs text-muted-foreground">
-                    {new Date(r.created_at).toLocaleString("pt-BR")}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {r.row_count} linhas · {(r.size_bytes / 1024).toFixed(1)} KB
-                  </span>
-                  {completed && (
-                    <span
-                      className={
-                        "flex items-center gap-1 text-xs " +
-                        (exp.expired ? "text-red-600" : "text-muted-foreground")
-                      }
-                    >
-                      <Clock className="h-3 w-3" /> {exp.text}
-                    </span>
-                  )}
-                  <div className="ml-auto flex gap-1">
-                    {completed && !exp.expired && (
-                      <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
-                        <Download className="mr-1 h-3 w-3" /> Baixar
-                      </Button>
-                    )}
-                    {isRunning && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={canceling === r.id}
-                        onClick={() => cancel(r.id)}
-                      >
-                        <X className={"mr-1 h-3 w-3 " + (canceling === r.id ? "animate-spin" : "")} />
-                        Cancelar
-                      </Button>
-                    )}
-                    {(failed || canceled || (completed && exp.expired)) && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={retrying === r.id}
-                        onClick={() => retry(r.id)}
-                      >
-                        <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === r.id ? "animate-spin" : "")} />
-                        {failed || canceled ? "Re-tentar" : "Re-gerar"}
-                      </Button>
-                    )}
-                    {!isRunning && (
-                      <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    )}
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Formato / Tipo</div>
+                  <div className="font-mono text-xs">
+                    {details.job.format.toUpperCase()} · {details.job.kind}
                   </div>
                 </div>
-                {failed && r.error_message && (
-                  <div className="mt-1 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
-                    <strong>Motivo:</strong> {r.error_message}
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Arquivo</div>
+                  <div className="break-all font-mono text-xs">{details.job.filename}</div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Tamanho</div>
+                  <div className="text-xs">
+                    {details.job.row_count} linhas · {(details.job.size_bytes / 1024).toFixed(1)} KB
                   </div>
-                )}
-                {canceled && r.error_message && (
-                  <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300">
-                    <strong>Cancelamento:</strong> {r.error_message}
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Criado</div>
+                  <div className="text-xs">{new Date(details.job.created_at).toLocaleString("pt-BR")}</div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-muted-foreground">Finalizado</div>
+                  <div className="text-xs">
+                    {details.job.finished_at
+                      ? new Date(details.job.finished_at).toLocaleString("pt-BR")
+                      : "—"}
                   </div>
-                )}
-                {isRunning && (
-                  <div className="mt-1 h-1 w-full overflow-hidden rounded bg-muted">
-                    <div className="h-full w-1/3 animate-pulse bg-primary" />
+                </div>
+              </div>
+
+              {details.job.error_message && (
+                <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                  <strong>Erro:</strong>{" "}
+                  <span className="whitespace-pre-wrap break-words">{details.job.error_message}</span>
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Parâmetros</div>
+                <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-[11px]">
+                  {JSON.stringify(details.job.params, null, 2)}
+                </pre>
+              </div>
+
+              <div>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">Transições</div>
+                <ol className="space-y-1">
+                  {details.transitions.map((t: any, i: number) => (
+                    <li key={i} className="flex flex-wrap gap-2 rounded border p-2 text-xs">
+                      <Badge variant="outline">{t.status}</Badge>
+                      <span className="font-mono text-[11px]">
+                        {new Date(t.at).toLocaleString("pt-BR")}
+                      </span>
+                      <span className="text-muted-foreground">{t.source}</span>
+                      {t.note && <span className="w-full whitespace-pre-wrap">{t.note}</span>}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div>
+                <div className="mb-1 text-xs uppercase text-muted-foreground">
+                  Histórico de auditoria ({details.audit.length})
+                </div>
+                <ul className="max-h-64 space-y-1 overflow-y-auto">
+                  {details.audit.map((a: any) => (
+                    <li key={a.id} className="rounded border p-2 text-xs">
+                      <div className="flex flex-wrap gap-2">
+                        <Badge variant="secondary">{a.action}</Badge>
+                        <span className="font-mono text-[11px]">
+                          {new Date(a.created_at).toLocaleString("pt-BR")}
+                        </span>
+                        <span className="text-muted-foreground">ator: {a.actor_id ?? "—"}</span>
+                      </div>
+                      {a.details && <div className="mt-1 whitespace-pre-wrap">{a.details}</div>}
+                    </li>
+                  ))}
+                  {details.audit.length === 0 && (
+                    <li className="text-xs text-muted-foreground">Sem registros de auditoria.</li>
+                  )}
+                </ul>
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Diálogo de ações em lote */}
+      <Dialog open={!!bulkDialog} onOpenChange={(o) => !o && setBulkDialog(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {bulkDialog?.action === "cancel" ? "Cancelar em lote" : "Re-tentar em lote"}
+            </DialogTitle>
+            <DialogDescription>
+              Informe um motivo por job (opcional). Cada ação é registrada na auditoria.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
+            {bulkDialog?.ids.map((id) => {
+              const r = rows.find((x) => x.id === id);
+              return (
+                <div key={id} className="space-y-1 rounded border p-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Badge variant="outline">{r?.status}</Badge>
+                    <span className="font-mono">{r?.format?.toUpperCase()}</span>
+                    <span className="truncate text-muted-foreground">{r?.filename}</span>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </CardContent>
-    </Card>
+                  <Input
+                    placeholder="Motivo (opcional)"
+                    value={bulkReasons[id] ?? ""}
+                    onChange={(e) =>
+                      setBulkReasons((prev) => ({ ...prev, [id]: e.target.value }))
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkDialog(null)} disabled={bulkBusy}>
+              Voltar
+            </Button>
+            <Button onClick={submitBulk} disabled={bulkBusy}>
+              {bulkBusy ? "Processando…" : "Confirmar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Diálogo do export de auditoria */}
+      <Dialog open={auditDialogOpen} onOpenChange={setAuditDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Exportar histórico de auditoria</DialogTitle>
+            <DialogDescription>
+              CSV/JSON com re-tentativas, re-gerações e cancelamentos. Link expira em {DOWNLOAD_TTL_HOURS}h.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="audit-days" className="text-xs">
+                Intervalo (últimos N dias)
+              </Label>
+              <Input
+                id="audit-days"
+                type="number"
+                min={1}
+                max={365}
+                value={auditSinceDays}
+                onChange={(e) => setAuditSinceDays(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="audit-actor" className="text-xs">
+                Ator (UUID, opcional)
+              </Label>
+              <Textarea
+                id="audit-actor"
+                rows={2}
+                placeholder="deixe em branco para todos"
+                value={auditActorId}
+                onChange={(e) => setAuditActorId(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setAuditDialogOpen(false)} disabled={auditBusy}>
+              Voltar
+            </Button>
+            <Button variant="outline" onClick={() => submitAuditExport("csv")} disabled={auditBusy}>
+              <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV
+            </Button>
+            <Button onClick={() => submitAuditExport("json")} disabled={auditBusy}>
+              <FileJson className="mr-2 h-4 w-4" /> JSON
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

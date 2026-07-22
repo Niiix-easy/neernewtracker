@@ -437,7 +437,11 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     auditSearch: string;
     previewLimit: number;
   };
-  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(`${persistBase}:presets`, []);
+  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(
+    `${persistBase}:presets`,
+    [],
+    parseDrawerPresets as (raw: string) => DrawerPreset[],
+  );
   const applyPreset = (p: DrawerPreset) => {
     setTxSearch(p.txSearch);
     setTxSort(p.txSort);

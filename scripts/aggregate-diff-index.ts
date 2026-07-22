@@ -865,6 +865,9 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
       downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
       const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
       flash(m); announce(m);
+    } catch (e) {
+      if (e === CANCELLED){ const m = 'Exportação CSV cancelada'; flash(m); announce(m); }
+      else throw e;
     } finally {
       closeExportOverlay();
       exportCsvAllBtn.removeAttribute('aria-busy'); exportCsvAllBtn.disabled = false;

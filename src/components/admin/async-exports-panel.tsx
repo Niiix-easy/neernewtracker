@@ -20,6 +20,10 @@ import {
   Hash,
   CalendarClock,
   ArrowUpDown,
+  Bookmark,
+  Save,
+  Columns3,
+  ListTree,
 } from "lucide-react";
 import {
   Select,
@@ -211,6 +215,40 @@ async function fetchExportText(dlFn: any, id: string): Promise<{ text: string; f
   return { text, format: out.format };
 }
 
+/** Gera e baixa um blob client-side a partir de um array de objetos. */
+function downloadClientSide(rows: any[], filename: string, format: "csv" | "json", columns?: string[]) {
+  let content = "";
+  if (format === "json") {
+    const filtered = columns && columns.length > 0
+      ? rows.map((r) => Object.fromEntries(columns.map((c) => [c, r?.[c]])))
+      : rows;
+    content = JSON.stringify(filtered, null, 2);
+  } else {
+    const cols = columns && columns.length > 0
+      ? columns
+      : Array.from(rows.reduce((s: Set<string>, r) => {
+          Object.keys(r ?? {}).forEach((k) => s.add(k));
+          return s;
+        }, new Set<string>()));
+    const esc = (v: any) => {
+      if (v === null || v === undefined) return "";
+      const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    content = [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r?.[c])).join(","))].join("\n");
+  }
+  const blob = new Blob([content], {
+    type: format === "csv" ? "text/csv;charset=utf-8;" : "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+
 
 
 export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount }: Props) {
@@ -275,6 +313,59 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
+
+  // Presets nomeados para filtros/ordenação do drawer + limite da prévia
+  type DrawerPreset = {
+    name: string;
+    txSearch: string;
+    txSort: "asc" | "desc";
+    txStatusArr: string[];
+    auditSearch: string;
+    previewLimit: number;
+  };
+  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(`${persistBase}:presets`, []);
+  const applyPreset = (p: DrawerPreset) => {
+    setTxSearch(p.txSearch);
+    setTxSort(p.txSort);
+    setTxStatusArr(p.txStatusArr);
+    setAuditSearch(p.auditSearch);
+    setPreviewLimit(p.previewLimit);
+    setTxPage(0);
+    setAuditPage(0);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  };
+  const saveCurrentPreset = () => {
+    const name = window.prompt("Nome do preset:");
+    if (!name?.trim()) return;
+    const snapshot: DrawerPreset = {
+      name: name.trim(),
+      txSearch,
+      txSort,
+      txStatusArr: [...txStatusArr],
+      auditSearch,
+      previewLimit,
+    };
+    setPresets((prev) => {
+      const filtered = prev.filter((p) => p.name !== snapshot.name);
+      return [...filtered, snapshot];
+    });
+    toast.success(`Preset "${snapshot.name}" salvo.`);
+  };
+  const deletePreset = (name: string) => {
+    if (!confirm(`Remover preset "${name}"?`)) return;
+    setPresets((prev) => prev.filter((p) => p.name !== name));
+  };
+
+  // Seleção de colunas na prévia (chaves derivadas do arquivo, persistidas por job)
+  const [previewCols, setPreviewCols] = useState<Record<string, string[]>>({});
+  const togglePreviewCol = (jobId: string, col: string) => {
+    setPreviewCols((prev) => {
+      const cur = new Set(prev[jobId] ?? []);
+      if (cur.has(col)) cur.delete(col);
+      else cur.add(col);
+      return { ...prev, [jobId]: Array.from(cur) };
+    });
+  };
 
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;
@@ -1098,6 +1189,105 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
 
               {(() => {
+                // Histórico de tentativas: derivado das transições (queued após running/failed = nova tentativa)
+                // + entradas de auditoria com action contendo "retry"/"regenerate".
+                const txAll = (details.transitions ?? []) as any[];
+                const auAll = (details.audit ?? []) as any[];
+                const sortedTx = [...txAll].sort(
+                  (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
+                );
+                type Attempt = {
+                  n: number;
+                  startedAt: string;
+                  endedAt: string | null;
+                  status: string;
+                  errorMessage: string | null;
+                  triggeredBy: string | null;
+                };
+                const attempts: Attempt[] = [];
+                let current: Attempt | null = null;
+                for (const t of sortedTx) {
+                  const st = String(t.status ?? "");
+                  if (st === "queued" || st === "running") {
+                    if (!current || current.status === "completed" || current.status === "failed" || current.status === "canceled") {
+                      current = {
+                        n: attempts.length + 1,
+                        startedAt: t.at,
+                        endedAt: null,
+                        status: st,
+                        errorMessage: null,
+                        triggeredBy: t.source ?? null,
+                      };
+                      attempts.push(current);
+                    } else {
+                      current.status = st;
+                    }
+                  } else if (current) {
+                    current.status = st;
+                    current.endedAt = t.at;
+                    if (t.note && (st === "failed" || st === "canceled")) current.errorMessage = t.note;
+                  }
+                }
+                const retryEvents = auAll.filter((a: any) =>
+                  /retry|regenerate|re[-_]tent/i.test(String(a.action ?? "")),
+                );
+                if (attempts.length === 0) return null;
+                return (
+                  <div>
+                    <div className="mb-1 flex items-center gap-2">
+                      <ListTree className="h-3 w-3 text-muted-foreground" />
+                      <div className="text-xs uppercase text-muted-foreground">
+                        Histórico de tentativas ({attempts.length}{retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""})
+                      </div>
+                    </div>
+                    <ol className="space-y-1">
+                      {attempts.map((a) => {
+                        const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
+                        const dur = durMs !== null
+                          ? durMs >= 60_000
+                            ? `${Math.floor(durMs / 60_000)}m${Math.floor((durMs % 60_000) / 1000)}s`
+                            : `${Math.floor(durMs / 1000)}s`
+                          : "em andamento";
+                        return (
+                          <li key={a.n} className="rounded border p-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="outline">Tentativa #{a.n}</Badge>
+                              <Badge
+                                variant={
+                                  a.status === "completed"
+                                    ? "default"
+                                    : a.status === "failed"
+                                      ? "destructive"
+                                      : a.status === "canceled"
+                                        ? "outline"
+                                        : "secondary"
+                                }
+                              >
+                                {a.status}
+                              </Badge>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {new Date(a.startedAt).toLocaleString("pt-BR")}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">· duração {dur}</span>
+                              {a.triggeredBy && (
+                                <span className="text-[10px] text-muted-foreground">· fonte {a.triggeredBy}</span>
+                              )}
+                            </div>
+                            {a.errorMessage && (
+                              <div className="mt-1 rounded border border-red-200 bg-red-50 p-1.5 text-[11px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                                {a.errorMessage}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+                );
+              })()}
+
+
+              {(() => {
                 const txAll = (details.transitions ?? []) as any[];
                 const knownStatuses = Array.from(
                   new Set(txAll.map((t: any) => String(t.status ?? "")).filter(Boolean)),
@@ -1147,6 +1337,86 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         >
                           <ArrowUpDown className="mr-1 h-3 w-3" />
                           {txSort === "asc" ? "Mais antigos" : "Mais recentes"}
+                        </Button>
+                        {/* Presets */}
+                        <Select
+                          value=""
+                          onValueChange={(v) => {
+                            if (v === "__save__") return saveCurrentPreset();
+                            const p = presets.find((x) => x.name === v);
+                            if (p) applyPreset(p);
+                          }}
+                        >
+                          <SelectTrigger className="h-7 w-[130px] text-[11px]">
+                            <div className="flex items-center gap-1">
+                              <Bookmark className="h-3 w-3" />
+                              <SelectValue placeholder="Presets" />
+                            </div>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {presets.length === 0 && (
+                              <div className="px-2 py-1 text-[11px] text-muted-foreground">
+                                Nenhum preset salvo
+                              </div>
+                            )}
+                            {presets.map((p) => (
+                              <SelectItem key={p.name} value={p.name} className="text-[11px]">
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span>{p.name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      deletePreset(p.name);
+                                    }}
+                                    className="text-muted-foreground hover:text-destructive"
+                                    aria-label={`Remover preset ${p.name}`}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="__save__" className="text-[11px]">
+                              <span className="flex items-center gap-1">
+                                <Save className="h-3 w-3" /> Salvar atual…
+                              </span>
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {/* Download filtrado */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={txFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              txFiltered,
+                              `job-${details.job.id}-transitions.csv`,
+                              "csv",
+                            )
+                          }
+                          title="Baixar apenas as transições atualmente visíveis"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={txFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              txFiltered,
+                              `job-${details.job.id}-transitions.json`,
+                              "json",
+                            )
+                          }
+                          title="Baixar apenas as transições atualmente visíveis"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
                         </Button>
                       </div>
                     </div>
@@ -1237,15 +1507,41 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <div className="text-xs uppercase text-muted-foreground">
                         Histórico de auditoria ({auFiltered.length}/{auAll.length})
                       </div>
-                      <Input
-                        placeholder="Buscar em auditoria…"
-                        value={auditSearch}
-                        onChange={(e) => {
-                          setAuditSearch(e.target.value);
-                          setAuditPage(0);
-                        }}
-                        className="h-7 max-w-[220px] text-xs"
-                      />
+                      <div className="flex items-center gap-1">
+                        <Input
+                          placeholder="Buscar em auditoria…"
+                          value={auditSearch}
+                          onChange={(e) => {
+                            setAuditSearch(e.target.value);
+                            setAuditPage(0);
+                          }}
+                          className="h-7 max-w-[220px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={auFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(auFiltered, `job-${details.job.id}-audit.csv`, "csv")
+                          }
+                          title="Baixar auditoria filtrada"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={auFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(auFiltered, `job-${details.job.id}-audit.json`, "json")
+                          }
+                          title="Baixar auditoria filtrada"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
+                        </Button>
+                      </div>
                     </div>
                     <ul className="space-y-1">
                       {auSlice.map((a: any) => (
@@ -1294,6 +1590,31 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Informe um motivo por job (opcional). Cada ação é registrada na auditoria.
             </DialogDescription>
           </DialogHeader>
+          {/* Resumo antes de confirmar: Job ID, tipo, expiração */}
+          <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
+            <div className="mb-1 font-medium">
+              Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
+              {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
+            </div>
+            <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+              {bulkDialog?.ids.map((id) => {
+                const r = rows.find((x) => x.id === id);
+                const exp = r ? expiryLabel(r.finished_at) : null;
+                return (
+                  <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
+                    <Hash className="h-2.5 w-2.5 text-muted-foreground" />
+                    <span className="font-mono">{id.slice(0, 8)}…</span>
+                    <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
+                    {exp && r?.status === "completed" && (
+                      <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
+                        {exp.text}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
           <div className="max-h-72 space-y-2 overflow-y-auto">
             {bulkDialog?.ids.map((id) => {
               const r = rows.find((x) => x.id === id);
@@ -1320,7 +1641,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Voltar
             </Button>
             <Button onClick={submitBulk} disabled={bulkBusy}>
-              {bulkBusy ? "Processando…" : "Confirmar"}
+              {bulkBusy
+                ? "Processando…"
+                : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1487,72 +1810,147 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
             const { text, format } = previewCache[previewFor.id];
+            const jobId = previewFor.id;
+            let allCols: string[] = [];
+            let rowsData: any[] = [];
+            let totalCount = 0;
             if (format === "csv") {
               const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-              const preview = lines.slice(0, previewLimit + 1); // header + N linhas
-              const headerRow = preview[0]?.split(",") ?? [];
-              return (
-                <div className="max-h-[60vh] overflow-auto rounded border">
-                  <table className="w-full text-xs">
-                    <thead className="sticky top-0 bg-muted">
-                      <tr>
-                        {headerRow.map((h, i) => (
-                          <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.slice(1).map((row, i) => (
-                        <tr key={i} className="odd:bg-muted/30">
-                          {row.split(",").map((c, j) => (
-                            <td key={j} className="border-b p-1 font-mono">{c}</td>
+              allCols = lines[0]?.split(",") ?? [];
+              rowsData = lines.slice(1, previewLimit + 1).map((line) => {
+                const cells = line.split(",");
+                return Object.fromEntries(allCols.map((h, i) => [h, cells[i] ?? ""]));
+              });
+              totalCount = Math.max(0, lines.length - 1);
+            } else {
+              try {
+                const parsed = JSON.parse(text);
+                if (Array.isArray(parsed)) {
+                  totalCount = parsed.length;
+                  rowsData = parsed.slice(0, previewLimit);
+                  const set = new Set<string>();
+                  rowsData.forEach((r) => Object.keys(r ?? {}).forEach((k) => set.add(k)));
+                  allCols = Array.from(set);
+                } else {
+                  rowsData = [parsed];
+                  allCols = Object.keys(parsed ?? {});
+                  totalCount = 1;
+                }
+              } catch {
+                allCols = [];
+                rowsData = [];
+              }
+            }
+            const selCols = previewCols[jobId];
+            const activeCols = selCols && selCols.length > 0 ? allCols.filter((c) => selCols.includes(c)) : allCols;
+            return (
+              <div className="space-y-2">
+                {allCols.length > 0 && (
+                  <details className="rounded border p-2 text-[11px]">
+                    <summary className="cursor-pointer font-medium flex items-center gap-1">
+                      <Columns3 className="h-3 w-3" /> Colunas ({activeCols.length}/{allCols.length})
+                    </summary>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {allCols.map((c) => {
+                        const on = activeCols.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => togglePreviewCol(jobId, c)}
+                            className={
+                              "rounded border px-2 py-0.5 " +
+                              (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                            }
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                      {selCols && selCols.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCols((p) => ({ ...p, [jobId]: [] }))}
+                          className="rounded border px-2 py-0.5 text-muted-foreground"
+                        >
+                          restaurar todas
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                )}
+                {format === "csv" ? (
+                  <div className="max-h-[60vh] overflow-auto rounded border">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-muted">
+                        <tr>
+                          {activeCols.map((h, i) => (
+                            <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="p-2 text-[11px] text-muted-foreground">
-                    Mostrando {Math.max(0, preview.length - 1)} de {Math.max(0, lines.length - 1)} linhas.
+                      </thead>
+                      <tbody>
+                        {rowsData.map((row, i) => (
+                          <tr key={i} className="odd:bg-muted/30">
+                            {activeCols.map((c, j) => (
+                              <td key={j} className="border-b p-1 font-mono">{row[c] ?? ""}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="p-2 text-[11px] text-muted-foreground">
+                      Mostrando {rowsData.length} de {totalCount} linhas ·{" "}
+                      {activeCols.length}/{allCols.length} colunas.
+                    </div>
                   </div>
-                </div>
-              );
-            }
-            // JSON
-            let pretty = text;
-            let count: number | null = null;
-            try {
-              const parsed = JSON.parse(text);
-              if (Array.isArray(parsed)) {
-                count = parsed.length;
-                pretty = JSON.stringify(parsed.slice(0, previewLimit), null, 2);
-              } else {
-                pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
-              }
-            } catch {
-              pretty = text.slice(0, 4000);
-            }
-            return (
-              <div>
-                <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
-                <div className="mt-1 text-[11px] text-muted-foreground">
-                  {count !== null ? `Mostrando ${Math.min(previewLimit, count)} de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
-                </div>
+                ) : (
+                  <div>
+                    <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">
+                      {JSON.stringify(
+                        rowsData.map((r) => Object.fromEntries(activeCols.map((c) => [c, r?.[c]]))),
+                        null,
+                        2,
+                      )}
+                    </pre>
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      Mostrando {rowsData.length} de {totalCount} itens ·{" "}
+                      {activeCols.length}/{allCols.length} campos.
+                    </div>
+                  </div>
+                )}
+                <DialogFooter className="gap-2 pt-2">
+                  <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
+                  <Button
+                    variant="outline"
+                    disabled={rowsData.length === 0}
+                    onClick={() => {
+                      const projected = rowsData.map((r) =>
+                        Object.fromEntries(activeCols.map((c) => [c, r?.[c]])),
+                      );
+                      downloadClientSide(
+                        projected,
+                        `${previewFor.filename.replace(/\.(csv|json)$/i, "")}-preview.${format}`,
+                        format,
+                        activeCols,
+                      );
+                    }}
+                    title="Baixar apenas as linhas e colunas visíveis"
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Baixar prévia ({activeCols.length} col.)
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      const p = previewFor;
+                      if (p) download(p.id, p.filename);
+                    }}
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Baixar completo
+                  </Button>
+                </DialogFooter>
               </div>
             );
           })()}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
-            {previewFor && (
-              <Button
-                onClick={() => {
-                  const p = previewFor;
-                  if (p) download(p.id, p.filename);
-                }}
-              >
-                <Download className="mr-2 h-4 w-4" /> Baixar completo
-              </Button>
-            )}
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

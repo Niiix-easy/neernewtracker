@@ -1398,7 +1398,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-6 px-2 text-[10px]"
                         disabled={retrying === t.id}
-                        onClick={() => setRetryConfirm(t)}
+                        onClick={() => setRetryConfirm([t])}
                         data-testid="exports-terminal-retry"
                       >
                         <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />

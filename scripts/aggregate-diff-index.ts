@@ -1028,7 +1028,7 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
         '<dt>Snapshot de filtros</dt><dd><pre style="margin:0;white-space:pre-wrap;">' + esc(JSON.stringify(combo.filtersSnapshot||{}, null, 2)) + '</pre></dd>' +
       '</dl>' +
       '<h2>Checksums e artefatos</h2>' +
-      '<table><thead><tr><th>Formato</th><th>MD5</th><th>SHA-256</th><th>Artefato</th></tr></thead><tbody>' +
+      '<table aria-label="Checksums e artefatos por formato"><thead><tr><th scope="col">Formato</th><th scope="col">MD5</th><th scope="col">SHA-256</th><th scope="col">Artefato</th></tr></thead><tbody>' +
         checksumRow('pdf') + checksumRow('csv') + checksumRow('json') +
       '</tbody></table>' +
       '<p style="margin-top:10px;">' +

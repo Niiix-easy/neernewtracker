@@ -486,9 +486,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number; totalOriginal: number } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
   // Fila persistida do download em lote — permite retomar após erro/reload.
-  type QueueItem = { id: string; filename: string; at: string };
+  type QueueItem = { id: string; filename: string; at: number };
   const [bulkQueue, setBulkQueue] = usePersistedState<QueueItem[]>(
     `${persistBase}:bulkQueue`,
+    [],
+  );
+  // Falhas persistidas com detalhamento por jobId (mensagem/erro + timestamp).
+  type BulkFailure = { id: string; filename: string; reason: string; at: number };
+  const [bulkFailures, setBulkFailures] = usePersistedState<BulkFailure[]>(
+    `${persistBase}:bulkFailures`,
     [],
   );
   // Falhas persistidas com detalhamento por jobId (mensagem/erro + timestamp).

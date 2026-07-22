@@ -1507,15 +1507,41 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <div className="text-xs uppercase text-muted-foreground">
                         Histórico de auditoria ({auFiltered.length}/{auAll.length})
                       </div>
-                      <Input
-                        placeholder="Buscar em auditoria…"
-                        value={auditSearch}
-                        onChange={(e) => {
-                          setAuditSearch(e.target.value);
-                          setAuditPage(0);
-                        }}
-                        className="h-7 max-w-[220px] text-xs"
-                      />
+                      <div className="flex items-center gap-1">
+                        <Input
+                          placeholder="Buscar em auditoria…"
+                          value={auditSearch}
+                          onChange={(e) => {
+                            setAuditSearch(e.target.value);
+                            setAuditPage(0);
+                          }}
+                          className="h-7 max-w-[220px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={auFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(auFiltered, `job-${details.job.id}-audit.csv`, "csv")
+                          }
+                          title="Baixar auditoria filtrada"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={auFiltered.length === 0}
+                          onClick={() =>
+                            downloadClientSide(auFiltered, `job-${details.job.id}-audit.json`, "json")
+                          }
+                          title="Baixar auditoria filtrada"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
+                        </Button>
+                      </div>
                     </div>
                     <ul className="space-y-1">
                       {auSlice.map((a: any) => (

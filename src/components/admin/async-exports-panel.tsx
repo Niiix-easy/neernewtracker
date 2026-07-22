@@ -727,28 +727,54 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       notifiedRef.current.set(r.id, key);
       if (currentUserId && r.user_id && r.user_id !== currentUserId) continue;
       if (!prev) continue;
+      const isTerminal = r.status === "failed" || r.status === "canceled" || r.status === "completed";
+      const shortId = String(r.id).slice(0, 8);
+      const idAndStatus = `Job #${shortId} · status: ${r.status}`;
+      if (isTerminal) {
+        setTerminalUnread((cur) => {
+          if (cur.some((t) => t.id === r.id && t.status === r.status)) return cur;
+          const next: TerminalEvent = {
+            id: r.id,
+            status: r.status,
+            filename: r.filename ?? `${r.kind}/${r.format}`,
+            finishedAt: r.finished_at ?? null,
+            at: Date.now(),
+          };
+          return [next, ...cur].slice(0, 20);
+        });
+      }
+      const copyIdAction = {
+        label: "Copiar ID",
+        onClick: () => {
+          navigator.clipboard?.writeText(String(r.id));
+          toast.success("Job ID copiado.");
+        },
+      };
       if (r.status === "failed") {
-        toast.error(`Export ${r.kind}/${r.format} falhou`, {
-          description: r.error_message ?? "Motivo não informado",
+        toast.error(`Export ${r.kind}/${r.format} falhou — #${shortId}`, {
+          description: `${idAndStatus}${r.error_message ? ` · ${r.error_message}` : ""}`,
           duration: 12000,
           action: { label: "Re-tentar", onClick: () => retry(r.id) },
+          cancel: copyIdAction,
         });
       } else if (r.status === "canceled") {
-        toast.warning(`Export ${r.kind}/${r.format} cancelado`, {
-          description: r.error_message ?? undefined,
+        toast.warning(`Export ${r.kind}/${r.format} cancelado — #${shortId}`, {
+          description: `${idAndStatus}${r.error_message ? ` · ${r.error_message}` : ""}`,
           duration: 8000,
+          cancel: copyIdAction,
         });
       } else if (r.status === "completed") {
         const exp = expiryLabel(r.finished_at);
         if (exp.expired) {
-          toast.warning(`Link expirou para ${r.filename}`, {
-            description: "Clique em Re-gerar para produzir um novo export.",
+          toast.warning(`Link expirou — #${shortId} (${r.filename})`, {
+            description: `${idAndStatus} · Clique em Re-gerar para produzir um novo export.`,
             duration: 10000,
             action: { label: "Re-gerar", onClick: () => retry(r.id) },
+            cancel: copyIdAction,
           });
         } else {
-          toast.success(`Export pronto: ${r.filename}`, {
-            description: `${r.row_count} linhas · ${exp.text}`,
+          toast.success(`Export pronto — #${shortId} (${r.filename})`, {
+            description: `${idAndStatus} · ${r.row_count} linhas · ${exp.text}`,
             duration: 10000,
             action: {
               label: "Baixar",
@@ -758,6 +784,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 );
               },
             },
+            cancel: copyIdAction,
           });
         }
       }

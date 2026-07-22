@@ -1173,19 +1173,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
     try {
       const raw = window.localStorage.getItem(`${persistBase}:selectedAttempts`);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (
-        parsed &&
-        parsed.jobId === detailsId &&
-        typeof parsed.expiresAt === "number" &&
-        parsed.expiresAt > Date.now() &&
-        Array.isArray(parsed.ids)
-      ) {
-        setSelectedAttempts(new Set(parsed.ids.map(Number).filter(Number.isFinite)));
-      } else {
-        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
-      }
+      const ids = hydrateSelectedAttempts(raw, detailsId, Date.now());
+      if (ids.length > 0) setSelectedAttempts(new Set(ids));
+      else if (raw) window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
     } catch {
       /* ignore */
     }

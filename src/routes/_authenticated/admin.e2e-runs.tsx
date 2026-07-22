@@ -331,6 +331,24 @@ function E2ERunsPage() {
                   />
                 </div>
               )}
+              {(selected.har_url || selected.video_url) && (
+                <div className="flex flex-wrap gap-2 pt-2 border-t">
+                  {selected.har_url && (
+                    <Button asChild size="sm" variant="outline">
+                      <a href={selected.har_url} target="_blank" rel="noreferrer">
+                        <Download className="h-4 w-4 mr-1" /> Baixar HAR
+                      </a>
+                    </Button>
+                  )}
+                  {selected.video_url && (
+                    <Button asChild size="sm" variant="outline">
+                      <a href={selected.video_url} target="_blank" rel="noreferrer">
+                        <Download className="h-4 w-4 mr-1" /> Baixar vídeo
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </SheetContent>

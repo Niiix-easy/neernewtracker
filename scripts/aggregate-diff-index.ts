@@ -234,6 +234,17 @@ function renderIndexHtml(
   #comparison-panel details{margin:6px 0;}
   .cat{font-weight:600;} .cat-new{color:#a10000;} .cat-res{color:#046c1a;} .cat-still{color:#996500;}
   .reason-link{color:inherit;text-decoration:underline dotted;}
+  #pagination{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px;color:#555;}
+  #pagination button{padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;}
+  #pagination button:disabled{opacity:.4;cursor:not-allowed;}
+  #pagination select{padding:4px 6px;border:1px solid #ccc;border-radius:6px;}
+  #empty-state,#empty-cmp{display:none;margin:16px 0;padding:20px;border:1px dashed #bbb;border-radius:8px;background:#fafafa;color:#444;text-align:center;}
+  #empty-state.show,#empty-cmp.show{display:block;}
+  #empty-state h3,#empty-cmp h3{margin:0 0 6px;font-size:15px;color:#222;}
+  #empty-state ul,#empty-cmp ul{display:inline-block;text-align:left;margin:8px auto 0;color:#555;}
+  #chart-body svg{max-width:100%;height:auto;display:block;}
+  .chart-actions{display:inline-flex;gap:6px;margin-left:8px;}
+  .chart-actions button{padding:3px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;}
 </style></head><body>
   <h1>${title}</h1>
   <p class="totals">

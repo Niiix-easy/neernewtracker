@@ -1714,6 +1714,56 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           {/* Barra de filtros / ordenação */}
           {showFilters && (
             <div className="rounded-md border bg-muted/30 p-2 space-y-2" data-testid="bg-csv-filters-bar">
+              {/* Perfis de filtros salvos (alternar visualização) */}
+              <div className="flex flex-wrap items-center gap-1 pb-1 border-b" data-testid="bg-csv-filter-presets">
+                <span className="text-[11px] text-muted-foreground mr-1">Perfis:</span>
+                {filterPresets.length === 0 && (
+                  <span className="text-[10px] text-muted-foreground italic">
+                    Nenhum perfil salvo — configure filtros abaixo e salve.
+                  </span>
+                )}
+                {filterPresets.map((p) => (
+                  <span key={p.id} className="inline-flex items-center gap-0.5" data-testid={`bg-csv-filter-preset-${p.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => applyFilterPreset(p.id)}
+                      className="text-[10px] rounded-l border border-r-0 px-2 py-0.5 bg-background hover:bg-muted"
+                      title={`Aplicar perfil (${p.statuses.length} status · ${p.reasons.length} motivo(s))`}
+                      data-testid="bg-csv-filter-preset-apply"
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteFilterPreset(p.id)}
+                      className="text-[10px] rounded-r border px-1 py-0.5 bg-background hover:bg-destructive/10 text-destructive"
+                      title="Remover perfil"
+                      data-testid="bg-csv-filter-preset-delete"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <div className="flex-1" />
+                <input
+                  type="text"
+                  value={newFilterPresetName}
+                  onChange={(e) => setNewFilterPresetName(e.target.value)}
+                  placeholder="Nome do perfil…"
+                  className="h-6 w-40 rounded border bg-background px-2 text-[11px]"
+                  data-testid="bg-csv-filter-preset-name"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={saveCurrentAsFilterPreset}
+                  disabled={!newFilterPresetName.trim()}
+                  data-testid="bg-csv-filter-preset-save"
+                >
+                  Salvar perfil
+                </Button>
+              </div>
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-muted-foreground mr-1">Status:</span>
                 {ALL_STATUS.map((st) => {

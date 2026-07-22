@@ -330,8 +330,11 @@ function renderIndexHtml(
   <table id="grid" aria-label="Combos com resultado do diff cross-format">
     <caption class="sr-only">Lista de combos com status, motivos divergentes, checksums e links para artefatos.</caption>
     <thead><tr>
-      <th scope="col">Combo / Gerado em</th><th scope="col">Status</th><th scope="col">Modo</th>
-      <th scope="col">Motivos</th><th scope="col">Diff HTML</th><th scope="col">Checksums</th><th scope="col">Artefatos</th>
+      <th scope="col" id="th-combo" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar por combo">Combo / Gerado em</th>
+      <th scope="col" id="th-status" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar por status">Status</th>
+      <th scope="col">Modo</th>
+      <th scope="col" id="th-reasons" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar pelo primeiro motivo">Motivos</th>
+      <th scope="col">Diff HTML</th><th scope="col">Checksums</th><th scope="col">Artefatos</th>
     </tr></thead>
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>

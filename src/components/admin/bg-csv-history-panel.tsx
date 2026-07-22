@@ -4864,49 +4864,94 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-medium mb-1">
-                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length}{hasRange ? ` / ${allAttempts.length}` : ""})</span>
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <div className="text-[11px] font-medium">
+                      Tentativas cronológicas{" "}
+                      <span className="text-muted-foreground">
+                        ({attempts.length}{hasRange || hasReasonFilter ? ` / ${allAttempts.length}` : ""})
+                      </span>
+                    </div>
+                    <div className="flex-1" />
+                    <label className="text-[10px] text-muted-foreground flex items-center gap-1">
+                      <span>Por página:</span>
+                      <select
+                        value={String(attemptsPageSize)}
+                        onChange={(e) => setAttemptsPageSize(Number(e.target.value))}
+                        className="h-6 rounded border bg-background px-1 text-[10px]"
+                        title="Tamanho de página da lista de tentativas (0 = todas)"
+                        data-testid="bg-csv-job-agg-page-size"
+                      >
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="0">todas</option>
+                      </select>
+                    </label>
                   </div>
                   {attempts.length === 0 ? (
                     <div className="text-muted-foreground italic">
                       {allAttempts.length > 0
-                        ? "Nenhuma tentativa dentro do intervalo aplicado."
+                        ? hasReasonFilter
+                          ? "Nenhuma tentativa corresponde aos motivos selecionados."
+                          : "Nenhuma tentativa dentro do intervalo aplicado."
                         : "Nenhuma tentativa registrada para este job na sessão atual do reenvio."}
                     </div>
-                  ) : (
-                    <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">
-                      {attempts.map((a, i) => {
-                        const badgeColor =
-                          a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
-                          : a.status === "failed" ? "text-destructive border-destructive/40"
-                          : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
-                          : a.status === "running" ? "text-primary border-primary/40"
-                          : "text-muted-foreground";
-                        return (
-                          <li key={`${a.at}_${i}`} className="rounded border p-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
-                              <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
-                              <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
-                              <span className="text-muted-foreground tabular-nums">
-                                {new Date(a.at).toLocaleTimeString("pt-BR")}
-                              </span>
-                            </div>
-                            {a.recipient && (
-                              <div className="mt-0.5 text-muted-foreground break-all">
-                                <span>→ </span>{a.recipient}
-                              </div>
-                            )}
-                            {a.reason && (
-                              <div className="mt-0.5 break-all">
-                                <span className="text-muted-foreground">motivo:</span> {a.reason}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
+                  ) : (() => {
+                    const visible = attemptsPageSize > 0
+                      ? attempts.slice(0, attemptsPageSize)
+                      : attempts;
+                    const hiddenCount = attempts.length - visible.length;
+                    return (
+                      <>
+                        <ol
+                          className="space-y-1 max-h-[50vh] overflow-auto"
+                          data-testid="bg-csv-job-agg-attempts"
+                          data-total={attempts.length}
+                          data-visible={visible.length}
+                          data-page-size={attemptsPageSize}
+                        >
+                          {visible.map((a, i) => {
+                            const badgeColor =
+                              a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
+                              : a.status === "failed" ? "text-destructive border-destructive/40"
+                              : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
+                              : a.status === "running" ? "text-primary border-primary/40"
+                              : "text-muted-foreground";
+                            return (
+                              <li key={`${a.at}_${i}`} className="rounded border p-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
+                                  <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
+                                  <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
+                                  <span className="text-muted-foreground tabular-nums">
+                                    {new Date(a.at).toLocaleTimeString("pt-BR")}
+                                  </span>
+                                </div>
+                                {a.recipient && (
+                                  <div className="mt-0.5 text-muted-foreground break-all">
+                                    <span>→ </span>{a.recipient}
+                                  </div>
+                                )}
+                                {a.reason && (
+                                  <div className="mt-0.5 break-all">
+                                    <span className="text-muted-foreground">motivo:</span> {a.reason}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        {hiddenCount > 0 && (
+                          <div
+                            className="text-[10px] text-muted-foreground italic pt-1"
+                            data-testid="bg-csv-job-agg-attempts-hidden"
+                          >
+                            +{hiddenCount} tentativa(s) ocultas. Ajuste "Por página" para exibir mais.
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             );

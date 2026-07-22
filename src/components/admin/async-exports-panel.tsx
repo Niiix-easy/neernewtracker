@@ -2573,6 +2573,137 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           })()}
         </DialogContent>
       </Dialog>
+      {/* Dialog: personalizar nome do arquivo antes de baixar página atual */}
+      <Dialog open={!!filenameDialog} onOpenChange={(o) => !o && setFilenameDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Personalizar nome do arquivo</DialogTitle>
+            <DialogDescription>
+              Ajuste o nome antes de baixar. O sugerido já inclui faixa de datas e status ativos.
+            </DialogDescription>
+          </DialogHeader>
+          {filenameDialog && (
+            <div className="space-y-2">
+              <Label htmlFor="fn-input" className="text-xs">Nome do arquivo</Label>
+              <Input
+                id="fn-input"
+                value={filenameDialog.filename}
+                onChange={(e) =>
+                  setFilenameDialog((cur) => (cur ? { ...cur, filename: e.target.value } : cur))
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {filenameDialog.rows.length} linha(s) · formato {filenameDialog.format.toUpperCase()}
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setFilenameDialog(null)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                if (!filenameDialog) return;
+                const raw = filenameDialog.filename.trim() || `attempts.${filenameDialog.format}`;
+                const fn = raw.endsWith(`.${filenameDialog.format}`) ? raw : `${raw}.${filenameDialog.format}`;
+                downloadClientSide(filenameDialog.rows, fn, filenameDialog.format);
+                setFilenameDialog(null);
+              }}
+            >
+              <Download className="mr-2 h-4 w-4" /> Baixar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Sheet: detalhes completos de uma tentativa (payload + metadados) */}
+      <Sheet open={!!attemptDetailsFor} onOpenChange={(o) => !o && setAttemptDetailsFor(null)}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Detalhes da tentativa #{attemptDetailsFor?.n}</SheetTitle>
+            <SheetDescription>Payload completo do erro e metadados da tentativa.</SheetDescription>
+          </SheetHeader>
+          {attemptDetailsFor && (
+            <div className="mt-3 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    attemptDetailsFor.status === "completed"
+                      ? "default"
+                      : attemptDetailsFor.status === "failed"
+                        ? "destructive"
+                        : attemptDetailsFor.status === "canceled"
+                          ? "outline"
+                          : "secondary"
+                  }
+                >
+                  {attemptDetailsFor.status}
+                </Badge>
+                {attemptDetailsFor.triggeredBy && (
+                  <span className="text-muted-foreground">fonte: {attemptDetailsFor.triggeredBy}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Início</div>
+                  <div className="font-mono">{new Date(attemptDetailsFor.startedAt).toLocaleString("pt-BR")}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Fim</div>
+                  <div className="font-mono">
+                    {attemptDetailsFor.endedAt
+                      ? new Date(attemptDetailsFor.endedAt).toLocaleString("pt-BR")
+                      : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Duração</div>
+                  <div className="font-mono">
+                    {attemptDetailsFor.endedAt
+                      ? `${Math.round(
+                          (new Date(attemptDetailsFor.endedAt).getTime() -
+                            new Date(attemptDetailsFor.startedAt).getTime()) /
+                            1000,
+                        )}s`
+                      : "em andamento"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Tentativa</div>
+                  <div className="font-mono">#{attemptDetailsFor.n}</div>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] uppercase text-muted-foreground">
+                  Mensagem de erro / stack
+                </div>
+                <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap break-words rounded border bg-muted p-2 text-[11px]">
+                  {attemptDetailsFor.errorMessage ?? "(sem mensagem de erro)"}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] uppercase text-muted-foreground">Payload bruto (JSON)</div>
+                <pre className="max-h-[30vh] overflow-auto rounded border bg-muted p-2 text-[11px]">
+                  {JSON.stringify(attemptDetailsFor, null, 2)}
+                </pre>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(JSON.stringify(attemptDetailsFor, null, 2));
+                    toast.success("Payload copiado.");
+                  }}
+                >
+                  <Copy className="mr-1 h-3 w-3" /> Copiar payload
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setAttemptDetailsFor(null)}>
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

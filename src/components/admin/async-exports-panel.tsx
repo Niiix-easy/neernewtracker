@@ -460,13 +460,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
-  // Reset paginação/busca do drawer quando trocar de job
-  useEffect(() => {
-    setTxSearch("");
-    setTxPage(0);
-    setAuditSearch("");
-    setAuditPage(0);
-  }, [detailsId]);
+
+
 
 
   const details: any = detailsQuery.data;

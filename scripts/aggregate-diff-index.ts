@@ -1722,24 +1722,44 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
     }
   });
 
-  // Modal "Como funciona"
+  // Modal "Como funciona" — foco preso, retorno ao elemento anterior, Esc.
   const helpOverlay = document.getElementById('help-overlay');
   const helpBtn = document.getElementById('help-how');
   const helpCloseBtn = document.getElementById('help-close');
+  let helpPrevFocus = null;
+  function helpFocusables(){
+    if (!helpOverlay) return [];
+    return Array.from(helpOverlay.querySelectorAll(
+      'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+    ));
+  }
   function openHelp(){ if (!helpOverlay) return;
+    helpPrevFocus = document.activeElement;
     helpOverlay.style.display='flex'; helpOverlay.setAttribute('aria-hidden','false');
-    if (helpCloseBtn) helpCloseBtn.focus();
+    const f = helpFocusables();
+    (f[0] || helpCloseBtn || helpOverlay).focus();
     announce2('Documentação aberta: colunas do CSV de motivos');
   }
   function closeHelp(){ if (!helpOverlay) return;
     helpOverlay.style.display='none'; helpOverlay.setAttribute('aria-hidden','true');
-    if (helpBtn) helpBtn.focus();
+    const back = (helpPrevFocus && document.contains(helpPrevFocus)) ? helpPrevFocus : helpBtn;
+    helpPrevFocus = null;
+    if (back && typeof back.focus === 'function') back.focus();
   }
   if (helpBtn) helpBtn.addEventListener('click', openHelp);
   if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
   if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  if (helpOverlay) helpOverlay.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = helpFocusables();
+    if (!f.length){ e.preventDefault(); return; }
+    const first = f[0], last = f[f.length-1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !helpOverlay.contains(active))){ e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !helpOverlay.contains(active))){ e.preventDefault(); first.focus(); }
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex') closeHelp();
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex'){ e.preventDefault(); closeHelp(); return; }
     const t = e.target;
     const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
     if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){

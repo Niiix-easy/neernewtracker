@@ -1069,7 +1069,13 @@ function AuditoriaPage() {
       {liveEnabled && (
         <Card className="mb-4" data-testid="auditoria-live-telemetry">
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
+              <Badge variant={streamConnected ? "default" : "outline"} className="text-[10px]" data-testid="live-stream-status">
+                <Radio className={`mr-1 h-3 w-3 ${streamConnected ? "text-emerald-500 animate-pulse" : "text-muted-foreground"}`} />
+                {streamConnected ? "streaming" : "polling"}
+              </Badge>
+            </div>
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-muted-foreground">
                 última sync {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
@@ -1078,10 +1084,19 @@ function AuditoriaPage() {
                 size="sm"
                 variant="outline"
                 onClick={exportLiveTelemetryCsv}
-                disabled={liveTelemetry.history.length === 0}
+                disabled={liveTelemetry.history.length === 0 && liveTelemetry.suppressedDuplicates.length === 0}
                 data-testid="live-export-csv"
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={exportLiveTelemetryJson}
+                disabled={liveTelemetry.history.length === 0 && liveTelemetry.suppressedDuplicates.length === 0}
+                data-testid="live-export-json"
+              >
+                <FileDown className="mr-1.5 h-3.5 w-3.5" /> JSON
               </Button>
             </div>
           </CardHeader>

@@ -28,20 +28,18 @@ export const Route = createFileRoute("/_authenticated/marketplaces/credentials")
   component: Page,
 });
 
-// Alguns adapters trazem a expiração dentro de `credentials.expires_at`.
-function expirationInfo(cred: any): { at: string | null; expired: boolean; expiringSoon: boolean } {
-  const raw = cred?.expires_at ?? cred?.token_expires_at ?? null;
+function expirationInfo(raw: string | null): { at: string | null; expired: boolean; expiringSoon: boolean } {
   if (!raw) return { at: null, expired: false, expiringSoon: false };
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) return { at: null, expired: false, expiringSoon: false };
-  const now = Date.now();
-  const diff = at.getTime() - now;
+  const diff = at.getTime() - Date.now();
   return {
     at: at.toISOString(),
     expired: diff <= 0,
     expiringSoon: diff > 0 && diff < 3 * 24 * 3600 * 1000,
   };
 }
+
 
 function Page() {
   const listFn = useServerFn(listMarketplaceConnectionsForReauth);

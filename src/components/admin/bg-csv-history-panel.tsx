@@ -3397,13 +3397,39 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   )}
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium mb-1">
-                    Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="text-[11px] font-medium">
+                      Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                    </div>
+                    <div className="flex-1" />
+                    <input
+                      type="search"
+                      value={notifDrawerQuery}
+                      onChange={(e) => setNotifDrawerQuery(e.target.value)}
+                      placeholder="Buscar por jobId, reason, lastError ou texto…"
+                      className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
+                      data-testid="bg-csv-notif-log-search"
+                    />
+                    {notifDrawerQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setNotifDrawerQuery("")}
+                        className="text-[10px] text-muted-foreground hover:text-foreground"
+                        title="Limpar busca"
+                      >
+                        ×
+                      </button>
+                    )}
                   </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
                   ) : (
-                    <DrawerStepsList steps={steps} />
+                    <DrawerStepsList
+                      steps={steps}
+                      query={notifDrawerQuery}
+                      jobId={job.id}
+                      notifReason={notif?.reason ?? null}
+                    />
                   )}
                 </div>
                 <div className="pt-1">

@@ -1204,6 +1204,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 "conectando…"
               )}
             </Badge>
+            {terminalUnread.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-[10px]"
+                title={terminalUnread
+                  .slice(0, 5)
+                  .map((t) => `#${t.id.slice(0, 8)} · ${t.status} · ${t.filename}`)
+                  .join("\n")}
+                onClick={() => setTerminalUnread([])}
+                data-testid="exports-terminal-unread"
+              >
+                <Badge variant="destructive" className="px-1 text-[10px]">
+                  {terminalUnread.length}
+                </Badge>
+                <span className="text-muted-foreground">novos</span>
+              </Button>
+            )}
             <div className="ml-3 flex items-center gap-2">
               <Switch id={`mine-${kind}`} checked={mineOnly} onCheckedChange={setMineOnly} />
               <Label htmlFor={`mine-${kind}`} className="text-xs text-muted-foreground">

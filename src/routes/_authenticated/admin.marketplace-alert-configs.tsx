@@ -75,9 +75,21 @@ function Page() {
   const upsertFn = useServerFn(upsertMarketplaceAlertConfig);
   const deleteFn = useServerFn(deleteMarketplaceAlertConfig);
   const testFn = useServerFn(sendTestMarketplaceAlert);
+  const previewFn = useServerFn(previewTestMarketplaceAlert);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<null | {
+    configId: string;
+    note: string;
+    subject: string;
+    body: string;
+    stamp: string;
+    targets: Array<{ channel: "slack" | "email"; target: string; payload: string }>;
+    platform: string;
+    category: string;
+  }>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-alert-configs"],

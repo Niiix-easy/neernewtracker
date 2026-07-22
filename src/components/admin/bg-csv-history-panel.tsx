@@ -282,6 +282,20 @@ function saveFilterPresets(list: BgCsvFilterPreset[]): void {
   try { window.localStorage.setItem(FILTER_PRESETS_LS, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
+/**
+ * Uma tentativa dentro de um reenvio em lote (para telemetria ao vivo).
+ * `status="running"` indica que a chamada está em andamento; os demais
+ * são estados finais.
+ */
+export type BulkAttemptEntry = {
+  at: number;
+  jobId: string;
+  notifIdx: number;
+  status: "running" | "sent" | "skipped" | "failed" | "missing";
+  recipient?: string | null;
+  reason?: string | null;
+};
+
 
 // ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)

@@ -498,6 +498,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsSearch, setAttemptsSearch] = usePersistedState<string>(`${persistBase}:attemptsSearch`, "");
   const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
   const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
+  // Prévia CSV/JSON das tentativas selecionadas antes de confirmar o download.
+  const [selectedPreview, setSelectedPreview] = useState<null | {
+    format: "csv" | "json";
+    rows: Array<Record<string, unknown>>;
+    filename: string;
+  }>(null);
   const ATTEMPTS_PAGE_SIZE = 5;
   // Filtros por status das tentativas (completed/failed/canceled/running/queued)
   const [attemptsStatusArr, setAttemptsStatusArr] = usePersistedState<string[]>(

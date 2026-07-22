@@ -357,7 +357,7 @@ export const previewTestMarketplaceAlert = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (!cfg) throw new Error("config_not_found");
     const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
-    const targets: { channel: "slack" | "email"; target: string; payload: Record<string, unknown> }[] = [];
+    const targets: { channel: "slack" | "email"; target: string; payload: string }[] = [];
     if (cfg.slack_webhook_url) {
       const masked = (() => {
         try {
@@ -367,13 +367,17 @@ export const previewTestMarketplaceAlert = createServerFn({ method: "POST" })
           return "[url inválida]";
         }
       })();
-      targets.push({ channel: "slack", target: masked, payload: { text: body } });
+      targets.push({ channel: "slack", target: masked, payload: JSON.stringify({ text: body }, null, 2) });
     }
     if (cfg.email_to) {
       targets.push({
         channel: "email",
         target: cfg.email_to,
-        payload: { subject, body, to: cfg.email_to, provider: cfg.platform, severity: cfg.min_severity },
+        payload: JSON.stringify(
+          { subject, body, to: cfg.email_to, provider: cfg.platform, severity: cfg.min_severity },
+          null,
+          2,
+        ),
       });
     }
     return {

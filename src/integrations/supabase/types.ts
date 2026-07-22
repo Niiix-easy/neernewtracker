@@ -1532,6 +1532,48 @@ export type Database = {
         }
         Relationships: []
       }
+      pixel_events: {
+        Row: {
+          created_at: string
+          event: string
+          id: string
+          ip_hash: string | null
+          pixel_key: string
+          props: Json
+          referrer: string | null
+          ua: string | null
+          url: string | null
+          utm: Json
+          vid: string | null
+        }
+        Insert: {
+          created_at?: string
+          event: string
+          id?: string
+          ip_hash?: string | null
+          pixel_key: string
+          props?: Json
+          referrer?: string | null
+          ua?: string | null
+          url?: string | null
+          utm?: Json
+          vid?: string | null
+        }
+        Update: {
+          created_at?: string
+          event?: string
+          id?: string
+          ip_hash?: string | null
+          pixel_key?: string
+          props?: Json
+          referrer?: string | null
+          ua?: string | null
+          url?: string | null
+          utm?: Json
+          vid?: string | null
+        }
+        Relationships: []
+      }
       plan_change_history: {
         Row: {
           action: string

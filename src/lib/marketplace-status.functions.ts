@@ -67,9 +67,6 @@ export const triggerMarketplaceSyncNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
-    // marca todas as conexões `connected` como "queued" via inserir uma linha
-    // running pendente — o próximo hit do cron/hook processa. Aqui apenas
-    // registramos evento de auditoria para rastrear quem disparou manualmente.
     await context.supabase.from("admin_sensitive_audit").insert({
       action: "marketplace_sync_trigger",
       actor_id: context.userId,
@@ -80,3 +77,102 @@ export const triggerMarketplaceSyncNow = createServerFn({ method: "POST" })
     });
     return { ok: true, triggered_at: new Date().toISOString() };
   });
+
+/**
+ * Detalhe de uma run do auto-sync (admin) — inclui a árvore de tentativas
+ * (parent_run_id) e estatísticas agregadas.
+ */
+export const getMarketplaceSyncRunDetail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ runId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: root, error } = await context.supabase
+      .from("marketplace_sync_runs")
+      .select("*")
+      .eq("id", data.runId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!root) throw new Error("run_not_found");
+
+    const rootId = (root as any).parent_run_id ?? (root as any).id;
+    const { data: family } = await context.supabase
+      .from("marketplace_sync_runs")
+      .select("*")
+      .or(`id.eq.${rootId},parent_run_id.eq.${rootId}`)
+      .order("attempt", { ascending: true });
+
+    const attempts = (family ?? []) as any[];
+    const conn = await context.supabase
+      .from("marketplace_connections")
+      .select("id, platform, account_label, status, error_message, last_sync_at, user_id")
+      .eq("id", (root as any).connection_id)
+      .maybeSingle();
+
+    const stats = {
+      total_attempts: attempts.length,
+      succeeded: attempts.filter((a) => a.status === "success").length,
+      failed: attempts.filter((a) => a.status === "failed").length,
+      pending: attempts.filter((a) => a.status === "pending").length,
+      running: attempts.filter((a) => a.status === "running").length,
+      orders_new: attempts.reduce((s, a) => s + (a.orders_new ?? 0), 0),
+      orders_updated: attempts.reduce((s, a) => s + (a.orders_updated ?? 0), 0),
+      total_duration_ms: attempts.reduce((s, a) => s + (a.duration_ms ?? 0), 0),
+    };
+
+    const errors = attempts
+      .filter((a) => a.error_message)
+      .map((a) => ({
+        attempt: a.attempt,
+        status: a.status,
+        error_message: a.error_message,
+        started_at: a.started_at,
+        finished_at: a.finished_at,
+      }))
+      .slice(-10);
+
+    return { root, attempts, stats, errors, connection: conn.data ?? null };
+  });
+
+/**
+ * Auditoria de ações sensíveis em credenciais de marketplace (Testar,
+ * Reconectar). Não expõe tokens; apenas ator, timestamp e resultado.
+ */
+export const listMarketplaceCredentialAudit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        action: z.string().optional(),
+        actorEmail: z.string().optional(),
+        platform: z.string().optional(),
+        result: z.enum(["success", "failed", "any"]).default("any"),
+        limit: z.number().int().min(1).max(500).default(200),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = context.supabase
+      .from("admin_sensitive_audit")
+      .select("id, action, actor_id, actor_email, route, target, details, payload, created_at")
+      .in("action", ["marketplace_credential_test", "marketplace_credential_reconnect"])
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.action) q = q.eq("action", data.action);
+    if (data.actorEmail) q = q.ilike("actor_email", `%${data.actorEmail}%`);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    let filtered = (rows ?? []) as any[];
+    if (data.platform) {
+      filtered = filtered.filter((r) => r.payload?.platform === data.platform);
+    }
+    if (data.result !== "any") {
+      filtered = filtered.filter((r) =>
+        data.result === "success" ? r.payload?.ok === true : r.payload?.ok === false,
+      );
+    }
+    return { rows: filtered };
+  });
+

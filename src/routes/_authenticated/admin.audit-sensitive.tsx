@@ -463,6 +463,13 @@ function Page() {
             </Button>
             <Button
               variant="outline" size="sm"
+              onClick={handleExportPdf}
+              data-testid="audit-export-pdf"
+            >
+              <FileText className="h-4 w-4 mr-2" /> PDF
+            </Button>
+            <Button
+              variant="outline" size="sm"
               onClick={async () => {
                 await clearSensitiveAudit();
                 setEntries([]);

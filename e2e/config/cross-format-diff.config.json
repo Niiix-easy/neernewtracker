@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "tolerance": {
+    "mode": "strict",
+    "defaultTolerance": 0,
+    "perReason": {}
+  },
+  "expectedKeys": {
+    "default": ["timeout", "network", "quota", "auth"],
+    "perCombo": {
+      "single-reason-25-strict": ["timeout"],
+      "multi-reason-50-absolute": ["timeout", "network", "quota"],
+      "wide-range-100-relative": ["network", "auth"]
+    }
+  },
+  "structure": {
+    "exact": false,
+    "ordering": "alphabetical"
+  }
+}

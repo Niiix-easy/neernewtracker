@@ -71,6 +71,7 @@ import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
+import { Route as AuthenticatedAdminMarketplaceMaintenanceRouteImport } from './routes/_authenticated/admin.marketplace-maintenance'
 import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
 import { Route as AuthenticatedAdminMarketplaceAlertConfigsRouteImport } from './routes/_authenticated/admin.marketplace-alert-configs'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
@@ -453,6 +454,12 @@ const AuthenticatedAdminMarketplaceStatusRoute =
     path: '/marketplace-status',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminMarketplaceMaintenanceRoute =
+  AuthenticatedAdminMarketplaceMaintenanceRouteImport.update({
+    id: '/marketplace-maintenance',
+    path: '/marketplace-maintenance',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminMarketplaceCredentialAuditRoute =
   AuthenticatedAdminMarketplaceCredentialAuditRouteImport.update({
     id: '/marketplace-credential-audit',
@@ -720,6 +727,7 @@ export interface FileRoutesByFullPath {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
+  '/admin/marketplace-maintenance': typeof AuthenticatedAdminMarketplaceMaintenanceRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -820,6 +828,7 @@ export interface FileRoutesByTo {
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
+  '/admin/marketplace-maintenance': typeof AuthenticatedAdminMarketplaceMaintenanceRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -922,6 +931,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
+  '/_authenticated/admin/marketplace-maintenance': typeof AuthenticatedAdminMarketplaceMaintenanceRoute
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
@@ -1024,6 +1034,7 @@ export interface FileRouteTypes {
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
+    | '/admin/marketplace-maintenance'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
@@ -1124,6 +1135,7 @@ export interface FileRouteTypes {
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
+    | '/admin/marketplace-maintenance'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
@@ -1225,6 +1237,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-alert-configs'
     | '/_authenticated/admin/marketplace-credential-audit'
+    | '/_authenticated/admin/marketplace-maintenance'
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
@@ -1748,6 +1761,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMarketplaceStatusRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/marketplace-maintenance': {
+      id: '/_authenticated/admin/marketplace-maintenance'
+      path: '/marketplace-maintenance'
+      fullPath: '/admin/marketplace-maintenance'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceMaintenanceRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/marketplace-credential-audit': {
       id: '/_authenticated/admin/marketplace-credential-audit'
       path: '/marketplace-credential-audit'
@@ -2059,6 +2079,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceAlertConfigsRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
+  AuthenticatedAdminMarketplaceMaintenanceRoute: typeof AuthenticatedAdminMarketplaceMaintenanceRoute
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
@@ -2109,6 +2130,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminMarketplaceAlertConfigsRoute,
   AuthenticatedAdminMarketplaceCredentialAuditRoute:
     AuthenticatedAdminMarketplaceCredentialAuditRoute,
+  AuthenticatedAdminMarketplaceMaintenanceRoute:
+    AuthenticatedAdminMarketplaceMaintenanceRoute,
   AuthenticatedAdminMarketplaceStatusRoute:
     AuthenticatedAdminMarketplaceStatusRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:

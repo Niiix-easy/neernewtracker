@@ -177,7 +177,8 @@ function Page() {
 
   const openRetry = (r: { connectionId: string; platform: string; account_label: string }) => {
     setRetryTarget({ connectionId: r.connectionId, platform: r.platform, label: r.account_label });
-    setRetryParams({ scope: "incremental", batchSize: 100, seed: "", reason: "" });
+    setRetryParams({ scope: "incremental", batchSize: 100, seed: "", reason: "", simulate: false });
+    setSimResult(null);
   };
   const confirmRetry = async () => {
     if (!retryTarget) return;
@@ -190,15 +191,44 @@ function Page() {
           batchSize: retryParams.batchSize,
           seed: retryParams.seed || undefined,
           reason: retryParams.reason || undefined,
+          simulate: retryParams.simulate,
         },
       });
-      toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
-      setRetryTarget(null);
-      refetch();
+      if (retryParams.simulate) {
+        setSimResult({ ok: !!res.ok, validations: res.validations ?? [], params: res.params ?? {} });
+        if (res.ok) toast.success("Simulação OK — parâmetros válidos, sem executar sync.");
+        else toast.warning("Simulação com avisos — revise os itens sinalizados.");
+      } else {
+        toast.success(`Retry agendado (run ${String(res.runId ?? "").slice(0, 8)}…). Cron processará em breve.`);
+        setRetryTarget(null);
+        refetch();
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
     } finally {
       setRetrying(null);
+    }
+  };
+
+  const confirmPause = async () => {
+    if (!pauseTarget) return;
+    setPausingId(pauseTarget.connectionId);
+    try {
+      await pauseFn({
+        data: {
+          connectionId: pauseTarget.connectionId,
+          paused: !pauseTarget.paused,
+          reason: pauseReason || undefined,
+        },
+      });
+      toast.success(pauseTarget.paused ? "Auto-sync retomado." : "Auto-sync pausado.");
+      setPauseTarget(null);
+      setPauseReason("");
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao alterar pausa");
+    } finally {
+      setPausingId(null);
     }
   };
 

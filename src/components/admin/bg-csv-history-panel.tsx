@@ -262,6 +262,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [reportCols, setReportColsState] = useState<FailureReportColumn[]>(() => loadReportCols());
   const [reportColsOpen, setReportColsOpen] = useState(false);
 
+  // ── Presets de colunas do relatório (ordem + visibilidade)
+  const [reportPresets, setReportPresetsState] = useState<FailureReportPreset[]>(() => loadReportPresets());
+  const [newPresetName, setNewPresetName] = useState<string>("");
+
+  // ── Paginação incremental do histórico
+  const [visibleJobs, setVisibleJobs] = useState<number>(20);
+  const [notifPageByJob, setNotifPageByJob] = useState<Record<string, number>>({});
+  const NOTIF_PAGE_SIZE = 10;
+
+
   // ── Agendamentos de reenvio em lote (persistente)
   const [schedules, setSchedules] = useState<ScheduledBulkResend[]>(() => loadSchedules());
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);

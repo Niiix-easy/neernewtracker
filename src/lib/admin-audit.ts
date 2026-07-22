@@ -10,6 +10,7 @@
 import {
   logSensitiveActionCloud,
   listSensitiveAuditCloud,
+  listSensitiveAuditPage,
   clearSensitiveAuditCloud,
   backfillSensitiveAuditCloud,
 } from "@/lib/audit-cloud.functions";
@@ -123,6 +124,34 @@ export async function loadSensitiveAudit(limit = 500): Promise<SensitiveAuditEnt
   const mapped = rows.map(mapRow);
   writeLocal(mapped);
   return mapped;
+}
+
+/**
+ * Paginação por cursor (keyset). Escala melhor que `loadSensitiveAudit`
+ * porque não usa OFFSET — cada página é uma seek indexada por
+ * `(created_at DESC, id DESC)`. Filtros de coluna são aplicados no
+ * servidor.
+ */
+export type AuditCursor = { createdAt: string; id: string };
+export async function loadSensitiveAuditPage(opts: {
+  limit?: number;
+  cursor?: AuditCursor | null;
+  target?: string;
+  actorEmail?: string;
+  from?: string;
+  to?: string;
+}): Promise<{ items: SensitiveAuditEntry[]; nextCursor: AuditCursor | null }> {
+  const res = await listSensitiveAuditPage({
+    data: {
+      limit: opts.limit ?? 100,
+      cursor: opts.cursor ?? null,
+      target: opts.target,
+      actorEmail: opts.actorEmail,
+      from: opts.from,
+      to: opts.to,
+    },
+  });
+  return { items: (res.items as RemoteRow[]).map(mapRow), nextCursor: res.nextCursor };
 }
 
 /** Limpa o Cloud e o cache local. */

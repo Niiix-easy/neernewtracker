@@ -92,6 +92,27 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [expandedNotif, setExpandedNotif] = useState<Record<string, boolean>>({});
   const [cancelTarget, setCancelTarget] = useState<BgCsvJob | null>(null);
   const [slotStats, setSlotStats] = useState<BgCsvSlotStats>(() => currentSlotStats());
+
+  // ── Filtros / busca / ordenação
+  type SortKey = "recent" | "oldest" | "rows_desc" | "size_desc" | "status";
+  const ALL_STATUS: BgCsvStatus[] = ["queued", "running", "completed", "canceled", "failed"];
+  const [showFilters, setShowFilters] = useState(false);
+  const [fStatus, setFStatus] = useState<Set<BgCsvStatus>>(new Set(ALL_STATUS));
+  const [fJobId, setFJobId] = useState("");
+  const [fError, setFError] = useState("");
+  const [fFrom, setFFrom] = useState<string>(""); // datetime-local
+  const [fTo, setFTo] = useState<string>("");
+  const [fSort, setFSort] = useState<SortKey>("recent");
+
+  // ── Seleção de notificações falhadas p/ reenvio em lote
+  //     Estrutura: { [jobId]: Set<notifIdx> }
+  const [selectedFails, setSelectedFails] = useState<Record<string, Set<number>>>({});
+  const [bulkRunning, setBulkRunning] = useState(false);
+
+  // ── Retenção
+  const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());
+  const [lastPrune, setLastPrune] = useState<{ removedJobs: number; clearedLinks: number } | null>(null);
+
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
 
@@ -106,6 +127,28 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, []);
 
   useEffect(() => { void reload(); }, [reload, refreshKey]);
+
+  // Retenção: roda uma poda ao montar e sempre que o usuário mudar o limite.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await pruneOldBgCsvJobs(retentionDays);
+        setLastPrune({ removedJobs: res.removedJobs, clearedLinks: res.clearedLinks });
+        if (res.removedJobs > 0 || res.clearedLinks > 0) {
+          await reload();
+          if (res.removedJobs > 0) {
+            toast.info(`Retenção: ${res.removedJobs} job(s) antigo(s) removido(s).`, {
+              description: res.clearedLinks > 0
+                ? `${res.clearedLinks} link(s) expirado(s) também limpo(s).`
+                : undefined,
+            });
+          }
+        }
+      } catch {
+        /* ignorar — retenção é best-effort */
+      }
+    })();
+  }, [retentionDays, reload]);
 
   // Auto-refresh enquanto houver job running OU queued.
   useEffect(() => {

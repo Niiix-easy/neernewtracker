@@ -679,6 +679,10 @@ export type Database = {
       marketplace_connections: {
         Row: {
           account_label: string
+          auto_sync_paused: boolean
+          auto_sync_paused_at: string | null
+          auto_sync_paused_by: string | null
+          auto_sync_paused_reason: string | null
           created_at: string
           credentials: Json
           error_message: string | null
@@ -691,6 +695,10 @@ export type Database = {
         }
         Insert: {
           account_label: string
+          auto_sync_paused?: boolean
+          auto_sync_paused_at?: string | null
+          auto_sync_paused_by?: string | null
+          auto_sync_paused_reason?: string | null
           created_at?: string
           credentials?: Json
           error_message?: string | null
@@ -703,6 +711,10 @@ export type Database = {
         }
         Update: {
           account_label?: string
+          auto_sync_paused?: boolean
+          auto_sync_paused_at?: string | null
+          auto_sync_paused_by?: string | null
+          auto_sync_paused_reason?: string | null
           created_at?: string
           credentials?: Json
           error_message?: string | null
@@ -980,6 +992,48 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      marketplace_sync_alert_configs: {
+        Row: {
+          category: string
+          created_at: string
+          email_to: string | null
+          enabled: boolean
+          id: string
+          min_severity: string
+          platform: string
+          slack_webhook_url: string | null
+          threshold_24h: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          email_to?: string | null
+          enabled?: boolean
+          id?: string
+          min_severity?: string
+          platform: string
+          slack_webhook_url?: string | null
+          threshold_24h?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          email_to?: string | null
+          enabled?: boolean
+          id?: string
+          min_severity?: string
+          platform?: string
+          slack_webhook_url?: string | null
+          threshold_24h?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
       }
       marketplace_sync_runs: {
         Row: {

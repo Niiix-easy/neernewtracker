@@ -372,6 +372,61 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
   const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
   const ATTEMPTS_PAGE_SIZE = 5;
+  // Filtros por status das tentativas (completed/failed/canceled/running/queued)
+  const [attemptsStatusArr, setAttemptsStatusArr] = usePersistedState<string[]>(
+    `${persistBase}:attemptsStatuses`,
+    [],
+  );
+  const attemptsStatusFilter = useMemo(() => new Set(attemptsStatusArr), [attemptsStatusArr]);
+  const toggleAttemptStatus = (s: string) => {
+    setAttemptsStatusArr(
+      attemptsStatusArr.includes(s)
+        ? attemptsStatusArr.filter((x) => x !== s)
+        : [...attemptsStatusArr, s],
+    );
+    setAttemptsPage(0);
+  };
+  // Colunas configuráveis para o CSV/JSON das tentativas
+  const ATTEMPT_COL_DEFS: { key: string; label: string }[] = [
+    { key: "attempt", label: "#Tentativa" },
+    { key: "status", label: "Status" },
+    { key: "started_at", label: "Data/hora início" },
+    { key: "ended_at", label: "Data/hora fim" },
+    { key: "duration_ms", label: "Duração (ms)" },
+    { key: "triggered_by", label: "Fonte" },
+    { key: "error_message", label: "Mensagem de erro" },
+  ];
+  const [attemptsColsArr, setAttemptsColsArr] = usePersistedState<string[]>(
+    `${persistBase}:attemptsCols`,
+    ATTEMPT_COL_DEFS.map((c) => c.key),
+  );
+  const attemptsCols = useMemo(() => new Set(attemptsColsArr), [attemptsColsArr]);
+  const toggleAttemptCol = (k: string) =>
+    setAttemptsColsArr(
+      attemptsColsArr.includes(k) ? attemptsColsArr.filter((x) => x !== k) : [...attemptsColsArr, k],
+    );
+  const projectAttempt = (a: {
+    n: number;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    errorMessage: string | null;
+    triggeredBy: string | null;
+  }) => {
+    const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
+    const full: Record<string, unknown> = {
+      attempt: a.n,
+      status: a.status,
+      started_at: a.startedAt,
+      ended_at: a.endedAt,
+      duration_ms: durMs,
+      triggered_by: a.triggeredBy,
+      error_message: a.errorMessage,
+    };
+    const out: Record<string, unknown> = {};
+    for (const c of ATTEMPT_COL_DEFS) if (attemptsCols.has(c.key)) out[c.key] = full[c.key];
+    return out;
+  };
   const [bulkProgress, setBulkProgress] = useState<null | {
     total: number;
     ok: number;
@@ -380,6 +435,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     currentId?: string;
     errors: Array<{ id: string; message: string }>;
   }>(null);
+  // Confirmação explícita antes de re-tentar/cancelar em lote (checkbox)
+  const [bulkConfirmed, setBulkConfirmed] = useState(false);
 
   /**
    * Copia um link que restaura o preset atual do drawer (busca/ordenação/
@@ -425,6 +482,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       pl: previewLimit,
       ats: attemptsSearch,
       atp: attemptsPage,
+      atst: attemptsStatusArr,
+      atc: attemptsColsArr,
     },
     (p) => {
       if (p.mine !== undefined) setMineOnly(p.mine === "1");
@@ -442,6 +501,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       if (p.pl !== undefined) setPreviewLimit(Math.max(1, Number(p.pl) || 20));
       if (p.ats !== undefined) setAttemptsSearch(p.ats);
       if (p.atp !== undefined) setAttemptsPage(Math.max(0, Number(p.atp) || 0));
+      if (p.atst !== undefined) setAttemptsStatusArr(p.atst ? p.atst.split(",").filter(Boolean) : []);
+      if (p.atc !== undefined && p.atc)
+        setAttemptsColsArr(p.atc.split(",").filter(Boolean));
     },
   );
 
@@ -720,6 +782,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     const initial: Record<string, string> = {};
     ids.forEach((id) => (initial[id] = ""));
     setBulkReasons(initial);
+    setBulkConfirmed(false);
     setBulkDialog({ action, ids });
   };
 
@@ -789,6 +852,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     setBulkDialog(null);
     setSelected(new Set());
     setBulkProgress(null);
+    setBulkConfirmed(false);
   };
 
   // Validação client-side dos filtros do export de auditoria
@@ -1322,9 +1386,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 );
                 if (attempts.length === 0) return null;
 
-                // Busca client-side + paginação
+                // Busca client-side + filtro por status + paginação
                 const q2 = attemptsSearch.trim().toLowerCase();
-                const filtered = q2
+                const searched = q2
                   ? attempts.filter(
                       (a) =>
                         String(a.n).includes(q2) ||
@@ -1333,10 +1397,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         (a.triggeredBy ?? "").toLowerCase().includes(q2),
                     )
                   : attempts;
+                const filtered =
+                  attemptsStatusFilter.size > 0
+                    ? searched.filter((a) => attemptsStatusFilter.has(a.status))
+                    : searched;
                 const pages = Math.max(1, Math.ceil(filtered.length / ATTEMPTS_PAGE_SIZE));
                 const page = Math.min(attemptsPage, pages - 1);
                 const slice = filtered.slice(page * ATTEMPTS_PAGE_SIZE, page * ATTEMPTS_PAGE_SIZE + ATTEMPTS_PAGE_SIZE);
                 const selectedRows = attempts.filter((a) => selectedAttempts.has(a.n));
+                const statusCounts = attempts.reduce<Record<string, number>>((acc, a) => {
+                  acc[a.status] = (acc[a.status] ?? 0) + 1;
+                  return acc;
+                }, {});
+                const STATUS_CHIPS = ["completed", "failed", "canceled", "running", "queued"];
+                const dlAttempts = (rows: typeof attempts, suffix: string, fmt: "csv" | "json") =>
+                  downloadClientSide(
+                    rows.map(projectAttempt),
+                    `job-${details.job.id}-attempts-${suffix}.${fmt}`,
+                    fmt,
+                  );
 
                 return (
                   <div>
@@ -1363,52 +1442,6 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           size="sm"
                           variant="ghost"
                           className="h-7 px-2 text-[11px]"
-                          disabled={selectedRows.length === 0}
-                          onClick={() =>
-                            downloadClientSide(
-                              selectedRows.map((a) => ({
-                                attempt: a.n,
-                                status: a.status,
-                                started_at: a.startedAt,
-                                ended_at: a.endedAt,
-                                triggered_by: a.triggeredBy,
-                                error_message: a.errorMessage,
-                              })),
-                              `job-${details.job.id}-attempts.csv`,
-                              "csv",
-                            )
-                          }
-                          title="Baixar tentativas selecionadas (CSV)"
-                        >
-                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[11px]"
-                          disabled={selectedRows.length === 0}
-                          onClick={() =>
-                            downloadClientSide(
-                              selectedRows.map((a) => ({
-                                attempt: a.n,
-                                status: a.status,
-                                started_at: a.startedAt,
-                                ended_at: a.endedAt,
-                                triggered_by: a.triggeredBy,
-                                error_message: a.errorMessage,
-                              })),
-                              `job-${details.job.id}-attempts.json`,
-                              "json",
-                            )
-                          }
-                          title="Baixar tentativas selecionadas (JSON)"
-                        >
-                          <FileJson className="mr-1 h-3 w-3" /> JSON
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[11px]"
                           onClick={() =>
                             setSelectedAttempts(
                               selectedAttempts.size === filtered.length
@@ -1423,6 +1456,111 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         </Button>
                       </div>
                     </div>
+                    {/* Chips de filtro por status */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] uppercase text-muted-foreground">Status:</span>
+                      {STATUS_CHIPS.map((s) => {
+                        const count = statusCounts[s] ?? 0;
+                        const active = attemptsStatusFilter.has(s);
+                        return (
+                          <Button
+                            key={s}
+                            size="sm"
+                            variant={active ? "default" : "outline"}
+                            className="h-6 px-2 text-[10px]"
+                            disabled={count === 0 && !active}
+                            onClick={() => toggleAttemptStatus(s)}
+                          >
+                            {s} ({count})
+                          </Button>
+                        );
+                      })}
+                      {attemptsStatusArr.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => setAttemptsStatusArr([])}
+                        >
+                          limpar filtro
+                        </Button>
+                      )}
+                    </div>
+                    {/* Seleção de colunas para o export */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-dashed p-1.5">
+                      <span className="text-[10px] uppercase text-muted-foreground">Colunas do export:</span>
+                      {ATTEMPT_COL_DEFS.map((c) => (
+                        <label key={c.key} className="flex items-center gap-1 text-[10px]">
+                          <Checkbox
+                            checked={attemptsCols.has(c.key)}
+                            onCheckedChange={() => toggleAttemptCol(c.key)}
+                            aria-label={`Coluna ${c.label}`}
+                          />
+                          {c.label}
+                        </label>
+                      ))}
+                    </div>
+                    {/* Botões de export: selecionadas / página atual / filtro atual */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] uppercase text-muted-foreground">Baixar:</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(selectedRows, "selecionadas", "csv")}
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV selecionadas ({selectedRows.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(selectedRows, "selecionadas", "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON selecionadas
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "csv")}
+                        title="Somente as tentativas visíveis na página atual (respeita busca e filtros)"
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV página atual ({slice.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON página atual
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={filtered.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(filtered, "filtro", "csv")}
+                        title="Todas as tentativas do filtro atual (todas as páginas)"
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV filtro ({filtered.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={filtered.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(filtered, "filtro", "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON filtro
+                      </Button>
+                    </div>
+
                     <ol className="space-y-1">
                       {slice.map((a) => {
                         const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
@@ -1809,31 +1947,74 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Informe um motivo por job (opcional). Cada ação é registrada na auditoria.
             </DialogDescription>
           </DialogHeader>
-          {/* Resumo antes de confirmar: Job ID, tipo, expiração */}
-          <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
-            <div className="mb-1 font-medium">
-              Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
-              {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
-            </div>
-            <ul className="max-h-32 space-y-0.5 overflow-y-auto">
-              {bulkDialog?.ids.map((id) => {
-                const r = rows.find((x) => x.id === id);
-                const exp = r ? expiryLabel(r.finished_at) : null;
-                return (
-                  <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
-                    <Hash className="h-2.5 w-2.5 text-muted-foreground" />
-                    <span className="font-mono">{id.slice(0, 8)}…</span>
-                    <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
-                    {exp && r?.status === "completed" && (
-                      <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
-                        {exp.text}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          {/* Resumo agregado: quantidade por tipo/formato e expiração */}
+          {(() => {
+            const items = (bulkDialog?.ids ?? []).map((id) => rows.find((x) => x.id === id)).filter(Boolean) as typeof rows;
+            const byKind = items.reduce<Record<string, number>>((acc, r) => {
+              const k = `${r.kind}/${r.format}`;
+              acc[k] = (acc[k] ?? 0) + 1;
+              return acc;
+            }, {});
+            let expired = 0;
+            let expWarn = 0;
+            let expOk = 0;
+            for (const r of items) {
+              if (r.status !== "completed") continue;
+              const e = expiryLabel(r.finished_at);
+              if (!e) continue;
+              if (e.expired) expired++;
+              else if (e.warning) expWarn++;
+              else expOk++;
+            }
+            return (
+              <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
+                <div className="mb-1 font-medium">
+                  Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
+                  {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
+                </div>
+                <div className="mb-1 flex flex-wrap gap-1">
+                  {Object.entries(byKind).map(([k, n]) => (
+                    <Badge key={k} variant="secondary" className="text-[10px]">
+                      {k}: {n}
+                    </Badge>
+                  ))}
+                  {expired > 0 && (
+                    <Badge variant="destructive" className="text-[10px]">
+                      {expired} link(s) expirado(s)
+                    </Badge>
+                  )}
+                  {expWarn > 0 && (
+                    <Badge variant="outline" className="text-[10px] text-amber-600">
+                      {expWarn} expiram em breve
+                    </Badge>
+                  )}
+                  {expOk > 0 && (
+                    <Badge variant="outline" className="text-[10px]">
+                      {expOk} link(s) válido(s)
+                    </Badge>
+                  )}
+                </div>
+                <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+                  {bulkDialog?.ids.map((id) => {
+                    const r = rows.find((x) => x.id === id);
+                    const exp = r ? expiryLabel(r.finished_at) : null;
+                    return (
+                      <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
+                        <Hash className="h-2.5 w-2.5 text-muted-foreground" />
+                        <span className="font-mono">{id.slice(0, 8)}…</span>
+                        <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
+                        {exp && r?.status === "completed" && (
+                          <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
+                            {exp.text}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })()}
           {/* Painel de progresso em tempo real */}
           {bulkProgress && (() => {
             const p = bulkProgress;
@@ -1841,15 +2022,30 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             const pct = p.total > 0 ? Math.round((done / p.total) * 100) : 0;
             return (
               <div className="rounded-md border p-2 text-xs">
-                <div className="mb-1 flex items-center justify-between">
+                <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="font-medium">
                     Progresso: {done}/{p.total} ({pct}%)
                   </span>
-                  {bulkBusy && p.currentId && (
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      atual: {p.currentId.slice(0, 8)}…
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1">
+                    <Badge
+                      variant={realtime === "live" ? "default" : realtime === "offline" ? "destructive" : "secondary"}
+                      className="text-[10px]"
+                      title={
+                        realtime === "live"
+                          ? "Atualização em tempo real via Realtime"
+                          : realtime === "offline"
+                            ? "Realtime indisponível — usando polling a cada 4s"
+                            : "Conectando ao Realtime…"
+                      }
+                    >
+                      {realtime === "live" ? "realtime" : realtime === "offline" ? "polling 4s" : "conectando"}
+                    </Badge>
+                    {bulkBusy && p.currentId && (
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        atual: {p.currentId.slice(0, 8)}…
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded bg-muted">
                   <div
@@ -1901,12 +2097,27 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               })}
             </div>
           )}
+          {!bulkProgress && (
+            <label className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200">
+              <Checkbox
+                checked={bulkConfirmed}
+                onCheckedChange={(v) => setBulkConfirmed(!!v)}
+                aria-label="Confirmar ação em lote"
+                className="mt-0.5"
+              />
+              <span>
+                Confirmo que revisei o resumo acima ({bulkDialog?.ids.length ?? 0} job(s),{" "}
+                {bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"}) e desejo prosseguir.
+                Esta ação é registrada na auditoria.
+              </span>
+            </label>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={closeBulk} disabled={bulkBusy}>
               {bulkProgress && !bulkBusy ? "Fechar" : "Voltar"}
             </Button>
             {!bulkProgress && (
-              <Button onClick={submitBulk} disabled={bulkBusy}>
+              <Button onClick={submitBulk} disabled={bulkBusy || !bulkConfirmed}>
                 {bulkBusy
                   ? "Processando…"
                   : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}

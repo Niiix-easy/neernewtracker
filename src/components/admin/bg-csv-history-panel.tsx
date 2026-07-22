@@ -199,6 +199,25 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     useState<Record<BgCsvStepCode, BackoffPolicy>>(() => getAllBackoffPolicies());
   useEffect(() => subscribeBackoffPolicies(() => setBackoffPolicies(getAllBackoffPolicies())), []);
 
+  // ── Colunas do relatório de falhas (persistente por navegador)
+  const [reportCols, setReportColsState] = useState<FailureReportColumn[]>(() => loadReportCols());
+  const [reportColsOpen, setReportColsOpen] = useState(false);
+
+  // ── Agendamentos de reenvio em lote (persistente)
+  const [schedules, setSchedules] = useState<ScheduledBulkResend[]>(() => loadSchedules());
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [scheduleWhen, setScheduleWhen] = useState<string>("");
+
+  // ── Drawer de log completo de uma notificação falhada selecionada
+  const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
+
+  // ── Preview de "restaurar padrões" do backoff (mostra diff antes de aplicar)
+  const [backoffResetPreview, setBackoffResetPreview] = useState<
+    | { kind: "all"; diffs: BackoffDiff[] }
+    | { kind: "step"; step: BgCsvStepCode; diffs: BackoffDiff[] }
+    | null
+  >(null);
+
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
 

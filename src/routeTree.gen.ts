@@ -87,6 +87,7 @@ import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
 import { Route as AuthenticatedAdminAuditActionsRouteImport } from './routes/_authenticated/admin.audit-actions'
+import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_authenticated/admin.assinaturas'
 import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
@@ -550,6 +551,12 @@ const AuthenticatedAdminAuditActionsRoute =
     path: '/audit-actions',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAssinaturasRoute =
+  AuthenticatedAdminAssinaturasRouteImport.update({
+    id: '/assinaturas',
+    path: '/assinaturas',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminApisRoute = AuthenticatedAdminApisRouteImport.update({
   id: '/apis',
   path: '/apis',
@@ -712,6 +719,7 @@ export interface FileRoutesByFullPath {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
+  '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
   '/admin/audit-actions': typeof AuthenticatedAdminAuditActionsRoute
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -813,6 +821,7 @@ export interface FileRoutesByTo {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
+  '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
   '/admin/audit-actions': typeof AuthenticatedAdminAuditActionsRoute
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -916,6 +925,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
+  '/_authenticated/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
   '/_authenticated/admin/audit-actions': typeof AuthenticatedAdminAuditActionsRoute
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -1019,6 +1029,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
     | '/admin/apis'
+    | '/admin/assinaturas'
     | '/admin/audit-actions'
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
@@ -1120,6 +1131,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
     | '/admin/apis'
+    | '/admin/assinaturas'
     | '/admin/audit-actions'
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
@@ -1222,6 +1234,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-destinations'
     | '/_authenticated/admin/apis'
+    | '/_authenticated/admin/assinaturas'
     | '/_authenticated/admin/audit-actions'
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
@@ -1873,6 +1886,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAuditActionsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/assinaturas': {
+      id: '/_authenticated/admin/assinaturas'
+      path: '/assinaturas'
+      fullPath: '/admin/assinaturas'
+      preLoaderRoute: typeof AuthenticatedAdminAssinaturasRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/apis': {
       id: '/_authenticated/admin/apis'
       path: '/apis'
@@ -2064,6 +2084,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
   AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
+  AuthenticatedAdminAssinaturasRoute: typeof AuthenticatedAdminAssinaturasRoute
   AuthenticatedAdminAuditActionsRoute: typeof AuthenticatedAdminAuditActionsRoute
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
@@ -2111,6 +2132,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAlertDestinationsRoute:
     AuthenticatedAdminAlertDestinationsRoute,
   AuthenticatedAdminApisRoute: AuthenticatedAdminApisRoute,
+  AuthenticatedAdminAssinaturasRoute: AuthenticatedAdminAssinaturasRoute,
   AuthenticatedAdminAuditActionsRoute: AuthenticatedAdminAuditActionsRoute,
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,

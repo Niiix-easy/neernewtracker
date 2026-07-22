@@ -41,6 +41,7 @@ import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
 import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/public/plans-sync-stream'
 import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
+import { Route as ApiPublicMarketplaceStatusStreamRouteImport } from './routes/api/public/marketplace-status-stream'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
@@ -271,6 +272,12 @@ const ApiPublicModuleHealthStreamRoute =
   ApiPublicModuleHealthStreamRouteImport.update({
     id: '/api/public/module-health-stream',
     path: '/api/public/module-health-stream',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMarketplaceStatusStreamRoute =
+  ApiPublicMarketplaceStatusStreamRouteImport.update({
+    id: '/api/public/marketplace-status-stream',
+    path: '/api/public/marketplace-status-stream',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
@@ -720,6 +727,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
@@ -816,6 +824,7 @@ export interface FileRoutesByTo {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
@@ -914,6 +923,7 @@ export interface FileRoutesById {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
@@ -1012,6 +1022,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
@@ -1108,6 +1119,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
@@ -1205,6 +1217,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
@@ -1240,6 +1253,7 @@ export interface RootRouteChildren {
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
+  ApiPublicMarketplaceStatusStreamRoute: typeof ApiPublicMarketplaceStatusStreamRoute
   ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
   ApiPublicPlansSyncStreamRoute: typeof ApiPublicPlansSyncStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
@@ -1483,6 +1497,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/module-health-stream'
       fullPath: '/api/public/module-health-stream'
       preLoaderRoute: typeof ApiPublicModuleHealthStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/marketplace-status-stream': {
+      id: '/api/public/marketplace-status-stream'
+      path: '/api/public/marketplace-status-stream'
+      fullPath: '/api/public/marketplace-status-stream'
+      preLoaderRoute: typeof ApiPublicMarketplaceStatusStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/audit-stream': {
@@ -2195,6 +2216,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
+  ApiPublicMarketplaceStatusStreamRoute: ApiPublicMarketplaceStatusStreamRoute,
   ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
   ApiPublicPlansSyncStreamRoute: ApiPublicPlansSyncStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,

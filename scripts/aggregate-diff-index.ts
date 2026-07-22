@@ -605,9 +605,9 @@ function renderIndexHtml(
     }
     if (isEditable || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); flash('Fora da tolerância: ' + (cbOut.checked?'on':'off')); }
-    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); flash('Toleradas (dentro): ' + (cbWithin.checked?'on':'off')); }
-    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); flash('OK: ' + (cbOk.checked?'on':'off')); }
+    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); const m='Fora da tolerância: ' + (cbOut.checked?'ativado':'desativado'); flash(m); announce(m); }
+    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); const m='Toleradas (dentro): ' + (cbWithin.checked?'ativado':'desativado'); flash(m); announce(m); }
+    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); const m='OK: ' + (cbOk.checked?'ativado':'desativado'); flash(m); announce(m); }
     else if (k === 's'){
       const firstTh = document.querySelector('th.sortable');
       if (firstTh){ e.preventDefault(); firstTh.focus(); flash('Foco em cabeçalho de ordenação'); }

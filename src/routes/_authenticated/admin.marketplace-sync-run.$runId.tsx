@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2, Download, FileText, Radio } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2, Download, FileText, FileJson, Radio } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { PageHeader } from "@/components/page-parts";
@@ -39,15 +39,39 @@ function Page() {
   const { runId } = Route.useParams();
   const getDetail = useServerFn(getMarketplaceSyncRunDetail);
   const [live, setLive] = useState(true);
+  const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
   const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-sync-run", runId],
     queryFn: () => getDetail({ data: { runId } }),
     enabled: role.allowed,
-    refetchInterval: live ? 5_000 : false,
+    refetchInterval: live && sseStatus !== "open" ? 5_000 : false,
   });
+
+  const esRef = useRef<EventSource | null>(null);
+  useEffect(() => {
+    if (!role.allowed || !live || typeof window === "undefined") return;
+    try {
+      const es = new EventSource("/api/public/marketplace-status-stream");
+      esRef.current = es;
+      setSseStatus("connecting");
+      es.addEventListener("hello", () => setSseStatus("open"));
+      es.addEventListener("tick", () => refetch());
+      es.onerror = () => {
+        setSseStatus("polling");
+        try { es.close(); } catch { /* noop */ }
+      };
+      return () => {
+        try { es.close(); } catch { /* noop */ }
+        esRef.current = null;
+      };
+    } catch {
+      setSseStatus("polling");
+    }
+  }, [role.allowed, live, refetch]);
 
   if (!role.allowed) return <AccessDeniedCard />;
   if (!data) return <div className="p-6 text-sm text-muted-foreground">Carregando…</div>;
+
 
   const { root, attempts, stats, errors, connection } = data as any;
 

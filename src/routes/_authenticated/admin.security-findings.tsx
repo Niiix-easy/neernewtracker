@@ -290,6 +290,23 @@ function SecurityFindingsPage() {
         title="Findings de Segurança"
         description="Histórico auditável de descobertas de segurança tratadas (corrigidas ou ignoradas)."
       />
+      {rows.some(
+        (r) =>
+          r.scanner_name === "cron_rescan" &&
+          Date.now() - new Date(r.handled_at).getTime() < 24 * 60 * 60 * 1000,
+      ) && (
+        <Card className="border-red-500/40 bg-red-500/5">
+          <CardHeader>
+            <CardTitle className="text-base text-red-600">
+              ⚠️ Cron security-rescan registrou eventos nas últimas 24h
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            Falhas do cron aparecem como run <code>failed</code> em <a href="/admin/e2e-runs" className="text-primary underline">/admin/e2e-runs</a>. Verifique <code>SECURITY_SLACK_WEBHOOK_URL</code> para notificações automáticas.
+          </CardContent>
+        </Card>
+      )}
+
 
       <div className="grid gap-4 md:grid-cols-4">
         <Card><CardHeader><CardTitle className="text-sm">Total</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{counts.total}</CardContent></Card>

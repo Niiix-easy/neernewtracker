@@ -346,7 +346,11 @@ function Page() {
                     <TableCell className="font-medium">{r.platform}</TableCell>
                     <TableCell>{r.account_label}</TableCell>
                     <TableCell>
-                      {r.status === "connected" ? (
+                      {r.auto_sync_paused ? (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                          <Pause className="mr-1 h-3 w-3" /> pausado
+                        </Badge>
+                      ) : r.status === "connected" ? (
                         <Badge className="bg-emerald-500/15 text-emerald-600">
                           <CheckCircle2 className="mr-1 h-3 w-3" /> ok
                         </Badge>
@@ -368,10 +372,14 @@ function Page() {
                       )}
                     </TableCell>
                     <TableCell className="max-w-[240px] truncate text-xs text-red-600">
-                      {r.error_message ?? ""}
+                      {r.auto_sync_paused && r.auto_sync_paused_reason
+                        ? `⏸ ${r.auto_sync_paused_reason}`
+                        : (r.error_message ?? "")}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {nextRetry ? (
+                      {r.auto_sync_paused ? (
+                        <span className="text-amber-700 dark:text-amber-400">Auto-sync pausado</span>
+                      ) : nextRetry ? (
                         <div className="flex flex-col">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" /> {new Date(nextRetry).toLocaleString("pt-BR")}
@@ -396,15 +404,38 @@ function Page() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={retrying === r.connectionId}
-                        onClick={() => openRetry(r)}
-                      >
-                        <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
-                        Retentar
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button asChild variant="ghost" size="sm" title="Timeline da integração">
+                          <Link to="/admin/marketplace-timeline/$connectionId" params={{ connectionId: r.connectionId }}>
+                            <History className="h-3 w-3" />
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={r.auto_sync_paused ? "Retomar auto-sync" : "Pausar auto-sync"}
+                          disabled={pausingId === r.connectionId}
+                          onClick={() =>
+                            setPauseTarget({
+                              connectionId: r.connectionId,
+                              platform: r.platform,
+                              label: r.account_label,
+                              paused: !!r.auto_sync_paused,
+                            })
+                          }
+                        >
+                          {r.auto_sync_paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={retrying === r.connectionId}
+                          onClick={() => openRetry(r)}
+                        >
+                          <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
+                          Retentar
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                   );

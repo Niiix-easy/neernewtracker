@@ -720,14 +720,25 @@ function Page() {
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
             </Button>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas os registros já carregados (respeita filtros atuais, sem buscar mais páginas)">
+              <Checkbox
+                checked={bgScopeCurrent}
+                onCheckedChange={(v) => setBgScopeCurrent(!!v)}
+                data-testid="audit-bg-scope-current"
+                disabled={!!bgCsv}
+              />
+              <span>Só filtro atual</span>
+            </label>
             <Button
               variant={bgCsv ? "destructive" : "outline"} size="sm"
               onClick={() => void handleExportCsvBackground()}
               data-testid="audit-export-csv-bg"
-              title="Gera CSV completo em segundo plano (todas as páginas via cursor)"
+              title={bgScopeCurrent
+                ? "Gera CSV apenas com os registros filtrados atualmente (sem paginação adicional)"
+                : "Gera CSV completo em segundo plano (todas as páginas via cursor)"}
             >
               <Zap className="h-4 w-4 mr-2" />
-              {bgCsv ? `Cancelar (${bgCsv.done})` : "CSV em background"}
+              {bgCsv ? `Cancelar (${bgCsv.done})` : (bgScopeCurrent ? "CSV BG (atual)" : "CSV em background")}
             </Button>
             <Button
               variant="outline" size="sm"

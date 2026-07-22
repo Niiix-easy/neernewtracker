@@ -11,6 +11,7 @@ import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,

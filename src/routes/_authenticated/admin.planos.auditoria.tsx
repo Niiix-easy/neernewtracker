@@ -190,6 +190,56 @@ function AuditoriaPage() {
     maxLatencyMs: 0,
     history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number }>,
   });
+  const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
+  const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
+    if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };
+    try {
+      const raw = window.localStorage.getItem(LIVE_THRESHOLDS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          duplicates: Number.isFinite(parsed?.duplicates) ? Number(parsed.duplicates) : 5,
+          latencyMs: Number.isFinite(parsed?.latencyMs) ? Number(parsed.latencyMs) : 2000,
+        };
+      }
+    } catch { /* ignore */ }
+    return { duplicates: 5, latencyMs: 2000 };
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(LIVE_THRESHOLDS_KEY, JSON.stringify(liveThresholds)); } catch { /* ignore */ }
+  }, [liveThresholds]);
+  const duplicatesAlert = liveTelemetry.duplicatesSuppressed >= liveThresholds.duplicates && liveThresholds.duplicates > 0;
+  const latencyAlert = liveTelemetry.lastLatencyMs >= liveThresholds.latencyMs && liveThresholds.latencyMs > 0;
+
+  function exportLiveTelemetryCsv() {
+    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados"];
+    const lines = [header.join(",")];
+    for (const h of liveTelemetry.history) {
+      lines.push([
+        new Date(h.at).toISOString(),
+        h.requestId,
+        String(h.latencyMs),
+        String(h.lagMs),
+        String(h.newEvents),
+        String(h.duplicates),
+      ].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(","));
+    }
+    const meta = [
+      `# exported_at,${new Date().toISOString()}`,
+      `# polls,${liveTelemetry.polls}`,
+      `# duplicados_suprimidos_total,${liveTelemetry.duplicatesSuppressed}`,
+      `# latencia_media_ms,${liveTelemetry.avgLatencyMs}`,
+      `# latencia_pico_ms,${liveTelemetry.maxLatencyMs}`,
+      `# threshold_duplicados,${liveThresholds.duplicates}`,
+      `# threshold_latencia_ms,${liveThresholds.latencyMs}`,
+      "",
+    ].join("\n");
+    downloadText(
+      `auditoria-live-dedup-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`,
+      meta + lines.join("\n"),
+      "text/csv;charset=utf-8",
+    );
+  }
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);
@@ -853,11 +903,71 @@ function AuditoriaPage() {
         <Card className="mb-4" data-testid="auditoria-live-telemetry">
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
-            <span className="text-[11px] text-muted-foreground">
-              última sync {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-muted-foreground">
+                última sync {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={exportLiveTelemetryCsv}
+                disabled={liveTelemetry.history.length === 0}
+                data-testid="live-export-csv"
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {(duplicatesAlert || latencyAlert) && (
+              <div
+                className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+                data-testid="live-alert-banner"
+                role="alert"
+              >
+                <div className="font-semibold">Limite ultrapassado no modo Ao vivo</div>
+                <ul className="mt-1 list-disc pl-4">
+                  {duplicatesAlert && (
+                    <li data-testid="live-alert-duplicates">
+                      duplicados suprimidos {liveTelemetry.duplicatesSuppressed} ≥ limite {liveThresholds.duplicates}
+                    </li>
+                  )}
+                  {latencyAlert && (
+                    <li data-testid="live-alert-latency">
+                      latência da última chamada {liveTelemetry.lastLatencyMs}ms ≥ limite {liveThresholds.latencyMs}ms
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+            <div className="flex flex-wrap items-end gap-3 rounded-md border bg-muted/20 px-3 py-2">
+              <div className="space-y-1">
+                <Label htmlFor="live-thr-dup" className="text-[10px] uppercase text-muted-foreground">Limite duplicados</Label>
+                <Input
+                  id="live-thr-dup"
+                  type="number"
+                  min={0}
+                  className="h-8 w-24"
+                  value={liveThresholds.duplicates}
+                  onChange={(e) => setLiveThresholds((s) => ({ ...s, duplicates: Math.max(0, Number(e.target.value) || 0) }))}
+                  data-testid="live-threshold-duplicates"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="live-thr-lat" className="text-[10px] uppercase text-muted-foreground">Limite latência (ms)</Label>
+                <Input
+                  id="live-thr-lat"
+                  type="number"
+                  min={0}
+                  step={100}
+                  className="h-8 w-28"
+                  value={liveThresholds.latencyMs}
+                  onChange={(e) => setLiveThresholds((s) => ({ ...s, latencyMs: Math.max(0, Number(e.target.value) || 0) }))}
+                  data-testid="live-threshold-latency"
+                />
+              </div>
+              <span className="text-[10px] text-muted-foreground">valores salvos neste navegador · 0 desativa o alerta</span>
+            </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
               <div>
                 <div className="text-[10px] uppercase text-muted-foreground">Polls</div>
@@ -865,7 +975,7 @@ function AuditoriaPage() {
               </div>
               <div>
                 <div className="text-[10px] uppercase text-muted-foreground">Latência (última)</div>
-                <div className="text-lg font-semibold" data-testid="live-latency">{liveTelemetry.lastLatencyMs}ms</div>
+                <div className={`text-lg font-semibold ${latencyAlert ? "text-amber-600" : ""}`} data-testid="live-latency">{liveTelemetry.lastLatencyMs}ms</div>
                 <div className="text-[10px] text-muted-foreground">média {liveTelemetry.avgLatencyMs}ms · pico {liveTelemetry.maxLatencyMs}ms</div>
               </div>
               <div>
@@ -878,7 +988,7 @@ function AuditoriaPage() {
               </div>
               <div>
                 <div className="text-[10px] uppercase text-muted-foreground">Duplicados suprimidos</div>
-                <div className={`text-lg font-semibold ${liveTelemetry.duplicatesSuppressed > 0 ? "text-amber-600" : ""}`} data-testid="live-duplicates">
+                <div className={`text-lg font-semibold ${duplicatesAlert ? "text-amber-600" : liveTelemetry.duplicatesSuppressed > 0 ? "text-amber-600" : ""}`} data-testid="live-duplicates">
                   {liveTelemetry.duplicatesSuppressed}
                 </div>
               </div>

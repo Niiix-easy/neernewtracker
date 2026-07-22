@@ -289,18 +289,56 @@ function renderIndexHtml(
   const cbOk = document.getElementById('show-ok');
   const clearBtn = document.getElementById('clear');
   const exportBtn = document.getElementById('export-csv');
+  const exportCmpBtn = document.getElementById('export-cmp-json');
   const shareBtn = document.getElementById('share');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');
   const cmpBody = document.getElementById('comparison-body');
+  const chartPanel = document.getElementById('chart-panel');
+  const chartBody = document.getElementById('chart-body');
   const countEl = document.getElementById('count');
   const flashEl = document.getElementById('flash');
+  const errBox = document.getElementById('load-errors');
   const rows = Array.from(document.querySelectorAll('tr.row'));
-  const summary = JSON.parse(document.getElementById('run-summary').textContent || 'null');
-  const comparison = JSON.parse(document.getElementById('run-comparison').textContent || 'null');
+
+  function safeParse(id){
+    const el = document.getElementById(id);
+    if (!el) return { data:null, error:'bloco '+id+' ausente no HTML.' };
+    const raw = (el.textContent || '').trim();
+    if (!raw || raw === 'null') return { data:null, error:null };
+    try { return { data: JSON.parse(raw), error:null }; }
+    catch(e){ return { data:null, error:'JSON inválido em '+id+': '+(e && e.message || e) }; }
+  }
+  function validateSummary(s){
+    if (!s) return 'run-diff-summary.json ausente (execute bun scripts/aggregate-diff-index.ts).';
+    if (typeof s !== 'object') return 'run-diff-summary.json não é um objeto.';
+    if (s.schema && String(s.schema).indexOf('run-diff-summary/') !== 0) return 'Schema desconhecido: '+s.schema;
+    if (!Array.isArray(s.combos)) return 'Campo "combos" ausente ou não é array em run-diff-summary.json.';
+    if (!s.totals || typeof s.totals !== 'object') return 'Campo "totals" ausente em run-diff-summary.json.';
+    return null;
+  }
+  function validateComparison(c){
+    if (!c) return null;
+    if (typeof c !== 'object') return 'run-diff-comparison.json não é um objeto.';
+    if (!Array.isArray(c.combos)) return 'Campo "combos" ausente ou não é array em run-diff-comparison.json.';
+    if (!c.totals || typeof c.totals !== 'object') return 'Campo "totals" ausente em run-diff-comparison.json.';
+    return null;
+  }
+  const sumRes = safeParse('run-summary');
+  const cmpRes = safeParse('run-comparison');
+  const summary = sumRes.data;
+  const comparison = cmpRes.data;
+  const errs = [sumRes.error, cmpRes.error, validateSummary(summary), validateComparison(comparison)].filter(Boolean);
+  if (errs.length){
+    errBox.style.display='block';
+    errBox.innerHTML = '<strong>Aviso:</strong> alguns dados de diagnóstico não estão disponíveis:<ul style="margin:6px 0 0 18px;">' +
+      errs.map(e=>'<li>'+String(e).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</li>').join('') +
+      '</ul><small>Gere/regenere com <code>bun scripts/aggregate-diff-index.ts --dir &lt;run&gt;</code> e <code>bun scripts/compare-runs.ts</code>.</small>';
+  }
 
   function flash(msg){ flashEl.textContent = msg; flashEl.classList.add('show'); setTimeout(()=>flashEl.classList.remove('show'), 1600); }
   function escapeReg(s){ return s.replace(/[.*+?^\${}()|[\\]\\\\]/g,'\\\\$&'); }
+  function debounce(fn, ms){ let t; return function(){ const a=arguments, ctx=this; clearTimeout(t); t=setTimeout(()=>fn.apply(ctx,a), ms); }; }
 
   function highlight(row, term){
     row.querySelectorAll('mark').forEach(m => { const t=document.createTextNode(m.textContent||''); m.replaceWith(t); });
@@ -349,17 +387,19 @@ function renderIndexHtml(
     }
     countEl.textContent = visible + ' / ' + rows.length + ' visíveis';
     history.replaceState(null, '', serializeState(st));
+    if (cmpPanel.classList.contains('show')){ renderComparison(); renderChart(); }
   }
+  const applyDebounced = debounce(apply, 150);
 
   (function restore(){
     const url = new URL(window.location.href);
     const term = url.searchParams.get('q'); if (term) q.value = term;
     const s = url.searchParams.get('s');
     if (s !== null){ cbOut.checked = s.includes('o'); cbWithin.checked = s.includes('w'); cbOk.checked = s.includes('k'); }
-    if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); renderComparison(); }
+    if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); chartPanel.style.display='block'; }
   })();
 
-  q.addEventListener('input', apply);
+  q.addEventListener('input', applyDebounced);
   [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', apply));
   clearBtn.addEventListener('click', () => {
     q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; apply(); flash('Filtros limpos');
@@ -367,15 +407,23 @@ function renderIndexHtml(
 
   function csvCell(v){ const s=v==null?'':String(v); return '"' + s.replace(/"/g,'""').replace(/\\r?\\n/g,' ') + '"'; }
   function checksumStr(cs, kind, algo){ return (cs && cs[kind] && cs[kind][algo]) || ''; }
+  function downloadBlob(name, mime, content){
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  }
 
   exportBtn.addEventListener('click', () => {
+    if (!summary){ flash('Sem summary para exportar'); return; }
     const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
       'divergent_reasons','tolerated_reasons',
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
     const lines = [headers.map(csvCell).join(',')];
     const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
-    for (const c of (summary && summary.combos || [])){
+    for (const c of (summary.combos || [])){
       if (!visibleSlugs.has(c.slug)) continue;
       const cs = c.checksums || {}, links = c.links || {};
       lines.push([
@@ -388,35 +436,53 @@ function renderIndexHtml(
         links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
       ].map(csvCell).join(','));
     }
-    const blob = new Blob([lines.join('\\n') + '\\n'], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'cross-format-diff-filtered.csv';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    downloadBlob('cross-format-diff-filtered.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
     flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
   });
 
-  shareBtn.addEventListener('click', async () => {
-    const url = serializeState(currentState()).toString();
-    try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
-    catch { window.prompt('Copie o link:', url); }
-  });
+  // Fora → newlyDivergent + stillDivergent · Dentro → toleranceShift · OK → resolved
+  function filterComparisonCombos(){
+    if (!comparison || !Array.isArray(comparison.combos)) return [];
+    const st = currentState();
+    const term = st.term.toLowerCase();
+    return comparison.combos.map(c => {
+      const nd = st.out    ? (c.newlyDivergent || []) : [];
+      const rs = st.ok     ? (c.resolved       || []) : [];
+      const sd = st.out    ? (c.stillDivergent || []) : [];
+      const ts = st.within ? (c.toleranceShift || []) : [];
+      const matchTerm = (r) => !term || (c.slug + ' ' + r.reason).toLowerCase().includes(term);
+      return {
+        slug: c.slug,
+        baselineStatus: c.baselineStatus,
+        candidateStatus: c.candidateStatus,
+        newlyDivergent: nd.filter(matchTerm),
+        resolved:       rs.filter(matchTerm),
+        stillDivergent: sd.filter(matchTerm),
+        toleranceShift: ts.filter(matchTerm),
+      };
+    }).filter(c => c.newlyDivergent.length || c.resolved.length || c.stillDivergent.length || c.toleranceShift.length);
+  }
+
+  let cmpCache = { key:'', html:'' };
+  function stateKey(){ const s=currentState(); return [s.term,s.out?1:0,s.within?1:0,s.ok?1:0].join('|'); }
 
   function renderComparison(){
     if (!comparison){
       cmpBody.innerHTML = '<em>Nenhum run-diff-comparison.json embutido. Gere com <code>bun scripts/compare-runs.ts --baseline &lt;A&gt; --candidate &lt;B&gt; --out &lt;esta-pasta&gt;</code> e reagregue o index.</em>';
       return;
     }
+    const key = stateKey();
+    if (cmpCache.key === key){ cmpBody.innerHTML = cmpCache.html; return; }
     const t = comparison.totals || {};
+    const filtered = filterComparisonCombos();
     const parts = ['<p><strong>Baseline:</strong> <code>' + (comparison.baseline && comparison.baseline.runId || '—') + '</code> · ' +
       '<strong>Candidate:</strong> <code>' + (comparison.candidate && comparison.candidate.runId || '—') + '</code></p>',
       '<p><span class="badge fail">' + (t.newlyDivergentReasons||0) + ' novos</span> ' +
       '<span class="badge ok">' + (t.resolvedReasons||0) + ' resolvidos</span> ' +
       '<span class="badge warn">' + (t.toleranceShiftReasons||0) + ' shifts</span> · ' +
-      (t.pairedCombos||0) + ' combos pareados</p>'];
+      (t.pairedCombos||0) + ' combos pareados · <small>' + filtered.length + ' visíveis com filtros atuais</small></p>'];
     const linkReason = (slug, reason) => 'diff-details.html?combo=' + encodeURIComponent(slug) + '&reason=' + encodeURIComponent(reason);
-    for (const c of (comparison.combos || [])){
-      if (!c.newlyDivergent.length && !c.resolved.length && !c.stillDivergent.length && !c.toleranceShift.length) continue;
+    for (const c of filtered){
       const list = (arr, cls, label) => arr.length
         ? '<div><span class="cat ' + cls + '">' + label + ':</span> ' +
           arr.map(x => '<a href="' + linkReason(c.slug, x.reason) + '">' + x.reason + '</a>').join(', ') + '</div>'
@@ -429,12 +495,71 @@ function renderIndexHtml(
         list(c.toleranceShift, 'cat-still', '🔁 toleranceShift') +
         '</details>');
     }
-    cmpBody.innerHTML = parts.join('');
+    cmpCache = { key, html: parts.join('') };
+    cmpBody.innerHTML = cmpCache.html;
   }
+
+  function renderChart(){
+    if (!comparison){ chartBody.innerHTML='<em>Sem run-diff-comparison.json.</em>'; return; }
+    const st = currentState();
+    const filtered = filterComparisonCombos();
+    const totals = { newlyDivergent:0, resolved:0, stillDivergent:0, toleranceShift:0 };
+    for (const c of filtered){
+      totals.newlyDivergent += c.newlyDivergent.length;
+      totals.resolved       += c.resolved.length;
+      totals.stillDivergent += c.stillDivergent.length;
+      totals.toleranceShift += c.toleranceShift.length;
+    }
+    const max = Math.max(1, totals.newlyDivergent, totals.resolved, totals.stillDivergent, totals.toleranceShift);
+    const bar = (label, n, color, hidden) => {
+      const w = Math.round((n/max)*100);
+      const op = hidden ? 0.35 : 1;
+      return '<div style="display:grid;grid-template-columns:170px 1fr 40px;gap:8px;align-items:center;opacity:'+op+';">' +
+        '<span>'+label+(hidden?' <small>(filtrado)</small>':'')+'</span>' +
+        '<div style="background:#f0f0f0;border-radius:4px;height:14px;overflow:hidden;"><div style="width:'+w+'%;height:100%;background:'+color+';"></div></div>' +
+        '<strong style="text-align:right;">'+n+'</strong></div>';
+    };
+    chartBody.innerHTML =
+      bar('🔴 newlyDivergent', totals.newlyDivergent, '#d73a49', !st.out) +
+      bar('🟡 stillDivergent', totals.stillDivergent, '#f0a020', !st.out) +
+      bar('🔁 toleranceShift', totals.toleranceShift, '#996500', !st.within) +
+      bar('🟢 resolved',       totals.resolved,       '#22863a', !st.ok);
+  }
+
+  exportCmpBtn.addEventListener('click', () => {
+    if (!comparison){ flash('Sem run-diff-comparison.json'); return; }
+    const st = currentState();
+    const filtered = filterComparisonCombos();
+    const payload = {
+      schema: 'run-diff-comparison-filtered/v1',
+      exportedAt: new Date().toISOString(),
+      filterState: st,
+      baseline: comparison.baseline || null,
+      candidate: comparison.candidate || null,
+      totals: {
+        combosVisible: filtered.length,
+        newlyDivergentReasons: filtered.reduce((n,c)=>n+c.newlyDivergent.length,0),
+        resolvedReasons:       filtered.reduce((n,c)=>n+c.resolved.length,0),
+        stillDivergentReasons: filtered.reduce((n,c)=>n+c.stillDivergent.length,0),
+        toleranceShiftReasons: filtered.reduce((n,c)=>n+c.toleranceShift.length,0),
+      },
+      combos: filtered,
+    };
+    downloadBlob('run-diff-comparison-filtered.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
+    flash('Comparação exportada (' + filtered.length + ' combo(s))');
+  });
+
+  shareBtn.addEventListener('click', async () => {
+    const url = serializeState(currentState()).toString();
+    try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+    catch { window.prompt('Copie o link:', url); }
+  });
+
   cmpBtn.addEventListener('click', () => {
     const show = !cmpPanel.classList.contains('show');
     cmpPanel.classList.toggle('show', show);
-    if (show) renderComparison();
+    chartPanel.style.display = show ? 'block' : 'none';
+    if (show){ renderComparison(); renderChart(); }
     history.replaceState(null, '', serializeState(currentState()));
   });
 

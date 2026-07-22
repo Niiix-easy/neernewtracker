@@ -36,13 +36,36 @@ export const validateMarketplaceCredentials = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const conn = await loadConnection(context.supabase, context.userId, data.connectionId);
     const adapter = getAdapter(conn.platform);
-    const result = await adapter.validate(conn.credentials);
+    const started = Date.now();
+    let result: { ok: boolean; error?: string };
+    try {
+      result = await adapter.validate(conn.credentials);
+    } catch (e) {
+      result = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
     const patch = result.ok
       ? { status: "connected" as const, error_message: null }
       : { status: "error" as const, error_message: result.error ?? "Falha de validação" };
     await context.supabase.from("marketplace_connections").update(patch).eq("id", conn.id);
+    // Auditoria (não grava tokens; apenas metadados e resultado)
+    await context.supabase.from("admin_sensitive_audit").insert({
+      action: "marketplace_credential_test",
+      actor_id: context.userId,
+      route: "/marketplaces/credentials",
+      target: `marketplace_connections:${conn.id}`,
+      details: result.ok ? "Teste de credenciais OK" : `Teste falhou: ${result.error ?? "erro"}`,
+      payload: {
+        platform: conn.platform,
+        account_label: conn.account_label,
+        connection_id: conn.id,
+        ok: result.ok,
+        error: result.ok ? null : result.error ?? null,
+        duration_ms: Date.now() - started,
+      },
+    });
     return result;
   });
+
 
 export const listChannelsForConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

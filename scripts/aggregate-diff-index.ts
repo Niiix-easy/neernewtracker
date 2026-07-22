@@ -541,7 +541,8 @@ function renderIndexHtml(
     currentPage = 1;
     applySort();
     apply();
-    flash(sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida');
+    const msg = sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida';
+    flash(msg); announce(msg);
   }
   for (const [k, el] of Object.entries(sortableThs)){
     if (!el) continue;

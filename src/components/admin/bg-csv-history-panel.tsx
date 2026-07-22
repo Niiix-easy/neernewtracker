@@ -1906,6 +1906,281 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Painel compacto de agendamentos pendentes/em execução */}
+      {pendingSchedules.length > 0 && (
+        <div
+          className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-[11px] space-y-1"
+          data-testid="bg-csv-schedules-panel"
+        >
+          <div className="flex items-center gap-2">
+            <CalendarClock className="h-3 w-3 text-primary" />
+            <span className="font-medium">Reenvios agendados</span>
+            <span className="text-muted-foreground">
+              ({pendingSchedules.length} pendente(s))
+            </span>
+          </div>
+          <ul className="space-y-1">
+            {pendingSchedules.map((s) => {
+              const msLeft = s.scheduledFor - Date.now();
+              const isRunning = s.status === "running";
+              return (
+                <li
+                  key={s.id}
+                  className="flex items-center gap-2 flex-wrap rounded border bg-background/60 px-2 py-1"
+                  data-testid={`bg-csv-schedule-${s.id}`}
+                >
+                  <span className="tabular-nums">
+                    {new Date(s.scheduledFor).toLocaleString("pt-BR")}
+                  </span>
+                  <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
+                    {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
+                  </Badge>
+                  <span className="text-muted-foreground">
+                    {s.targets.length} alvo(s)
+                  </span>
+                  <div className="flex-1" />
+                  {!isRunning && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[10px]"
+                      onClick={() => cancelSchedule(s.id)}
+                      data-testid="bg-csv-schedule-cancel"
+                    >
+                      <XCircle className="h-3 w-3 mr-1" />
+                      Cancelar
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => removeSchedule(s.id)}
+                    data-testid="bg-csv-schedule-remove"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* Dialog: agendar reenvio em lote */}
+      <AlertDialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
+        <AlertDialogContent data-testid="bg-csv-schedule-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Agendar reenvio em lote</AlertDialogTitle>
+            <AlertDialogDescription>
+              O agendamento executará automaticamente com a mesma seleção
+              ({selectedFailsCount} notificação(ões) em {Object.keys(selectedFails).length} job(s)).
+              A verificação roda a cada 15s enquanto o painel estiver aberto — deixe a aba ativa até o horário previsto.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <label className="text-xs flex flex-col gap-1">
+              <span className="text-muted-foreground">Data e horário</span>
+              <input
+                type="datetime-local"
+                value={scheduleWhen}
+                onChange={(e) => setScheduleWhen(e.target.value)}
+                className="h-9 rounded-md border bg-background px-2 text-xs"
+                data-testid="bg-csv-schedule-when"
+                min={(() => {
+                  const d = new Date(Date.now() + 60_000);
+                  const pad = (n: number) => String(n).padStart(2, "0");
+                  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                })()}
+              />
+            </label>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => scheduleBulkResend(scheduleWhen)}
+              data-testid="bg-csv-schedule-confirm"
+              disabled={!scheduleWhen}
+            >
+              Agendar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Dialog: preview do reset de backoff (mostra diff antes de aplicar) */}
+      <AlertDialog
+        open={!!backoffResetPreview}
+        onOpenChange={(o) => { if (!o) setBackoffResetPreview(null); }}
+      >
+        <AlertDialogContent data-testid="bg-csv-backoff-reset-preview">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Restaurar backoff aos padrões
+              {backoffResetPreview?.kind === "step" ? ` — ${backoffResetPreview.step}` : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Os parâmetros abaixo voltarão aos valores padrão e afetarão as próximas retentativas.
+              Se nenhum valor estiver diferente, o reset será um no-op.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="max-h-[280px] overflow-auto space-y-2 py-2 text-[11px]">
+            {backoffResetPreview?.diffs.every((d) => !d.changed) && (
+              <div className="rounded border border-dashed p-2 text-muted-foreground">
+                Nenhum parâmetro difere do padrão — nada será alterado.
+              </div>
+            )}
+            {backoffResetPreview?.diffs.map((d) => (
+              <div
+                key={d.step}
+                className={`rounded border p-2 ${d.changed ? "" : "opacity-50"}`}
+                data-testid={`bg-csv-backoff-diff-${d.step}`}
+              >
+                <div className="font-medium mb-1">{d.step}</div>
+                {d.changed ? (
+                  <ul className="space-y-0.5">
+                    {d.fields.map((f) => (
+                      <li key={f.key} className="flex items-center gap-2 tabular-nums">
+                        <span className="text-muted-foreground w-28">{f.key}</span>
+                        <span className="text-red-600 dark:text-red-400">{f.before}</span>
+                        <span className="text-muted-foreground">→</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{f.after}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="text-muted-foreground">Já está no padrão.</div>
+                )}
+              </div>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmBackoffReset}
+              data-testid="bg-csv-backoff-reset-confirm"
+            >
+              <Undo2 className="h-3 w-3 mr-1" />
+              Restaurar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Drawer: log completo de uma notificação falhada */}
+      <Sheet
+        open={!!notifDrawer}
+        onOpenChange={(o) => { if (!o) setNotifDrawer(null); }}
+      >
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-lg overflow-y-auto"
+          data-testid="bg-csv-notif-log-drawer"
+        >
+          <SheetHeader>
+            <SheetTitle>Log completo da notificação</SheetTitle>
+            <SheetDescription>
+              Sequência de etapas do job (com timestamps) e histórico de tentativas
+              para o alvo selecionado.
+            </SheetDescription>
+          </SheetHeader>
+          {notifDrawer && (() => {
+            const job = jobs.find((j) => j.id === notifDrawer.jobId);
+            if (!job) {
+              return (
+                <div className="mt-4 text-xs text-muted-foreground">
+                  Job não encontrado (pode ter sido apagado pela política de retenção).
+                </div>
+              );
+            }
+            const notif = (job.notifications ?? [])[notifDrawer.notifIdx];
+            const steps = job.stepsLog ?? [];
+            return (
+              <div className="mt-4 space-y-3 text-[11px]">
+                <div className="rounded border p-2 space-y-1">
+                  <div>
+                    <span className="text-muted-foreground">Job:</span>{" "}
+                    <span className="font-mono">{job.filename}</span>
+                    <span className="text-muted-foreground"> ({job.id.slice(0, 8)}…)</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Status atual:</span>{" "}
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">{job.status}</Badge>
+                  </div>
+                  {notif && (
+                    <>
+                      <div>
+                        <span className="text-muted-foreground">Destinatário:</span>{" "}
+                        <span className="font-mono">{notif.recipient ?? "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Tentativa em:</span>{" "}
+                        {new Date(notif.at).toLocaleString("pt-BR")}
+                      </div>
+                      {notif.reason && (
+                        <div>
+                          <span className="text-muted-foreground">Motivo:</span> {notif.reason}
+                        </div>
+                      )}
+                      {notif.error && (
+                        <div className="text-red-600 dark:text-red-400 break-all">
+                          <span className="text-muted-foreground">Erro:</span> {notif.error}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[11px] font-medium mb-1">Etapas do job (feed)</div>
+                  {steps.length === 0 ? (
+                    <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
+                  ) : (
+                    <ol className="space-y-1">
+                      {steps.map((s, i) => (
+                        <li key={i} className="rounded border p-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                            <span className="text-muted-foreground tabular-nums">
+                              {s.startedAt ? new Date(s.startedAt).toLocaleTimeString("pt-BR") : "—"}
+                              {s.finishedAt ? ` → ${new Date(s.finishedAt).toLocaleTimeString("pt-BR")}` : ""}
+                            </span>
+                            {typeof s.durationMs === "number" && (
+                              <span className="text-muted-foreground">· Δ {s.durationMs}ms</span>
+                            )}
+                            {typeof s.attempts === "number" && s.attempts > 1 && (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                · {s.attempts} tentativa(s)
+                              </span>
+                            )}
+                          </div>
+                          {s.lastError && (
+                            <div className="mt-1 text-red-600 dark:text-red-400 break-all">
+                              {s.lastError}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+                <div className="pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() => void downloadJobReport(job, "json")}
+                    data-testid="bg-csv-notif-log-download"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    Baixar log do job (JSON)
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

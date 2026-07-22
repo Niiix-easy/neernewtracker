@@ -850,6 +850,27 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <Button size="sm" variant="ghost" onClick={() => setDetailsId(r.id)} title="Detalhes">
                         <Info className="h-3 w-3" />
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => copyText(r.id, "Job ID")}
+                        title="Copiar Job ID"
+                      >
+                        <Hash className="h-3 w-3" />
+                      </Button>
+                      {completed && r.finished_at && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            const iso = expiresAtIso(r.finished_at);
+                            if (iso) copyText(iso, "Horário de expiração");
+                          }}
+                          title={`Copiar expiração (ISO) — ${exp.text}`}
+                        >
+                          <CalendarClock className="h-3 w-3" />
+                        </Button>
+                      )}
                       {completed && !exp.expired && (
                         <>
                           <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>

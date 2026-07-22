@@ -3233,6 +3233,77 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
  * simultaneamente. Persistido em localStorage via `bg-csv-concurrency`.
  * Mostra também estatísticas de slots (em execução / na fila / máximo).
  */
+/**
+ * Lista virtualizada leve das etapas do job dentro do drawer.
+ * Renderiza em blocos (`STEP_PAGE`) e carrega os próximos quando a
+ * sentinela entra na viewport — evita travamento quando `stepsLog`
+ * tem centenas de eventos.
+ */
+function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
+  const STEP_PAGE = 40;
+  const [visible, setVisible] = useState(STEP_PAGE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset quando a lista muda (drawer trocou de job/notif).
+  useEffect(() => { setVisible(STEP_PAGE); }, [steps]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || visible >= steps.length) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisible((v) => Math.min(steps.length, v + STEP_PAGE));
+      }
+    }, { rootMargin: "80px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, steps.length]);
+
+  const shown = steps.slice(0, visible);
+
+  return (
+    <>
+      <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
+        {shown.map((s, i) => {
+          const dur = typeof s.durationMs === "number" ? s.durationMs : null;
+          const finishedAt = s.at;
+          const startedAt = dur !== null ? s.at - dur : null;
+          return (
+            <li key={i} className="rounded border p-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                <span className="text-muted-foreground tabular-nums">
+                  {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
+                  {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
+                </span>
+                {dur !== null && <span className="text-muted-foreground">· Δ {dur}ms</span>}
+                {typeof s.attempts === "number" && s.attempts > 1 && (
+                  <span className="text-amber-600 dark:text-amber-400">· {s.attempts} tentativa(s)</span>
+                )}
+              </div>
+              {s.lastError && (
+                <div className="mt-1 text-red-600 dark:text-red-400 break-all">{s.lastError}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {visible < steps.length && (
+        <div ref={sentinelRef} className="flex justify-center py-2" data-testid="bg-csv-drawer-steps-sentinel">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[10px]"
+            onClick={() => setVisible((v) => Math.min(steps.length, v + STEP_PAGE))}
+          >
+            Carregar mais ({steps.length - visible} restantes)
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ConcurrencyControl({ stats }: { stats: BgCsvSlotStats }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<number>(() => getMaxConcurrent());

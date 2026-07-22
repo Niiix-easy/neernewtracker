@@ -1279,11 +1279,21 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         <CardContent>
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
-            const filtered = terminalUnread.filter(
-              (t) =>
-                t.at >= cutoff &&
-                (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
-            );
+            const filtered = terminalUnread
+              .filter(
+                (t) =>
+                  t.at >= cutoff &&
+                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+              )
+              .slice()
+              .sort((a, b) => {
+                if (terminalSort === "jobid") return a.id.localeCompare(b.id);
+                if (terminalSort === "filename") return a.filename.localeCompare(b.filename);
+                return b.at - a.at; // recent
+              });
+            const filteredIds = new Set(filtered.map((f) => `${f.id}:${f.at}`));
+            const markFilteredRead = () =>
+              setTerminalUnread((prev) => prev.filter((t) => !filteredIds.has(`${t.id}:${t.at}`)));
             return (
               <div
                 className="mb-3 space-y-2 rounded-md border bg-muted/30 p-2 text-xs"
@@ -1313,7 +1323,28 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <SelectItem value="1440">Últimas 24 horas</SelectItem>
                     </SelectContent>
                   </Select>
+                  <Select value={terminalSort} onValueChange={(v) => setTerminalSort(v as any)}>
+                    <SelectTrigger className="h-7 w-36 text-[11px]" data-testid="exports-terminal-sort">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="recent">Mais recentes</SelectItem>
+                      <SelectItem value="jobid">Por Job ID</SelectItem>
+                      <SelectItem value="filename">Por arquivo</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <div className="ml-auto flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={markFilteredRead}
+                      disabled={filtered.length === 0}
+                      data-testid="exports-terminal-mark-filtered-read"
+                      title="Marcar como lidos os itens visíveis no filtro atual"
+                    >
+                      Marcar filtrados como lidos
+                    </Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalUnread([])}>
                       Limpar
                     </Button>
@@ -1350,7 +1381,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-6 px-2 text-[10px]"
                         disabled={retrying === t.id}
-                        onClick={() => retry(t.id)}
+                        onClick={() => setRetryConfirm(t)}
                         data-testid="exports-terminal-retry"
                       >
                         <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />
@@ -1367,6 +1398,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
             );
           })()}
+
 
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2 text-xs">

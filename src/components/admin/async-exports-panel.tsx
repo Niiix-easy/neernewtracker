@@ -1473,12 +1473,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
             </DialogDescription>
           </DialogHeader>
+          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+            <span>Linhas na prévia:</span>
+            <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
+              <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[20, 100, 500].map((n) => (
+                  <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
             const { text, format } = previewCache[previewFor.id];
             if (format === "csv") {
               const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-              const preview = lines.slice(0, 21); // header + 20 linhas
+              const preview = lines.slice(0, previewLimit + 1); // header + N linhas
               const headerRow = preview[0]?.split(",") ?? [];
               return (
                 <div className="max-h-[60vh] overflow-auto rounded border">
@@ -1513,7 +1524,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               const parsed = JSON.parse(text);
               if (Array.isArray(parsed)) {
                 count = parsed.length;
-                pretty = JSON.stringify(parsed.slice(0, 20), null, 2);
+                pretty = JSON.stringify(parsed.slice(0, previewLimit), null, 2);
               } else {
                 pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
               }
@@ -1524,7 +1535,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               <div>
                 <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
                 <div className="mt-1 text-[11px] text-muted-foreground">
-                  {count !== null ? `Mostrando 20 de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
+                  {count !== null ? `Mostrando ${Math.min(previewLimit, count)} de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
                 </div>
               </div>
             );

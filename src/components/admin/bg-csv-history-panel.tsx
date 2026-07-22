@@ -703,23 +703,48 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     </button>
                     {showNotif && (
                       <ul className="mt-1 space-y-1 border-l pl-3" data-testid="bg-csv-notif-list">
-                        {notifs.slice().reverse().map((n, i) => (
-                          <li key={`${n.at}-${i}`} className="text-[11px] flex flex-wrap items-start gap-2">
-                            <span className="text-muted-foreground shrink-0 tabular-nums">
-                              {new Date(n.at).toLocaleString("pt-BR")}
-                            </span>
-                            <Badge
-                              variant={n.ok ? "default" : "destructive"}
-                              className="text-[10px] px-1 py-0"
-                            >
-                              {n.ok ? "enviado" : "falhou"}
-                            </Badge>
-                            <span className="font-mono">{n.recipient ?? "—"}</span>
-                            {!n.ok && n.error && (
-                              <span className="text-red-600 dark:text-red-400 break-all">— {n.error}</span>
-                            )}
-                          </li>
-                        ))}
+                        {notifs.map((n, i) => ({ n, originalIdx: i }))
+                          .slice()
+                          .reverse()
+                          .map(({ n, originalIdx }) => {
+                            const resendKey = `${job.id}:${originalIdx}`;
+                            return (
+                              <li
+                                key={`${n.at}-${originalIdx}`}
+                                className="text-[11px] flex flex-wrap items-center gap-2"
+                                data-testid="bg-csv-notif-row"
+                                data-ok={n.ok ? "1" : "0"}
+                              >
+                                <span className="text-muted-foreground shrink-0 tabular-nums">
+                                  {new Date(n.at).toLocaleString("pt-BR")}
+                                </span>
+                                <Badge
+                                  variant={n.ok ? "default" : "destructive"}
+                                  className="text-[10px] px-1 py-0"
+                                >
+                                  {n.ok ? "enviado" : "falhou"}
+                                </Badge>
+                                <span className="font-mono">{n.recipient ?? "—"}</span>
+                                {!n.ok && n.error && (
+                                  <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
+                                )}
+                                {!n.ok && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="ml-auto h-6 px-2 text-[10px]"
+                                    data-testid="bg-csv-notif-resend"
+                                    disabled={resendingKey === resendKey}
+                                    onClick={() => void resendFailedNotification(job, originalIdx)}
+                                    title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (registra nova tentativa)`}
+                                  >
+                                    <Send className="h-3 w-3 mr-1" />
+                                    {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
+                                  </Button>
+                                )}
+                              </li>
+                            );
+                          })}
                       </ul>
                     )}
                   </div>

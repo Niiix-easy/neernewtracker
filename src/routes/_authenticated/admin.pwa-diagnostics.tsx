@@ -41,6 +41,23 @@ type Report = {
   logs: string[];
 };
 
+type CompareEntry = {
+  label: string;
+  cache: string | null;
+  network: string | null;
+  match: boolean | null;
+};
+type Comparison = {
+  swScriptUrl: string | null;
+  swHashCache: string | null;
+  swHashNetwork: string | null;
+  swMatch: boolean | null;
+  manifestUrl: string;
+  manifestCacheJson: string | null;
+  manifestNetworkJson: string | null;
+  fields: CompareEntry[];
+};
+
 function PwaDiagnosticsPage() {
   const { allowed, loading } = useRequireRole("admin");
   const [report, setReport] = useState<Report | null>(null);

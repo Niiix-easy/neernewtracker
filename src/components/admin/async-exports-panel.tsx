@@ -1813,7 +1813,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-7 px-2 text-[11px]"
                         disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(selectedRows, "selecionadas", "csv")}
+                        onClick={() =>
+                          setSelectedPreview({
+                            format: "csv",
+                            rows: selectedRows.map(projectAttempt),
+                            filename: `job-${details.job.id}-attempts-selecionadas.csv`,
+                          })
+                        }
                       >
                         <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV selecionadas ({selectedRows.length})
                       </Button>
@@ -1822,7 +1828,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-7 px-2 text-[11px]"
                         disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(selectedRows, "selecionadas", "json")}
+                        onClick={() =>
+                          setSelectedPreview({
+                            format: "json",
+                            rows: selectedRows.map(projectAttempt),
+                            filename: `job-${details.job.id}-attempts-selecionadas.json`,
+                          })
+                        }
                       >
                         <FileJson className="mr-1 h-3 w-3" /> JSON selecionadas
                       </Button>

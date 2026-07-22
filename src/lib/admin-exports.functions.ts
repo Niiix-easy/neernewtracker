@@ -53,6 +53,12 @@ const ExportsAuditParams = z.object({
   actions: z
     .array(z.enum(["admin_export_retry", "admin_export_cancel"]))
     .default(["admin_export_retry", "admin_export_cancel"]),
+  statuses: z
+    .array(z.enum(["queued", "running", "completed", "failed", "canceled"]))
+    .optional(),
+  exportKinds: z
+    .array(z.enum(["timeline", "audit", "suppressed", "exports_audit"]))
+    .optional(),
   limit: z.number().int().min(1).max(10000).default(5000),
 });
 

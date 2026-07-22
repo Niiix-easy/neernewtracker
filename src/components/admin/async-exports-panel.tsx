@@ -159,24 +159,33 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
 
+  const persistBase = `admin-exports:${kind}:${connectionId}`;
+  const now = useNow(30_000);
+
   // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = usePersistedState<string | null>(`${persistBase}:detailsId`, null);
   const [bulkDialog, setBulkDialog] = useState<null | { action: "cancel" | "retry"; ids: string[] }>(null);
   const [bulkReasons, setBulkReasons] = useState<Record<string, string>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [auditDialogOpen, setAuditDialogOpen] = useState(false);
-  const [auditSinceDays, setAuditSinceDays] = useState<number>(30);
-  const [auditActorId, setAuditActorId] = useState<string>("");
-  const [auditStatuses, setAuditStatuses] = useState<Set<string>>(new Set());
-  const [auditKinds, setAuditKinds] = useState<Set<string>>(new Set());
+  const [auditSinceDays, setAuditSinceDays] = usePersistedState<number>(`${persistBase}:auditSinceDays`, 30);
+  const [auditActorId, setAuditActorId] = usePersistedState<string>(`${persistBase}:auditActorId`, "");
+  const [auditStatusesArr, setAuditStatusesArr] = usePersistedState<string[]>(`${persistBase}:auditStatuses`, []);
+  const [auditKindsArr, setAuditKindsArr] = usePersistedState<string[]>(`${persistBase}:auditKinds`, []);
+  const auditStatuses = useMemo(() => new Set(auditStatusesArr), [auditStatusesArr]);
+  const auditKinds = useMemo(() => new Set(auditKindsArr), [auditKindsArr]);
+  const setAuditStatuses = (fn: (prev: Set<string>) => Set<string>) =>
+    setAuditStatusesArr(Array.from(fn(new Set(auditStatusesArr))));
+  const setAuditKinds = (fn: (prev: Set<string>) => Set<string>) =>
+    setAuditKindsArr(Array.from(fn(new Set(auditKindsArr))));
   const [auditBusy, setAuditBusy] = useState(false);
 
-  // Drawer: paginação/busca de transições e auditoria
-  const [txSearch, setTxSearch] = useState("");
-  const [txPage, setTxPage] = useState(0);
-  const [auditSearch, setAuditSearch] = useState("");
-  const [auditPage, setAuditPage] = useState(0);
+  // Drawer: paginação/busca de transições e auditoria (persistidas)
+  const [txSearch, setTxSearch] = usePersistedState<string>(`${persistBase}:txSearch`, "");
+  const [txPage, setTxPage] = usePersistedState<number>(`${persistBase}:txPage`, 0);
+  const [auditSearch, setAuditSearch] = usePersistedState<string>(`${persistBase}:auditSearch`, "");
+  const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
 
   useEffect(() => {

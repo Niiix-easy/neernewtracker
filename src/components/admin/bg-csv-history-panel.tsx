@@ -535,17 +535,92 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const runningCount = useMemo(() => jobs.filter((j) => j.status === "running").length, [jobs]);
   const queuedCount = useMemo(() => jobs.filter((j) => j.status === "queued").length, [jobs]);
 
+  // Aplicação de filtros/ordenação sobre a lista de jobs.
+  const filteredJobs = useMemo(() => {
+    const fromMs = fFrom ? new Date(fFrom).getTime() : null;
+    const toMs = fTo ? new Date(fTo).getTime() : null;
+    const errQ = fError.trim().toLowerCase();
+    const idQ = fJobId.trim().toLowerCase();
+    const arr = jobs.filter((j) => {
+      if (!fStatus.has(j.status)) return false;
+      if (idQ && !j.id.toLowerCase().includes(idQ) && !j.filename.toLowerCase().includes(idQ)) return false;
+      if (errQ) {
+        const hay = [
+          j.errorMessage ?? "",
+          ...((j.stepsLog ?? []).map((s) => s.lastError ?? "")),
+          ...((j.notifications ?? []).map((n) => `${n.error ?? ""} ${n.reason ?? ""}`)),
+        ].join(" ").toLowerCase();
+        if (!hay.includes(errQ)) return false;
+      }
+      const ref = j.finishedAt ?? j.startedAt;
+      if (fromMs !== null && ref < fromMs) return false;
+      if (toMs !== null && ref > toMs) return false;
+      return true;
+    });
+    switch (fSort) {
+      case "oldest": arr.sort((a, b) => a.startedAt - b.startedAt); break;
+      case "rows_desc": arr.sort((a, b) => b.rows - a.rows); break;
+      case "size_desc": arr.sort((a, b) => b.sizeBytes - a.sizeBytes); break;
+      case "status": arr.sort((a, b) => a.status.localeCompare(b.status)); break;
+      case "recent":
+      default: arr.sort((a, b) => b.startedAt - a.startedAt); break;
+    }
+    return arr;
+  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort]);
+
+  const selectedFailsCount = useMemo(
+    () => Object.values(selectedFails).reduce((acc, s) => acc + s.size, 0),
+    [selectedFails],
+  );
+
+  const toggleFailSelection = useCallback((jobId: string, notifIdx: number) => {
+    setSelectedFails((prev) => {
+      const next: Record<string, Set<number>> = { ...prev };
+      const cur = new Set(next[jobId] ?? []);
+      if (cur.has(notifIdx)) cur.delete(notifIdx);
+      else cur.add(notifIdx);
+      if (cur.size === 0) delete next[jobId];
+      else next[jobId] = cur;
+      return next;
+    });
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    setFStatus(new Set(ALL_STATUS));
+    setFJobId("");
+    setFError("");
+    setFFrom("");
+    setFTo("");
+    setFSort("recent");
+  }, [ALL_STATUS]);
+
+  const activeFiltersCount =
+    (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
+    (fJobId ? 1 : 0) +
+    (fError ? 1 : 0) +
+    (fFrom ? 1 : 0) +
+    (fTo ? 1 : 0) +
+    (fSort !== "recent" ? 1 : 0);
+
   if (jobs.length === 0) {
     return (
       <Card className="mt-4" data-testid="bg-csv-history-panel">
-        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+        <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-sm">Histórico de exports em background</CardTitle>
-          <ConcurrencyControl stats={slotStats} />
+          <div className="flex items-center gap-2">
+            <RetentionControl
+              days={retentionDays}
+              onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
+              lastPrune={lastPrune}
+            />
+            <ConcurrencyControl stats={slotStats} />
+          </div>
         </CardHeader>
         <CardContent className="text-xs text-muted-foreground">
           Nenhum export gerado ainda nesta sessão.
           <div className="mt-1 text-[11px]">
-            Limite atual: <strong>{slotStats.max}</strong> export(s) simultâneo(s).
+            Limite atual: <strong>{slotStats.max}</strong> export(s) simultâneo(s)
+            {" · "}Retenção: <strong>{retentionDays}</strong> dia(s).
           </div>
         </CardContent>
       </Card>
@@ -569,8 +644,29 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 {queuedCount} na fila
               </Badge>
             )}
+            {activeFiltersCount > 0 && (
+              <Badge variant="outline" data-testid="bg-csv-filter-badge">
+                {filteredJobs.length}/{jobs.length} filtrados
+              </Badge>
+            )}
           </CardTitle>
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant={showFilters ? "secondary" : "ghost"}
+              onClick={() => setShowFilters((v) => !v)}
+              data-testid="bg-csv-filters-toggle"
+              className="h-7 px-2 text-[11px]"
+              title="Filtrar e ordenar"
+            >
+              <FilterIcon className="h-3 w-3 mr-1" />
+              Filtros{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+            </Button>
+            <RetentionControl
+              days={retentionDays}
+              onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
+              lastPrune={lastPrune}
+            />
             <ConcurrencyControl stats={slotStats} />
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
@@ -578,7 +674,151 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {jobs.map((job) => {
+          {/* Barra de filtros / ordenação */}
+          {showFilters && (
+            <div className="rounded-md border bg-muted/30 p-2 space-y-2" data-testid="bg-csv-filters-bar">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] text-muted-foreground mr-1">Status:</span>
+                {ALL_STATUS.map((st) => {
+                  const on = fStatus.has(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      data-testid={`bg-csv-filter-status-${st}`}
+                      onClick={() => {
+                        setFStatus((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(st)) next.delete(st); else next.add(st);
+                          if (next.size === 0) return new Set(ALL_STATUS);
+                          return next;
+                        });
+                      }}
+                      className={`text-[10px] rounded px-2 py-0.5 border ${
+                        on
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-muted-foreground border-border"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Job ID / arquivo</span>
+                  <input
+                    type="text"
+                    value={fJobId}
+                    onChange={(e) => setFJobId(e.target.value)}
+                    placeholder="ex.: audit-… ou nome do arquivo"
+                    data-testid="bg-csv-filter-jobid"
+                    className="h-7 rounded border bg-background px-2 text-xs font-mono"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Erro contém</span>
+                  <input
+                    type="text"
+                    value={fError}
+                    onChange={(e) => setFError(e.target.value)}
+                    placeholder="ex.: timeout, 429, permission"
+                    data-testid="bg-csv-filter-error"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Ordenar por</span>
+                  <select
+                    value={fSort}
+                    onChange={(e) => setFSort(e.target.value as SortKey)}
+                    data-testid="bg-csv-filter-sort"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  >
+                    <option value="recent">Mais recentes</option>
+                    <option value="oldest">Mais antigos</option>
+                    <option value="rows_desc">Mais linhas</option>
+                    <option value="size_desc">Maior tamanho</option>
+                    <option value="status">Status (A→Z)</option>
+                  </select>
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">De</span>
+                  <input
+                    type="datetime-local"
+                    value={fFrom}
+                    onChange={(e) => setFFrom(e.target.value)}
+                    data-testid="bg-csv-filter-from"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Até</span>
+                  <input
+                    type="datetime-local"
+                    value={fTo}
+                    onChange={(e) => setFTo(e.target.value)}
+                    data-testid="bg-csv-filter-to"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <div className="flex items-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={resetFilters}
+                    data-testid="bg-csv-filter-reset"
+                    className="h-7 px-2 text-[11px]"
+                  >
+                    <ArrowDownWideNarrow className="h-3 w-3 mr-1" />
+                    Limpar
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Barra de ação em lote (reenvio de notificações falhadas selecionadas) */}
+          {selectedFailsCount > 0 && (
+            <div
+              className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-2"
+              data-testid="bg-csv-bulk-resend-bar"
+            >
+              <SendHorizonal className="h-4 w-4 text-primary" />
+              <span className="text-xs">
+                <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
+                {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
+                {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
+              </span>
+              <div className="flex-1" />
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedFails({})}
+                disabled={bulkRunning}
+                data-testid="bg-csv-bulk-resend-clear"
+              >
+                Limpar seleção
+              </Button>
+              <Button
+                size="sm"
+                data-testid="bg-csv-bulk-resend"
+                disabled={bulkRunning}
+                onClick={() => void bulkResendSelectedFailedNotifications()}
+              >
+                <SendHorizonal className="h-3 w-3 mr-1" />
+                {bulkRunning ? "Reenviando…" : "Reenviar em lote"}
+              </Button>
+            </div>
+          )}
+
+          {filteredJobs.length === 0 && (
+            <div className="text-xs text-muted-foreground italic p-4 text-center border rounded" data-testid="bg-csv-empty-filtered">
+              Nenhum job corresponde aos filtros. <button className="underline" onClick={resetFilters}>limpar filtros</button>
+            </div>
+          )}
+          {filteredJobs.map((job) => {
             const started = new Date(job.startedAt).toLocaleString("pt-BR");
             const duration = job.finishedAt ? Math.round((job.finishedAt - job.startedAt) / 1000) : null;
             const statusVariant =

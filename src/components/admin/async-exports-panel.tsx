@@ -2948,6 +2948,50 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Prévia CSV/JSON das tentativas selecionadas — usuário confirma antes de baixar. */}
+      <Dialog open={!!selectedPreview} onOpenChange={(o) => !o && setSelectedPreview(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Prévia do download ({selectedPreview?.format?.toUpperCase()})</DialogTitle>
+            <DialogDescription>
+              Amostra das primeiras {Math.min(20, selectedPreview?.rows.length ?? 0)} de{" "}
+              {selectedPreview?.rows.length ?? 0} linha(s) — arquivo: {selectedPreview?.filename}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedPreview && (
+            <pre
+              className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
+              data-testid="attempts-selected-preview"
+            >
+              {renderAttemptsContent(
+                selectedPreview.rows.slice(0, 20),
+                selectedPreview.format,
+                attemptsColsArr,
+              )}
+            </pre>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedPreview(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => {
+                if (!selectedPreview) return;
+                downloadClientSide(
+                  selectedPreview.rows,
+                  selectedPreview.filename,
+                  selectedPreview.format,
+                );
+                setSelectedPreview(null);
+              }}
+              disabled={!selectedPreview || selectedPreview.rows.length === 0}
+            >
+              Confirmar download
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

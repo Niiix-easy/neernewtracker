@@ -517,6 +517,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsColsArr, setAttemptsColsArr] = usePersistedState<string[]>(
     `${persistBase}:attemptsCols`,
     ATTEMPT_COL_DEFS.map((c) => c.key),
+    parseAttemptCols,
   );
   const attemptsCols = useMemo(() => new Set(attemptsColsArr), [attemptsColsArr]);
   const toggleAttemptCol = (k: string) =>

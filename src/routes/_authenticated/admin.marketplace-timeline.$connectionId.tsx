@@ -38,6 +38,29 @@ const WINDOWS = [
   { label: "30d", value: 24 * 30 },
 ];
 
+function usePersistentState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [state, setState] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw !== null ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: T) => {
+    setState(v);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  return [state, set];
+}
+
 function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const { connectionId } = Route.useParams();
@@ -47,9 +70,17 @@ function Page() {
   const [search, setSearch] = useState("");
   const [sinceHours, setSinceHours] = useState(24 * 7);
   const [limit] = useState(200);
-  // Filtros dedicados ao drawer de eventos suprimidos em janelas de manutenção.
-  const [suppressedCategory, setSuppressedCategory] = useState<(typeof CATEGORIES)[number]>("any");
-  const [suppressedSearch, setSuppressedSearch] = useState("");
+  // Filtros dedicados ao drawer de eventos suprimidos em janelas de manutenção —
+  // persistidos por conexão para sobreviver a navegação/reload.
+  const ns = `admin-timeline:suppressed:${connectionId}`;
+  const [suppressedCategory, setSuppressedCategory] = usePersistentState<(typeof CATEGORIES)[number]>(
+    `${ns}:category`,
+    "any",
+  );
+  const [suppressedSearch, setSuppressedSearch] = usePersistentState<string>(`${ns}:search`, "");
+  const [suppressedPageSize, setSuppressedPageSize] = usePersistentState<number>(`${ns}:pageSize`, 20);
+  const [suppressedPageByWindow, setSuppressedPageByWindow] = useState<Record<string, number>>({});
+
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-timeline", connectionId, category, status, search, sinceHours],
@@ -275,8 +306,20 @@ function Page() {
                   onChange={(e) => setSuppressedSearch(e.target.value)}
                 />
               </div>
+              <Select
+                value={String(suppressedPageSize)}
+                onValueChange={(v) => setSuppressedPageSize(Number(v))}
+              >
+                <SelectTrigger className="h-8 w-24 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {[10, 20, 50, 100].map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n} / pág.</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
+
         </CardHeader>
         <CardContent>
           <ol className="relative border-l pl-4 space-y-3">
@@ -313,48 +356,85 @@ function Page() {
                     {w.reason && (
                       <div className="mt-1 text-xs text-muted-foreground">{w.reason}</div>
                     )}
-                    {isStart && suppressed.length > 0 && (
-                      <details className="mt-2 rounded-md border border-blue-500/30 bg-blue-500/5 p-2">
-                        <summary className="cursor-pointer text-xs font-medium text-blue-700 dark:text-blue-300">
-                          Ver eventos suprimidos ({filtered.length}/{suppressed.length})
-                        </summary>
-                        <ul className="mt-2 divide-y divide-blue-500/20">
-                          {filtered.map((s) => (
-                            <li key={s.id} className="py-1.5">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className="font-mono text-muted-foreground">
-                                  {new Date(s.started_at).toLocaleString("pt-BR")}
-                                </span>
-                                <Badge variant={s.status === "failed" ? "destructive" : "outline"} className="text-[10px]">
-                                  {s.status}
-                                </Badge>
-                                {s.category && (
-                                  <Badge variant="secondary" className="text-[10px]">{s.category}</Badge>
+                    {isStart && suppressed.length > 0 && (() => {
+                      const page = suppressedPageByWindow[w.id] ?? 1;
+                      const totalPages = Math.max(1, Math.ceil(filtered.length / suppressedPageSize));
+                      const clampedPage = Math.min(page, totalPages);
+                      const startIdx = (clampedPage - 1) * suppressedPageSize;
+                      const pageRows = filtered.slice(startIdx, startIdx + suppressedPageSize);
+                      const setPage = (p: number) =>
+                        setSuppressedPageByWindow((prev) => ({ ...prev, [w.id]: p }));
+                      return (
+                        <details className="mt-2 rounded-md border border-blue-500/30 bg-blue-500/5 p-2">
+                          <summary className="cursor-pointer text-xs font-medium text-blue-700 dark:text-blue-300">
+                            Ver eventos suprimidos ({filtered.length}/{suppressed.length})
+                          </summary>
+                          <ul className="mt-2 divide-y divide-blue-500/20">
+                            {pageRows.map((s) => (
+                              <li key={s.id} className="py-1.5">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="font-mono text-muted-foreground">
+                                    {new Date(s.started_at).toLocaleString("pt-BR")}
+                                  </span>
+                                  <Badge variant={s.status === "failed" ? "destructive" : "outline"} className="text-[10px]">
+                                    {s.status}
+                                  </Badge>
+                                  {s.category && (
+                                    <Badge variant="secondary" className="text-[10px]">{s.category}</Badge>
+                                  )}
+                                  <span className="text-muted-foreground">
+                                    {s.kind} · tentativa {s.attempt}/{s.max_attempts}
+                                  </span>
+                                  <Button asChild variant="ghost" size="sm" className="ml-auto h-6 text-[10px]">
+                                    <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: s.id }}>
+                                      Ver run
+                                    </Link>
+                                  </Button>
+                                </div>
+                                {s.error_message && (
+                                  <div className="mt-0.5 break-all text-[11px] text-red-600">
+                                    {s.error_message}
+                                  </div>
                                 )}
-                                <span className="text-muted-foreground">
-                                  {s.kind} · tentativa {s.attempt}/{s.max_attempts}
-                                </span>
-                                <Button asChild variant="ghost" size="sm" className="ml-auto h-6 text-[10px]">
-                                  <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: s.id }}>
-                                    Ver run
-                                  </Link>
+                              </li>
+                            ))}
+                            {filtered.length === 0 && (
+                              <li className="py-1.5 text-xs text-muted-foreground">
+                                Nenhum evento corresponde aos filtros atuais.
+                              </li>
+                            )}
+                          </ul>
+                          {filtered.length > suppressedPageSize && (
+                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                              <span>
+                                Página {clampedPage}/{totalPages} · {filtered.length} evento(s)
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 px-2 text-[10px]"
+                                  disabled={clampedPage <= 1}
+                                  onClick={() => setPage(clampedPage - 1)}
+                                >
+                                  Anterior
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 px-2 text-[10px]"
+                                  disabled={clampedPage >= totalPages}
+                                  onClick={() => setPage(clampedPage + 1)}
+                                >
+                                  Próxima
                                 </Button>
                               </div>
-                              {s.error_message && (
-                                <div className="mt-0.5 break-all text-[11px] text-red-600">
-                                  {s.error_message}
-                                </div>
-                              )}
-                            </li>
-                          ))}
-                          {filtered.length === 0 && (
-                            <li className="py-1.5 text-xs text-muted-foreground">
-                              Nenhum evento corresponde aos filtros atuais.
-                            </li>
+                            </div>
                           )}
-                        </ul>
-                      </details>
-                    )}
+                        </details>
+                      );
+                    })()}
+
                   </li>
                 );
               }
@@ -417,6 +497,19 @@ function Page() {
         currentParams={{ category, status, search: search || undefined, sinceHours, limit }}
         itemCount={items.length}
       />
+
+      <AsyncExportsPanel
+        kind="suppressed"
+        connectionId={connectionId}
+        currentParams={{
+          category: suppressedCategory,
+          search: suppressedSearch || undefined,
+          sinceHours,
+          limit,
+        }}
+        itemCount={counts.suppressed}
+      />
+
     </div>
   );
 }

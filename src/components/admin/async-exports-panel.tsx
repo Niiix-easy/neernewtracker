@@ -1232,11 +1232,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 size="sm"
                 variant="ghost"
                 className="h-6 gap-1 px-2 text-[10px]"
-                title={terminalUnread
-                  .slice(0, 5)
-                  .map((t) => `#${t.id.slice(0, 8)} · ${t.status} · ${t.filename}`)
-                  .join("\n")}
-                onClick={() => setTerminalUnread([])}
+                title="Ver terminações recentes"
+                onClick={() => setTerminalOpen((o) => !o)}
                 data-testid="exports-terminal-unread"
               >
                 <Badge variant="destructive" className="px-1 text-[10px]">

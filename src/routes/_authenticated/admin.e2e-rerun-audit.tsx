@@ -91,22 +91,31 @@ function Page() {
   }, [rows, batch, seed, q]);
 
   function exportCsv() {
+    const esc = (v: unknown) => {
+      let s = v === null || v === undefined ? "" : String(v);
+      if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    };
+    const header = ["created_at", "actor_email", "batch_id", "seed", "modules", "details"];
+    const lines = [header.join(",")];
+    for (const r of filtered) {
+      const p = r.payload ?? {};
+      lines.push([
+        r.created_at,
+        r.actor_email ?? "",
+        p.batch_id ?? p.batchId ?? "",
+        p.seed ?? "",
+        Array.isArray(p.modules) ? p.modules.join("|") : "",
+        r.details ?? "",
+      ].map(esc).join(","));
+    }
     downloadCsv(
       `e2e-rerun-audit_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`,
-      ["created_at", "actor_email", "batch_id", "seed", "modules", "details"],
-      filtered.map((r) => {
-        const p = r.payload ?? {};
-        return [
-          r.created_at,
-          r.actor_email ?? "",
-          p.batch_id ?? p.batchId ?? "",
-          p.seed ?? "",
-          Array.isArray(p.modules) ? p.modules.join("|") : "",
-          r.details ?? "",
-        ];
-      }),
+      lines.join("\n"),
     );
   }
+
 
   if (!role.allowed) return <AccessDeniedCard />;
 

@@ -23,10 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useRequireRole } from "@/lib/require-role";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   listSecurityFindings,
   recordSecurityFinding,
+  getSecurityFindingsDiff,
 } from "@/lib/security-findings.functions";
 import { toCsv, downloadCsv } from "@/lib/csv";
 
@@ -67,10 +68,12 @@ const statusColor: Record<string, string> = {
 };
 
 function SecurityFindingsPage() {
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading } = useRequireRole("admin", { mode: "deny" });
   const list = useServerFn(listSecurityFindings);
   const record = useServerFn(recordSecurityFinding);
+  const diffFn = useServerFn(getSecurityFindingsDiff);
   const [rows, setRows] = useState<Row[]>([]);
+  const [diff, setDiff] = useState<Awaited<ReturnType<typeof getSecurityFindingsDiff>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [q, setQ] = useState("");
@@ -78,8 +81,9 @@ function SecurityFindingsPage() {
   async function reload() {
     setBusy(true);
     try {
-      const res = await list();
+      const [res, d] = await Promise.all([list(), diffFn().catch(() => null)]);
       setRows(res.rows as Row[]);
+      setDiff(d);
     } catch (e: any) {
       toast.error(`Falha ao carregar: ${e?.message ?? e}`);
     } finally {

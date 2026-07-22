@@ -86,6 +86,7 @@ import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/publ
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
+import { Route as ApiPublicHooksSecurityRescanRouteImport } from './routes/api/public/hooks/security-rescan'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
 import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
 import { Route as ApiPublicHooksPlansSyncRouteImport } from './routes/api/public/hooks/plans-sync'
@@ -531,6 +532,12 @@ const ApiPublicMonitorsDuplicateRateRoute =
     path: '/api/public/monitors/duplicate-rate',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksSecurityRescanRoute =
+  ApiPublicHooksSecurityRescanRouteImport.update({
+    id: '/api/public/hooks/security-rescan',
+    path: '/api/public/hooks/security-rescan',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksRetryNotificationsRoute =
   ApiPublicHooksRetryNotificationsRouteImport.update({
     id: '/api/public/hooks/retry-notifications',
@@ -680,6 +687,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
+  '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
@@ -769,6 +777,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
+  '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
@@ -860,6 +869,7 @@ export interface FileRoutesById {
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
+  '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
@@ -951,6 +961,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
+    | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
@@ -1040,6 +1051,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
+    | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
@@ -1130,6 +1142,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
     | '/api/public/hooks/retry-notifications'
+    | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
@@ -1160,6 +1173,7 @@ export interface RootRouteChildren {
   ApiPublicHooksPlansSyncRoute: typeof ApiPublicHooksPlansSyncRoute
   ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
+  ApiPublicHooksSecurityRescanRoute: typeof ApiPublicHooksSecurityRescanRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
@@ -1708,6 +1722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMonitorsDuplicateRateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/security-rescan': {
+      id: '/api/public/hooks/security-rescan'
+      path: '/api/public/hooks/security-rescan'
+      fullPath: '/api/public/hooks/security-rescan'
+      preLoaderRoute: typeof ApiPublicHooksSecurityRescanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/retry-notifications': {
       id: '/api/public/hooks/retry-notifications'
       path: '/api/public/hooks/retry-notifications'
@@ -2049,6 +2070,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksPlansSyncRoute: ApiPublicHooksPlansSyncRoute,
   ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
+  ApiPublicHooksSecurityRescanRoute: ApiPublicHooksSecurityRescanRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,

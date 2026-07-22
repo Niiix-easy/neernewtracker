@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import {
   listMarketplaceIntegrationStatus,
   triggerMarketplaceSyncNow,
 } from "@/lib/marketplace-status.functions";
+
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({
   ssr: false,

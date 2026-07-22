@@ -381,6 +381,55 @@ function renderIndexHtml(
     </div>
   </div>
 
+  <div id="export-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="export-title" aria-describedby="export-desc" aria-hidden="true">
+    <div class="zip-dialog">
+      <h3 id="export-title">Gerando exportação…</h3>
+      <p id="export-desc">Preparando as linhas do filtro atual. Não feche a página.</p>
+      <div class="zip-progress-bar" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="export-bar-wrap"><div class="zip-progress-fill" id="export-bar"></div></div>
+      <p id="export-status" role="status" aria-live="polite">Iniciando…</p>
+    </div>
+  </div>
+
+  <div id="help-overlay" class="zip-overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+    <div class="zip-dialog" style="max-width:640px;text-align:left;">
+      <h3 id="help-title" style="margin:0 0 8px;">Como funciona — schema JSON &amp; layout CSV</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">Todas as exportações respeitam a busca, os toggles (Fora/Toleradas/OK) e a ordenação atual. O JSON preserva o estado da UI em <code>state</code> para replay.</p>
+      <h4 style="margin:10px 0 4px;font-size:13px;">JSON — <code>run-diff-filtered-combos/1</code></h4>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;max-height:180px;">{
+  "schema": "run-diff-filtered-combos/1",
+  "generatedAt": "ISO-8601",
+  "runId": "string|null",
+  "state": {
+    "search": "string",
+    "toggles": { "outOfTolerance": bool, "within": bool, "ok": bool },
+    "sort": { "key": "combo|status|reasons", "dir": "asc|desc" } | null,
+    "pageSize": number
+  },
+  "totals": { "filtered", "totalCombos", "outOfTolerance", "withinTolerance", "ok" },
+  "combos": [ { "slug", "status", "comparisonMode", "toleranceConfig",
+                "counts", "divergentReasons", "toleratedReasons",
+                "links": {pdf,csv,json,diffHtml,checksums},
+                "checksums": {pdf,csv,json:{md5,sha256}} } ]
+}</pre>
+      <h4 style="margin:10px 0 4px;font-size:13px;">CSV — colunas (nessa ordem)</h4>
+      <p style="margin:0 0 4px;font-size:12px;"><strong>CSV (todos filtrados)</strong> — <code>cross-format-diff-todos-filtrados.csv</code>:</p>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">slug, status, divergent_count, tolerated_count, comparisonMode, defaultTolerance,
+divergent_reasons, tolerated_reasons,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_diff_html, link_checksums, link_pdf, link_csv, link_json</pre>
+      <p style="margin:8px 0 4px;font-size:12px;"><strong>CSV motivos</strong> — <code>diff-motivos-*.csv</code>:</p>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">combo, reason, category, sort, pdf, csv, json, deltaPdf, deltaCsv, toleranceApplied,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</pre>
+      <p style="margin:8px 0 0;font-size:11px;color:#555;">Ordenação em <code>divergent_reasons</code> / <code>tolerated_reasons</code>: separador <code>|</code>. Células iniciadas por <code>= + - @ tab</code> recebem prefixo <code>'</code> para evitar CSV injection.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="help-close" type="button" aria-label="Fechar Como funciona">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+
+
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
 <script>

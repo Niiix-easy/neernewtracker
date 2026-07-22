@@ -1725,7 +1725,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               Nenhum job corresponde aos filtros. <button className="underline" onClick={resetFilters}>limpar filtros</button>
             </div>
           )}
-          {filteredJobs.map((job) => {
+          {filteredJobs.slice(0, visibleJobs).map((job) => {
             const started = new Date(job.startedAt).toLocaleString("pt-BR");
             const duration = job.finishedAt ? Math.round((job.finishedAt - job.startedAt) / 1000) : null;
             const statusVariant =

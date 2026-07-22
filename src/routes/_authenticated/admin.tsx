@@ -81,6 +81,15 @@ function AdminPage() {
     );
   }
   if (!allowed) {
+    const debugInfo = `role: ${currentRole ?? "nenhuma"} | required: ${requiredRole} | redirect: ${redirectTo} | url: ${typeof window !== "undefined" ? window.location.pathname : ""}`;
+    const copyDebug = async () => {
+      try {
+        await navigator.clipboard.writeText(debugInfo);
+        toast.success("Info copiada", { description: debugInfo });
+      } catch {
+        toast.error("Falha ao copiar");
+      }
+    };
     return (
       <div className="flex min-h-[40vh] items-center justify-center p-6">
         <div
@@ -96,6 +105,15 @@ function AdminPage() {
             <br />
             Redirecionando para <code>{redirectTo}</code>…
           </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-4"
+            data-testid="admin-access-denied-copy"
+            onClick={copyDebug}
+          >
+            Copiar role e rota (debug)
+          </Button>
         </div>
       </div>
     );

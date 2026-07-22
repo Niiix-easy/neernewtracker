@@ -1163,8 +1163,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     let filtered = [...(combo.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
                     ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'}))];
     if (reasonName) filtered = filtered.filter(r => r.reason === reasonName);
+    if (reasonSort === 'asc') filtered.sort((a,b) => a.reason.localeCompare(b.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    else if (reasonSort === 'desc') filtered.sort((a,b) => b.reason.localeCompare(a.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    const sortAttr = reasonSort==='asc' ? 'ascending' : reasonSort==='desc' ? 'descending' : 'none';
     const reasonsSection = filtered.length
-      ? '<table aria-label="Motivos divergentes"><caption class="sr-only">Motivos com contagens PDF/CSV/JSON, deltas e tolerância aplicada.</caption><thead><tr><th scope="col">Motivo</th><th scope="col">Categoria</th><th scope="col">PDF</th><th scope="col">CSV</th><th scope="col">JSON</th><th scope="col">Δ</th><th scope="col">Tolerância</th></tr></thead><tbody>' +
+      ? '<table aria-label="Motivos divergentes"><caption class="sr-only">Motivos com contagens PDF/CSV/JSON, deltas e tolerância aplicada. Clique no cabeçalho Motivo para ordenar.</caption><thead><tr><th scope="col" id="th-reason" class="sortable" tabindex="0" aria-sort="' + sortAttr + '" role="columnheader" title="Ordenar por motivo">Motivo</th><th scope="col">Categoria</th><th scope="col">PDF</th><th scope="col">CSV</th><th scope="col">JSON</th><th scope="col">Δ</th><th scope="col">Tolerância</th></tr></thead><tbody>' +
           filtered.map(r => renderReasonRow(r, r.cat)).join('') + '</tbody></table>'
       : '<div class="empty">Nenhuma divergência para este filtro.</div>';
     const checksumRow = (kind) => {

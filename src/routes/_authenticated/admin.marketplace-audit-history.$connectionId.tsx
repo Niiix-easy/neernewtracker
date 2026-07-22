@@ -49,30 +49,42 @@ const ACTIONS = [
   "marketplace_maintenance_delete",
 ] as const;
 
+const CATEGORIES = ["any", "pause", "alert", "maintenance", "other"] as const;
+const PAGE_SIZES = [20, 50, 100, 200] as const;
+
 function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const { connectionId } = Route.useParams();
   const fn = useServerFn(listMarketplaceIntegrationAuditHistory);
   const [action, setAction] = useState<(typeof ACTIONS)[number]>("any");
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("any");
+  const [actor, setActor] = useState("");
   const [search, setSearch] = useState("");
   const [sinceHours, setSinceHours] = useState(24 * 30);
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(50);
+  const [page, setPage] = useState(0);
+
+  const filters = {
+    connectionId,
+    action: action === "any" ? undefined : action,
+    category: category === "any" ? undefined : category,
+    actor: actor.trim() || undefined,
+    search: search || undefined,
+    sinceHours,
+  };
 
   const query = useQuery({
-    queryKey: ["admin", "marketplace-audit-history", connectionId, action, search, sinceHours],
+    queryKey: ["admin", "marketplace-audit-history", filters, page, pageSize],
     queryFn: () =>
       fn({
-        data: {
-          connectionId,
-          action: action === "any" ? undefined : action,
-          search: search || undefined,
-          sinceHours,
-          limit: 300,
-        },
+        data: { ...filters, limit: pageSize, offset: page * pageSize },
       }),
     enabled: role.allowed,
   });
 
   const items = query.data?.items ?? [];
+  const total = query.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });

@@ -339,3 +339,157 @@ export const getSubscriptionTimeline = createServerFn({ method: "POST" })
     };
   });
 
+
+/**
+ * Admin: edições diretas em user_subscriptions do usuário-alvo.
+ * Ações suportadas:
+ *  - cancel_at_period_end: agenda cancelamento ao final do período (Stripe + DB).
+ *  - reactivate: reverte cancelamento agendado (cancel_at_period_end=false).
+ *  - cancel_now: cancela imediatamente no Stripe e marca no DB.
+ *  - change_plan: troca o price no Stripe (prorata "create_prorations").
+ *
+ * Toda ação é auditada em `admin_sensitive_audit`.
+ */
+const adminSubEditSchema = z.object({
+  userId: z.string().uuid(),
+  action: z.enum(["cancel_at_period_end", "reactivate", "cancel_now", "change_plan"]),
+  newPriceId: z.string().max(200).optional(),
+  environment: envSchema,
+});
+
+export const adminUpdateUserSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => adminSubEditSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { isAdmin } = await import("@/lib/admin-check");
+    if (!(await isAdmin(context.supabase, context.userId))) throw new Error("Forbidden");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: sub, error: subErr } = await supabaseAdmin
+      .from("user_subscriptions")
+      .select("*")
+      .eq("user_id", data.userId)
+      .eq("environment", data.environment)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (subErr) throw new Error(subErr.message);
+    if (!sub?.stripe_subscription_id) throw new Error("Assinatura Stripe não encontrada");
+
+    const stripe = createStripeClient(data.environment);
+    const previous = {
+      status: sub.status,
+      cancel_at_period_end: sub.cancel_at_period_end,
+      stripe_price_id: sub.stripe_price_id,
+      plan_slug: sub.plan_slug,
+    };
+    let details = "";
+    try {
+      if (data.action === "cancel_at_period_end") {
+        await stripe.subscriptions.update(sub.stripe_subscription_id, {
+          cancel_at_period_end: true,
+        });
+        await supabaseAdmin
+          .from("user_subscriptions")
+          .update({ cancel_at_period_end: true, updated_at: new Date().toISOString() })
+          .eq("id", sub.id);
+        details = "cancel_at_period_end=true";
+      } else if (data.action === "reactivate") {
+        await stripe.subscriptions.update(sub.stripe_subscription_id, {
+          cancel_at_period_end: false,
+        });
+        await supabaseAdmin
+          .from("user_subscriptions")
+          .update({ cancel_at_period_end: false, updated_at: new Date().toISOString() })
+          .eq("id", sub.id);
+        details = "cancel_at_period_end=false";
+      } else if (data.action === "cancel_now") {
+        await stripe.subscriptions.cancel(sub.stripe_subscription_id);
+        await supabaseAdmin
+          .from("user_subscriptions")
+          .update({ status: "canceled", updated_at: new Date().toISOString() })
+          .eq("id", sub.id);
+        details = "status=canceled";
+      } else if (data.action === "change_plan") {
+        if (!data.newPriceId) throw new Error("newPriceId obrigatório");
+        const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id);
+        const itemId = stripeSub.items.data[0]?.id;
+        if (!itemId) throw new Error("Item Stripe não encontrado");
+        await stripe.subscriptions.update(sub.stripe_subscription_id, {
+          items: [{ id: itemId, price: data.newPriceId }],
+          proration_behavior: "create_prorations",
+        });
+        await supabaseAdmin
+          .from("user_subscriptions")
+          .update({ stripe_price_id: data.newPriceId, updated_at: new Date().toISOString() })
+          .eq("id", sub.id);
+        details = `stripe_price_id=${data.newPriceId}`;
+      }
+    } catch (e) {
+      throw new Error(getStripeErrorMessage(e));
+    }
+
+    await supabaseAdmin.from("admin_sensitive_audit").insert({
+      actor_id: context.userId,
+      action: `admin.subscription.${data.action}`,
+      route: "/admin/assinaturas",
+      target: data.userId,
+      details,
+      payload: { previous, next: { action: data.action, newPriceId: data.newPriceId ?? null } } as never,
+    });
+
+    return { ok: true };
+  });
+
+/**
+ * Admin: lista user_subscriptions com email do usuário para o painel de gestão.
+ */
+export const adminListUserSubscriptions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        email: z.string().max(200).optional(),
+        status: z.string().max(32).optional(),
+        limit: z.number().int().min(1).max(500).default(100),
+      })
+      .parse(input ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const { isAdmin } = await import("@/lib/admin-check");
+    if (!(await isAdmin(context.supabase, context.userId))) throw new Error("Forbidden");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    let userIdFilter: string | null = null;
+    if (data.email) {
+      const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const match = usersData?.users?.find(
+        (u) => u.email?.toLowerCase() === data.email!.toLowerCase(),
+      );
+      if (!match) return { items: [], users: {} as Record<string, { email: string | null }> };
+      userIdFilter = match.id;
+    }
+
+    let q = supabaseAdmin
+      .from("user_subscriptions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (userIdFilter) q = q.eq("user_id", userIdFilter);
+    if (data.status) q = q.eq("status", data.status);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    const ids = Array.from(new Set((rows ?? []).map((r) => r.user_id).filter((v): v is string => !!v)));
+    const users: Record<string, { email: string | null }> = {};
+    for (const id of ids) {
+      try {
+        const { data: u } = await supabaseAdmin.auth.admin.getUserById(id);
+        users[id] = { email: u?.user?.email ?? null };
+      } catch {
+        users[id] = { email: null };
+      }
+    }
+    return { items: rows ?? [], users };
+  });

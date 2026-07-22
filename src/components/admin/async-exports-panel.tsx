@@ -483,8 +483,20 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
-  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number; totalOriginal: number } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
+  // Fila persistida do download em lote — permite retomar após erro/reload.
+  type QueueItem = { id: string; filename: string; at: number };
+  const [bulkQueue, setBulkQueue] = usePersistedState<QueueItem[]>(
+    `${persistBase}:bulkQueue`,
+    [],
+  );
+  // Falhas persistidas com detalhamento por jobId (mensagem/erro + timestamp).
+  type BulkFailure = { id: string; filename: string; reason: string; at: number };
+  const [bulkFailures, setBulkFailures] = usePersistedState<BulkFailure[]>(
+    `${persistBase}:bulkFailures`,
+    [],
+  );
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
@@ -494,56 +506,87 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     bulkCancelRef.current = true;
     const done = terminalBatchProgress?.done ?? 0;
     toast.message("Cancelando download em lote…", {
-      description: `${done} job(s) concluídos até o momento.`,
+      description: `${done} job(s) concluídos até o momento. A fila restante fica salva para retomar.`,
     });
   }
 
   // Baixa sequencialmente o export completo de uma lista de terminações,
-  // emitindo toasts com jobId e status por item, com suporte a cancelamento
-  // e barra de progresso 0–100%.
-  async function downloadTerminalBatch(items: TerminalEvent[]) {
-    if (items.length === 0 || bulkDownloadBusy) return;
+  // consumindo a fila persistida item a item. Falhas param a fila e ficam
+  // registradas em `bulkFailures` para retry seletivo. Cancelamento e
+  // recarregamento preservam os itens pendentes.
+  async function downloadTerminalBatch(seed: TerminalEvent[] | null) {
+    if (bulkDownloadBusy) return;
+    // Se veio `seed`, inicia nova fila; caso contrário, retoma a fila existente.
+    let queue: QueueItem[];
+    if (seed && seed.length > 0) {
+      queue = seed.map((s) => ({ id: s.id, filename: s.filename, at: s.at }));
+      setBulkQueue(queue);
+      // Limpa falhas antigas ao começar batch novo.
+      setBulkFailures([]);
+    } else {
+      queue = bulkQueue;
+    }
+    if (queue.length === 0) return;
+    const totalOriginal = queue.length;
     bulkCancelRef.current = false;
     setBulkDownloadBusy(true);
-    setTerminalBatchProgress({ done: 0, total: items.length });
+    setTerminalBatchProgress({ done: 0, total: queue.length, totalOriginal });
     const succeeded: string[] = [];
-    const failed: { id: string; reason: string }[] = [];
-    const canceled: string[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (bulkCancelRef.current) {
-        for (let j = i; j < items.length; j++) canceled.push(items[j].id);
-        break;
-      }
-      const label = `#${it.id.slice(0, 8)} (${i + 1}/${items.length})`;
+    const failedNow: BulkFailure[] = [];
+    let processed = 0;
+    while (queue.length > 0) {
+      if (bulkCancelRef.current) break;
+      const it = queue[0];
+      const label = `#${it.id.slice(0, 8)} (${processed + 1}/${totalOriginal})`;
       try {
         toast.message(`Baixando ${label}…`, { description: it.filename });
         await downloadFromRow(dlFn, it.id, it.filename);
         succeeded.push(it.id);
         toast.success(`Baixado ${label}`, { description: it.filename });
       } catch (e) {
-        failed.push({ id: it.id, reason: e instanceof Error ? e.message : String(e) });
-        toast.error(`Falha ao baixar ${label}`, {
-          description: e instanceof Error ? e.message : String(e),
-        });
+        const reason = e instanceof Error ? e.message : String(e);
+        failedNow.push({ id: it.id, filename: it.filename, reason, at: Date.now() });
+        toast.error(`Falha ao baixar ${label}`, { description: reason });
       }
-      setTerminalBatchProgress({ done: i + 1, total: items.length });
+      // Remove item da fila persistida (sucesso OU falha — falha vai para bulkFailures).
+      queue = queue.slice(1);
+      setBulkQueue(queue);
+      processed += 1;
+      setTerminalBatchProgress({ done: processed, total: queue.length, totalOriginal });
     }
     setBulkDownloadBusy(false);
     bulkCancelRef.current = false;
+    if (failedNow.length > 0) {
+      setBulkFailures((prev) => [...prev, ...failedNow]);
+    }
+    const canceledCount = queue.length; // itens restantes = cancelados
     const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
-    const total = succeeded.length + failed.length + canceled.length;
     toast.success(
-      `Batch concluído (${total}): ${succeeded.length} sucesso, ${failed.length} falha, ${canceled.length} cancelado(s).`,
+      `Batch: ${succeeded.length} sucesso, ${failedNow.length} falha, ${canceledCount} pendente(s).`,
       {
         description:
           `Sucesso: ${fmt(succeeded)}\n` +
-          `Falha: ${fmt(failed.map((f) => f.id))}\n` +
-          `Cancelado: ${fmt(canceled)}`,
+          `Falha: ${fmt(failedNow.map((f) => f.id))}\n` +
+          (canceledCount > 0 ? `Pendentes (retomáveis): ${canceledCount}` : ""),
         duration: 10000,
       },
     );
     setTimeout(() => setTerminalBatchProgress(null), 1200);
+  }
+
+  function retryFailedDownloads() {
+    if (bulkDownloadBusy || bulkFailures.length === 0) return;
+    const seed: TerminalEvent[] = bulkFailures.map((f) => ({
+      id: f.id, filename: f.filename, at: f.at, status: "completed" as const,
+    })) as unknown as TerminalEvent[];
+    void downloadTerminalBatch(seed);
+  }
+
+  function clearBulkFailures() {
+    setBulkFailures([]);
+  }
+  function clearBulkQueue() {
+    setBulkQueue([]);
   }
 
 
@@ -1579,20 +1622,101 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     </Button>
                   </div>
                 </div>
-                {terminalBatchProgress && terminalBatchProgress.total > 0 && (
+                {terminalBatchProgress && terminalBatchProgress.totalOriginal > 0 && (
                   <div className="mb-2 space-y-1" data-testid="exports-terminal-progress">
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>
-                        Baixando {terminalBatchProgress.done}/{terminalBatchProgress.total}
+                        Progresso {terminalBatchProgress.done}/{terminalBatchProgress.totalOriginal}
+                        {terminalBatchProgress.total > 0 && ` · restantes: ${terminalBatchProgress.total}`}
                       </span>
                       <span>
-                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.total) * 100)}%
+                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.totalOriginal) * 100)}%
                       </span>
                     </div>
                     <Progress
-                      value={(terminalBatchProgress.done / terminalBatchProgress.total) * 100}
+                      value={(terminalBatchProgress.done / terminalBatchProgress.totalOriginal) * 100}
                       className="h-1.5"
                     />
+                  </div>
+                )}
+                {/* Banner de retomada: fila persistida remanescente sem execução ativa. */}
+                {!bulkDownloadBusy && bulkQueue.length > 0 && (
+                  <div
+                    className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs"
+                    data-testid="exports-terminal-resume-banner"
+                  >
+                    <span>
+                      <strong>{bulkQueue.length}</strong> job(s) pendente(s) na fila anterior. Retome
+                      o download em lote de onde parou.
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => void downloadTerminalBatch(null)}
+                        data-testid="exports-terminal-resume"
+                      >
+                        <Download className="mr-1 h-3 w-3" /> Retomar ({bulkQueue.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={clearBulkQueue}
+                      >
+                        Descartar
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {/* Detalhamento de falhas do batch com retry seletivo. */}
+                {bulkFailures.length > 0 && (
+                  <div
+                    className="mb-2 rounded border border-destructive/40 bg-destructive/5 p-2"
+                    data-testid="exports-terminal-failures"
+                  >
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="text-xs font-medium text-destructive">
+                        Falhas do lote ({bulkFailures.length})
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={retryFailedDownloads}
+                          disabled={bulkDownloadBusy}
+                          data-testid="exports-terminal-retry-failed"
+                        >
+                          <RotateCcw className="mr-1 h-3 w-3" />
+                          Tentar novamente falhas
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={clearBulkFailures}
+                        >
+                          Descartar
+                        </Button>
+                      </div>
+                    </div>
+                    <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[11px]">
+                      {bulkFailures.map((f, i) => (
+                        <li
+                          key={`${f.id}:${i}`}
+                          className="flex flex-wrap items-baseline gap-2 border-t border-destructive/20 py-1 first:border-t-0"
+                        >
+                          <code className="font-mono text-[10px]">#{f.id.slice(0, 8)}</code>
+                          <span className="truncate opacity-80">{f.filename}</span>
+                          <span className="text-destructive/90">— {f.reason}</span>
+                          <span className="ml-auto text-[10px] opacity-60">
+                            {new Date(f.at).toLocaleTimeString("pt-BR")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">

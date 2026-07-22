@@ -2432,7 +2432,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       size="sm"
                       variant="ghost"
                       className="h-6 px-2 text-[10px]"
-                      onClick={() => cancelSchedule(s.id)}
+                      onClick={() => requestCancelSchedule(s.id)}
                       data-testid="bg-csv-schedule-cancel"
                     >
                       <XCircle className="h-3 w-3 mr-1" />

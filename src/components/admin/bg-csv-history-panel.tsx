@@ -2036,6 +2036,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
             />
             <BackoffConfigControl policies={backoffPolicies} onRequestReset={handleRequestBackoffReset} />
             <ConcurrencyControl stats={slotStats} />
+            <Button
+              size="sm" variant="ghost"
+              onClick={() => void copyShareableFilterLink()}
+              title="Copiar link compartilhável com os filtros atuais + preset"
+              data-testid="bg-csv-share-filters-link"
+              className="h-7 px-2 text-[11px]"
+            >
+              <Share2 className="h-3 w-3 mr-1" />
+              Compartilhar filtros
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
             </Button>

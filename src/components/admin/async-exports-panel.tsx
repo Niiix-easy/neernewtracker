@@ -120,6 +120,59 @@ function usePersistedState<T>(key: string, initial: T, parse?: (raw: string) => 
   return [value, setValue];
 }
 
+/**
+ * Sincroniza um valor persistido também com a query string, para deep-link
+ * compartilhável. Namespaced pelo `kind` para evitar colisão quando múltiplos
+ * painéis coexistem na mesma rota.
+ */
+function useUrlSync(
+  ns: string,
+  entries: Record<string, unknown>,
+  apply: (parsed: Record<string, string>) => void,
+) {
+  // Aplica valores da URL na montagem (uma vez)
+  const applied = useRef(false);
+  useEffect(() => {
+    if (applied.current || typeof window === "undefined") return;
+    applied.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const parsed: Record<string, string> = {};
+    let any = false;
+    sp.forEach((v, k) => {
+      if (k.startsWith(`${ns}.`)) {
+        parsed[k.slice(ns.length + 1)] = v;
+        any = true;
+      }
+    });
+    if (any) apply(parsed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Escreve estado atual na URL a cada mudança relevante (replaceState)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    // limpa chaves do namespace antes de reescrever
+    Array.from(sp.keys())
+      .filter((k) => k.startsWith(`${ns}.`))
+      .forEach((k) => sp.delete(k));
+    for (const [k, v] of Object.entries(entries)) {
+      if (v === undefined || v === null || v === "") continue;
+      if (Array.isArray(v)) {
+        if (v.length === 0) continue;
+        sp.set(`${ns}.${k}`, v.join(","));
+      } else if (typeof v === "boolean") {
+        sp.set(`${ns}.${k}`, v ? "1" : "0");
+      } else {
+        sp.set(`${ns}.${k}`, String(v));
+      }
+    }
+    const url = `${window.location.pathname}${sp.toString() ? "?" + sp.toString() : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(entries)]);
+}
+
 async function downloadFromRow(dlFn: any, id: string, filename: string) {
   const out = await dlFn({ data: { id } });
   if (!out.content) throw new Error("empty");
@@ -136,6 +189,16 @@ async function downloadFromRow(dlFn: any, id: string, filename: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+async function fetchExportText(dlFn: any, id: string): Promise<{ text: string; format: "csv" | "json" }> {
+  const out = await dlFn({ data: { id } });
+  if (!out.content) throw new Error("empty");
+  const bin = atob(out.content);
+  // decode as UTF-8 (compatível com BOM opcional)
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const text = new TextDecoder("utf-8").decode(bytes).replace(/^\ufeff/, "");
+  return { text, format: out.format };
 
 export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount }: Props) {
   const enqueueFn = useServerFn(enqueueAdminExport);

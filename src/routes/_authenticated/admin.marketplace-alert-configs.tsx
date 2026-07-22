@@ -207,6 +207,14 @@ function Page() {
                     </TableCell>
                     <TableCell>{r.enabled ? "sim" : "não"}</TableCell>
                     <TableCell className="text-right space-x-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={testingId === r.id}
+                        onClick={() => runTest(r.id)}
+                      >
+                        {testingId === r.id ? "Testando…" : "Testar"}
+                      </Button>
                       <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
                       <Button variant="ghost" size="sm" onClick={() => remove(r.id)}>
                         <Trash2 className="h-3 w-3" />

@@ -99,6 +99,8 @@ function Page() {
                   <TableHead>Runs 24h</TableHead>
                   <TableHead>Falhas 24h</TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead>Última run</TableHead>
+
                 </TableRow>
               </TableHeader>
               <TableBody>

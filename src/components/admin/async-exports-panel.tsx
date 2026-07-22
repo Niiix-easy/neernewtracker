@@ -252,8 +252,8 @@ function downloadClientSide(rows: any[], filename: string, format: "csv" | "json
 // Sempre que os campos das colunas / filtros mudarem, incremente a versão.
 // A migração preenche defaults ausentes e descarta colunas/status desconhecidos
 // para evitar inconsistências ao rehidratar do localStorage.
-const PRESET_VERSION = 2;
-const ATTEMPT_COL_KEYS = [
+export const PRESET_VERSION = 2;
+export const ATTEMPT_COL_KEYS = [
   "attempt",
   "status",
   "started_at",
@@ -262,7 +262,7 @@ const ATTEMPT_COL_KEYS = [
   "triggered_by",
   "error_message",
 ] as const;
-const ATTEMPT_STATUS_KEYS = ["completed", "failed", "canceled", "running", "queued"] as const;
+export const ATTEMPT_STATUS_KEYS = ["completed", "failed", "canceled", "running", "queued"] as const;
 type DrawerPresetV = {
   name: string;
   txSearch: string;
@@ -280,7 +280,7 @@ type AttemptsPresetV = {
   cols: string[];
   version: number;
 };
-function migrateDrawerPreset(p: any): DrawerPresetV {
+export function migrateDrawerPreset(p: any): DrawerPresetV {
   return {
     name: String(p?.name ?? "(sem nome)"),
     txSearch: typeof p?.txSearch === "string" ? p.txSearch : "",
@@ -291,7 +291,7 @@ function migrateDrawerPreset(p: any): DrawerPresetV {
     version: PRESET_VERSION,
   };
 }
-function migrateAttemptsPreset(p: any): AttemptsPresetV {
+export function migrateAttemptsPreset(p: any): AttemptsPresetV {
   const valid = new Set<string>(ATTEMPT_COL_KEYS as readonly string[]);
   const validStatus = new Set<string>(ATTEMPT_STATUS_KEYS as readonly string[]);
   const cols = Array.isArray(p?.cols)
@@ -325,7 +325,7 @@ function parseAttemptsPresets(raw: string): AttemptsPresetV[] {
     return [];
   }
 }
-function parseAttemptCols(raw: string): string[] {
+export function parseAttemptCols(raw: string): string[] {
   try {
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) return [...ATTEMPT_COL_KEYS];
@@ -336,7 +336,7 @@ function parseAttemptCols(raw: string): string[] {
     return [...ATTEMPT_COL_KEYS];
   }
 }
-function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: string[]): string {
+export function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: string[]): string {
   if (format === "json") {
     const projected = columns.length
       ? rows.map((r) => Object.fromEntries(columns.map((c) => [c, r?.[c]])))
@@ -357,6 +357,30 @@ function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: str
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r?.[c])).join(","))].join("\n");
+}
+
+/**
+ * Rehidrata a seleção de tentativas persistida no localStorage, respeitando a
+ * janela de expiração (`finished_at + 24h`). Retorna [] quando o payload é
+ * inválido, pertence a outro job ou expirou.
+ */
+export function hydrateSelectedAttempts(raw: string | null, jobId: string, now: number): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.jobId === jobId &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > now &&
+      Array.isArray(parsed.ids)
+    ) {
+      return parsed.ids.map(Number).filter(Number.isFinite);
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
 }
 
 
@@ -398,6 +422,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     at: number;
   };
   const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
+  // Janela recente para filtrar terminações (em minutos).
+  const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);
@@ -436,6 +464,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
+  // Busca client-side dentro da amostra da prévia (rowsData filtrada por texto).
+  const [previewSearch, setPreviewSearch] = useState<string>("");
+  // Busca client-side dentro da amostra do diálogo de "prévia do download".
+  const [selectedPreviewSearch, setSelectedPreviewSearch] = useState<string>("");
 
   // Presets nomeados para filtros/ordenação do drawer + limite da prévia
   type DrawerPreset = {
@@ -1141,19 +1173,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
     try {
       const raw = window.localStorage.getItem(`${persistBase}:selectedAttempts`);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (
-        parsed &&
-        parsed.jobId === detailsId &&
-        typeof parsed.expiresAt === "number" &&
-        parsed.expiresAt > Date.now() &&
-        Array.isArray(parsed.ids)
-      ) {
-        setSelectedAttempts(new Set(parsed.ids.map(Number).filter(Number.isFinite)));
-      } else {
-        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
-      }
+      const ids = hydrateSelectedAttempts(raw, detailsId, Date.now());
+      if (ids.length > 0) setSelectedAttempts(new Set(ids));
+      else if (raw) window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
     } catch {
       /* ignore */
     }
@@ -1210,11 +1232,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 size="sm"
                 variant="ghost"
                 className="h-6 gap-1 px-2 text-[10px]"
-                title={terminalUnread
-                  .slice(0, 5)
-                  .map((t) => `#${t.id.slice(0, 8)} · ${t.status} · ${t.filename}`)
-                  .join("\n")}
-                onClick={() => setTerminalUnread([])}
+                title="Ver terminações recentes"
+                onClick={() => setTerminalOpen((o) => !o)}
                 data-testid="exports-terminal-unread"
               >
                 <Badge variant="destructive" className="px-1 text-[10px]">
@@ -1254,6 +1273,97 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </div>
         </CardHeader>
         <CardContent>
+          {terminalOpen && terminalUnread.length > 0 && (() => {
+            const cutoff = Date.now() - terminalWindowMin * 60_000;
+            const filtered = terminalUnread.filter(
+              (t) =>
+                t.at >= cutoff &&
+                (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+            );
+            return (
+              <div
+                className="mb-3 space-y-2 rounded-md border bg-muted/30 p-2 text-xs"
+                data-testid="exports-terminal-panel"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">Terminações recentes ({filtered.length}/{terminalUnread.length})</span>
+                  <Select value={terminalStatusFilter} onValueChange={(v) => setTerminalStatusFilter(v as any)}>
+                    <SelectTrigger className="h-7 w-32 text-[11px]" data-testid="exports-terminal-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos</SelectItem>
+                      <SelectItem value="completed">Concluídos</SelectItem>
+                      <SelectItem value="failed">Falha</SelectItem>
+                      <SelectItem value="canceled">Cancelado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(terminalWindowMin)} onValueChange={(v) => setTerminalWindowMin(Number(v))}>
+                    <SelectTrigger className="h-7 w-32 text-[11px]" data-testid="exports-terminal-window">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="15">Últimos 15 min</SelectItem>
+                      <SelectItem value="60">Última hora</SelectItem>
+                      <SelectItem value="360">Últimas 6 horas</SelectItem>
+                      <SelectItem value="1440">Últimas 24 horas</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div className="ml-auto flex gap-1">
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalUnread([])}>
+                      Limpar
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalOpen(false)}>
+                      Fechar
+                    </Button>
+                  </div>
+                </div>
+                <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
+                  {filtered.map((t) => (
+                    <li key={`${t.id}:${t.at}`} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                      <Badge
+                        variant={t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"}
+                        className="text-[10px]"
+                      >
+                        {t.status}
+                      </Badge>
+                      <span className="font-mono text-[10px] text-muted-foreground">#{t.id.slice(0, 8)}</span>
+                      <span className="truncate text-[11px]">{t.filename}</span>
+                      <span className="ml-auto text-[10px] text-muted-foreground">
+                        {new Date(t.at).toLocaleTimeString("pt-BR")}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        title="Copiar Job ID"
+                        onClick={() => copyText(t.id, "Job ID")}
+                      >
+                        <Hash className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[10px]"
+                        disabled={retrying === t.id}
+                        onClick={() => retry(t.id)}
+                        data-testid="exports-terminal-retry"
+                      >
+                        <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />
+                        Reexecutar
+                      </Button>
+                    </li>
+                  ))}
+                  {filtered.length === 0 && (
+                    <li className="p-2 text-[11px] text-muted-foreground">
+                      Nenhuma terminação no filtro atual.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            );
+          })()}
+
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2 text-xs">
               <span>
@@ -1785,6 +1895,17 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           {c.label}
                         </label>
                       ))}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto h-6 px-2 text-[10px]"
+                        onClick={() => setAttemptsColsArr(ATTEMPT_COL_DEFS.map((c) => c.key))}
+                        disabled={attemptsColsArr.length === ATTEMPT_COL_DEFS.length}
+                        title="Restaurar todas as colunas padrão (útil após migração descartar colunas antigas)"
+                        data-testid="attempts-cols-reset"
+                      >
+                        Restaurar padrões
+                      </Button>
                     </div>
                     {/* Presets do histórico de tentativas (busca/página/status/colunas) */}
                     <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-dashed p-1.5">
@@ -2660,16 +2781,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
             </DialogDescription>
           </DialogHeader>
-          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
-            <span>Linhas na prévia:</span>
-            <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
-              <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {[20, 100, 500].map((n) => (
-                  <SelectItem key={n} value={String(n)}>{n}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <Input
+              placeholder="Filtrar linhas da amostra…"
+              value={previewSearch}
+              onChange={(e) => setPreviewSearch(e.target.value)}
+              className="h-7 max-w-[220px] text-xs"
+              data-testid="preview-search"
+            />
+            <div className="flex items-center gap-2">
+              <span>Linhas na prévia:</span>
+              <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
+                <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {[20, 100, 500].map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
@@ -2707,6 +2837,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             }
             const selCols = previewCols[jobId];
             const activeCols = selCols && selCols.length > 0 ? allCols.filter((c) => selCols.includes(c)) : allCols;
+            const q3 = previewSearch.trim().toLowerCase();
+            if (q3) {
+              rowsData = rowsData.filter((row) =>
+                activeCols.some((c) => String(row?.[c] ?? "").toLowerCase().includes(q3)),
+              );
+            }
             return (
               <div className="space-y-2">
                 {allCols.length > 0 && (
@@ -2959,18 +3095,37 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {selectedPreview?.rows.length ?? 0} linha(s) — arquivo: {selectedPreview?.filename}
             </DialogDescription>
           </DialogHeader>
-          {selectedPreview && (
-            <pre
-              className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
-              data-testid="attempts-selected-preview"
-            >
-              {renderAttemptsContent(
-                selectedPreview.rows.slice(0, 20),
-                selectedPreview.format,
-                attemptsColsArr,
-              )}
-            </pre>
-          )}
+          {selectedPreview && (() => {
+            const q4 = selectedPreviewSearch.trim().toLowerCase();
+            const filteredSample = (q4
+              ? selectedPreview.rows.filter((r) =>
+                  attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
+                )
+              : selectedPreview.rows
+            ).slice(0, 20);
+            return (
+              <>
+                <div className="mb-2">
+                  <Input
+                    placeholder="Filtrar linhas da amostra…"
+                    value={selectedPreviewSearch}
+                    onChange={(e) => setSelectedPreviewSearch(e.target.value)}
+                    className="h-7 text-xs"
+                    data-testid="attempts-selected-preview-search"
+                  />
+                </div>
+                <pre
+                  className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
+                  data-testid="attempts-selected-preview"
+                >
+                  {renderAttemptsContent(filteredSample, selectedPreview.format, attemptsColsArr)}
+                </pre>
+                <div className="mt-1 text-[10px] text-muted-foreground">
+                  Mostrando {filteredSample.length} de {selectedPreview.rows.length} linha(s).
+                </div>
+              </>
+            );
+          })()}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedPreview(null)}>
               Cancelar

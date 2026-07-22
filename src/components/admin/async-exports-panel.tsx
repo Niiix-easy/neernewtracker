@@ -215,6 +215,40 @@ async function fetchExportText(dlFn: any, id: string): Promise<{ text: string; f
   return { text, format: out.format };
 }
 
+/** Gera e baixa um blob client-side a partir de um array de objetos. */
+function downloadClientSide(rows: any[], filename: string, format: "csv" | "json", columns?: string[]) {
+  let content = "";
+  if (format === "json") {
+    const filtered = columns && columns.length > 0
+      ? rows.map((r) => Object.fromEntries(columns.map((c) => [c, r?.[c]])))
+      : rows;
+    content = JSON.stringify(filtered, null, 2);
+  } else {
+    const cols = columns && columns.length > 0
+      ? columns
+      : Array.from(rows.reduce((s: Set<string>, r) => {
+          Object.keys(r ?? {}).forEach((k) => s.add(k));
+          return s;
+        }, new Set<string>()));
+    const esc = (v: any) => {
+      if (v === null || v === undefined) return "";
+      const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    content = [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r?.[c])).join(","))].join("\n");
+  }
+  const blob = new Blob([content], {
+    type: format === "csv" ? "text/csv;charset=utf-8;" : "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+
 
 
 export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount }: Props) {

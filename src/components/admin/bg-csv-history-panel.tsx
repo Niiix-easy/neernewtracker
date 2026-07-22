@@ -403,18 +403,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   return (
     <>
       <Card className="mt-4" data-testid="bg-csv-history-panel">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="text-sm">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2 flex-wrap">
+          <CardTitle className="text-sm flex items-center gap-2 flex-wrap">
             Histórico de exports em background
             {runningCount > 0 && (
-              <Badge variant="secondary" className="ml-2 animate-pulse">
+              <Badge variant="secondary" className="animate-pulse" data-testid="bg-csv-running-count">
                 {runningCount} em execução
               </Badge>
             )}
+            {queuedCount > 0 && (
+              <Badge variant="outline" className="border-amber-500/40 text-amber-500" data-testid="bg-csv-queued-count">
+                {queuedCount} na fila
+              </Badge>
+            )}
           </CardTitle>
-          <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
-            <RefreshCw className="h-3 w-3" />
-          </Button>
+          <div className="flex items-center gap-2">
+            <ConcurrencyControl stats={slotStats} />
+            <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
+              <RefreshCw className="h-3 w-3" />
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-2">
           {jobs.map((job) => {

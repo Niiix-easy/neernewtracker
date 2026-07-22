@@ -489,6 +489,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewSearch, setPreviewSearch] = useState<string>("");
   // Busca client-side dentro da amostra do diálogo de "prévia do download".
   const [selectedPreviewSearch, setSelectedPreviewSearch] = useState<string>("");
+  // Nome de arquivo editável para o download da amostra filtrada / completa.
+  // Sincronizado quando o diálogo abre (via effect) e resetado ao fechar.
+  const [sampleFilename, setSampleFilename] = useState<string>("");
 
   // Presets nomeados para filtros/ordenação do drawer + limite da prévia
   type DrawerPreset = {

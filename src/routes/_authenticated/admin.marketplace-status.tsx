@@ -506,7 +506,7 @@ function Page() {
                 })}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={11} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>

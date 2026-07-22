@@ -1520,6 +1520,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFSort("recent");
     setFReasons(new Set());
     setFLastErrors(new Set());
+    setActiveFilterPresetName(null);
   }, [ALL_STATUS]);
 
   // ── Filter presets (perfis salvos)

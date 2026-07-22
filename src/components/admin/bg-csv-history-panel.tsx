@@ -687,6 +687,71 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       ? "Você não tem permissão para exportar dados agregados deste job."
       : flag;
   }, []);
+  /**
+   * Loading do export ativo no drawer (evita cliques duplicados e dá
+   * feedback visual). Um único kind por vez — a UI desabilita TODOS os
+   * botões de export enquanto qualquer um deles roda.
+   * kinds: "csv" | "json" | "failed-csv" | "failed-json"
+   *      | "summary-csv" | "summary-json" | "summary-pdf"
+   */
+  const [exportingKind, setExportingKind] = useState<string | null>(null);
+  const isExporting = exportingKind !== null;
+  /** Estado do botão "copiar URL do drawer" (feedback visual efêmero). */
+  const [copyDrawerUrlState, setCopyDrawerUrlState] = useState<"idle" | "ok" | "err">("idle");
+  const copyDrawerUrl = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopyDrawerUrlState("ok");
+      toast.success("URL do drawer copiada.");
+    } catch (e) {
+      setCopyDrawerUrlState("err");
+      toast.error("Falha ao copiar URL.", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      window.setTimeout(() => setCopyDrawerUrlState("idle"), 1800);
+    }
+  }, []);
+  /**
+   * Presets do drawer agregado: { name, from, to, reasons, pageSize }.
+   * Persistidos em localStorage — permitem restaurar rapidamente um
+   * recorte típico (ex.: "últimas 24h + timeout").
+   */
+  type DrawerPreset = {
+    name: string;
+    from: string;
+    to: string;
+    reasons: string[];
+    pageSize: number;
+  };
+  const DRAWER_PRESETS_KEY = "bg-csv-drawer-presets";
+  const [drawerPresets, setDrawerPresets] = useState<DrawerPreset[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(DRAWER_PRESETS_KEY);
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (p): p is DrawerPreset =>
+          !!p && typeof p === "object" &&
+          typeof (p as DrawerPreset).name === "string" &&
+          typeof (p as DrawerPreset).from === "string" &&
+          typeof (p as DrawerPreset).to === "string" &&
+          Array.isArray((p as DrawerPreset).reasons) &&
+          typeof (p as DrawerPreset).pageSize === "number",
+      );
+    } catch {
+      return [];
+    }
+  });
+  const persistDrawerPresets = useCallback((next: DrawerPreset[]) => {
+    setDrawerPresets(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(DRAWER_PRESETS_KEY, JSON.stringify(next));
+    }
+  }, []);
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 

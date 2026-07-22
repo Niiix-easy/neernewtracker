@@ -228,6 +228,8 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const results: Array<{ id: string; ok: boolean; error?: string; attempt: number }> = [];
+        const baseUrl = baseAppUrl(request);
+
 
         // 1) Processa retries pendentes cujo next_retry_at já venceu
         const nowIso = new Date().toISOString();

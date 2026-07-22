@@ -3990,7 +3990,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     order: "chronological_asc",
                   };
                   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-                  triggerDownload(blob, `${base}.json`);
+                  download(blob, `${base}.json`);
                 } else {
                   const header = ["order", "at", "jobId", "notifIdx", "status", "recipient", "lastError", "reason"];
                   const esc = (v: unknown) => {
@@ -4002,7 +4002,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     ...rows.map((r) => header.map((h) => esc((r as Record<string, unknown>)[h])).join(",")),
                   ].join("\n");
                   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-                  triggerDownload(blob, `${base}.csv`);
+                  download(blob, `${base}.csv`);
                 }
                 toast.success(`Exportado ${rows.length} tentativa(s) em ${format.toUpperCase()}.`, {
                   description: "Ordenação cronológica preservada.",

@@ -367,6 +367,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     });
   };
 
+  // Histórico de tentativas: busca, paginação, seleção e progresso de ações em lote
+  const [attemptsSearch, setAttemptsSearch] = usePersistedState<string>(`${persistBase}:attemptsSearch`, "");
+  const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
+  const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
+  const ATTEMPTS_PAGE_SIZE = 5;
+  const [bulkProgress, setBulkProgress] = useState<null | {
+    total: number;
+    ok: number;
+    fail: number;
+    canceled: number;
+    currentId?: string;
+    errors: Array<{ id: string; message: string }>;
+  }>(null);
+
+  /**
+   * Copia um link que restaura o preset atual do drawer (busca/ordenação/
+   * status das transições + limite da prévia). O destino aplica os
+   * parâmetros via useUrlSync na montagem, sem precisar salvar o preset.
+   */
+  const copyPresetLink = async () => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams();
+    if (txSearch) sp.set(`${urlNs}.tx`, txSearch);
+    sp.set(`${urlNs}.txs`, txSort);
+    if (txStatusArr.length) sp.set(`${urlNs}.txst`, txStatusArr.join(","));
+    sp.set(`${urlNs}.pl`, String(previewLimit));
+    if (detailsId) sp.set(`${urlNs}.details`, detailsId);
+    const url = `${window.location.origin}${window.location.pathname}?${sp.toString()}${window.location.hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link do preset copiado.", {
+        description: "Ao abrir o link, filtros/ordenação e limite da prévia serão restaurados.",
+      });
+    } catch {
+      toast.error("Falha ao copiar link do preset.");
+    }
+  };
+
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;
   useUrlSync(

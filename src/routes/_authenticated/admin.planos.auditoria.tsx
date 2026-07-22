@@ -1219,6 +1219,7 @@ function AuditoriaPage() {
                   </tbody>
                 </table>
               </div>
+            )}
             {liveTelemetry.suppressedDuplicates.length > 0 && (
               <div className="space-y-1" data-testid="live-suppressed-duplicates">
                 <div className="flex items-center justify-between">

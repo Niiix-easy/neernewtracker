@@ -33,6 +33,7 @@ import {
   Star,
 } from "lucide-react";
 import { PwaInstallButton } from "@/components/pwa-install-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
 import neroLogo from "@/assets/nero-logo.png.asset.json";
 

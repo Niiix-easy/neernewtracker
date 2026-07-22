@@ -249,7 +249,19 @@ async function runOne(
         .from("marketplace_connections")
         .update({ status: "error", error_message: msg })
         .eq("id", run.connection_id);
-      // Alerta crítico: tentativas esgotadas
+    }
+
+    // Checa janela de manutenção para decidir se envia alertas
+    const nowIso = new Date().toISOString();
+    const { data: mwRows } = await supabaseAdmin
+      .from("marketplace_maintenance_windows")
+      .select("suppress_alerts")
+      .eq("connection_id", run.connection_id)
+      .lte("starts_at", nowIso)
+      .gte("ends_at", nowIso);
+    const suppressAlerts = ((mwRows ?? []) as Array<{ suppress_alerts: boolean }>).some((r) => r.suppress_alerts);
+
+    if (!suppressAlerts && run.attempt >= run.max_attempts) {
       await dispatchMarketplaceSyncAlert(supabaseAdmin, {
         severity: "critical",
         title: `Auto-sync ${run.platform}: falha permanente`,
@@ -262,40 +274,42 @@ async function runOne(
     }
 
     // Alerta por taxa de falha elevada em 24h (mín. 4 runs)
-    const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const { data: last24 } = await supabaseAdmin
-      .from("marketplace_sync_runs")
-      .select("status")
-      .eq("connection_id", run.connection_id)
-      .gte("started_at", since24);
-    const total = (last24 ?? []).length;
-    const failed = (last24 ?? []).filter((r: any) => r.status === "failed").length;
-    if (total >= 4) {
-      const rate = Math.round((failed / total) * 100);
-      if (rate >= FAILURE_RATE_THRESHOLD_PCT) {
-        await dispatchMarketplaceSyncAlert(supabaseAdmin, {
-          severity: "error",
-          title: `Auto-sync ${run.platform}: taxa de falha ${rate}% (24h)`,
-          body: `${failed}/${total} execuções falharam nas últimas 24h. Última mensagem: ${msg.slice(0, 200)}`,
-          runId: run.id,
-          connectionId: run.connection_id,
-          platform: run.platform,
-          baseUrl,
-        });
+    if (!suppressAlerts) {
+      const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { data: last24 } = await supabaseAdmin
+        .from("marketplace_sync_runs")
+        .select("status")
+        .eq("connection_id", run.connection_id)
+        .gte("started_at", since24);
+      const total = (last24 ?? []).length;
+      const failed = (last24 ?? []).filter((r: any) => r.status === "failed").length;
+      if (total >= 4) {
+        const rate = Math.round((failed / total) * 100);
+        if (rate >= FAILURE_RATE_THRESHOLD_PCT) {
+          await dispatchMarketplaceSyncAlert(supabaseAdmin, {
+            severity: "error",
+            title: `Auto-sync ${run.platform}: taxa de falha ${rate}% (24h)`,
+            body: `${failed}/${total} execuções falharam nas últimas 24h. Última mensagem: ${msg.slice(0, 200)}`,
+            runId: run.id,
+            connectionId: run.connection_id,
+            platform: run.platform,
+            baseUrl,
+          });
+        }
       }
-    }
 
-    // Alertas por platform+category (configuráveis em /admin/marketplace-alert-configs)
-    await dispatchByAlertConfig(supabaseAdmin, {
-      platform: run.platform,
-      category: categorizeError(msg),
-      severity: run.attempt >= run.max_attempts ? "critical" : "error",
-      title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
-      body: msg.slice(0, 240),
-      runId: run.id,
-      connectionId: run.connection_id,
-      baseUrl,
-    });
+      // Alertas por platform+category
+      await dispatchByAlertConfig(supabaseAdmin, {
+        platform: run.platform,
+        category: categorizeError(msg),
+        severity: run.attempt >= run.max_attempts ? "critical" : "error",
+        title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
+        body: msg.slice(0, 240),
+        runId: run.id,
+        connectionId: run.connection_id,
+        baseUrl,
+      });
+    }
     return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
   }
 }

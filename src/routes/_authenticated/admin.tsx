@@ -157,6 +157,18 @@ function AdminPage() {
           desc="Janela, threshold e secret do monitor."
         />
         <AdminNavCard
+          to="/admin/pwa-diagnostics"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Diagnóstico PWA"
+          desc="Checklist, service worker, caches e limpeza forçada."
+        />
+        <AdminNavCard
+          to="/admin/pixel-events"
+          icon={<Eye className="h-5 w-5" />}
+          title="Eventos do Pixel"
+          desc="Cliques, pageviews e UTMs em tempo real + export CSV."
+        />
+        <AdminNavCard
           to="/admin/audit-actions"
           icon={<Bell className="h-5 w-5" />}
           title="Auditoria de ações"

@@ -2047,8 +2047,10 @@ function RetentionControl({
  */
 function BackoffConfigControl({
   policies,
+  onRequestReset,
 }: {
   policies: Record<BgCsvStepCode, BackoffPolicy>;
+  onRequestReset?: (target: { kind: "all" } | { kind: "step"; step: BgCsvStepCode }) => void;
 }) {
   const [open, setOpen] = useState(false);
 

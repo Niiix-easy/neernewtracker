@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { listMarketplaceIntegrationAuditHistory } from "@/lib/marketplace-controls.functions";
+import { AsyncExportsPanel } from "@/components/admin/async-exports-panel";
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-audit-history/$connectionId")({
   head: () => ({

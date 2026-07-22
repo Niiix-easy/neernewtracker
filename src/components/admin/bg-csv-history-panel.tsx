@@ -2085,8 +2085,47 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               </div>
             );
           })}
+          {filteredJobs.length > visibleJobs && (
+            <div
+              className="flex items-center justify-between gap-2 rounded border bg-muted/30 p-2 text-[11px]"
+              data-testid="bg-csv-jobs-loadmore-bar"
+            >
+              <span className="text-muted-foreground tabular-nums">
+                Mostrando <strong>{visibleJobs.toLocaleString("pt-BR")}</strong> de{" "}
+                <strong>{filteredJobs.length.toLocaleString("pt-BR")}</strong> jobs
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm" variant="outline" className="h-7 px-2 text-[11px]"
+                  onClick={() => setVisibleJobs((n) => n + 20)}
+                  data-testid="bg-csv-jobs-loadmore"
+                >
+                  Carregar mais 20
+                </Button>
+                <Button
+                  size="sm" variant="ghost" className="h-7 px-2 text-[11px]"
+                  onClick={() => setVisibleJobs(filteredJobs.length)}
+                  data-testid="bg-csv-jobs-loadall"
+                >
+                  Ver todos
+                </Button>
+              </div>
+            </div>
+          )}
+          {visibleJobs > 20 && filteredJobs.length > 20 && (
+            <div className="flex justify-end">
+              <Button
+                size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                onClick={() => setVisibleJobs(20)}
+                data-testid="bg-csv-jobs-collapse"
+              >
+                Recolher para 20
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
+
 
       {/* Confirmação de cancelamento */}
       <AlertDialog open={!!cancelTarget} onOpenChange={(o) => { if (!o) setCancelTarget(null); }}>

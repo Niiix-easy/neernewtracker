@@ -1386,9 +1386,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 );
                 if (attempts.length === 0) return null;
 
-                // Busca client-side + paginação
+                // Busca client-side + filtro por status + paginação
                 const q2 = attemptsSearch.trim().toLowerCase();
-                const filtered = q2
+                const searched = q2
                   ? attempts.filter(
                       (a) =>
                         String(a.n).includes(q2) ||
@@ -1397,10 +1397,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         (a.triggeredBy ?? "").toLowerCase().includes(q2),
                     )
                   : attempts;
+                const filtered =
+                  attemptsStatusFilter.size > 0
+                    ? searched.filter((a) => attemptsStatusFilter.has(a.status))
+                    : searched;
                 const pages = Math.max(1, Math.ceil(filtered.length / ATTEMPTS_PAGE_SIZE));
                 const page = Math.min(attemptsPage, pages - 1);
                 const slice = filtered.slice(page * ATTEMPTS_PAGE_SIZE, page * ATTEMPTS_PAGE_SIZE + ATTEMPTS_PAGE_SIZE);
                 const selectedRows = attempts.filter((a) => selectedAttempts.has(a.n));
+                const statusCounts = attempts.reduce<Record<string, number>>((acc, a) => {
+                  acc[a.status] = (acc[a.status] ?? 0) + 1;
+                  return acc;
+                }, {});
+                const STATUS_CHIPS = ["completed", "failed", "canceled", "running", "queued"];
+                const dlAttempts = (rows: typeof attempts, suffix: string, fmt: "csv" | "json") =>
+                  downloadClientSide(
+                    rows.map(projectAttempt),
+                    `job-${details.job.id}-attempts-${suffix}.${fmt}`,
+                    fmt,
+                  );
 
                 return (
                   <div>
@@ -1427,52 +1442,6 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           size="sm"
                           variant="ghost"
                           className="h-7 px-2 text-[11px]"
-                          disabled={selectedRows.length === 0}
-                          onClick={() =>
-                            downloadClientSide(
-                              selectedRows.map((a) => ({
-                                attempt: a.n,
-                                status: a.status,
-                                started_at: a.startedAt,
-                                ended_at: a.endedAt,
-                                triggered_by: a.triggeredBy,
-                                error_message: a.errorMessage,
-                              })),
-                              `job-${details.job.id}-attempts.csv`,
-                              "csv",
-                            )
-                          }
-                          title="Baixar tentativas selecionadas (CSV)"
-                        >
-                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[11px]"
-                          disabled={selectedRows.length === 0}
-                          onClick={() =>
-                            downloadClientSide(
-                              selectedRows.map((a) => ({
-                                attempt: a.n,
-                                status: a.status,
-                                started_at: a.startedAt,
-                                ended_at: a.endedAt,
-                                triggered_by: a.triggeredBy,
-                                error_message: a.errorMessage,
-                              })),
-                              `job-${details.job.id}-attempts.json`,
-                              "json",
-                            )
-                          }
-                          title="Baixar tentativas selecionadas (JSON)"
-                        >
-                          <FileJson className="mr-1 h-3 w-3" /> JSON
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[11px]"
                           onClick={() =>
                             setSelectedAttempts(
                               selectedAttempts.size === filtered.length
@@ -1487,6 +1456,111 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         </Button>
                       </div>
                     </div>
+                    {/* Chips de filtro por status */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] uppercase text-muted-foreground">Status:</span>
+                      {STATUS_CHIPS.map((s) => {
+                        const count = statusCounts[s] ?? 0;
+                        const active = attemptsStatusFilter.has(s);
+                        return (
+                          <Button
+                            key={s}
+                            size="sm"
+                            variant={active ? "default" : "outline"}
+                            className="h-6 px-2 text-[10px]"
+                            disabled={count === 0 && !active}
+                            onClick={() => toggleAttemptStatus(s)}
+                          >
+                            {s} ({count})
+                          </Button>
+                        );
+                      })}
+                      {attemptsStatusArr.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => setAttemptsStatusArr([])}
+                        >
+                          limpar filtro
+                        </Button>
+                      )}
+                    </div>
+                    {/* Seleção de colunas para o export */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-dashed p-1.5">
+                      <span className="text-[10px] uppercase text-muted-foreground">Colunas do export:</span>
+                      {ATTEMPT_COL_DEFS.map((c) => (
+                        <label key={c.key} className="flex items-center gap-1 text-[10px]">
+                          <Checkbox
+                            checked={attemptsCols.has(c.key)}
+                            onCheckedChange={() => toggleAttemptCol(c.key)}
+                            aria-label={`Coluna ${c.label}`}
+                          />
+                          {c.label}
+                        </label>
+                      ))}
+                    </div>
+                    {/* Botões de export: selecionadas / página atual / filtro atual */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] uppercase text-muted-foreground">Baixar:</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(selectedRows, "selecionadas", "csv")}
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV selecionadas ({selectedRows.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(selectedRows, "selecionadas", "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON selecionadas
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "csv")}
+                        title="Somente as tentativas visíveis na página atual (respeita busca e filtros)"
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV página atual ({slice.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON página atual
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={filtered.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(filtered, "filtro", "csv")}
+                        title="Todas as tentativas do filtro atual (todas as páginas)"
+                      >
+                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV filtro ({filtered.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={filtered.length === 0 || attemptsColsArr.length === 0}
+                        onClick={() => dlAttempts(filtered, "filtro", "json")}
+                      >
+                        <FileJson className="mr-1 h-3 w-3" /> JSON filtro
+                      </Button>
+                    </div>
+
                     <ol className="space-y-1">
                       {slice.map((a) => {
                         const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;

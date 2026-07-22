@@ -3464,30 +3464,60 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
  * sentinela entra na viewport — evita travamento quando `stepsLog`
  * tem centenas de eventos.
  */
-function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
+function DrawerStepsList({
+  steps,
+  query = "",
+  jobId,
+  notifReason,
+}: {
+  steps: BgCsvStep[];
+  query?: string;
+  jobId?: string;
+  notifReason?: string | null;
+}) {
   const STEP_PAGE = 40;
   const [visible, setVisible] = useState(STEP_PAGE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset quando a lista muda (drawer trocou de job/notif).
-  useEffect(() => { setVisible(STEP_PAGE); }, [steps]);
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!q) return steps;
+    // Se o termo bate com jobId/reason do contexto, mantém tudo — busca é
+    // um filtro "no drawer" (jobId já é fixo por sessão do drawer).
+    const contextMatch =
+      (jobId && jobId.toLowerCase().includes(q)) ||
+      (notifReason && notifReason.toLowerCase().includes(q));
+    if (contextMatch) return steps;
+    return steps.filter((s) =>
+      (s.code && s.code.toLowerCase().includes(q)) ||
+      (s.lastError && s.lastError.toLowerCase().includes(q))
+    );
+  }, [steps, q, jobId, notifReason]);
+
+  // Reset quando a lista/filtro muda.
+  useEffect(() => { setVisible(STEP_PAGE); }, [filtered]);
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || visible >= steps.length) return;
+    if (!el || visible >= filtered.length) return;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
-        setVisible((v) => Math.min(steps.length, v + STEP_PAGE));
+        setVisible((v) => Math.min(filtered.length, v + STEP_PAGE));
       }
     }, { rootMargin: "80px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [visible, steps.length]);
+  }, [visible, filtered.length]);
 
-  const shown = steps.slice(0, visible);
+  const shown = filtered.slice(0, visible);
 
   return (
     <>
+      {q && (
+        <div className="text-[10px] text-muted-foreground mb-1" data-testid="bg-csv-drawer-steps-count">
+          {filtered.length} de {steps.length} evento(s) correspondem à busca.
+        </div>
+      )}
       <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
         {shown.map((s, i) => {
           const dur = typeof s.durationMs === "number" ? s.durationMs : null;
@@ -3513,15 +3543,20 @@ function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
           );
         })}
       </ol>
-      {visible < steps.length && (
+      {filtered.length === 0 && (
+        <div className="text-muted-foreground text-[11px] italic py-2" data-testid="bg-csv-drawer-steps-empty">
+          Nenhum evento corresponde à busca.
+        </div>
+      )}
+      {visible < filtered.length && (
         <div ref={sentinelRef} className="flex justify-center py-2" data-testid="bg-csv-drawer-steps-sentinel">
           <Button
             size="sm"
             variant="ghost"
             className="h-6 text-[10px]"
-            onClick={() => setVisible((v) => Math.min(steps.length, v + STEP_PAGE))}
+            onClick={() => setVisible((v) => Math.min(filtered.length, v + STEP_PAGE))}
           >
-            Carregar mais ({steps.length - visible} restantes)
+            Carregar mais ({filtered.length - visible} restantes)
           </Button>
         </div>
       )}

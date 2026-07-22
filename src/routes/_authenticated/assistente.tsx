@@ -26,13 +26,29 @@ import { Send, Zap, Settings2 } from "lucide-react";
 import { pingAi } from "@/lib/ai-ping.functions";
 
 export const Route = createFileRoute("/_authenticated/assistente")({
-  head: () => ({ meta: [{ title: "Assistente IA — NerTracker" }] }),
+  head: () => ({
+    meta: [
+      { title: "Assistente IA — NerTracker" },
+      { name: "description", content: "Configure provedores e teste o assistente de IA do NerTracker." },
+      { property: "og:title", content: "Assistente IA — NerTracker" },
+      { property: "og:description", content: "Configure provedores e teste o assistente de IA do NerTracker." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: AssistentePage,
 });
 
 const STORAGE_KEY = "neertracker.ai.providers";
 
 type StoredProvider = Provider & { apiKey?: string; model?: string };
+
+const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
+  openai: "gpt-4o-mini",
+  anthropic: "claude-3-5-sonnet-latest",
+  google: "google/gemini-3-flash-preview",
+  mistral: "mistral-large-latest",
+};
 
 function AssistentePage() {
   return (
@@ -96,11 +112,19 @@ function AssistentePage() {
 function ProvidersList() {
   const [providers, setProviders] = useState<StoredProvider[]>(() => mockProviders);
   const [editing, setEditing] = useState<StoredProvider | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) setProviders(JSON.parse(raw));
+      if (raw) {
+        const saved = JSON.parse(raw) as StoredProvider[];
+        const merged = mockProviders.map((base) => ({
+          ...base,
+          ...(saved.find((p) => p.id === base.id) ?? {}),
+        }));
+        setProviders(merged);
+      }
     } catch {
       /* ignore */
     }
@@ -116,16 +140,38 @@ function ProvidersList() {
   }
 
   function toggle(id: string, active: boolean) {
+    const provider = providers.find((p) => p.id === id);
+    if (active && !provider?.apiKey?.trim()) {
+      toast.error(`Configure a chave de ${provider?.name ?? "provedor"} antes de ativar.`);
+      setEditing(provider ?? null);
+      return;
+    }
     const next = providers.map((p) => (p.id === id ? { ...p, active } : p));
     persist(next);
     toast.success(`${next.find((p) => p.id === id)?.name} ${active ? "ativado" : "desativado"}`);
   }
 
-  function save(updated: StoredProvider) {
-    const next = providers.map((p) => (p.id === updated.id ? updated : p));
+  async function save(updated: StoredProvider) {
+    const apiKey = updated.apiKey?.trim() ?? "";
+    const model = updated.model?.trim() || DEFAULT_MODEL_BY_PROVIDER[updated.id] || "";
+    if (!apiKey) {
+      toast.error("Informe a API key antes de salvar.");
+      return;
+    }
+    setSaving(true);
+    const normalized = { ...updated, apiKey, model, active: true };
+    const next = providers.map((p) => (p.id === normalized.id ? normalized : p));
     persist(next);
     setEditing(null);
-    toast.success(`Configuração salva para ${updated.name}`);
+    setSaving(false);
+    toast.success(`Configuração salva para ${normalized.name}`);
+  }
+
+  function beginEdit(provider: StoredProvider) {
+    setEditing({
+      ...provider,
+      model: provider.model ?? DEFAULT_MODEL_BY_PROVIDER[provider.id] ?? "",
+    });
   }
 
   return (
@@ -138,7 +184,7 @@ function ProvidersList() {
                 <div className="font-medium truncate">{p.name}</div>
                 <div className="flex items-center gap-2 mt-1">
                   <Badge className={p.active ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}>
-                    {p.active ? "ativo" : "sem chave"}
+                    {p.active ? "ativo" : p.apiKey ? "configurado" : "sem chave"}
                   </Badge>
                   {p.apiKey && (
                     <span className="text-xs text-muted-foreground">chave ••••{p.apiKey.slice(-4)}</span>
@@ -151,7 +197,7 @@ function ProvidersList() {
                   onCheckedChange={(v) => toggle(p.id, v)}
                   aria-label={`Ativar ${p.name}`}
                 />
-                <Button variant="outline" size="sm" onClick={() => setEditing(p)}>
+                <Button variant="outline" size="sm" onClick={() => beginEdit(p)}>
                   <Settings2 className="mr-1 h-3.5 w-3.5" />
                   {p.apiKey ? "Editar" : "Configurar"}
                 </Button>
@@ -166,7 +212,7 @@ function ProvidersList() {
           <DialogHeader>
             <DialogTitle>Configurar {editing?.name}</DialogTitle>
             <DialogDescription>
-              A chave fica salva localmente no navegador. Para uso em produção use secrets de servidor.
+              A configuração é validada antes de salvar e fica vinculada a este navegador.
             </DialogDescription>
           </DialogHeader>
           {editing && (
@@ -177,7 +223,7 @@ function ProvidersList() {
                   id="apiKey"
                   type="password"
                   placeholder="sk-..."
-                  defaultValue={editing.apiKey ?? ""}
+                  value={editing.apiKey ?? ""}
                   onChange={(e) => setEditing({ ...editing, apiKey: e.target.value })}
                 />
               </div>
@@ -186,7 +232,7 @@ function ProvidersList() {
                 <Input
                   id="model"
                   placeholder="ex: gpt-4o-mini, claude-3-5-sonnet"
-                  defaultValue={editing.model ?? ""}
+                  value={editing.model ?? ""}
                   onChange={(e) => setEditing({ ...editing, model: e.target.value })}
                 />
               </div>
@@ -195,9 +241,10 @@ function ProvidersList() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditing(null)}>Cancelar</Button>
             <Button
-              onClick={() => editing && save({ ...editing, active: Boolean(editing.apiKey) || editing.active })}
+              onClick={() => editing && void save(editing)}
+              disabled={saving || !editing?.apiKey?.trim()}
             >
-              Salvar
+              {saving ? "Salvando…" : "Salvar"}
             </Button>
           </DialogFooter>
         </DialogContent>

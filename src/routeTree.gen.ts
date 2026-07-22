@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as PlanosRouteImport } from './routes/planos'
 import { Route as LgpdRouteImport } from './routes/lgpd'
 import { Route as AuthRouteImport } from './routes/auth'
@@ -44,6 +45,7 @@ import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/au
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
+import { Route as AuthenticatedMarketplacesPlatformRouteImport } from './routes/_authenticated/marketplaces.$platform'
 import { Route as AuthenticatedAssinaturaTimelineRouteImport } from './routes/_authenticated/assinatura.timeline'
 import { Route as AuthenticatedAlertasVendasHistoricoRouteImport } from './routes/_authenticated/alertas-vendas.historico'
 import { Route as AuthenticatedAdminWebhookTrendsRouteImport } from './routes/_authenticated/admin.webhook-trends'
@@ -96,6 +98,11 @@ import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './rout
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlanosRoute = PlanosRouteImport.update({
@@ -276,6 +283,12 @@ const ApiAdminAuditRoute = ApiAdminAuditRouteImport.update({
   path: '/api/admin/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedMarketplacesPlatformRoute =
+  AuthenticatedMarketplacesPlatformRouteImport.update({
+    id: '/$platform',
+    path: '/$platform',
+    getParentRoute: () => AuthenticatedMarketplacesRoute,
+  } as any)
 const AuthenticatedAssinaturaTimelineRoute =
   AuthenticatedAssinaturaTimelineRouteImport.update({
     id: '/timeline',
@@ -568,6 +581,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
   '/planos': typeof PlanosRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
@@ -579,7 +593,7 @@ export interface FileRoutesByFullPath {
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
-  '/marketplaces': typeof AuthenticatedMarketplacesRoute
+  '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -623,6 +637,7 @@ export interface FileRoutesByFullPath {
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
+  '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -652,6 +667,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
   '/planos': typeof PlanosRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
@@ -663,7 +679,7 @@ export interface FileRoutesByTo {
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
-  '/marketplaces': typeof AuthenticatedMarketplacesRoute
+  '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -707,6 +723,7 @@ export interface FileRoutesByTo {
   '/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
+  '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -738,6 +755,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
   '/planos': typeof PlanosRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
@@ -749,7 +767,7 @@ export interface FileRoutesById {
   '/_authenticated/despesas': typeof AuthenticatedDespesasRoute
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
-  '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRoute
+  '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/_authenticated/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -793,6 +811,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/webhook-trends': typeof AuthenticatedAdminWebhookTrendsRoute
   '/_authenticated/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/_authenticated/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
+  '/_authenticated/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -824,6 +843,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/lgpd'
     | '/planos'
+    | '/reset-password'
     | '/sitemap.xml'
     | '/admin'
     | '/alertas-vendas'
@@ -879,6 +899,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-trends'
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
+    | '/marketplaces/$platform'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -908,6 +929,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/lgpd'
     | '/planos'
+    | '/reset-password'
     | '/sitemap.xml'
     | '/admin'
     | '/alertas-vendas'
@@ -963,6 +985,7 @@ export interface FileRouteTypes {
     | '/admin/webhook-trends'
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
+    | '/marketplaces/$platform'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -993,6 +1016,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/lgpd'
     | '/planos'
+    | '/reset-password'
     | '/sitemap.xml'
     | '/_authenticated/admin'
     | '/_authenticated/alertas-vendas'
@@ -1048,6 +1072,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/webhook-trends'
     | '/_authenticated/alertas-vendas/historico'
     | '/_authenticated/assinatura/timeline'
+    | '/_authenticated/marketplaces/$platform'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -1079,6 +1104,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
   LgpdRoute: typeof LgpdRoute
   PlanosRoute: typeof PlanosRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
@@ -1109,6 +1135,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/planos': {
@@ -1348,6 +1381,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/admin/audit'
       preLoaderRoute: typeof ApiAdminAuditRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/marketplaces/$platform': {
+      id: '/_authenticated/marketplaces/$platform'
+      path: '/$platform'
+      fullPath: '/marketplaces/$platform'
+      preLoaderRoute: typeof AuthenticatedMarketplacesPlatformRouteImport
+      parentRoute: typeof AuthenticatedMarketplacesRoute
     }
     '/_authenticated/assinatura/timeline': {
       id: '/_authenticated/assinatura/timeline'
@@ -1828,6 +1868,21 @@ const AuthenticatedAssinaturaRouteWithChildren =
     AuthenticatedAssinaturaRouteChildren,
   )
 
+interface AuthenticatedMarketplacesRouteChildren {
+  AuthenticatedMarketplacesPlatformRoute: typeof AuthenticatedMarketplacesPlatformRoute
+}
+
+const AuthenticatedMarketplacesRouteChildren: AuthenticatedMarketplacesRouteChildren =
+  {
+    AuthenticatedMarketplacesPlatformRoute:
+      AuthenticatedMarketplacesPlatformRoute,
+  }
+
+const AuthenticatedMarketplacesRouteWithChildren =
+  AuthenticatedMarketplacesRoute._addFileChildren(
+    AuthenticatedMarketplacesRouteChildren,
+  )
+
 interface AuthenticatedNotificacoesRouteChildren {
   AuthenticatedNotificacoesExportJobIdRoute: typeof AuthenticatedNotificacoesExportJobIdRoute
 }
@@ -1854,7 +1909,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDespesasRoute: typeof AuthenticatedDespesasRoute
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
-  AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRoute
+  AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRouteWithChildren
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRouteWithChildren
   AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
   AuthenticatedRelatoriosFinanceirosRoute: typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -1877,7 +1932,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDespesasRoute: AuthenticatedDespesasRoute,
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
-  AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRoute,
+  AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRouteWithChildren,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRouteWithChildren,
   AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
   AuthenticatedRelatoriosFinanceirosRoute:
@@ -1909,6 +1964,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
   LgpdRoute: LgpdRoute,
   PlanosRoute: PlanosRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiAdminAuditRoute: ApiAdminAuditRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,

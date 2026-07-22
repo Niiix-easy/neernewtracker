@@ -6,7 +6,7 @@
  * `marketplace_connections.credentials` (JSONB) até a Fase 4 do roadmap
  * migrar para armazenamento criptografado.
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -49,7 +49,16 @@ import {
 } from "@/lib/marketplace-sync.functions";
 
 export const Route = createFileRoute("/_authenticated/marketplaces")({
-  head: () => ({ meta: [{ title: "Marketplaces — NerTracker" }] }),
+  head: () => ({
+    meta: [
+      { title: "Marketplaces — NerTracker" },
+      { name: "description", content: "Conecte e sincronize contas de e-commerce e marketplaces no NerTracker." },
+      { property: "og:title", content: "Marketplaces — NerTracker" },
+      { property: "og:description", content: "Conecte e sincronize contas de e-commerce e marketplaces no NerTracker." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: MarketplacesPage,
 });
 
@@ -191,6 +200,11 @@ function MarketplacesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
+              <Button asChild size="sm" variant="outline" className="mb-2">
+                <Link to="/marketplaces/$platform" params={{ platform: p.id }}>
+                  Ver KPIs de {p.label}
+                </Link>
+              </Button>
               {p.connections.length === 0 && (
                 <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>
               )}

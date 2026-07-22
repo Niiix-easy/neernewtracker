@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import {
+  exportManualSyncAudits,
   listManualSyncAudits,
   syncSinglePlanWithStripe,
 } from "@/lib/subscription-plans.functions";
@@ -50,7 +51,6 @@ import {
   Zap,
   Radio,
 } from "lucide-react";
-import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -77,6 +77,10 @@ export const Route = createFileRoute("/_authenticated/admin/planos/auditoria")({
     meta: [
       { title: "Auditoria de re-sincronizações manuais · Admin" },
       { name: "description", content: "Trilha de auditoria de re-sincronizações manuais de planos com Stripe." },
+      { property: "og:title", content: "Auditoria de planos · Admin" },
+      { property: "og:description", content: "Trilha de auditoria de re-sincronizações manuais de planos com Stripe." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -105,6 +109,7 @@ type Filters = {
 
 type SortKey = "created_at" | "action" | "duration_ms" | "reason";
 type SortDir = "asc" | "desc";
+type ExportFormat = "csv" | "json" | "pdf";
 
 const EMPTY: Filters = { env: "all", slug: "", reasonQuery: "", marketplace: "", adapter: "", from: "", to: "", q: "" };
 const PRESETS_KEY = "admin.planos.auditoria.presets.v1";
@@ -141,6 +146,7 @@ function loadPresets(): Record<string, Filters> {
 function AuditoriaPage() {
   const { allowed, loading } = useRequireRole("admin");
   const listFn = useServerFn(listManualSyncAudits);
+  const exportFn = useServerFn(exportManualSyncAudits);
   const resyncFn = useServerFn(syncSinglePlanWithStripe);
   const navigate = useNavigate();
   const search = Route.useSearch();
@@ -171,6 +177,15 @@ function AuditoriaPage() {
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; ok: number; fail: number }>({ done: 0, total: 0, ok: 0, fail: 0 });
   const [lastRefresh, setLastRefresh] = useState<number>(Date.now());
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState({
+    polls: 0,
+    lastLatencyMs: 0,
+    lastLagMs: 0,
+    lastNew: 0,
+    duplicatesSuppressed: 0,
+    lastCorrelationIds: [] as string[],
+  });
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);
@@ -226,17 +241,56 @@ function AuditoriaPage() {
           if (f.reasonQuery.trim()) args.reasonQuery = f.reasonQuery.trim();
           if (f.from) args.from = new Date(`${f.from}T00:00:00`).toISOString();
           if (f.to) args.to = new Date(`${f.to}T23:59:59.999`).toISOString();
+          const started = performance.now();
           const r = (await listFn({ data: args })) as { rows: AuditRow[] };
+          const latencyMs = Math.round(performance.now() - started);
           setRows((prev) => {
             const nextRows = r.rows ?? [];
+            const seen = new Set<string>();
+            const duplicateIds: string[] = [];
+            const deduped = nextRows.filter((row) => {
+              if (seen.has(row.id)) {
+                duplicateIds.push(row.id);
+                return false;
+              }
+              seen.add(row.id);
+              return true;
+            });
             const prevTop = prev[0]?.id;
-            const nextTop = nextRows[0]?.id;
+            const nextTop = deduped[0]?.id;
+            const newestAt = deduped[0]?.created_at ? new Date(deduped[0].created_at).getTime() : Date.now();
+            const lagMs = Math.max(0, Date.now() - newestAt);
+            const lastCorrelationIds = deduped
+              .slice(0, 5)
+              .map((row) => String((row.details as any)?.correlation_id ?? ""))
+              .filter(Boolean);
+            let count = 0;
             if (prevTop && nextTop && prevTop !== nextTop) {
-              const delta = nextRows.findIndex((row) => row.id === prevTop);
-              const count = delta === -1 ? nextRows.length : delta;
+              const delta = deduped.findIndex((row) => row.id === prevTop);
+              count = delta === -1 ? deduped.length : delta;
               if (count > 0) toast.info(`${count} novo(s) evento(s) recebido(s)`);
             }
-            return nextRows;
+            setLiveTelemetry((cur) => ({
+              polls: cur.polls + 1,
+              lastLatencyMs: latencyMs,
+              lastLagMs: lagMs,
+              lastNew: count,
+              duplicatesSuppressed: cur.duplicatesSuppressed + duplicateIds.length,
+              lastCorrelationIds,
+            }));
+            const payload = {
+              source: "admin.planos.auditoria.live",
+              latency_ms: latencyMs,
+              lag_ms: lagMs,
+              fetched: nextRows.length,
+              rendered: deduped.length,
+              new_events: count,
+              duplicate_ids: duplicateIds,
+              correlation_ids: lastCorrelationIds,
+            };
+            if (duplicateIds.length > 0) console.warn("[audit-live-dedup] duplicate events suppressed", payload);
+            else console.info("[audit-live-dedup] poll", payload);
+            return deduped;
           });
           setLastRefresh(Date.now());
         } catch {
@@ -446,52 +500,74 @@ function AuditoriaPage() {
     setPresets(next);
   };
 
-  const exportCols: CsvColumn<AuditRow>[] = [
-    { key: "created_at", header: "Timestamp", value: (r) => r.created_at },
-    { key: "action", header: "Ação", value: (r) => r.action },
-    { key: "actor_user_id", header: "Ator (id)", value: (r) => r.actor_user_id ?? "" },
-    { key: "actor_email", header: "Ator (email)", value: (r) => (r.details as any)?.actor_email ?? "" },
-    { key: "slug", header: "Plano (slug)", value: (r) => (r.details as any)?.slug ?? r.target_id ?? "" },
-    { key: "env", header: "Env", value: (r) => (r.details as any)?.env ?? "" },
-    { key: "marketplace", header: "Marketplace", value: (r) => (r.details as any)?.marketplace ?? (r.details as any)?.marketplace_slug ?? "" },
-    { key: "adapter", header: "Adapter", value: (r) => (r.details as any)?.adapter ?? (r.details as any)?.adapter_name ?? "" },
-    { key: "reason", header: "Motivo", value: (r) => (r.details as any)?.reason ?? "" },
-    { key: "correlation_id", header: "Correlation ID", value: (r) => (r.details as any)?.correlation_id ?? "" },
-    { key: "duration_ms", header: "Duração (ms)", value: (r) => (r.details as any)?.duration_ms ?? "" },
-    { key: "id", header: "Audit ID", value: (r) => r.id },
-  ];
-
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 
-  const exportCsv = () => {
-    if (sorted.length === 0) {
+  async function getServerExport(format: ExportFormat) {
+    if (pageRows.length === 0) {
       toast.error("Nada para exportar com os filtros atuais.");
-      return;
+      return null;
     }
-    downloadCsv(`auditoria-planos-${stamp}.csv`, toCsv(sorted, exportCols));
-  };
+    setExporting(format);
+    try {
+      return await exportFn({
+        data: {
+          filters: f,
+          sort: { by: sortBy, dir: sortDir },
+          page: currentPage,
+          pageSize,
+          columns: [
+            "created_at",
+            "action",
+            "actor_user_id",
+            "actor_email",
+            "slug",
+            "env",
+            "marketplace",
+            "adapter",
+            "reason",
+            "correlation_id",
+            "duration_ms",
+            "id",
+          ],
+        },
+      }) as any;
+    } catch (e) {
+      toast.error((e as Error).message);
+      return null;
+    } finally {
+      setExporting(null);
+    }
+  }
 
-  const exportJson = () => {
-    if (sorted.length === 0) {
-      toast.error("Nada para exportar com os filtros atuais.");
-      return;
-    }
-    const payload = {
-      exported_at: new Date().toISOString(),
-      filters: f,
-      sort: { by: sortBy, dir: sortDir },
-      metrics,
-      rows: sorted,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  function downloadText(filename: string, text: string, type: string) {
+    const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `auditoria-planos-${stamp}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const exportCsv = async () => {
+    const payload = await getServerExport("csv");
+    if (!payload) return;
+    downloadText(`auditoria-planos-${stamp}.csv`, payload.csv, "text/csv;charset=utf-8");
+  };
+
+  const exportJson = async () => {
+    const serverPayload = await getServerExport("json");
+    if (!serverPayload) return;
+    const jsonPayload = {
+      exported_at: serverPayload.exported_at,
+      contract: serverPayload.contract,
+      metrics: serverPayload.metrics,
+      rows: serverPayload.rows,
+      checksum: serverPayload.checksum,
+    };
+    downloadText(`auditoria-planos-${stamp}.json`, JSON.stringify(jsonPayload, null, 2), "application/json");
   };
 
   async function shareLink() {
@@ -576,11 +652,9 @@ function AuditoriaPage() {
     await load(f);
   }
 
-  function exportPdf() {
-    if (sorted.length === 0) {
-      toast.error("Nada para exportar com os filtros atuais.");
-      return;
-    }
+  async function exportPdf() {
+    const payload = await getServerExport("pdf");
+    if (!payload) return;
     const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
     const pageW = doc.internal.pageSize.getWidth();
     doc.setFontSize(14);
@@ -609,11 +683,11 @@ function AuditoriaPage() {
     doc.text("Métricas agregadas", 40, 96);
     doc.setFontSize(9);
     const cards: [string, string][] = [
-      ["Total (filtrado)", String(metrics.total)],
-      ["Executadas (ok)", String(metrics.ok)],
-      ["Bloqueadas", String(metrics.blocked)],
-      ["Taxa de sucesso", `${metrics.successRate.toFixed(1)}%`],
-      ["Duração média", metrics.avgDuration ? `${Math.round(metrics.avgDuration)} ms` : "—"],
+      ["Total (filtrado)", String(payload.metrics.total)],
+      ["Executadas (ok)", String(payload.metrics.ok)],
+      ["Bloqueadas", String(payload.metrics.blocked)],
+      ["Taxa de sucesso", `${payload.metrics.successRate.toFixed(1)}%`],
+      ["Duração média", payload.metrics.avgDuration ? `${Math.round(payload.metrics.avgDuration)} ms` : "—"],
     ];
     let cx = 40;
     for (const [k, v] of cards) {
@@ -635,24 +709,16 @@ function AuditoriaPage() {
     doc.text("Top planos", pageW / 2 + 20, topY);
     doc.setFontSize(9);
     topY += 14;
-    metrics.topReasons.forEach(([k, n], i) => {
-      doc.text(`• ${String(k).slice(0, 60)} — ${n}`, 40, topY + i * 12);
-    });
-    metrics.topPlans.forEach(([k, n], i) => {
-      doc.text(`• ${k} — ${n}`, pageW / 2 + 20, topY + i * 12);
-    });
-
-    // Destaques de erros (até 8)
-    const errorRows = sorted.filter((r) => {
+    let errY = topY + 20;
+    doc.setFontSize(11);
+    const errorRows = payload.rows.filter((r: AuditRow) => {
       const d = (r.details ?? {}) as any;
       return r.action === "plan_manual_single_sync_blocked" || d.status === "error" || d.error;
     });
-    let errY = topY + Math.max(metrics.topReasons.length, metrics.topPlans.length) * 12 + 20;
-    doc.setFontSize(11);
     doc.text(`Destaques de erros (${errorRows.length})`, 40, errY);
     doc.setFontSize(8);
     errY += 12;
-    errorRows.slice(0, 8).forEach((r) => {
+    errorRows.slice(0, 8).forEach((r: AuditRow) => {
       const d = (r.details ?? {}) as any;
       const line = `${fmt(r.created_at)} · ${d.slug ?? r.target_id ?? "—"} · ${d.env ?? "—"} · ${String(d.error ?? d.block_reason ?? r.action).slice(0, 120)}`;
       const wrapped = doc.splitTextToSize(line, pageW - 80);
@@ -669,7 +735,7 @@ function AuditoriaPage() {
         "Quando", "Ação", "Plano", "Env", "Marketplace", "Adapter",
         "Ator", "Motivo", "Duração", "Correlation",
       ]],
-      body: sorted.map((r) => {
+      body: payload.rows.map((r: AuditRow) => {
         const d = (r.details ?? {}) as any;
         return [
           fmt(r.created_at),
@@ -730,6 +796,7 @@ function AuditoriaPage() {
             variant={liveEnabled ? "default" : "outline"}
             onClick={() => updateSearch({ live: liveEnabled ? 0 : 1 })}
             title={liveEnabled ? "Atualizando a cada 5s — clique para pausar" : "Pausado — clique para retomar"}
+            data-testid="auditoria-live-toggle"
           >
             <Radio className={`mr-1.5 h-3.5 w-3.5 ${liveEnabled ? "animate-pulse" : ""}`} />
             {liveEnabled ? "Ao vivo" : "Pausado"}
@@ -740,19 +807,20 @@ function AuditoriaPage() {
             onClick={() => setBulkOpen(true)}
             disabled={loadingList || failedRows.length === 0}
             title={failedRows.length === 0 ? "Nenhuma falha visível" : `Reexecutar ${failedRows.length} falha(s)`}
+            data-testid="auditoria-bulk-retry-open"
           >
             <Zap className="mr-1.5 h-3.5 w-3.5" /> Reexecutar falhas ({failedRows.length})
           </Button>
           <Button size="sm" variant="outline" onClick={shareLink}>
             <Link2 className="mr-1.5 h-3.5 w-3.5" /> Copiar link
           </Button>
-          <Button size="sm" variant="outline" onClick={exportCsv} disabled={loadingList}>
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={loadingList || exporting === "csv"} data-testid="auditoria-export-csv">
             <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
           </Button>
-          <Button size="sm" variant="outline" onClick={exportJson} disabled={loadingList}>
+          <Button size="sm" variant="outline" onClick={exportJson} disabled={loadingList || exporting === "json"} data-testid="auditoria-export-json">
             <Download className="mr-1.5 h-3.5 w-3.5" /> JSON
           </Button>
-          <Button size="sm" variant="outline" onClick={exportPdf} disabled={loadingList}>
+          <Button size="sm" variant="outline" onClick={exportPdf} disabled={loadingList || exporting === "pdf"} data-testid="auditoria-export-pdf">
             <FileDown className="mr-1.5 h-3.5 w-3.5" /> PDF
           </Button>
           <Button size="sm" variant="outline" onClick={() => load(f)} disabled={loadingList}>
@@ -761,9 +829,21 @@ function AuditoriaPage() {
         </div>
       </div>
       {liveEnabled && (
-        <p className="mb-3 text-[10px] text-muted-foreground">
-          Atualização automática ativa · última sincronização {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
-        </p>
+        <div className="mb-3 rounded-md border bg-muted/20 px-3 py-2 text-[10px] text-muted-foreground" data-testid="auditoria-live-telemetry">
+          <div>
+            Atualização automática ativa · última sincronização {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono">
+            <span>polls={liveTelemetry.polls}</span>
+            <span>latência={liveTelemetry.lastLatencyMs}ms</span>
+            <span>atraso={liveTelemetry.lastLagMs}ms</span>
+            <span>novos={liveTelemetry.lastNew}</span>
+            <span>duplicados_suprimidos={liveTelemetry.duplicatesSuppressed}</span>
+            {liveTelemetry.lastCorrelationIds.length > 0 && (
+              <span>correlation={liveTelemetry.lastCorrelationIds.join(", ")}</span>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Métricas agregadas */}
@@ -893,11 +973,11 @@ function AuditoriaPage() {
             </div>
             <div>
               <Label htmlFor="a-slug" className="text-xs">Plano (slug)</Label>
-              <Input id="a-slug" value={draft.slug} onChange={(e) => setDraft((s) => ({ ...s, slug: e.target.value }))} placeholder="ex.: pro_monthly" className="h-9" />
+              <Input id="a-slug" value={draft.slug} onChange={(e) => setDraft((s) => ({ ...s, slug: e.target.value }))} placeholder="ex.: pro_monthly" className="h-9" data-testid="auditoria-filter-slug" />
             </div>
             <div>
               <Label htmlFor="a-reason" className="text-xs">Motivo contém</Label>
-              <Input id="a-reason" value={draft.reasonQuery} onChange={(e) => setDraft((s) => ({ ...s, reasonQuery: e.target.value }))} placeholder="ex.: correção" className="h-9" />
+              <Input id="a-reason" value={draft.reasonQuery} onChange={(e) => setDraft((s) => ({ ...s, reasonQuery: e.target.value }))} placeholder="ex.: correção" className="h-9" data-testid="auditoria-filter-reason" />
             </div>
             <div>
               <Label htmlFor="a-from" className="text-xs">De</Label>
@@ -909,11 +989,11 @@ function AuditoriaPage() {
             </div>
             <div>
               <Label htmlFor="a-mk" className="text-xs">Marketplace</Label>
-              <Input id="a-mk" value={draft.marketplace} onChange={(e) => setDraft((s) => ({ ...s, marketplace: e.target.value }))} placeholder="ex.: shopee" className="h-9" />
+              <Input id="a-mk" value={draft.marketplace} onChange={(e) => setDraft((s) => ({ ...s, marketplace: e.target.value }))} placeholder="ex.: shopee" className="h-9" data-testid="auditoria-filter-marketplace" />
             </div>
             <div>
               <Label htmlFor="a-ad" className="text-xs">Adapter</Label>
-              <Input id="a-ad" value={draft.adapter} onChange={(e) => setDraft((s) => ({ ...s, adapter: e.target.value }))} placeholder="ex.: woocommerce" className="h-9" />
+              <Input id="a-ad" value={draft.adapter} onChange={(e) => setDraft((s) => ({ ...s, adapter: e.target.value }))} placeholder="ex.: woocommerce" className="h-9" data-testid="auditoria-filter-adapter" />
             </div>
             <div>
               <Label htmlFor="a-q" className="text-xs">Busca livre</Label>
@@ -923,11 +1003,12 @@ function AuditoriaPage() {
                 onChange={(e) => setDraft((s) => ({ ...s, q: e.target.value }))}
                 placeholder="email, ID, motivo, correlation…"
                 className="h-9"
+                data-testid="auditoria-filter-q"
               />
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" onClick={applyDraft} disabled={loadingList}>
+            <Button size="sm" onClick={applyDraft} disabled={loadingList} data-testid="auditoria-apply-filters">
               <Search className="mr-1.5 h-3.5 w-3.5" /> Aplicar filtros
             </Button>
             <Button size="sm" variant="ghost" onClick={clearAll} disabled={loadingList}>
@@ -987,6 +1068,7 @@ function AuditoriaPage() {
               className="h-7 rounded border bg-background px-1 text-xs"
               value={pageSize}
               onChange={(e) => updateSearch({ pageSize: Number(e.target.value), page: 1 })}
+              data-testid="auditoria-page-size"
             >
               {[10, 25, 50, 100, 200].map((n) => (
                 <option key={n} value={n}>{n}</option>
@@ -1044,6 +1126,7 @@ function AuditoriaPage() {
                       return (
                         <tr
                           key={r.id}
+                          data-testid={`auditoria-row-${r.id}`}
                           className="border-b last:border-0 cursor-pointer hover:bg-muted/40"
                           onClick={() => updateSearch({ detail: r.id })}
                         >
@@ -1111,8 +1194,8 @@ function AuditoriaPage() {
                 </span>
                 <div className="flex gap-1">
                   <Button size="sm" variant="outline" onClick={() => updateSearch({ page: 1 })} disabled={currentPage === 1}>«</Button>
-                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage - 1 })} disabled={currentPage === 1}>Anterior</Button>
-                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage + 1 })} disabled={currentPage === totalPages}>Próxima</Button>
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage - 1 })} disabled={currentPage === 1} data-testid="auditoria-page-prev">Anterior</Button>
+                  <Button size="sm" variant="outline" onClick={() => updateSearch({ page: currentPage + 1 })} disabled={currentPage === totalPages} data-testid="auditoria-page-next">Próxima</Button>
                   <Button size="sm" variant="outline" onClick={() => updateSearch({ page: totalPages })} disabled={currentPage === totalPages}>»</Button>
                 </div>
               </div>

@@ -4,15 +4,13 @@
  */
 import type { MarketplaceAdapter, MarketplacePlatform } from "./types";
 import { woocommerceAdapter } from "./woocommerce";
-import {
-  eduzzAdapter,
-  hotmartAdapter,
-  kiwifyAdapter,
-  mercadolivreAdapter,
-  nuvemshopAdapter,
-  shopeeAdapter,
-  shopifyAdapter,
-} from "./stubs";
+import { shopifyAdapter } from "./shopify";
+import { nuvemshopAdapter } from "./nuvemshop";
+import { hotmartAdapter } from "./hotmart";
+import { kiwifyAdapter } from "./kiwify";
+import { eduzzAdapter } from "./eduzz";
+import { mercadolivreAdapter } from "./mercadolivre";
+import { shopeeAdapter } from "./shopee";
 
 const registry: Record<MarketplacePlatform, MarketplaceAdapter> = {
   woocommerce: woocommerceAdapter,

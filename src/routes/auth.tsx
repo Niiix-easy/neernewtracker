@@ -21,6 +21,10 @@ export const Route = createFileRoute("/auth")({
     meta: [
       { title: "Entrar — NerTracker" },
       { name: "description", content: "Entre ou crie sua conta no NerTracker." },
+      { property: "og:title", content: "Entrar — NerTracker" },
+      { property: "og:description", content: "Entre ou crie sua conta no NerTracker." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
     ],
   }),

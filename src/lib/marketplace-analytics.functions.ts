@@ -18,6 +18,90 @@ const DaysInput = z
   })
   .default({ days: 30 });
 
+const PlatformKpiInput = z.object({
+  platform: z.enum(["shopify", "woocommerce", "nuvemshop", "hotmart", "kiwify", "eduzz", "mercadolivre", "shopee"]),
+  days: z.number().int().min(1).max(365).default(30),
+});
+
+const PLATFORM_KPI_META: Record<string, { title: string; focus: string; metricLabels: string[] }> = {
+  shopify: { title: "Shopify", focus: "Loja própria", metricLabels: ["Ticket líquido", "Frete médio", "Margem"] },
+  woocommerce: { title: "WooCommerce", focus: "Loja própria", metricLabels: ["Ticket líquido", "Frete médio", "Margem"] },
+  nuvemshop: { title: "Nuvemshop", focus: "Loja própria", metricLabels: ["Ticket líquido", "Frete médio", "Margem"] },
+  hotmart: { title: "Hotmart", focus: "Infoprodutos", metricLabels: ["Reembolsos", "Receita digital", "Conversão líquida"] },
+  kiwify: { title: "Kiwify", focus: "Infoprodutos", metricLabels: ["Reembolsos", "Receita digital", "Conversão líquida"] },
+  eduzz: { title: "Eduzz", focus: "Infoprodutos", metricLabels: ["Reembolsos", "Receita digital", "Conversão líquida"] },
+  mercadolivre: { title: "Mercado Livre", focus: "Marketplace", metricLabels: ["Taxas", "Frete", "Ticket médio"] },
+  shopee: { title: "Shopee", focus: "Marketplace", metricLabels: ["Taxas", "Frete", "Ticket médio"] },
+};
+
+export const getMarketplacePlatformKpis = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => PlatformKpiInput.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const since = new Date(Date.now() - data.days * 86400_000).toISOString();
+    const { data: orders, error } = await context.supabase
+      .from("marketplace_orders")
+      .select("connection_id, platform, gross_amount, fees_amount, shipping_amount, net_amount, ordered_at, status, items")
+      .eq("user_id", context.userId)
+      .eq("platform", data.platform)
+      .gte("ordered_at", since);
+    if (error) throw new Error(error.message);
+
+    const { data: products, error: productsError } = await context.supabase
+      .from("marketplace_products")
+      .select("id, sku, title, stock, price, status")
+      .eq("user_id", context.userId)
+      .eq("platform", data.platform)
+      .limit(500);
+    if (productsError) throw new Error(productsError.message);
+
+    const rows = orders ?? [];
+    const gross = rows.reduce((sum, o) => sum + Number(o.gross_amount ?? 0), 0);
+    const net = rows.reduce((sum, o) => sum + Number(o.net_amount ?? 0), 0);
+    const fees = rows.reduce((sum, o) => sum + Number(o.fees_amount ?? 0), 0);
+    const shipping = rows.reduce((sum, o) => sum + Number(o.shipping_amount ?? 0), 0);
+    const refunded = rows.filter((o) => String(o.status ?? "").toLowerCase().includes("refund")).length;
+    const criticalStock = (products ?? []).filter((p) => Number(p.stock ?? 0) <= 5).length;
+    const itemMap = new Map<string, { sku: string; title: string; qty: number; revenue: number }>();
+    for (const o of rows) {
+      for (const it of ((o.items as any[]) ?? [])) {
+        const key = String(it.sku ?? it.title ?? "").trim();
+        if (!key) continue;
+        const cur = itemMap.get(key) ?? { sku: String(it.sku ?? ""), title: String(it.title ?? key), qty: 0, revenue: 0 };
+        const qty = Number(it.qty ?? 1);
+        cur.qty += qty;
+        cur.revenue += qty * Number(it.price ?? 0);
+        itemMap.set(key, cur);
+      }
+    }
+    const daily = new Map<string, number>();
+    for (const o of rows) {
+      const key = new Date(o.ordered_at ?? Date.now()).toISOString().slice(0, 10);
+      daily.set(key, (daily.get(key) ?? 0) + Number(o.gross_amount ?? 0));
+    }
+    return {
+      platform: data.platform,
+      meta: PLATFORM_KPI_META[data.platform],
+      period_days: data.days,
+      summary: {
+        orders: rows.length,
+        gross,
+        net,
+        fees,
+        shipping,
+        refunded,
+        avg_ticket: rows.length ? gross / rows.length : 0,
+        margin_pct: gross ? (net / gross) * 100 : 0,
+        fee_pct: gross ? (fees / gross) * 100 : 0,
+        shipping_pct: gross ? (shipping / gross) * 100 : 0,
+        products: products?.length ?? 0,
+        critical_stock: criticalStock,
+      },
+      top_products: Array.from(itemMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 10),
+      daily: Array.from(daily.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([date, gross]) => ({ date, gross })),
+    };
+  });
+
 // ============================================================
 // Comparação lado-a-lado entre marketplaces
 // ============================================================

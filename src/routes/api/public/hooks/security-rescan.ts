@@ -66,16 +66,46 @@ export const Route = createFileRoute("/api/public/hooks/security-rescan")({
           results.e2e_error = e instanceof Error ? e.message : String(e);
         }
 
+        const hasFailure =
+          results.security_finding_logged === false || results.e2e_smoke_enqueued === false;
+
+        // Se algum passo do cron falhou, registra também como e2e_test_runs "failed"
+        // (para virar alerta em /admin/e2e-runs) e dispara Slack se configurado.
+        if (hasFailure) {
+          try {
+            await admin.from("e2e_test_runs").insert({
+              module: "security-smoke",
+              suite: `cron-error:${runId}`,
+              status: "failed",
+              error_message: `Falha no cron security-rescan (${runId}): security=${results.security_error ?? "ok"} / e2e=${results.e2e_error ?? "ok"}`,
+              logs: JSON.stringify(results, null, 2),
+            });
+          } catch { /* best-effort */ }
+
+          const webhook = process.env.SECURITY_SLACK_WEBHOOK_URL;
+          if (webhook) {
+            try {
+              await fetch(webhook, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  text: `🚨 *NerTracker cron security-rescan falhou* (run ${runId})\n\`\`\`${JSON.stringify(results, null, 2)}\`\`\``,
+                }),
+              });
+            } catch { /* best-effort */ }
+          }
+        }
+
         console.log(
           JSON.stringify({
-            level: "info",
+            level: hasFailure ? "error" : "info",
             channel: "security-rescan-cron",
-            msg: "cron tick",
+            msg: hasFailure ? "cron failure" : "cron tick",
             ...results,
           }),
         );
 
-        return Response.json({ ok: true, ...results });
+        return Response.json({ ok: !hasFailure, ...results });
       },
     },
   },

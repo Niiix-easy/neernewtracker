@@ -3795,6 +3795,55 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Histórico auditável de rodadas de batch/retry — persistido. */}
+      <Dialog open={bulkHistoryOpen} onOpenChange={setBulkHistoryOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Histórico de rodadas de batch</DialogTitle>
+            <DialogDescription>
+              Cada rodada de download em lote ou "Tentar novamente falhas" registra sucesso, falha e cancelamento por jobId.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto text-xs">
+            {bulkRunHistory.length === 0 ? (
+              <p className="text-muted-foreground">Nenhuma rodada registrada.</p>
+            ) : (
+              bulkRunHistory.map((r, i) => (
+                <div key={i} className="rounded border p-2" data-testid="bulk-run-entry">
+                  <div className="mb-1 flex flex-wrap items-baseline gap-2">
+                    <span className="font-medium">
+                      {r.kind === "retry-failed" ? "Retry falhas" : "Batch"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {new Date(r.at).toLocaleString("pt-BR")}
+                    </span>
+                    <span className="ml-auto text-[11px] opacity-80">
+                      total {r.totalOriginal} · ✔ {r.succeeded.length} · ✘ {r.failed.length} · ⏸ {r.canceled.length}
+                    </span>
+                  </div>
+                  {r.failed.length > 0 && (
+                    <ul className="space-y-0.5 text-[11px]">
+                      {r.failed.map((f, j) => (
+                        <li key={j} className="flex gap-2">
+                          <code className="font-mono">#{f.id.slice(0, 8)}</code>
+                          <span className="text-destructive/90">{f.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setBulkRunHistory([])}>
+              Limpar histórico
+            </Button>
+            <Button onClick={() => setBulkHistoryOpen(false)}>Fechar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

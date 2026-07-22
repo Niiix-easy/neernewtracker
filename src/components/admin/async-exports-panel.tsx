@@ -1895,6 +1895,17 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           {c.label}
                         </label>
                       ))}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto h-6 px-2 text-[10px]"
+                        onClick={() => setAttemptsColsArr(ATTEMPT_COL_DEFS.map((c) => c.key))}
+                        disabled={attemptsColsArr.length === ATTEMPT_COL_DEFS.length}
+                        title="Restaurar todas as colunas padrão (útil após migração descartar colunas antigas)"
+                        data-testid="attempts-cols-reset"
+                      >
+                        Restaurar padrões
+                      </Button>
                     </div>
                     {/* Presets do histórico de tentativas (busca/página/status/colunas) */}
                     <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-dashed p-1.5">

@@ -1200,7 +1200,18 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     const url = new URL(location.href);
     url.searchParams.set('combo', slug);
     if (reasonName) url.searchParams.set('reason', reasonName); else url.searchParams.delete('reason');
+    if (reasonSort) url.searchParams.set('rsort', reasonSort); else url.searchParams.delete('rsort');
     history.replaceState(null, '', url);
+    // Wire the sortable Motivo header (rendered fresh each render())
+    const th = document.getElementById('th-reason');
+    if (th){
+      const cycle = () => { reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : ''; render(); };
+      th.addEventListener('click', cycle);
+      th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); } });
+    }
+  }
+  // Sentinel to prevent duplicate history.replaceState below
+  function _noop(){
   }
 
   fillCombos();

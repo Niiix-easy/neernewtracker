@@ -387,6 +387,10 @@ function renderIndexHtml(
       <p id="export-desc">Preparando as linhas do filtro atual. Não feche a página.</p>
       <div class="zip-progress-bar" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="export-bar-wrap"><div class="zip-progress-fill" id="export-bar"></div></div>
       <p id="export-status" role="status" aria-live="polite">Iniciando…</p>
+      <p id="export-meta" style="margin:2px 0 0;color:#666;font-size:11px;" aria-hidden="true">0% • decorrido 0s</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="export-cancel" type="button" aria-label="Cancelar exportação em andamento">Cancelar</button>
+      </div>
     </div>
   </div>
 

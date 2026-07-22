@@ -1319,6 +1319,87 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Diálogo de prévia do conteúdo do export */}
+      <Dialog open={!!previewFor} onOpenChange={(o) => !o && setPreviewFor(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Prévia do export</DialogTitle>
+            <DialogDescription>
+              {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
+            </DialogDescription>
+          </DialogHeader>
+          {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
+          {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
+            const { text, format } = previewCache[previewFor.id];
+            if (format === "csv") {
+              const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
+              const preview = lines.slice(0, 21); // header + 20 linhas
+              const headerRow = preview[0]?.split(",") ?? [];
+              return (
+                <div className="max-h-[60vh] overflow-auto rounded border">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 bg-muted">
+                      <tr>
+                        {headerRow.map((h, i) => (
+                          <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.slice(1).map((row, i) => (
+                        <tr key={i} className="odd:bg-muted/30">
+                          {row.split(",").map((c, j) => (
+                            <td key={j} className="border-b p-1 font-mono">{c}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="p-2 text-[11px] text-muted-foreground">
+                    Mostrando {Math.max(0, preview.length - 1)} de {Math.max(0, lines.length - 1)} linhas.
+                  </div>
+                </div>
+              );
+            }
+            // JSON
+            let pretty = text;
+            let count: number | null = null;
+            try {
+              const parsed = JSON.parse(text);
+              if (Array.isArray(parsed)) {
+                count = parsed.length;
+                pretty = JSON.stringify(parsed.slice(0, 20), null, 2);
+              } else {
+                pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
+              }
+            } catch {
+              pretty = text.slice(0, 4000);
+            }
+            return (
+              <div>
+                <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  {count !== null ? `Mostrando 20 de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
+                </div>
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
+            {previewFor && (
+              <Button
+                onClick={() => {
+                  const p = previewFor;
+                  if (p) download(p.id, p.filename);
+                }}
+              >
+                <Download className="mr-2 h-4 w-4" /> Baixar completo
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -19,16 +19,18 @@ export type PixelEventRow = {
   event: string;
   url: string | null;
   referrer: string | null;
-  utm: Record<string, unknown>;
-  props: Record<string, unknown>;
+  utm: Record<string, string>;
+  props: Record<string, string | number | boolean | null>;
   ua: string | null;
   created_at: string;
 };
 
+type ListResult = { rows: PixelEventRow[]; error: string | null };
+
 export const listPixelEvents = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => listInput.parse(data))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<ListResult> => {
     const since = new Date(Date.now() - data.sinceMinutes * 60_000).toISOString();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let q = (context.supabase as any)
@@ -40,6 +42,6 @@ export const listPixelEvents = createServerFn({ method: "GET" })
     if (data.key) q = q.eq("pixel_key", data.key);
     if (data.event) q = q.eq("event", data.event);
     const { data: rows, error } = await q;
-    if (error) return { rows: [] as PixelEventRow[], error: error.message };
-    return { rows: (rows ?? []) as PixelEventRow[], error: null as string | null };
+    if (error) return { rows: [], error: error.message };
+    return { rows: (rows ?? []) as PixelEventRow[], error: null };
   });

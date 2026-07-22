@@ -80,17 +80,17 @@ function PixelEventsPage() {
 
   const exportCsv = () => {
     const cols: CsvColumn<PixelEventRow>[] = [
-      { header: "created_at", value: (r) => r.created_at },
-      { header: "pixel_key", value: (r) => r.pixel_key },
-      { header: "event", value: (r) => r.event },
-      { header: "vid", value: (r) => r.vid ?? "" },
-      { header: "url", value: (r) => r.url ?? "" },
-      { header: "referrer", value: (r) => r.referrer ?? "" },
-      { header: "utm_source", value: (r) => String(r.utm?.utm_source ?? "") },
-      { header: "utm_medium", value: (r) => String(r.utm?.utm_medium ?? "") },
-      { header: "utm_campaign", value: (r) => String(r.utm?.utm_campaign ?? "") },
-      { header: "props", value: (r) => JSON.stringify(r.props ?? {}) },
-      { header: "ua", value: (r) => r.ua ?? "" },
+      { key: "created_at", header: "created_at", value: (r) => r.created_at },
+      { key: "pixel_key", header: "pixel_key", value: (r) => r.pixel_key },
+      { key: "event", header: "event", value: (r) => r.event },
+      { key: "vid", header: "vid", value: (r) => r.vid ?? "" },
+      { key: "url", header: "url", value: (r) => r.url ?? "" },
+      { key: "referrer", header: "referrer", value: (r) => r.referrer ?? "" },
+      { key: "utm_source", header: "utm_source", value: (r) => String(r.utm?.utm_source ?? "") },
+      { key: "utm_medium", header: "utm_medium", value: (r) => String(r.utm?.utm_medium ?? "") },
+      { key: "utm_campaign", header: "utm_campaign", value: (r) => String(r.utm?.utm_campaign ?? "") },
+      { key: "props", header: "props", value: (r) => JSON.stringify(r.props ?? {}) },
+      { key: "ua", header: "ua", value: (r) => r.ua ?? "" },
     ];
     downloadCsv(`pixel-events-${new Date().toISOString().slice(0, 19)}.csv`, toCsv(rows, cols));
   };

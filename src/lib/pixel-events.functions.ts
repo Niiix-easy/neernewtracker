@@ -36,10 +36,10 @@ export const listPixelEvents = createServerFn({ method: "GET" })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let q = (context.supabase as any)
       .from("pixel_events")
-      .select("id,pixel_key,vid,event,url,referrer,utm,props,ua,created_at")
+      .select("id,pixel_key,vid,event,url,referrer,utm,props,ua,ip_hash,created_at")
       .gte("created_at", since)
       .order("created_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.key) q = q.eq("pixel_key", data.key);
     if (data.event) q = q.eq("event", data.event);
     const { data: rows, error } = await q;

@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { ArrowLeft, RefreshCw, AlertTriangle, CheckCircle2, Clock, Loader2, Download, FileText, Radio } from "lucide-react";
+import { useState } from "react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -9,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { getMarketplaceSyncRunDetail } from "@/lib/marketplace-status.functions";
+
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-sync-run/$runId")({
   ssr: false,

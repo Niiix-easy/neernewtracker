@@ -441,14 +441,25 @@ function renderIndexHtml(
     const st = currentState();
     const term = st.term.toLowerCase();
     const allow = { out:st.out, within:st.within, ok:st.ok };
-    let visible = 0;
+    const visibleRows = [];
     for (const row of rows){
       const s = row.dataset.status, search = row.dataset.search || '';
       const show = (!term || search.includes(term)) && allow[s];
-      row.classList.toggle('hidden', !show);
-      if (show){ visible++; highlight(row, term); } else highlight(row, '');
+      if (show) visibleRows.push(row); else highlight(row, '');
     }
-    countEl.textContent = visible + ' / ' + rows.length + ' visíveis';
+    // Pagination
+    const size = pageSize();
+    const totalPages = size === 0 ? 1 : Math.max(1, Math.ceil(visibleRows.length / size));
+    if (currentPage > totalPages) currentPage = totalPages;
+    const start = size === 0 ? 0 : (currentPage - 1) * size;
+    const end = size === 0 ? visibleRows.length : Math.min(visibleRows.length, start + size);
+    for (const row of rows){ row.classList.add('hidden'); highlight(row, ''); }
+    for (let i = start; i < end; i++){ const r = visibleRows[i]; r.classList.remove('hidden'); highlight(r, term); }
+    pgInfo.textContent = 'página ' + currentPage + ' / ' + totalPages + ' · ' + visibleRows.length + ' após filtros';
+    pgFirst.disabled = pgPrev.disabled = currentPage <= 1;
+    pgNext.disabled = pgLast.disabled = currentPage >= totalPages;
+    countEl.textContent = visibleRows.length + ' / ' + rows.length + ' visíveis';
+    emptyState.classList.toggle('show', visibleRows.length === 0 && rows.length > 0);
     history.replaceState(null, '', serializeState(st));
     if (cmpPanel.classList.contains('show')){ renderComparison(); renderChart(); }
   }
@@ -462,11 +473,23 @@ function renderIndexHtml(
     if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); chartPanel.style.display='block'; }
   })();
 
-  q.addEventListener('input', applyDebounced);
-  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', apply));
+  q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
+  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));
+  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); });
+  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); });
+  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); });
+  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); });
+  pgSize.addEventListener('change', () => { currentPage = 1; apply(); });
   clearBtn.addEventListener('click', () => {
-    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; apply(); flash('Filtros limpos');
+    q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; currentPage=1; apply(); flash('Filtros limpos');
   });
+  if (emptyShareBtn){
+    emptyShareBtn.addEventListener('click', async () => {
+      const url = serializeState(currentState()).toString();
+      try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+      catch { window.prompt('Copie o link:', url); }
+    });
+  }
 
   function csvCell(v){ const s=v==null?'':String(v); return '"' + s.replace(/"/g,'""').replace(/\\r?\\n/g,' ') + '"'; }
   function checksumStr(cs, kind, algo){ return (cs && cs[kind] && cs[kind][algo]) || ''; }

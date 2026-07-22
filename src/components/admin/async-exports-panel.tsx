@@ -372,6 +372,61 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
   const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
   const ATTEMPTS_PAGE_SIZE = 5;
+  // Filtros por status das tentativas (completed/failed/canceled/running/queued)
+  const [attemptsStatusArr, setAttemptsStatusArr] = usePersistedState<string[]>(
+    `${persistBase}:attemptsStatuses`,
+    [],
+  );
+  const attemptsStatusFilter = useMemo(() => new Set(attemptsStatusArr), [attemptsStatusArr]);
+  const toggleAttemptStatus = (s: string) => {
+    setAttemptsStatusArr(
+      attemptsStatusArr.includes(s)
+        ? attemptsStatusArr.filter((x) => x !== s)
+        : [...attemptsStatusArr, s],
+    );
+    setAttemptsPage(0);
+  };
+  // Colunas configuráveis para o CSV/JSON das tentativas
+  const ATTEMPT_COL_DEFS: { key: string; label: string }[] = [
+    { key: "attempt", label: "#Tentativa" },
+    { key: "status", label: "Status" },
+    { key: "started_at", label: "Data/hora início" },
+    { key: "ended_at", label: "Data/hora fim" },
+    { key: "duration_ms", label: "Duração (ms)" },
+    { key: "triggered_by", label: "Fonte" },
+    { key: "error_message", label: "Mensagem de erro" },
+  ];
+  const [attemptsColsArr, setAttemptsColsArr] = usePersistedState<string[]>(
+    `${persistBase}:attemptsCols`,
+    ATTEMPT_COL_DEFS.map((c) => c.key),
+  );
+  const attemptsCols = useMemo(() => new Set(attemptsColsArr), [attemptsColsArr]);
+  const toggleAttemptCol = (k: string) =>
+    setAttemptsColsArr(
+      attemptsColsArr.includes(k) ? attemptsColsArr.filter((x) => x !== k) : [...attemptsColsArr, k],
+    );
+  const projectAttempt = (a: {
+    n: number;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    errorMessage: string | null;
+    triggeredBy: string | null;
+  }) => {
+    const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
+    const full: Record<string, unknown> = {
+      attempt: a.n,
+      status: a.status,
+      started_at: a.startedAt,
+      ended_at: a.endedAt,
+      duration_ms: durMs,
+      triggered_by: a.triggeredBy,
+      error_message: a.errorMessage,
+    };
+    const out: Record<string, unknown> = {};
+    for (const c of ATTEMPT_COL_DEFS) if (attemptsCols.has(c.key)) out[c.key] = full[c.key];
+    return out;
+  };
   const [bulkProgress, setBulkProgress] = useState<null | {
     total: number;
     ok: number;
@@ -380,6 +435,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     currentId?: string;
     errors: Array<{ id: string; message: string }>;
   }>(null);
+  // Confirmação explícita antes de re-tentar/cancelar em lote (checkbox)
+  const [bulkConfirmed, setBulkConfirmed] = useState(false);
 
   /**
    * Copia um link que restaura o preset atual do drawer (busca/ordenação/

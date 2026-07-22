@@ -73,8 +73,10 @@ function Page() {
   const listFn = useServerFn(listMarketplaceAlertConfigs);
   const upsertFn = useServerFn(upsertMarketplaceAlertConfig);
   const deleteFn = useServerFn(deleteMarketplaceAlertConfig);
+  const testFn = useServerFn(sendTestMarketplaceAlert);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-alert-configs"],

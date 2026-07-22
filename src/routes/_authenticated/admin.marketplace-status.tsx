@@ -239,6 +239,25 @@ function Page() {
     }
   };
 
+  const runBulk = async () => {
+    if (!bulkOpen || selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const out = await bulkPauseFn({
+        data: { connectionIds: selectedIds, paused: bulkOpen.paused, reason: bulkReason || undefined },
+      });
+      toast.success(`${out.updated} integrações ${bulkOpen.paused ? "pausadas" : "retomadas"}.`);
+      setBulkOpen(null);
+      setBulkReason("");
+      setSelectedIds([]);
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4 p-4 md:p-6">
       <PageHeader

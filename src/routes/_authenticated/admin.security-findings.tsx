@@ -120,14 +120,14 @@ function SecurityFindingsPage() {
 
   function exportCsv() {
     const csv = toCsv(filtered, [
-      { key: "scanner_name", header: "Scanner" },
-      { key: "internal_id", header: "Internal ID" },
-      { key: "finding_name", header: "Nome" },
-      { key: "severity", header: "Severidade" },
-      { key: "status", header: "Status" },
-      { key: "rationale", header: "Justificativa" },
-      { key: "commit_sha", header: "Commit" },
-      { key: "handled_at", header: "Tratado em" },
+      { key: "scanner_name", header: "Scanner", value: (r) => r.scanner_name },
+      { key: "internal_id", header: "Internal ID", value: (r) => r.internal_id },
+      { key: "finding_name", header: "Nome", value: (r) => r.finding_name ?? "" },
+      { key: "severity", header: "Severidade", value: (r) => r.severity },
+      { key: "status", header: "Status", value: (r) => r.status },
+      { key: "rationale", header: "Justificativa", value: (r) => r.rationale ?? "" },
+      { key: "commit_sha", header: "Commit", value: (r) => r.commit_sha ?? "" },
+      { key: "handled_at", header: "Tratado em", value: (r) => r.handled_at },
     ]);
     downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
   }
@@ -207,7 +207,6 @@ function SecurityFindingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        icon={ShieldCheck}
         title="Findings de Segurança"
         description="Histórico auditável de descobertas de segurança tratadas (corrigidas ou ignoradas)."
       />

@@ -2022,15 +2022,30 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             const pct = p.total > 0 ? Math.round((done / p.total) * 100) : 0;
             return (
               <div className="rounded-md border p-2 text-xs">
-                <div className="mb-1 flex items-center justify-between">
+                <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="font-medium">
                     Progresso: {done}/{p.total} ({pct}%)
                   </span>
-                  {bulkBusy && p.currentId && (
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      atual: {p.currentId.slice(0, 8)}…
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1">
+                    <Badge
+                      variant={realtime === "live" ? "default" : realtime === "offline" ? "destructive" : "secondary"}
+                      className="text-[10px]"
+                      title={
+                        realtime === "live"
+                          ? "Atualização em tempo real via Realtime"
+                          : realtime === "offline"
+                            ? "Realtime indisponível — usando polling a cada 4s"
+                            : "Conectando ao Realtime…"
+                      }
+                    >
+                      {realtime === "live" ? "realtime" : realtime === "offline" ? "polling 4s" : "conectando"}
+                    </Badge>
+                    {bulkBusy && p.currentId && (
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        atual: {p.currentId.slice(0, 8)}…
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded bg-muted">
                   <div

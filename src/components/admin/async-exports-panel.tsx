@@ -280,7 +280,7 @@ type AttemptsPresetV = {
   cols: string[];
   version: number;
 };
-function migrateDrawerPreset(p: any): DrawerPresetV {
+export function migrateDrawerPreset(p: any): DrawerPresetV {
   return {
     name: String(p?.name ?? "(sem nome)"),
     txSearch: typeof p?.txSearch === "string" ? p.txSearch : "",
@@ -291,7 +291,7 @@ function migrateDrawerPreset(p: any): DrawerPresetV {
     version: PRESET_VERSION,
   };
 }
-function migrateAttemptsPreset(p: any): AttemptsPresetV {
+export function migrateAttemptsPreset(p: any): AttemptsPresetV {
   const valid = new Set<string>(ATTEMPT_COL_KEYS as readonly string[]);
   const validStatus = new Set<string>(ATTEMPT_STATUS_KEYS as readonly string[]);
   const cols = Array.isArray(p?.cols)
@@ -325,7 +325,7 @@ function parseAttemptsPresets(raw: string): AttemptsPresetV[] {
     return [];
   }
 }
-function parseAttemptCols(raw: string): string[] {
+export function parseAttemptCols(raw: string): string[] {
   try {
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) return [...ATTEMPT_COL_KEYS];
@@ -336,7 +336,7 @@ function parseAttemptCols(raw: string): string[] {
     return [...ATTEMPT_COL_KEYS];
   }
 }
-function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: string[]): string {
+export function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: string[]): string {
   if (format === "json") {
     const projected = columns.length
       ? rows.map((r) => Object.fromEntries(columns.map((c) => [c, r?.[c]])))
@@ -357,6 +357,30 @@ function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: str
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r?.[c])).join(","))].join("\n");
+}
+
+/**
+ * Rehidrata a seleção de tentativas persistida no localStorage, respeitando a
+ * janela de expiração (`finished_at + 24h`). Retorna [] quando o payload é
+ * inválido, pertence a outro job ou expirou.
+ */
+export function hydrateSelectedAttempts(raw: string | null, jobId: string, now: number): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.jobId === jobId &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > now &&
+      Array.isArray(parsed.ids)
+    ) {
+      return parsed.ids.map(Number).filter(Number.isFinite);
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
 }
 
 

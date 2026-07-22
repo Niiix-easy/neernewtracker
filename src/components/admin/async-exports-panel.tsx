@@ -726,22 +726,69 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const submitBulk = async () => {
     if (!bulkDialog) return;
     setBulkBusy(true);
+    const action = bulkDialog.action;
+    const ids = bulkDialog.ids;
+    setBulkProgress({ total: ids.length, ok: 0, fail: 0, canceled: 0, errors: [] });
+    const fn = action === "cancel" ? bulkCancelFn : bulkRetryFn;
     try {
-      const items = bulkDialog.ids.map((id) => ({ id, reason: bulkReasons[id]?.trim() || undefined }));
-      const fn = bulkDialog.action === "cancel" ? bulkCancelFn : bulkRetryFn;
-      const out: any = await fn({ data: { items } });
-      const ok = (out.results ?? []).filter((r: any) => r.ok).length;
-      const fail = (out.results ?? []).length - ok;
-      if (fail === 0) toast.success(`${ok} job(s) processado(s).`);
-      else toast.warning(`${ok} ok · ${fail} com erro. Veja detalhes no drawer de cada job.`);
-      setBulkDialog(null);
-      setSelected(new Set());
+      // Processa item a item para conseguirmos exibir progresso em tempo real
+      // (contagem de sucesso/falha/cancelamento) e o job atual sendo tratado.
+      for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
+        const reason = bulkReasons[id]?.trim() || undefined;
+        try {
+          const out: any = await fn({ data: { items: [{ id, reason }] } });
+          const res = (out?.results ?? [])[0];
+          if (res?.ok) {
+            setBulkProgress((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ok: prev.ok + 1,
+                    canceled: action === "cancel" ? prev.canceled + 1 : prev.canceled,
+                  }
+                : prev,
+            );
+          } else {
+            const message = res?.error ?? "erro desconhecido";
+            setBulkProgress((prev) =>
+              prev ? { ...prev, fail: prev.fail + 1, errors: [...prev.errors, { id, message }] } : prev,
+            );
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "falha na chamada";
+          setBulkProgress((prev) =>
+            prev ? { ...prev, fail: prev.fail + 1, errors: [...prev.errors, { id, message }] } : prev,
+          );
+        }
+      }
+      // Snapshot final para o toast (funcional-safe pois setState é assíncrono)
+      let okFinal = 0;
+      let failFinal = 0;
+      setBulkProgress((prev) => {
+        if (prev) {
+          okFinal = prev.ok;
+          failFinal = prev.fail;
+        }
+        return prev;
+      });
+      // aguarda o flush do state acima
+      await new Promise((r) => setTimeout(r, 0));
+      if (failFinal === 0) toast.success(`${okFinal} job(s) processado(s).`);
+      else toast.warning(`${okFinal} ok · ${failFinal} com erro. Veja detalhes no painel de progresso.`);
       q.refetch();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
     } finally {
       setBulkBusy(false);
     }
+  };
+
+  /** Fecha o diálogo de lote e limpa o painel de progresso. */
+  const closeBulk = () => {
+    setBulkDialog(null);
+    setSelected(new Set());
+    setBulkProgress(null);
   };
 
   // Validação client-side dos filtros do export de auditoria

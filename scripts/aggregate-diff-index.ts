@@ -505,7 +505,7 @@ function renderIndexHtml(
       for (const r of ordered) frag.appendChild(r);
       tbody.appendChild(frag);
     }
-    // Keep `rows` array in the same visible order used by pagination
+    // Keep the rows array in the same visible order used by pagination
     rows.length = 0; for (const r of ordered) rows.push(r);
   }
 

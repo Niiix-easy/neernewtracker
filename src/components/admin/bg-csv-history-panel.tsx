@@ -4922,6 +4922,86 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </div>
                 )}
 
+                {/* Presets do drawer — salva/aplica intervalo + reason + page size */}
+                <div
+                  className="rounded border p-2 space-y-1"
+                  data-testid="bg-csv-job-agg-presets"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-muted-foreground text-[10px]">Presets do drawer:</span>
+                    {drawerPresets.length === 0 && (
+                      <span className="text-[10px] italic text-muted-foreground">
+                        nenhum salvo ainda
+                      </span>
+                    )}
+                    {drawerPresets.map((p) => (
+                      <div key={p.name} className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttemptFromInput(p.from);
+                            setAttemptToInput(p.to);
+                            setSelectedReasonFilters(new Set(p.reasons));
+                            setAttemptsPageSize(p.pageSize);
+                            toast.success(`Preset "${p.name}" aplicado.`);
+                          }}
+                          className="h-6 px-2 text-[10px] rounded border bg-background hover:bg-muted"
+                          title={`Aplicar preset (from=${p.from || "—"}, to=${p.to || "—"}, reasons=${p.reasons.length}, pageSize=${p.pageSize})`}
+                          data-testid="bg-csv-job-agg-preset-apply"
+                          data-preset-name={p.name}
+                        >
+                          {p.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            persistDrawerPresets(drawerPresets.filter((x) => x.name !== p.name));
+                            toast.success(`Preset "${p.name}" removido.`);
+                          }}
+                          className="h-6 px-1 text-[10px] rounded border bg-background text-destructive hover:bg-destructive/10"
+                          title="Excluir preset"
+                          aria-label={`Excluir preset ${p.name}`}
+                          data-testid="bg-csv-job-agg-preset-delete"
+                          data-preset-name={p.name}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex-1" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = window.prompt(
+                          "Nome do preset (intervalo + reason + page size):",
+                          "",
+                        )?.trim();
+                        if (!name) return;
+                        const preset: DrawerPreset = {
+                          name,
+                          from: attemptFromInput,
+                          to: attemptToInput,
+                          reasons: Array.from(selectedReasonFilters),
+                          pageSize: attemptsPageSize,
+                        };
+                        const next = [
+                          ...drawerPresets.filter((p) => p.name !== name),
+                          preset,
+                        ];
+                        persistDrawerPresets(next);
+                        toast.success(`Preset "${name}" salvo.`);
+                      }}
+                      className="h-6 px-2 text-[10px] rounded border bg-background hover:bg-muted"
+                      title="Salvar filtros atuais como preset"
+                      data-testid="bg-csv-job-agg-preset-save"
+                    >
+                      + salvar como preset
+                    </button>
+                  </div>
+                </div>
+
+
+
                 <div
                   className="rounded border p-2 space-y-1"
                   data-testid="bg-csv-job-agg-time-filter"

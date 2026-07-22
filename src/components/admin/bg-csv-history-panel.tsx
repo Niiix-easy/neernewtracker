@@ -102,6 +102,106 @@ function useTick(intervalMs: number): number {
 }
 
 // ────────────────────────────────────────────────────────────────────
+// BUSCA AVANÇADA (drawer de log completo)
+// Suporta tokens `jobId:`, `reason:`, `lastError:` (aspas p/ multi-palavra)
+// e texto livre. Ex.: `reason:"template" lastError:timeout falha upload`.
+// ────────────────────────────────────────────────────────────────────
+export type ParsedSearch = {
+  jobIds: string[];
+  reasons: string[];
+  lastErrors: string[];
+  free: string[];
+  raw: string;
+};
+const TOKEN_RE = /(jobId|reason|lastError):("([^"]*)"|(\S+))/gi;
+export function parseSearchTokens(input: string): ParsedSearch {
+  const raw = input ?? "";
+  const jobIds: string[] = [];
+  const reasons: string[] = [];
+  const lastErrors: string[] = [];
+  let stripped = raw;
+  for (const m of raw.matchAll(TOKEN_RE)) {
+    const key = m[1].toLowerCase();
+    const val = (m[3] ?? m[4] ?? "").toLowerCase();
+    if (!val) continue;
+    if (key === "jobid") jobIds.push(val);
+    else if (key === "reason") reasons.push(val);
+    else if (key === "lasterror") lastErrors.push(val);
+    stripped = stripped.replace(m[0], " ");
+  }
+  const free = stripped.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return { jobIds, reasons, lastErrors, free, raw };
+}
+
+/** Destaca ocorrências (case-insensitive) de `needles` em `text`. */
+export function Highlight({ text, needles }: { text: string; needles: string[] }) {
+  const cleaned = needles.filter((n) => n && n.trim().length > 0);
+  if (cleaned.length === 0 || !text) return <>{text}</>;
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(${cleaned.map(escape).join("|")})`, "ig");
+  const parts = text.split(re);
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 === 1
+          ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-500/30 rounded px-0.5">{p}</mark>
+          : <span key={i}>{p}</span>,
+      )}
+    </>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────
+// LINK COMPARTILHÁVEL (?bgcsv=<base64url>) — codifica critérios de
+// filtro + preset ativo em uma URL portável entre ambientes.
+// ────────────────────────────────────────────────────────────────────
+export const BG_CSV_SHARE_PARAM = "bgcsv";
+export type ShareableFilterState = {
+  statuses: BgCsvStatus[];
+  jobId: string;
+  errorContains: string;
+  from: string;
+  to: string;
+  sort: string;
+  reasons: string[];
+  lastErrors: string[];
+  preset?: BgCsvFilterPreset | null;
+};
+function b64urlEncode(s: string): string {
+  const b64 = typeof btoa === "function"
+    ? btoa(unescape(encodeURIComponent(s)))
+    : Buffer.from(s, "utf8").toString("base64");
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(s: string): string {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+  return typeof atob === "function"
+    ? decodeURIComponent(escape(atob(b64)))
+    : Buffer.from(b64, "base64").toString("utf8");
+}
+export function encodeShareState(state: ShareableFilterState): string {
+  return b64urlEncode(JSON.stringify({ v: 1, ...state }));
+}
+export function decodeShareState(token: string): ShareableFilterState | null {
+  try {
+    const obj = JSON.parse(b64urlDecode(token));
+    if (!obj || typeof obj !== "object") return null;
+    return {
+      statuses: Array.isArray(obj.statuses) ? obj.statuses : [],
+      jobId: typeof obj.jobId === "string" ? obj.jobId : "",
+      errorContains: typeof obj.errorContains === "string" ? obj.errorContains : "",
+      from: typeof obj.from === "string" ? obj.from : "",
+      to: typeof obj.to === "string" ? obj.to : "",
+      sort: typeof obj.sort === "string" ? obj.sort : "recent",
+      reasons: Array.isArray(obj.reasons) ? obj.reasons : [],
+      lastErrors: Array.isArray(obj.lastErrors) ? obj.lastErrors : [],
+      preset: obj.preset && typeof obj.preset === "object" ? obj.preset : null,
+    };
+  } catch { return null; }
+}
+
+
+// ────────────────────────────────────────────────────────────────────
 // COLUNAS do relatório de falhas (persistente)
 // ────────────────────────────────────────────────────────────────────
 export const FAILURE_REPORT_COLUMNS = [

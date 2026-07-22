@@ -162,6 +162,10 @@ function PwaDiagnosticsPage() {
         manifest,
         logs: [...logsRef.current],
       });
+
+      // Comparativo cache vs rede
+      const cmp = await buildComparison(sw[0]?.scriptURL ?? null, manifest);
+      setComparison(cmp);
     } finally {
       setBusy(false);
     }

@@ -1219,6 +1219,46 @@ function AuditoriaPage() {
                   </tbody>
                 </table>
               </div>
+            {liveTelemetry.suppressedDuplicates.length > 0 && (
+              <div className="space-y-1" data-testid="live-suppressed-duplicates">
+                <div className="flex items-center justify-between">
+                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    Duplicados suprimidos ({liveTelemetry.suppressedDuplicates.length})
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">últimos 100 · origem: poll ou stream</div>
+                </div>
+                <div className="overflow-hidden rounded-md border border-amber-500/30">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-amber-500/10 text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Hora</th>
+                        <th className="px-2 py-1 text-left">Event ID</th>
+                        <th className="px-2 py-1 text-left">Request ID</th>
+                        <th className="px-2 py-1 text-left">Correlation ID</th>
+                        <th className="px-2 py-1 text-left">Origem</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {liveTelemetry.suppressedDuplicates.slice(0, 20).map((d, i) => (
+                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t">
+                          <td className="px-2 py-1">{new Date(d.at).toLocaleTimeString("pt-BR")}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[160px]" title={d.id}>{d.id}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.requestId}>{d.requestId}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.correlationId ?? ""}>{d.correlationId ?? "—"}</td>
+                          <td className="px-2 py-1">
+                            <Badge variant="outline" className="text-[10px]">{d.source}</Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {liveTelemetry.suppressedDuplicates.length > 20 && (
+                  <div className="text-[10px] text-muted-foreground">
+                    Exibindo 20 de {liveTelemetry.suppressedDuplicates.length}. Exporte JSON/CSV para ver todos.
+                  </div>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>

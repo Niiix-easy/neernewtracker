@@ -302,6 +302,93 @@ function E2ERunsPage() {
         )}
       </div>
 
+      {cronFailures.length > 0 && (
+        <Card className="border-red-500/50 bg-red-500/5">
+          <CardHeader>
+            <CardTitle className="text-base text-red-600 dark:text-red-400">
+              ⚠️ Falhas recentes no cron de segurança / smoke E2E
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p className="text-muted-foreground">
+              O cron <code>security-rescan</code> agenda um smoke E2E autenticado. Falhas nas últimas 24h:
+            </p>
+            <ul className="space-y-1">
+              {cronFailures.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 rounded border border-red-500/40 bg-background/50 p-2">
+                  <span className="text-xs">
+                    {new Date(r.created_at).toLocaleString("pt-BR")} · <b>{r.suite}</b>
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={() => setSelected(r)}>
+                    Investigar
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {lastRerun && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Última reexecução ({new Date(lastRerun.created_at).toLocaleString("pt-BR")})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              {lastRerun.modules.map((m) => (
+                <Badge key={m} variant="outline">{m}</Badge>
+              ))}
+            </div>
+            {lastRerun.totalFailed > 0 && (
+              <div>
+                <div className="mb-1 text-xs font-medium">Falhas por categoria</div>
+                <div className="flex flex-wrap gap-2">
+                  {Object.entries(lastRerun.failuresByCategory).map(([cat, n]) => (
+                    <Badge key={cat} className="bg-red-500/10 text-red-600">
+                      {cat}: {n}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="grid gap-2 md:grid-cols-2">
+              {lastRerun.items.map((r) => (
+                <div key={r.id} className="rounded border border-border/60 p-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">{r.module}</span>
+                    <Badge variant="outline">{statusMeta[r.status].label}</Badge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {r.video_url && (
+                      <a className="text-primary underline" href={r.video_url} target="_blank" rel="noreferrer">
+                        vídeo
+                      </a>
+                    )}
+                    {r.har_url && (
+                      <a className="text-primary underline" href={r.har_url} target="_blank" rel="noreferrer">
+                        HAR
+                      </a>
+                    )}
+                    {r.screenshot_url && (
+                      <a className="text-primary underline" href={r.screenshot_url} target="_blank" rel="noreferrer">
+                        trace/screenshot
+                      </a>
+                    )}
+                    <button className="ml-auto text-muted-foreground underline" onClick={() => setSelected(r)}>
+                      detalhes
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+
       <Card>
         <CardHeader>
           <CardTitle>Histórico</CardTitle>

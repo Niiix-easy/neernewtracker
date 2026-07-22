@@ -199,6 +199,9 @@ async function fetchExportText(dlFn: any, id: string): Promise<{ text: string; f
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const text = new TextDecoder("utf-8").decode(bytes).replace(/^\ufeff/, "");
   return { text, format: out.format };
+}
+
+
 
 export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount }: Props) {
   const enqueueFn = useServerFn(enqueueAdminExport);

@@ -31,6 +31,12 @@ export type BgCsvStep = {
   label: string;                 // texto exibido no feed
   page?: number | null;          // página atual, quando aplicável
   rows?: number | null;          // linhas acumuladas até aqui
+  /** Nº de tentativas até obter sucesso nesta etapa (>=1). */
+  attempts?: number | null;
+  /** Duração total da etapa em ms (soma das tentativas). */
+  durationMs?: number | null;
+  /** Última mensagem de erro observada durante backoff (para diagnóstico). */
+  lastError?: string | null;
 };
 
 export type BgCsvNotification = {
@@ -39,6 +45,20 @@ export type BgCsvNotification = {
   ok: boolean;
   error?: string | null;
   jobShareTtlSeconds?: number | null;
+  /**
+   * Índice (na lista `notifications`) da notificação FALHADA original que
+   * originou este reenvio. `null` para a tentativa inicial.
+   */
+  sourceIdx?: number | null;
+  /** Chave de idempotência para deduplicar reenvios rápidos/repetidos. */
+  dedupeKey?: string | null;
+  /**
+   * Quando true, a tentativa foi PULADA por idempotência (não houve envio).
+   * O motivo fica em `reason`.
+   */
+  skipped?: boolean;
+  /** Motivo de sucesso/falha/skip — exibido no histórico. */
+  reason?: string | null;
 };
 
 export type BgCsvJob = {

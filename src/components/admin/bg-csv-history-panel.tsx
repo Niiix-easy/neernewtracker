@@ -17,6 +17,7 @@ import {
   ChevronDown, ChevronRight, ChevronUp, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
   ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
+  Pencil, Upload, Package,
 } from "lucide-react";
 import { toast } from "sonner";
 import {

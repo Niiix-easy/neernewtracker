@@ -1,18 +1,20 @@
 /**
  * E2E — Comparação cruzada PDF ≡ CSV ≡ JSON com múltiplas combinações de
- * filtros. Cada combo:
- *   1) Valida schema JSON (`assertSummaryJsonShape`).
- *   2) Valida estrutura de chaves CSV/JSON (sem duplicatas, ordenação,
- *      subset esperado) via `assertKeyStructure`.
- *   3) Calcula `buildReasonDiff` com tolerância configurável por reason.
- *   4) Publica checksums + snapshot completo dos filtros no artifact.
- *   5) Em divergência FORA da tolerância: falha e anexa JSON + HTML com
- *      tabela por reason e links para os artefatos baixados.
+ * filtros. Regras de tolerância e chaves esperadas vêm de config versionada
+ * `e2e/config/cross-format-diff.config.json` (override via `E2E_DIFF_CONFIG`).
  *
- * Debug: `E2E_ENVELOPE_DEBUG=1` salva headers crus + primeiros bytes.
- * Replay offline: `bun scripts/replay-cross-format-diff.ts --dir <test-results>`.
+ * Cada combo:
+ *   1) Valida schema JSON (`assertSummaryJsonShape`).
+ *   2) Valida estrutura CSV/JSON (sem duplicatas, ordenação, subset esperado).
+ *   3) `buildReasonDiff` com tolerância por reason vinda do config/override.
+ *   4) Publica checksums + snapshot completo dos filtros.
+ *   5) Falha se houver divergência FORA da tolerância; anexa JSON+HTML.
+ *
+ * Debug:   `E2E_ENVELOPE_DEBUG=1` (headers crus + primeiros bytes).
+ * Replay:  `bun scripts/replay-cross-format-diff.ts --dir <test-results>`.
+ * Index:   `bun scripts/aggregate-diff-index.ts --dir <run-dir>`.
  */
-import { test, expect, type TestInfo, type Download } from "@playwright/test";
+import { test, expect, type Download } from "@playwright/test";
 import { loginAdminOrMock, MOCK_ENABLED } from "./support/mock-auth";
 import { assertEnvelopeWithArtifacts, assertPdfContent } from "./support/download-envelope";
 import { assertResponseEnvelope } from "./support/response-envelope";
@@ -30,6 +32,7 @@ import {
   parseCsvReasonEntries,
   parseJsonReasonEntries,
 } from "./support/structure-validation";
+import { loadDiffConfig, expectedKeysFor, type DiffConfigFile } from "./support/diff-config";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:8080";
 const EMAIL = process.env.TEST_ADMIN_EMAIL ?? process.env.E2E_ADMIN_EMAIL;
@@ -41,13 +44,10 @@ interface FilterCombo {
   to: string;
   reasons: string[];
   pageSize: 25 | 50 | 100;
-  tolerance: ToleranceConfig;
+  /** Override opcional — se ausente, usa `cfg.tolerance` do arquivo. */
+  toleranceOverride?: ToleranceConfig;
 }
 
-/**
- * Combos: cobrem strict / absolute (margem 1) / relative (5%) para provar
- * que a config de tolerância percorre todo o caminho até o diff/HTML.
- */
 const COMBOS: FilterCombo[] = [
   {
     label: "single-reason-25-strict",
@@ -55,7 +55,6 @@ const COMBOS: FilterCombo[] = [
     to: "2025-01-31",
     reasons: ["timeout"],
     pageSize: 25,
-    tolerance: { mode: "strict", defaultTolerance: 0 },
   },
   {
     label: "multi-reason-50-absolute",
@@ -63,7 +62,7 @@ const COMBOS: FilterCombo[] = [
     to: "2025-03-31",
     reasons: ["timeout", "network", "quota"],
     pageSize: 50,
-    tolerance: { mode: "absolute", defaultTolerance: 1, perReason: { quota: 0 } },
+    toleranceOverride: { mode: "absolute", defaultTolerance: 1, perReason: { quota: 0 } },
   },
   {
     label: "wide-range-100-relative",
@@ -71,7 +70,7 @@ const COMBOS: FilterCombo[] = [
     to: "2025-06-30",
     reasons: ["network", "auth"],
     pageSize: 100,
-    tolerance: { mode: "relative", defaultTolerance: 0.05 },
+    toleranceOverride: { mode: "relative", defaultTolerance: 0.05 },
   },
 ];
 
@@ -87,7 +86,10 @@ function pdfReasonCounts(text: string, reasons: readonly string[]): ReasonCounts
   return out;
 }
 
-function buildUrl(combo: FilterCombo, jobId: string): { url: URL; params: Record<string, string | string[]> } {
+function buildUrl(combo: FilterCombo, jobId: string): {
+  url: URL;
+  params: Record<string, string | string[]>;
+} {
   const url = new URL(`${BASE}/admin/audit-sensitive`);
   const params: Record<string, string | string[]> = {
     bgcsvjob: jobId,
@@ -103,6 +105,12 @@ function buildUrl(combo: FilterCombo, jobId: string): { url: URL; params: Record
   for (const r of combo.reasons) url.searchParams.append("bgcsvreason", r);
   return { url, params };
 }
+
+// Config versionada carregada uma vez por processo — falha cedo se malformada.
+let CFG: DiffConfigFile;
+test.beforeAll(async () => {
+  CFG = await loadDiffConfig();
+});
 
 test.describe("bg-csv — cross-format combinations (PDF ≡ CSV ≡ JSON)", () => {
   test.skip(
@@ -159,10 +167,9 @@ test.describe("bg-csv — cross-format combinations (PDF ≡ CSV ≡ JSON)", () 
       const { buffer: csvBuf } = await grab("csv");
       const { buffer: jsonBuf } = await grab("json");
 
-      // Sempre publica checksums (auditoria/reprodução).
       await attachChecksumReport(testInfo, recorder.entries());
 
-      // 1) Schema formal do JSON.
+      // (1) Schema formal do JSON.
       const jsonText = jsonBuf.toString("utf8");
       const jsonRaw: unknown = JSON.parse(jsonText);
       assertSummaryJsonShape(jsonRaw);
@@ -172,36 +179,39 @@ test.describe("bg-csv — cross-format combinations (PDF ≡ CSV ≡ JSON)", () 
       };
       const jsonCounts = jsonParsed.failsByReason ?? jsonParsed.countsByReason ?? {};
 
-      // 2) Estrutura CSV (sem duplicatas + subset esperado + ordem alfabética).
+      // Chaves esperadas vindas do config (por combo, com fallback default).
+      const expectedKeys = expectedKeysFor(CFG, combo.label);
+
+      // (2) Estrutura CSV/JSON conforme regras do config versionado.
       const csvText = csvBuf.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
       const { entries: csvEntries, duplicates: csvDup } = parseCsvReasonEntries(csvText);
-      const csvKeys = csvEntries.map((e) => e.reason);
-      assertKeyStructure("CSV.failsByReason", csvKeys, csvDup, {
-        expectedKeys: combo.reasons,
-        exact: false,
-        ordering: "alphabetical",
-      });
-      // 2b) Estrutura JSON (sem chaves duplicadas + subset esperado).
+      assertKeyStructure(
+        "CSV.failsByReason",
+        csvEntries.map((e) => e.reason),
+        csvDup,
+        { expectedKeys, exact: CFG.structure.exact, ordering: CFG.structure.ordering },
+      );
       const { keys: jsonKeys, duplicates: jsonDup } = parseJsonReasonEntries(jsonText, "auto");
       assertKeyStructure("JSON.failsByReason", jsonKeys, jsonDup, {
-        expectedKeys: combo.reasons,
-        exact: false,
-        ordering: "alphabetical",
+        expectedKeys,
+        exact: CFG.structure.exact,
+        ordering: CFG.structure.ordering,
       });
 
       const csvCounts = Object.fromEntries(csvEntries.map((e) => [e.reason, e.count]));
       const pdfText = assertPdfContent(pdfBuf).text;
       const pdfCounts = pdfReasonCounts(pdfText, combo.reasons);
 
-      // 3) Diff com tolerância configurável.
+      // (3) Diff — override do combo tem prioridade sobre config.
+      const tolerance = combo.toleranceOverride ?? CFG.tolerance;
       const diff = buildReasonDiff({
         pdf: pdfCounts,
         csv: csvCounts,
         json: jsonCounts,
-        tolerance: combo.tolerance,
+        tolerance,
       });
 
-      // 4) Snapshot completo dos parâmetros usados na UI.
+      // (4) Snapshot completo dos parâmetros da UI + config vigente.
       const filtersSnapshot: FilterSnapshot = {
         jobId,
         from: combo.from,
@@ -212,15 +222,18 @@ test.describe("bg-csv — cross-format combinations (PDF ≡ CSV ≡ JSON)", () 
         queryParams: params,
         extra: {
           combo: combo.label,
-          comparisonMode: combo.tolerance.mode ?? "strict",
-          toleranceConfig: combo.tolerance,
+          comparisonMode: tolerance.mode ?? "strict",
+          toleranceConfig: tolerance,
+          expectedKeys,
+          diffConfigVersion: CFG.version,
           browser: testInfo.project.name,
         },
       };
 
-      // Sempre anexa o diff (mesmo em sucesso) para trilha de auditoria
-      // — o HTML mostra explicitamente "OK" ou "DIVERGENTE".
-      const checksumMap: Record<string, { md5?: string | null; sha256?: string | null; filename?: string }> = {};
+      const checksumMap: Record<
+        string,
+        { md5?: string | null; sha256?: string | null; filename?: string }
+      > = {};
       for (const e of recorder.entries()) {
         checksumMap[e.kind] = { md5: e.md5, sha256: e.sha256, filename: e.filename };
       }

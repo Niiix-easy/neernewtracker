@@ -4146,7 +4146,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("csv")}
                     disabled={attempts.length === 0}
-                    title="Exportar tentativas em CSV (ordem cronológica)"
+                    title="Exportar TODAS as tentativas em CSV (ordem cronológica, coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
@@ -4158,13 +4158,49 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("json")}
                     disabled={attempts.length === 0}
-                    title="Exportar tentativas em JSON (com resumo)"
+                    title="Exportar TODAS as tentativas em JSON (com resumo e coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
                     JSON
                   </Button>
-                  <div className="flex-1" />
+                  {(() => {
+                    const failedCount = summary.failed;
+                    return (
+                      <>
+                        <div className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                          onClick={() => exportAttempts("csv", { onlyFailed: true })}
+                          disabled={failedCount === 0}
+                          title="Exportar SOMENTE tentativas com status = failed em CSV (ordem cronológica)"
+                          data-testid="bg-csv-job-agg-export-failed-csv"
+                        >
+                          <FileText className="h-3 w-3 mr-1" />
+                          Falhas CSV
+                          {failedCount > 0 && (
+                            <Badge variant="destructive" className="ml-1 h-4 px-1 text-[9px]">
+                              {failedCount}
+                            </Badge>
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                          onClick={() => exportAttempts("json", { onlyFailed: true })}
+                          disabled={failedCount === 0}
+                          title="Exportar SOMENTE tentativas com status = failed em JSON (ordem cronológica)"
+                          data-testid="bg-csv-job-agg-export-failed-json"
+                        >
+                          <FileJson className="h-3 w-3 mr-1" />
+                          Falhas JSON
+                        </Button>
+                      </>
+                    );
+                  })()}
                   <Button
                     size="sm"
                     variant="ghost"

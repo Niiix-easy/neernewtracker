@@ -140,6 +140,22 @@ function Page() {
     }
   };
 
+  const runTest = async (id: string) => {
+    setTestingId(id);
+    try {
+      const out = await testFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      const summary = (out.results ?? [])
+        .map((r) => `${r.channel}: ${r.ok ? "OK" : "FALHOU"} (${r.message})`)
+        .join(" · ");
+      if (out.ok) toast.success(`Alerta de teste enviado — ${summary}`);
+      else toast.error(`Falha no teste — ${summary}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao testar");
+    } finally {
+      setTestingId(null);
+    }
+  };
+
   const rows = query.data ?? [];
 
   return (

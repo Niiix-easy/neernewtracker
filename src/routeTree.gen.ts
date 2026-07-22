@@ -61,6 +61,7 @@ import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './rout
 import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
 import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
+import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
@@ -379,6 +380,12 @@ const AuthenticatedAdminStripeBatchJobsRoute =
     path: '/stripe-batch-jobs',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminSecurityFindingsRoute =
+  AuthenticatedAdminSecurityFindingsRouteImport.update({
+    id: '/security-findings',
+    path: '/security-findings',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminRetentionRoute =
   AuthenticatedAdminRetentionRouteImport.update({
     id: '/retention',
@@ -622,6 +629,7 @@ export interface FileRoutesByFullPath {
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -708,6 +716,7 @@ export interface FileRoutesByTo {
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -796,6 +805,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -884,6 +894,7 @@ export interface FileRouteTypes {
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -970,6 +981,7 @@ export interface FileRouteTypes {
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -1057,6 +1069,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
     | '/_authenticated/admin/stripe-deliveries'
     | '/_authenticated/admin/stripe-setup'
@@ -1494,6 +1507,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminStripeBatchJobsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/security-findings': {
+      id: '/_authenticated/admin/security-findings'
+      path: '/security-findings'
+      fullPath: '/admin/security-findings'
+      preLoaderRoute: typeof AuthenticatedAdminSecurityFindingsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/retention': {
       id: '/_authenticated/admin/retention'
       path: '/retention'
@@ -1777,6 +1797,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
   AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
   AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
@@ -1815,6 +1836,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminSecurityFindingsRoute:
+    AuthenticatedAdminSecurityFindingsRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
     AuthenticatedAdminStripeBatchJobsRoute,
   AuthenticatedAdminStripeDeliveriesRoute:

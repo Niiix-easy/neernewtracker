@@ -301,6 +301,26 @@ async function runOne(
 }
 
 
+async function isInMaintenance(
+  supabaseAdmin: any,
+  connectionId: string,
+): Promise<{ suppressRetries: boolean; suppressAlerts: boolean; active: boolean }> {
+  const nowIso = new Date().toISOString();
+  const { data } = await supabaseAdmin
+    .from("marketplace_maintenance_windows")
+    .select("suppress_retries, suppress_alerts")
+    .eq("connection_id", connectionId)
+    .lte("starts_at", nowIso)
+    .gte("ends_at", nowIso);
+  const rows = (data ?? []) as Array<{ suppress_retries: boolean; suppress_alerts: boolean }>;
+  if (rows.length === 0) return { suppressRetries: false, suppressAlerts: false, active: false };
+  return {
+    suppressRetries: rows.some((r) => r.suppress_retries),
+    suppressAlerts: rows.some((r) => r.suppress_alerts),
+    active: true,
+  };
+}
+
 export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
   server: {
     handlers: {
@@ -311,7 +331,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const results: Array<{ id: string; ok: boolean; error?: string; attempt: number }> = [];
+        const results: Array<{ id: string; ok: boolean; error?: string; attempt: number; skipped?: string }> = [];
         const baseUrl = baseAppUrl(request);
 
 
@@ -332,6 +352,11 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
             .maybeSingle();
           if (!conn) continue;
           if (conn.auto_sync_paused) continue; // pausado: não processa retry
+          const mw = await isInMaintenance(supabaseAdmin, p.connection_id);
+          if (mw.suppressRetries) {
+            results.push({ id: p.connection_id, ok: false, attempt: p.attempt, skipped: "maintenance_window" });
+            continue;
+          }
           results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
@@ -343,6 +368,11 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
           .eq("auto_sync_paused", false);
 
         for (const c of conns ?? []) {
+          const mw = await isInMaintenance(supabaseAdmin, c.id);
+          if (mw.suppressRetries) {
+            results.push({ id: c.id, ok: false, attempt: 0, skipped: "maintenance_window" });
+            continue;
+          }
           const runIns = await supabaseAdmin
             .from("marketplace_sync_runs")
             .insert({

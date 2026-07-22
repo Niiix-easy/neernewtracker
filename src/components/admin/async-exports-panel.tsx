@@ -1752,6 +1752,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     </ul>
                   </div>
                 )}
+                {bulkRunHistory.length > 0 && (
+                  <div className="mb-2 flex items-center justify-between rounded border bg-muted/40 p-1.5 text-[11px]">
+                    <span className="opacity-80">
+                      {bulkRunHistory.length} rodada(s) de batch/retry registradas
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => setBulkHistoryOpen(true)}
+                      data-testid="exports-bulk-history-open"
+                    >
+                      Ver histórico
+                    </Button>
+                  </div>
+                )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
                   {filtered.map((t) => {
                     const key = `${t.id}:${t.at}`;

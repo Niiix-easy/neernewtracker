@@ -4286,7 +4286,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       </Sheet>
 
       {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
-      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setAttemptFromInput(""); setAttemptToInput(""); setSelectedReasonFilters(new Set()); setDrawerExportError(null); } }}>
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setDrawerExportError(null); /* preserva intervalo/reasons: reabrir o MESMO jobId sem recarregar deve manter filtros e contadores */ } }}>
         <SheetContent
           side="right"
           className="w-full sm:max-w-lg overflow-y-auto"

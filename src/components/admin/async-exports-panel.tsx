@@ -1622,20 +1622,101 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     </Button>
                   </div>
                 </div>
-                {terminalBatchProgress && terminalBatchProgress.total > 0 && (
+                {terminalBatchProgress && terminalBatchProgress.totalOriginal > 0 && (
                   <div className="mb-2 space-y-1" data-testid="exports-terminal-progress">
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>
-                        Baixando {terminalBatchProgress.done}/{terminalBatchProgress.total}
+                        Progresso {terminalBatchProgress.done}/{terminalBatchProgress.totalOriginal}
+                        {terminalBatchProgress.total > 0 && ` · restantes: ${terminalBatchProgress.total}`}
                       </span>
                       <span>
-                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.total) * 100)}%
+                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.totalOriginal) * 100)}%
                       </span>
                     </div>
                     <Progress
-                      value={(terminalBatchProgress.done / terminalBatchProgress.total) * 100}
+                      value={(terminalBatchProgress.done / terminalBatchProgress.totalOriginal) * 100}
                       className="h-1.5"
                     />
+                  </div>
+                )}
+                {/* Banner de retomada: fila persistida remanescente sem execução ativa. */}
+                {!bulkDownloadBusy && bulkQueue.length > 0 && (
+                  <div
+                    className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs"
+                    data-testid="exports-terminal-resume-banner"
+                  >
+                    <span>
+                      <strong>{bulkQueue.length}</strong> job(s) pendente(s) na fila anterior. Retome
+                      o download em lote de onde parou.
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => void downloadTerminalBatch(null)}
+                        data-testid="exports-terminal-resume"
+                      >
+                        <Download className="mr-1 h-3 w-3" /> Retomar ({bulkQueue.length})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={clearBulkQueue}
+                      >
+                        Descartar
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {/* Detalhamento de falhas do batch com retry seletivo. */}
+                {bulkFailures.length > 0 && (
+                  <div
+                    className="mb-2 rounded border border-destructive/40 bg-destructive/5 p-2"
+                    data-testid="exports-terminal-failures"
+                  >
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="text-xs font-medium text-destructive">
+                        Falhas do lote ({bulkFailures.length})
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={retryFailedDownloads}
+                          disabled={bulkDownloadBusy}
+                          data-testid="exports-terminal-retry-failed"
+                        >
+                          <RotateCcw className="mr-1 h-3 w-3" />
+                          Tentar novamente falhas
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={clearBulkFailures}
+                        >
+                          Descartar
+                        </Button>
+                      </div>
+                    </div>
+                    <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[11px]">
+                      {bulkFailures.map((f, i) => (
+                        <li
+                          key={`${f.id}:${i}`}
+                          className="flex flex-wrap items-baseline gap-2 border-t border-destructive/20 py-1 first:border-t-0"
+                        >
+                          <code className="font-mono text-[10px]">#{f.id.slice(0, 8)}</code>
+                          <span className="truncate opacity-80">{f.filename}</span>
+                          <span className="text-destructive/90">— {f.reason}</span>
+                          <span className="ml-auto text-[10px] opacity-60">
+                            {new Date(f.at).toLocaleTimeString("pt-BR")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">

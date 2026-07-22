@@ -1317,12 +1317,71 @@ function AuditoriaPage() {
               </div>
             )}
             {liveTelemetry.suppressedDuplicates.length > 0 && (
-              <div className="space-y-1" data-testid="live-suppressed-duplicates">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2" data-testid="live-suppressed-duplicates">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                    Duplicados suprimidos ({liveTelemetry.suppressedDuplicates.length})
+                    Duplicados suprimidos ({filteredSuppressedDuplicates.length} / {liveTelemetry.suppressedDuplicates.length})
                   </div>
-                  <div className="text-[10px] text-muted-foreground">últimos 100 · origem: poll ou stream</div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={exportSuppressedDupesCsv}
+                      disabled={filteredSuppressedDuplicates.length === 0}
+                      data-testid="dup-export-csv"
+                    >
+                      Exportar CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={exportSuppressedDupesJson}
+                      disabled={filteredSuppressedDuplicates.length === 0}
+                      data-testid="dup-export-json"
+                    >
+                      Exportar JSON
+                    </Button>
+                  </div>
+                </div>
+                {/* Filtros */}
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                  <Input
+                    placeholder="Buscar (event/req/corr)"
+                    value={dupFilters.q}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, q: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-q"
+                  />
+                  <Input
+                    placeholder="Request ID"
+                    value={dupFilters.requestId}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, requestId: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-request-id"
+                  />
+                  <Input
+                    placeholder="Correlation ID"
+                    value={dupFilters.correlationId}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, correlationId: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-correlation-id"
+                  />
+                  <Input
+                    type="datetime-local"
+                    value={dupFilters.from}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, from: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-from"
+                  />
+                  <Input
+                    type="datetime-local"
+                    value={dupFilters.to}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, to: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-to"
+                  />
                 </div>
                 <div className="overflow-hidden rounded-md border border-amber-500/30">
                   <table className="w-full text-[11px]">
@@ -1335,9 +1394,9 @@ function AuditoriaPage() {
                         <th className="px-2 py-1 text-left">Origem</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {liveTelemetry.suppressedDuplicates.slice(0, 20).map((d, i) => (
-                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t">
+                    <tbody data-testid="dup-tbody">
+                      {dupPageRows.map((d, i) => (
+                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t" data-testid="dup-row">
                           <td className="px-2 py-1">{new Date(d.at).toLocaleTimeString("pt-BR")}</td>
                           <td className="px-2 py-1 font-mono truncate max-w-[160px]" title={d.id}>{d.id}</td>
                           <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.requestId}>{d.requestId}</td>
@@ -1347,14 +1406,57 @@ function AuditoriaPage() {
                           </td>
                         </tr>
                       ))}
+                      {dupPageRows.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-2 py-3 text-center text-[11px] text-muted-foreground">
+                            Nenhum duplicado corresponde aos filtros
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
-                {liveTelemetry.suppressedDuplicates.length > 20 && (
-                  <div className="text-[10px] text-muted-foreground">
-                    Exibindo 20 de {liveTelemetry.suppressedDuplicates.length}. Exporte JSON/CSV para ver todos.
+                {/* Paginação */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Itens por página:</span>
+                    <select
+                      value={dupPageSize}
+                      onChange={(e) => setDupPageSize(Number(e.target.value) as 20 | 50 | 100)}
+                      className="h-6 rounded border bg-background px-1 text-[11px]"
+                      data-testid="dup-page-size"
+                    >
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setDupPage((p) => Math.max(1, p - 1))}
+                      disabled={dupCurrentPage <= 1}
+                      data-testid="dup-page-prev"
+                    >
+                      Anterior
+                    </Button>
+                    <span className="text-muted-foreground" data-testid="dup-page-indicator">
+                      {dupCurrentPage} / {dupTotalPages}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setDupPage((p) => Math.min(dupTotalPages, p + 1))}
+                      disabled={dupCurrentPage >= dupTotalPages}
+                      data-testid="dup-page-next"
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </CardContent>

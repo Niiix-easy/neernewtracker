@@ -248,6 +248,120 @@ function downloadClientSide(rows: any[], filename: string, format: "csv" | "json
   URL.revokeObjectURL(url);
 }
 
+// -------- Versionamento e migração automática de presets salvos ---------
+// Sempre que os campos das colunas / filtros mudarem, incremente a versão.
+// A migração preenche defaults ausentes e descarta colunas/status desconhecidos
+// para evitar inconsistências ao rehidratar do localStorage.
+const PRESET_VERSION = 2;
+const ATTEMPT_COL_KEYS = [
+  "attempt",
+  "status",
+  "started_at",
+  "ended_at",
+  "duration_ms",
+  "triggered_by",
+  "error_message",
+] as const;
+const ATTEMPT_STATUS_KEYS = ["completed", "failed", "canceled", "running", "queued"] as const;
+type DrawerPresetV = {
+  name: string;
+  txSearch: string;
+  txSort: "asc" | "desc";
+  txStatusArr: string[];
+  auditSearch: string;
+  previewLimit: number;
+  version: number;
+};
+type AttemptsPresetV = {
+  name: string;
+  search: string;
+  page: number;
+  statuses: string[];
+  cols: string[];
+  version: number;
+};
+function migrateDrawerPreset(p: any): DrawerPresetV {
+  return {
+    name: String(p?.name ?? "(sem nome)"),
+    txSearch: typeof p?.txSearch === "string" ? p.txSearch : "",
+    txSort: p?.txSort === "asc" ? "asc" : "desc",
+    txStatusArr: Array.isArray(p?.txStatusArr) ? p.txStatusArr.map(String) : [],
+    auditSearch: typeof p?.auditSearch === "string" ? p.auditSearch : "",
+    previewLimit: Math.max(1, Number(p?.previewLimit) || 20),
+    version: PRESET_VERSION,
+  };
+}
+function migrateAttemptsPreset(p: any): AttemptsPresetV {
+  const valid = new Set<string>(ATTEMPT_COL_KEYS as readonly string[]);
+  const validStatus = new Set<string>(ATTEMPT_STATUS_KEYS as readonly string[]);
+  const cols = Array.isArray(p?.cols)
+    ? (p.cols as unknown[]).map(String).filter((k) => valid.has(k))
+    : [];
+  const statuses = Array.isArray(p?.statuses)
+    ? (p.statuses as unknown[]).map(String).filter((s) => validStatus.has(s))
+    : [];
+  return {
+    name: String(p?.name ?? "(sem nome)"),
+    search: typeof p?.search === "string" ? p.search : "",
+    page: Math.max(0, Number(p?.page) || 0),
+    statuses,
+    cols: cols.length > 0 ? cols : [...ATTEMPT_COL_KEYS],
+    version: PRESET_VERSION,
+  };
+}
+function parseDrawerPresets(raw: string): DrawerPresetV[] {
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(migrateDrawerPreset) : [];
+  } catch {
+    return [];
+  }
+}
+function parseAttemptsPresets(raw: string): AttemptsPresetV[] {
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(migrateAttemptsPreset) : [];
+  } catch {
+    return [];
+  }
+}
+function parseAttemptCols(raw: string): string[] {
+  try {
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [...ATTEMPT_COL_KEYS];
+    const valid = new Set<string>(ATTEMPT_COL_KEYS as readonly string[]);
+    const kept = (arr as unknown[]).map(String).filter((k) => valid.has(k));
+    return kept.length > 0 ? kept : [...ATTEMPT_COL_KEYS];
+  } catch {
+    return [...ATTEMPT_COL_KEYS];
+  }
+}
+function renderAttemptsContent(rows: any[], format: "csv" | "json", columns: string[]): string {
+  if (format === "json") {
+    const projected = columns.length
+      ? rows.map((r) => Object.fromEntries(columns.map((c) => [c, r?.[c]])))
+      : rows;
+    return JSON.stringify(projected, null, 2);
+  }
+  const cols = columns.length
+    ? columns
+    : Array.from(
+        rows.reduce((s: Set<string>, r) => {
+          Object.keys(r ?? {}).forEach((k) => s.add(k));
+          return s;
+        }, new Set<string>()),
+      );
+  const esc = (v: any) => {
+    if (v === null || v === undefined) return "";
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r?.[c])).join(","))].join("\n");
+}
+
+
+
+
 
 
 
@@ -275,6 +389,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
+  // Feed de terminações não vistas (badge no header) — id + status + filename.
+  type TerminalEvent = {
+    id: string;
+    status: "completed" | "failed" | "canceled";
+    filename: string;
+    finishedAt: string | null;
+    at: number;
+  };
+  const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);
@@ -323,7 +446,11 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     auditSearch: string;
     previewLimit: number;
   };
-  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(`${persistBase}:presets`, []);
+  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(
+    `${persistBase}:presets`,
+    [],
+    parseDrawerPresets as (raw: string) => DrawerPreset[],
+  );
   const applyPreset = (p: DrawerPreset) => {
     setTxSearch(p.txSearch);
     setTxSort(p.txSort);
@@ -371,6 +498,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsSearch, setAttemptsSearch] = usePersistedState<string>(`${persistBase}:attemptsSearch`, "");
   const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
   const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
+  // Prévia CSV/JSON das tentativas selecionadas antes de confirmar o download.
+  const [selectedPreview, setSelectedPreview] = useState<null | {
+    format: "csv" | "json";
+    rows: Array<Record<string, unknown>>;
+    filename: string;
+  }>(null);
   const ATTEMPTS_PAGE_SIZE = 5;
   // Filtros por status das tentativas (completed/failed/canceled/running/queued)
   const [attemptsStatusArr, setAttemptsStatusArr] = usePersistedState<string[]>(
@@ -399,6 +532,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsColsArr, setAttemptsColsArr] = usePersistedState<string[]>(
     `${persistBase}:attemptsCols`,
     ATTEMPT_COL_DEFS.map((c) => c.key),
+    parseAttemptCols,
   );
   const attemptsCols = useMemo(() => new Set(attemptsColsArr), [attemptsColsArr]);
   const toggleAttemptCol = (k: string) =>
@@ -439,6 +573,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsPresets, setAttemptsPresets] = usePersistedState<AttemptsPreset[]>(
     `${persistBase}:attemptsPresets`,
     [],
+    parseAttemptsPresets as (raw: string) => AttemptsPreset[],
   );
   const applyAttemptsPreset = (p: AttemptsPreset) => {
     setAttemptsSearch(p.search);
@@ -598,28 +733,54 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       notifiedRef.current.set(r.id, key);
       if (currentUserId && r.user_id && r.user_id !== currentUserId) continue;
       if (!prev) continue;
+      const isTerminal = r.status === "failed" || r.status === "canceled" || r.status === "completed";
+      const shortId = String(r.id).slice(0, 8);
+      const idAndStatus = `Job #${shortId} · status: ${r.status}`;
+      if (isTerminal) {
+        setTerminalUnread((cur) => {
+          if (cur.some((t) => t.id === r.id && t.status === r.status)) return cur;
+          const next: TerminalEvent = {
+            id: r.id,
+            status: r.status,
+            filename: r.filename ?? `${r.kind}/${r.format}`,
+            finishedAt: r.finished_at ?? null,
+            at: Date.now(),
+          };
+          return [next, ...cur].slice(0, 20);
+        });
+      }
+      const copyIdAction = {
+        label: "Copiar ID",
+        onClick: () => {
+          navigator.clipboard?.writeText(String(r.id));
+          toast.success("Job ID copiado.");
+        },
+      };
       if (r.status === "failed") {
-        toast.error(`Export ${r.kind}/${r.format} falhou`, {
-          description: r.error_message ?? "Motivo não informado",
+        toast.error(`Export ${r.kind}/${r.format} falhou — #${shortId}`, {
+          description: `${idAndStatus}${r.error_message ? ` · ${r.error_message}` : ""}`,
           duration: 12000,
           action: { label: "Re-tentar", onClick: () => retry(r.id) },
+          cancel: copyIdAction,
         });
       } else if (r.status === "canceled") {
-        toast.warning(`Export ${r.kind}/${r.format} cancelado`, {
-          description: r.error_message ?? undefined,
+        toast.warning(`Export ${r.kind}/${r.format} cancelado — #${shortId}`, {
+          description: `${idAndStatus}${r.error_message ? ` · ${r.error_message}` : ""}`,
           duration: 8000,
+          cancel: copyIdAction,
         });
       } else if (r.status === "completed") {
         const exp = expiryLabel(r.finished_at);
         if (exp.expired) {
-          toast.warning(`Link expirou para ${r.filename}`, {
-            description: "Clique em Re-gerar para produzir um novo export.",
+          toast.warning(`Link expirou — #${shortId} (${r.filename})`, {
+            description: `${idAndStatus} · Clique em Re-gerar para produzir um novo export.`,
             duration: 10000,
             action: { label: "Re-gerar", onClick: () => retry(r.id) },
+            cancel: copyIdAction,
           });
         } else {
-          toast.success(`Export pronto: ${r.filename}`, {
-            description: `${r.row_count} linhas · ${exp.text}`,
+          toast.success(`Export pronto — #${shortId} (${r.filename})`, {
+            description: `${idAndStatus} · ${r.row_count} linhas · ${exp.text}`,
             duration: 10000,
             action: {
               label: "Baixar",
@@ -629,6 +790,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 );
               },
             },
+            cancel: copyIdAction,
           });
         }
       }
@@ -969,6 +1131,57 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
   const details: any = detailsQuery.data;
 
+  // Rehidrata seleção de tentativas ao abrir o drawer, respeitando a expiração
+  // do link (finished_at + 24h). Persiste as mudanças enquanto a seleção estiver
+  // dentro da janela — se expirou, limpa o storage e a seleção.
+  useEffect(() => {
+    if (!detailsId) {
+      setSelectedAttempts(new Set());
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(`${persistBase}:selectedAttempts`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        parsed.jobId === detailsId &&
+        typeof parsed.expiresAt === "number" &&
+        parsed.expiresAt > Date.now() &&
+        Array.isArray(parsed.ids)
+      ) {
+        setSelectedAttempts(new Set(parsed.ids.map(Number).filter(Number.isFinite)));
+      } else {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [detailsId, persistBase]);
+  useEffect(() => {
+    if (!detailsId) return;
+    try {
+      if (selectedAttempts.size === 0) {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+        return;
+      }
+      const finishedAt = details?.job?.finished_at ?? null;
+      const base = finishedAt ? new Date(finishedAt).getTime() : Date.now();
+      const expiresAt = base + DOWNLOAD_TTL_HOURS * 3600 * 1000;
+      if (expiresAt <= Date.now()) {
+        window.localStorage.removeItem(`${persistBase}:selectedAttempts`);
+        return;
+      }
+      window.localStorage.setItem(
+        `${persistBase}:selectedAttempts`,
+        JSON.stringify({ jobId: detailsId, ids: Array.from(selectedAttempts), expiresAt }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [selectedAttempts, detailsId, details?.job?.finished_at, persistBase]);
+
+
   return (
     <>
       <Card>
@@ -991,6 +1204,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 "conectando…"
               )}
             </Badge>
+            {terminalUnread.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-[10px]"
+                title={terminalUnread
+                  .slice(0, 5)
+                  .map((t) => `#${t.id.slice(0, 8)} · ${t.status} · ${t.filename}`)
+                  .join("\n")}
+                onClick={() => setTerminalUnread([])}
+                data-testid="exports-terminal-unread"
+              >
+                <Badge variant="destructive" className="px-1 text-[10px]">
+                  {terminalUnread.length}
+                </Badge>
+                <span className="text-muted-foreground">novos</span>
+              </Button>
+            )}
             <div className="ml-3 flex items-center gap-2">
               <Switch id={`mine-${kind}`} checked={mineOnly} onCheckedChange={setMineOnly} />
               <Label htmlFor={`mine-${kind}`} className="text-xs text-muted-foreground">
@@ -1600,7 +1832,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-7 px-2 text-[11px]"
                         disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(selectedRows, "selecionadas", "csv")}
+                        onClick={() =>
+                          setSelectedPreview({
+                            format: "csv",
+                            rows: selectedRows.map(projectAttempt),
+                            filename: `job-${details.job.id}-attempts-selecionadas.csv`,
+                          })
+                        }
                       >
                         <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV selecionadas ({selectedRows.length})
                       </Button>
@@ -1609,7 +1847,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-7 px-2 text-[11px]"
                         disabled={selectedRows.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(selectedRows, "selecionadas", "json")}
+                        onClick={() =>
+                          setSelectedPreview({
+                            format: "json",
+                            rows: selectedRows.map(projectAttempt),
+                            filename: `job-${details.job.id}-attempts-selecionadas.json`,
+                          })
+                        }
                       >
                         <FileJson className="mr-1 h-3 w-3" /> JSON selecionadas
                       </Button>
@@ -2704,6 +2948,50 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Prévia CSV/JSON das tentativas selecionadas — usuário confirma antes de baixar. */}
+      <Dialog open={!!selectedPreview} onOpenChange={(o) => !o && setSelectedPreview(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Prévia do download ({selectedPreview?.format?.toUpperCase()})</DialogTitle>
+            <DialogDescription>
+              Amostra das primeiras {Math.min(20, selectedPreview?.rows.length ?? 0)} de{" "}
+              {selectedPreview?.rows.length ?? 0} linha(s) — arquivo: {selectedPreview?.filename}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedPreview && (
+            <pre
+              className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
+              data-testid="attempts-selected-preview"
+            >
+              {renderAttemptsContent(
+                selectedPreview.rows.slice(0, 20),
+                selectedPreview.format,
+                attemptsColsArr,
+              )}
+            </pre>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedPreview(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => {
+                if (!selectedPreview) return;
+                downloadClientSide(
+                  selectedPreview.rows,
+                  selectedPreview.filename,
+                  selectedPreview.format,
+                );
+                setSelectedPreview(null);
+              }}
+              disabled={!selectedPreview || selectedPreview.rows.length === 0}
+            >
+              Confirmar download
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -4457,7 +4457,12 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   });
                 }
                 const stamp = now.toISOString().replace(/[:.]/g, "-");
-                doc.save(`bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}.pdf`);
+                const compact = (ms: number | null) =>
+                  ms === null ? "" : new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+                const fromTag = effFromMs !== null ? `-from${compact(effFromMs)}` : "";
+                const toTag = effToMs !== null ? `-to${compact(effToMs)}` : "";
+                const reasonTag = selectedReasonFilters.size > 0 ? `-r${selectedReasonFilters.size}` : "";
+                doc.save(`bg-csv-job${jobId.slice(0, 8)}-summary${fromTag}${toTag}${reasonTag}-${stamp}.pdf`);
                 toast.success("Resumo agregado exportado em PDF.", {
                   description: hasReasonFilter
                     ? `Filtro por reason aplicado (${selectedReasonFilters.size}).`

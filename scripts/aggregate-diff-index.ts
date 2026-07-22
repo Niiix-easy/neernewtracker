@@ -916,6 +916,9 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
       downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
       const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
       flash(m); announce(m);
+    } catch (e) {
+      if (e === CANCELLED){ const m = 'Exportação JSON cancelada'; flash(m); announce(m); }
+      else throw e;
     } finally {
       closeExportOverlay();
       exportJsonCombosBtn.removeAttribute('aria-busy'); exportJsonCombosBtn.disabled = false;

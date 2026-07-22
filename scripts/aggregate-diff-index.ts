@@ -284,9 +284,10 @@ function renderIndexHtml(
     <button id="export-cmp-json" type="button" aria-label="Exportar comparação filtrada em JSON" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
     <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>
     <button id="share" type="button" aria-label="Copiar URL com o estado atual (busca, filtros e página)" title="Copiar URL com o estado atual">🔗 Copiar link</button>
+    <button id="share-qr" type="button" aria-label="Gerar QR code do link atual para compartilhar em dispositivos móveis" title="QR code do link atual">📱 QR</button>
     <button id="toggle-cmp" type="button" aria-expanded="false" aria-controls="comparison-panel chart-panel" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count" role="status" aria-live="polite"></span>
-    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar.</span>
+    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar, O/I/K para alternar Fora/Toleradas/OK, S para focar cabeçalho de ordenação.</span>
   </nav>
 
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
@@ -363,6 +364,19 @@ function renderIndexHtml(
     </div>
   </div>
 
+  <div id="qr-overlay" class="zip-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-title" aria-hidden="true">
+    <div class="zip-dialog" style="text-align:center;">
+      <h3 id="qr-title" style="margin:0 0 8px;">QR code do link atual</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">Aponte a câmera do dispositivo móvel para abrir esta visualização.</p>
+      <img id="qr-img" alt="QR code do link atual" width="240" height="240" style="display:block;margin:0 auto;background:#fff;border:1px solid #e0e0e0;border-radius:6px;">
+      <p id="qr-url" style="word-break:break-all;font-size:11px;color:#444;margin:8px 0;"></p>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button id="qr-copy" type="button">Copiar link</button>
+        <button id="qr-close" type="button" aria-label="Fechar QR code">Fechar</button>
+      </div>
+    </div>
+  </div>
+
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
 <script>
@@ -379,6 +393,12 @@ function renderIndexHtml(
   const exportChartPngBtn = document.getElementById('export-chart-png');
   const exportZipBtn = document.getElementById('export-zip');
   const shareBtn = document.getElementById('share');
+  const shareQrBtn = document.getElementById('share-qr');
+  const qrOverlay = document.getElementById('qr-overlay');
+  const qrImg = document.getElementById('qr-img');
+  const qrUrlEl = document.getElementById('qr-url');
+  const qrCopyBtn = document.getElementById('qr-copy');
+  const qrCloseBtn = document.getElementById('qr-close');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');
   const cmpBody = document.getElementById('comparison-body');
@@ -568,13 +588,50 @@ function renderIndexHtml(
     if (m){ sortState = { key: m[1], dir: m[2] }; applySort(); }
   })();
 
-  // Keyboard shortcuts: "/" foca busca, Esc limpa busca ativa.
+  // Atalhos: "/" foca busca; Esc limpa busca ou fecha QR; O/I/K alternam Fora/Toleradas/OK; S foca 1º cabeçalho de ordenação.
   document.addEventListener('keydown', (e) => {
     const t = e.target;
     const isEditable = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-    if (e.key === '/' && !isEditable){ e.preventDefault(); q.focus(); q.select(); }
-    else if (e.key === 'Escape' && t === q && q.value){ q.value=''; currentPage=1; apply(); }
+    if (e.key === '/' && !isEditable){ e.preventDefault(); q.focus(); q.select(); return; }
+    if (e.key === 'Escape'){
+      if (qrOverlay && qrOverlay.classList.contains('show')){ closeQr(); return; }
+      if (t === q && q.value){ q.value=''; currentPage=1; apply(); return; }
+    }
+    if (isEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); flash('Fora da tolerância: ' + (cbOut.checked?'on':'off')); }
+    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); flash('Toleradas (dentro): ' + (cbWithin.checked?'on':'off')); }
+    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); flash('OK: ' + (cbOk.checked?'on':'off')); }
+    else if (k === 's'){
+      const firstTh = document.querySelector('th.sortable');
+      if (firstTh){ e.preventDefault(); firstTh.focus(); flash('Foco em cabeçalho de ordenação'); }
+    }
   });
+
+  // QR code overlay ---------------------------------------------------
+  function openQr(){
+    if (!qrOverlay) return;
+    const url = serializeState(currentState()).toString();
+    const src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=' + encodeURIComponent(url);
+    if (qrImg) qrImg.setAttribute('src', src);
+    if (qrUrlEl) qrUrlEl.textContent = url;
+    qrOverlay.classList.add('show'); qrOverlay.setAttribute('aria-hidden','false');
+    if (qrCloseBtn) qrCloseBtn.focus();
+  }
+  function closeQr(){
+    if (!qrOverlay) return;
+    qrOverlay.classList.remove('show'); qrOverlay.setAttribute('aria-hidden','true');
+    if (shareQrBtn) shareQrBtn.focus();
+  }
+  if (shareQrBtn) shareQrBtn.addEventListener('click', openQr);
+  if (qrCloseBtn) qrCloseBtn.addEventListener('click', closeQr);
+  if (qrOverlay) qrOverlay.addEventListener('click', (e) => { if (e.target === qrOverlay) closeQr(); });
+  if (qrCopyBtn) qrCopyBtn.addEventListener('click', async () => {
+    const url = qrUrlEl ? qrUrlEl.textContent : location.href;
+    try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+    catch { window.prompt('Copie o link:', url); }
+  });
+
 
   q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
   [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));
@@ -611,9 +668,11 @@ function renderIndexHtml(
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
     const lines = [headers.map(csvCell).join(',')];
-    const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
-    for (const c of (summary.combos || [])){
-      if (!visibleSlugs.has(c.slug)) continue;
+    const byslug = new Map((summary.combos||[]).map(c => [c.slug, c]));
+    // Iterate DOM rows so ordering (sort) and filter (busca/toggles) are respected.
+    for (const r of rows){
+      if (r.classList.contains('hidden')) continue;
+      const c = byslug.get(r.dataset.slug); if (!c) continue;
       const cs = c.checksums || {}, links = c.links || {};
       lines.push([
         c.slug, c.status, c.counts.divergent, c.counts.tolerated,
@@ -628,6 +687,7 @@ function renderIndexHtml(
     downloadBlob('cross-format-diff-filtered.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
     flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
   });
+
 
   // Fora → newlyDivergent + stillDivergent · Dentro → toleranceShift · OK → resolved
   function filterComparisonCombos(){

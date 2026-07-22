@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
-  ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
+  ChevronDown, ChevronRight, ChevronUp, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
   ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
 } from "lucide-react";

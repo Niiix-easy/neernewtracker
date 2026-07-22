@@ -10,14 +10,17 @@ import {
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
-  FileJson, FileText, Send, Settings2,
+  FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
+  ArrowDownWideNarrow, SendHorizonal,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   listBgCsvJobs, deleteBgCsvJob, getBgCsvText, fmtBytes,
   requestCancelBgCsvJob, getBgCsvJob, saveBgCsvJob,
   appendBgCsvNotification,
-  type BgCsvJob, type BgCsvStep,
+  pruneOldBgCsvJobs, getRetentionDays, setRetentionDays,
+  BG_CSV_RETENTION_MIN_DAYS, BG_CSV_RETENTION_MAX_DAYS,
+  type BgCsvJob, type BgCsvStep, type BgCsvStatus,
 } from "@/lib/bg-csv-history";
 import {
   getMaxConcurrent, setMaxConcurrent, subscribeSlotStats, currentSlotStats,
@@ -89,6 +92,27 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [expandedNotif, setExpandedNotif] = useState<Record<string, boolean>>({});
   const [cancelTarget, setCancelTarget] = useState<BgCsvJob | null>(null);
   const [slotStats, setSlotStats] = useState<BgCsvSlotStats>(() => currentSlotStats());
+
+  // ── Filtros / busca / ordenação
+  type SortKey = "recent" | "oldest" | "rows_desc" | "size_desc" | "status";
+  const ALL_STATUS: BgCsvStatus[] = ["queued", "running", "completed", "canceled", "failed"];
+  const [showFilters, setShowFilters] = useState(false);
+  const [fStatus, setFStatus] = useState<Set<BgCsvStatus>>(new Set(ALL_STATUS));
+  const [fJobId, setFJobId] = useState("");
+  const [fError, setFError] = useState("");
+  const [fFrom, setFFrom] = useState<string>(""); // datetime-local
+  const [fTo, setFTo] = useState<string>("");
+  const [fSort, setFSort] = useState<SortKey>("recent");
+
+  // ── Seleção de notificações falhadas p/ reenvio em lote
+  //     Estrutura: { [jobId]: Set<notifIdx> }
+  const [selectedFails, setSelectedFails] = useState<Record<string, Set<number>>>({});
+  const [bulkRunning, setBulkRunning] = useState(false);
+
+  // ── Retenção
+  const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());
+  const [lastPrune, setLastPrune] = useState<{ removedJobs: number; clearedLinks: number } | null>(null);
+
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
 
@@ -103,6 +127,28 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, []);
 
   useEffect(() => { void reload(); }, [reload, refreshKey]);
+
+  // Retenção: roda uma poda ao montar e sempre que o usuário mudar o limite.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await pruneOldBgCsvJobs(retentionDays);
+        setLastPrune({ removedJobs: res.removedJobs, clearedLinks: res.clearedLinks });
+        if (res.removedJobs > 0 || res.clearedLinks > 0) {
+          await reload();
+          if (res.removedJobs > 0) {
+            toast.info(`Retenção: ${res.removedJobs} job(s) antigo(s) removido(s).`, {
+              description: res.clearedLinks > 0
+                ? `${res.clearedLinks} link(s) expirado(s) também limpo(s).`
+                : undefined,
+            });
+          }
+        }
+      } catch {
+        /* ignorar — retenção é best-effort */
+      }
+    })();
+  }, [retentionDays, reload]);
 
   // Auto-refresh enquanto houver job running OU queued.
   useEffect(() => {
@@ -203,19 +249,81 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [reload, shareBgCsvFn]);
 
   /**
+   * Idempotência de reenvio: janela deslizante de 2 minutos por
+   * (jobId, sourceIdx). Se já houve um envio bem-sucedido no mesmo
+   * bucket, o novo clique é PULADO e registrado como
+   * `skipped=true, reason="duplicate_within_window"`. Isso evita
+   * duplicatas quando o usuário clica repetidamente ou quando
+   * reprocessamentos automáticos ocorrem.
+   */
+  const IDEMPOTENCY_WINDOW_MS = 2 * 60 * 1000;
+  const buildDedupeKey = (jobId: string, sourceIdx: number | null): string => {
+    const bucket = Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS);
+    return `${jobId}:${sourceIdx ?? "root"}:${bucket}`;
+  };
+  const findRecentSuccess = (
+    job: BgCsvJob, sourceIdx: number | null,
+  ): { dedupeKey: string; at: number } | null => {
+    const notifs = job.notifications ?? [];
+    const cutoff = Date.now() - IDEMPOTENCY_WINDOW_MS;
+    for (let i = notifs.length - 1; i >= 0; i--) {
+      const n = notifs[i];
+      if (n.at < cutoff) break;
+      if (n.ok && !n.skipped && (n.sourceIdx ?? null) === sourceIdx) {
+        return { dedupeKey: n.dedupeKey ?? buildDedupeKey(job.id, sourceIdx), at: n.at };
+      }
+    }
+    return null;
+  };
+
+  /**
    * Reenvia notificação por e-mail para o mesmo destinatário e registra a
    * nova tentativa no histórico. O e-mail real é sempre o do usuário
    * autenticado (definido no server-side por `shareBgCsv`), então preservar
    * o destinatário é intrínseco.
    */
-  const resendFailedNotification = useCallback(async (job: BgCsvJob, notifIdx: number) => {
+  const resendFailedNotification = useCallback(async (
+    job: BgCsvJob, notifIdx: number, opts?: { silentSkip?: boolean },
+  ): Promise<{ ok: boolean; skipped: boolean; reason?: string }> => {
     const key = `${job.id}:${notifIdx}`;
+    // ── Idempotência: já teve sucesso recente para esta origem?
+    const recent = findRecentSuccess(job, notifIdx);
+    if (recent) {
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(),
+        recipient: null,
+        ok: false,
+        skipped: true,
+        reason: "duplicate_within_window",
+        sourceIdx: notifIdx,
+        dedupeKey: recent.dedupeKey,
+        error: `Reenvio ignorado — já enviado há ${Math.round((Date.now() - recent.at) / 1000)}s.`,
+      });
+      if (!opts?.silentSkip) {
+        toast.info("Reenvio ignorado (idempotência).", {
+          description: `Já houve envio bem-sucedido nos últimos ${Math.round(IDEMPOTENCY_WINDOW_MS / 60000)} min.`,
+        });
+      }
+      await reload();
+      return { ok: false, skipped: true, reason: "duplicate_within_window" };
+    }
+
     const csv = await getBgCsvText(job.id);
     if (!csv) {
-      toast.error("CSV local indisponível — não é possível reenviar notificação.", {
-        description: "Rode a exportação novamente com os mesmos filtros.",
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(), recipient: null, ok: false,
+        skipped: false, reason: "csv_unavailable",
+        sourceIdx: notifIdx,
+        dedupeKey: buildDedupeKey(job.id, notifIdx),
+        error: "CSV local indisponível.",
       });
-      return;
+      if (!opts?.silentSkip) {
+        toast.error("CSV local indisponível — não é possível reenviar notificação.", {
+          description: "Rode a exportação novamente com os mesmos filtros.",
+        });
+      }
+      await reload();
+      return { ok: false, skipped: false, reason: "csv_unavailable" };
     }
     setResendingKey(key);
     try {
@@ -230,6 +338,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         r.onerror = () => reject(r.error ?? new Error("read error"));
         r.readAsDataURL(blob);
       });
+      const dedupeKey = buildDedupeKey(job.id, notifIdx);
       const res = await shareBgCsvFn({
         data: {
           jobId: job.id, filename: job.filename, csvBase64: b64,
@@ -251,20 +360,64 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         recipient: res.recipient ?? null,
         ok: res.emailed,
         error: res.emailed ? null : (res.emailReason ?? null),
+        reason: res.emailed ? "resent_ok" : (res.emailReason ?? "resend_failed"),
+        sourceIdx: notifIdx,
+        dedupeKey,
       });
-      if (res.emailed) toast.success(`Notificação reenviada${res.recipient ? ` para ${res.recipient}` : ""}.`);
-      else toast.warning("Reenvio falhou novamente.", { description: res.emailReason ?? undefined });
+      if (!opts?.silentSkip) {
+        if (res.emailed) toast.success(`Notificação reenviada${res.recipient ? ` para ${res.recipient}` : ""}.`);
+        else toast.warning("Reenvio falhou novamente.", { description: res.emailReason ?? undefined });
+      }
       await reload();
+      return { ok: res.emailed, skipped: false, reason: res.emailed ? "resent_ok" : (res.emailReason ?? "resend_failed") };
     } catch (e) {
+      const msg = (e as Error).message;
       await appendBgCsvNotification(job.id, {
-        at: Date.now(), recipient: null, ok: false, error: (e as Error).message,
+        at: Date.now(), recipient: null, ok: false, error: msg,
+        reason: "resend_exception",
+        sourceIdx: notifIdx,
+        dedupeKey: buildDedupeKey(job.id, notifIdx),
       });
-      toast.error("Falha ao reenviar notificação", { description: (e as Error).message });
+      if (!opts?.silentSkip) toast.error("Falha ao reenviar notificação", { description: msg });
       await reload();
+      return { ok: false, skipped: false, reason: "resend_exception" };
     } finally {
       setResendingKey(null);
     }
   }, [reload, shareBgCsvFn]);
+
+  /**
+   * Reenvia em lote TODAS as notificações falhadas selecionadas. Preserva o
+   * destinatário (intrínseco ao server) e registra cada tentativa no histórico,
+   * respeitando idempotência (duplicatas dentro da janela são puladas).
+   */
+  const bulkResendSelectedFailedNotifications = useCallback(async () => {
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    if (targets.length === 0) {
+      toast.info("Nenhuma notificação falhada selecionada.");
+      return;
+    }
+    setBulkRunning(true);
+    let sent = 0, skipped = 0, failed = 0;
+    for (const t of targets) {
+      const job = jobs.find((j) => j.id === t.jobId);
+      if (!job) { failed++; continue; }
+      const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
+      if (r.skipped) skipped++;
+      else if (r.ok) sent++;
+      else failed++;
+    }
+    setBulkRunning(false);
+    setSelectedFails({});
+    toast[failed === 0 ? "success" : "warning"](
+      `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
+      { description: `Total processado: ${targets.length}.` },
+    );
+    await reload();
+  }, [jobs, reload, resendFailedNotification, selectedFails]);
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {
@@ -382,17 +535,92 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const runningCount = useMemo(() => jobs.filter((j) => j.status === "running").length, [jobs]);
   const queuedCount = useMemo(() => jobs.filter((j) => j.status === "queued").length, [jobs]);
 
+  // Aplicação de filtros/ordenação sobre a lista de jobs.
+  const filteredJobs = useMemo(() => {
+    const fromMs = fFrom ? new Date(fFrom).getTime() : null;
+    const toMs = fTo ? new Date(fTo).getTime() : null;
+    const errQ = fError.trim().toLowerCase();
+    const idQ = fJobId.trim().toLowerCase();
+    const arr = jobs.filter((j) => {
+      if (!fStatus.has(j.status)) return false;
+      if (idQ && !j.id.toLowerCase().includes(idQ) && !j.filename.toLowerCase().includes(idQ)) return false;
+      if (errQ) {
+        const hay = [
+          j.errorMessage ?? "",
+          ...((j.stepsLog ?? []).map((s) => s.lastError ?? "")),
+          ...((j.notifications ?? []).map((n) => `${n.error ?? ""} ${n.reason ?? ""}`)),
+        ].join(" ").toLowerCase();
+        if (!hay.includes(errQ)) return false;
+      }
+      const ref = j.finishedAt ?? j.startedAt;
+      if (fromMs !== null && ref < fromMs) return false;
+      if (toMs !== null && ref > toMs) return false;
+      return true;
+    });
+    switch (fSort) {
+      case "oldest": arr.sort((a, b) => a.startedAt - b.startedAt); break;
+      case "rows_desc": arr.sort((a, b) => b.rows - a.rows); break;
+      case "size_desc": arr.sort((a, b) => b.sizeBytes - a.sizeBytes); break;
+      case "status": arr.sort((a, b) => a.status.localeCompare(b.status)); break;
+      case "recent":
+      default: arr.sort((a, b) => b.startedAt - a.startedAt); break;
+    }
+    return arr;
+  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort]);
+
+  const selectedFailsCount = useMemo(
+    () => Object.values(selectedFails).reduce((acc, s) => acc + s.size, 0),
+    [selectedFails],
+  );
+
+  const toggleFailSelection = useCallback((jobId: string, notifIdx: number) => {
+    setSelectedFails((prev) => {
+      const next: Record<string, Set<number>> = { ...prev };
+      const cur = new Set(next[jobId] ?? []);
+      if (cur.has(notifIdx)) cur.delete(notifIdx);
+      else cur.add(notifIdx);
+      if (cur.size === 0) delete next[jobId];
+      else next[jobId] = cur;
+      return next;
+    });
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    setFStatus(new Set(ALL_STATUS));
+    setFJobId("");
+    setFError("");
+    setFFrom("");
+    setFTo("");
+    setFSort("recent");
+  }, [ALL_STATUS]);
+
+  const activeFiltersCount =
+    (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
+    (fJobId ? 1 : 0) +
+    (fError ? 1 : 0) +
+    (fFrom ? 1 : 0) +
+    (fTo ? 1 : 0) +
+    (fSort !== "recent" ? 1 : 0);
+
   if (jobs.length === 0) {
     return (
       <Card className="mt-4" data-testid="bg-csv-history-panel">
-        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+        <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-sm">Histórico de exports em background</CardTitle>
-          <ConcurrencyControl stats={slotStats} />
+          <div className="flex items-center gap-2">
+            <RetentionControl
+              days={retentionDays}
+              onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
+              lastPrune={lastPrune}
+            />
+            <ConcurrencyControl stats={slotStats} />
+          </div>
         </CardHeader>
         <CardContent className="text-xs text-muted-foreground">
           Nenhum export gerado ainda nesta sessão.
           <div className="mt-1 text-[11px]">
-            Limite atual: <strong>{slotStats.max}</strong> export(s) simultâneo(s).
+            Limite atual: <strong>{slotStats.max}</strong> export(s) simultâneo(s)
+            {" · "}Retenção: <strong>{retentionDays}</strong> dia(s).
           </div>
         </CardContent>
       </Card>
@@ -416,8 +644,29 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 {queuedCount} na fila
               </Badge>
             )}
+            {activeFiltersCount > 0 && (
+              <Badge variant="outline" data-testid="bg-csv-filter-badge">
+                {filteredJobs.length}/{jobs.length} filtrados
+              </Badge>
+            )}
           </CardTitle>
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant={showFilters ? "secondary" : "ghost"}
+              onClick={() => setShowFilters((v) => !v)}
+              data-testid="bg-csv-filters-toggle"
+              className="h-7 px-2 text-[11px]"
+              title="Filtrar e ordenar"
+            >
+              <FilterIcon className="h-3 w-3 mr-1" />
+              Filtros{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+            </Button>
+            <RetentionControl
+              days={retentionDays}
+              onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
+              lastPrune={lastPrune}
+            />
             <ConcurrencyControl stats={slotStats} />
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
@@ -425,7 +674,151 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
-          {jobs.map((job) => {
+          {/* Barra de filtros / ordenação */}
+          {showFilters && (
+            <div className="rounded-md border bg-muted/30 p-2 space-y-2" data-testid="bg-csv-filters-bar">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] text-muted-foreground mr-1">Status:</span>
+                {ALL_STATUS.map((st) => {
+                  const on = fStatus.has(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      data-testid={`bg-csv-filter-status-${st}`}
+                      onClick={() => {
+                        setFStatus((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(st)) next.delete(st); else next.add(st);
+                          if (next.size === 0) return new Set(ALL_STATUS);
+                          return next;
+                        });
+                      }}
+                      className={`text-[10px] rounded px-2 py-0.5 border ${
+                        on
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-muted-foreground border-border"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Job ID / arquivo</span>
+                  <input
+                    type="text"
+                    value={fJobId}
+                    onChange={(e) => setFJobId(e.target.value)}
+                    placeholder="ex.: audit-… ou nome do arquivo"
+                    data-testid="bg-csv-filter-jobid"
+                    className="h-7 rounded border bg-background px-2 text-xs font-mono"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Erro contém</span>
+                  <input
+                    type="text"
+                    value={fError}
+                    onChange={(e) => setFError(e.target.value)}
+                    placeholder="ex.: timeout, 429, permission"
+                    data-testid="bg-csv-filter-error"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Ordenar por</span>
+                  <select
+                    value={fSort}
+                    onChange={(e) => setFSort(e.target.value as SortKey)}
+                    data-testid="bg-csv-filter-sort"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  >
+                    <option value="recent">Mais recentes</option>
+                    <option value="oldest">Mais antigos</option>
+                    <option value="rows_desc">Mais linhas</option>
+                    <option value="size_desc">Maior tamanho</option>
+                    <option value="status">Status (A→Z)</option>
+                  </select>
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">De</span>
+                  <input
+                    type="datetime-local"
+                    value={fFrom}
+                    onChange={(e) => setFFrom(e.target.value)}
+                    data-testid="bg-csv-filter-from"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <label className="text-[11px] flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">Até</span>
+                  <input
+                    type="datetime-local"
+                    value={fTo}
+                    onChange={(e) => setFTo(e.target.value)}
+                    data-testid="bg-csv-filter-to"
+                    className="h-7 rounded border bg-background px-2 text-xs"
+                  />
+                </label>
+                <div className="flex items-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={resetFilters}
+                    data-testid="bg-csv-filter-reset"
+                    className="h-7 px-2 text-[11px]"
+                  >
+                    <ArrowDownWideNarrow className="h-3 w-3 mr-1" />
+                    Limpar
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Barra de ação em lote (reenvio de notificações falhadas selecionadas) */}
+          {selectedFailsCount > 0 && (
+            <div
+              className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 p-2"
+              data-testid="bg-csv-bulk-resend-bar"
+            >
+              <SendHorizonal className="h-4 w-4 text-primary" />
+              <span className="text-xs">
+                <strong>{selectedFailsCount}</strong> notificação(ões) falhada(s) selecionada(s)
+                {" "}em <strong>{Object.keys(selectedFails).length}</strong> job(s).
+                {" "}<span className="text-muted-foreground">Idempotência ativa (janela 2 min).</span>
+              </span>
+              <div className="flex-1" />
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedFails({})}
+                disabled={bulkRunning}
+                data-testid="bg-csv-bulk-resend-clear"
+              >
+                Limpar seleção
+              </Button>
+              <Button
+                size="sm"
+                data-testid="bg-csv-bulk-resend"
+                disabled={bulkRunning}
+                onClick={() => void bulkResendSelectedFailedNotifications()}
+              >
+                <SendHorizonal className="h-3 w-3 mr-1" />
+                {bulkRunning ? "Reenviando…" : "Reenviar em lote"}
+              </Button>
+            </div>
+          )}
+
+          {filteredJobs.length === 0 && (
+            <div className="text-xs text-muted-foreground italic p-4 text-center border rounded" data-testid="bg-csv-empty-filtered">
+              Nenhum job corresponde aos filtros. <button className="underline" onClick={resetFilters}>limpar filtros</button>
+            </div>
+          )}
+          {filteredJobs.map((job) => {
             const started = new Date(job.startedAt).toLocaleString("pt-BR");
             const duration = job.finishedAt ? Math.round((job.finishedAt - job.startedAt) / 1000) : null;
             const statusVariant =
@@ -708,35 +1101,55 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           .reverse()
                           .map(({ n, originalIdx }) => {
                             const resendKey = `${job.id}:${originalIdx}`;
+                            const isSelected = selectedFails[job.id]?.has(originalIdx) ?? false;
+                            const statusLabel = n.skipped ? "pulado" : (n.ok ? "enviado" : "falhou");
+                            const statusVariant: "default" | "destructive" | "secondary" =
+                              n.skipped ? "secondary" : (n.ok ? "default" : "destructive");
                             return (
                               <li
                                 key={`${n.at}-${originalIdx}`}
                                 className="text-[11px] flex flex-wrap items-center gap-2"
                                 data-testid="bg-csv-notif-row"
                                 data-ok={n.ok ? "1" : "0"}
+                                data-skipped={n.skipped ? "1" : "0"}
                               >
+                                {!n.ok && !n.skipped && (
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => toggleFailSelection(job.id, originalIdx)}
+                                    className="h-3 w-3"
+                                    data-testid="bg-csv-notif-select"
+                                    title="Selecionar para reenvio em lote"
+                                  />
+                                )}
                                 <span className="text-muted-foreground shrink-0 tabular-nums">
                                   {new Date(n.at).toLocaleString("pt-BR")}
                                 </span>
-                                <Badge
-                                  variant={n.ok ? "default" : "destructive"}
-                                  className="text-[10px] px-1 py-0"
-                                >
-                                  {n.ok ? "enviado" : "falhou"}
+                                <Badge variant={statusVariant} className="text-[10px] px-1 py-0">
+                                  {statusLabel}
                                 </Badge>
                                 <span className="font-mono">{n.recipient ?? "—"}</span>
+                                {n.reason && (
+                                  <span
+                                    className="text-[10px] text-muted-foreground italic"
+                                    data-testid="bg-csv-notif-reason"
+                                  >
+                                    · {n.reason}
+                                  </span>
+                                )}
                                 {!n.ok && n.error && (
                                   <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
                                 )}
-                                {!n.ok && (
+                                {!n.ok && !n.skipped && (
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     className="ml-auto h-6 px-2 text-[10px]"
                                     data-testid="bg-csv-notif-resend"
-                                    disabled={resendingKey === resendKey}
+                                    disabled={resendingKey === resendKey || bulkRunning}
                                     onClick={() => void resendFailedNotification(job, originalIdx)}
-                                    title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (registra nova tentativa)`}
+                                    title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
                                   >
                                     <Send className="h-3 w-3 mr-1" />
                                     {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
@@ -856,6 +1269,87 @@ function ConcurrencyControl({ stats }: { stats: BgCsvSlotStats }) {
             {" "}na fila <strong>{stats.waiting}</strong>,
             {" "}máx <strong>{stats.max}</strong>.
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Controle de RETENÇÃO local do histórico de exports em background.
+ * O usuário define por quantos dias manter jobs terminais e links
+ * expirados; a poda é executada automaticamente ao montar o painel.
+ */
+function RetentionControl({
+  days,
+  onChange,
+  lastPrune,
+}: {
+  days: number;
+  onChange: (n: number) => void;
+  lastPrune: { removedJobs: number; clearedLinks: number } | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<number>(days);
+
+  useEffect(() => {
+    if (open) setValue(days);
+  }, [open, days]);
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen((v) => !v)}
+        data-testid="bg-csv-retention-btn"
+        title={`Retenção local: ${days} dia(s)`}
+        className="h-7 px-2 text-[11px]"
+      >
+        <ArchiveX className="h-3 w-3 mr-1" />
+        {days}d
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 mt-1 z-20 w-72 rounded-md border bg-popover p-3 shadow-md"
+          data-testid="bg-csv-retention-popover"
+        >
+          <div className="text-xs font-medium mb-1">Retenção do histórico</div>
+          <div className="text-[11px] text-muted-foreground mb-2">
+            Jobs terminais (concluídos, falhados, cancelados) e links expirados
+            mais antigos que o limite são removidos automaticamente do navegador.
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={value}
+              onChange={(e) => setValue(Number(e.target.value))}
+              className="h-8 w-20 rounded border bg-background px-2 text-sm"
+              data-testid="bg-csv-retention-input"
+            />
+            <span className="text-[11px] text-muted-foreground">dia(s)</span>
+            <div className="flex-1" />
+            <Button
+              size="sm"
+              className="h-8"
+              onClick={() => {
+                const clamped = Math.max(1, Math.min(365, Math.round(value)));
+                onChange(clamped);
+                setOpen(false);
+              }}
+              data-testid="bg-csv-retention-apply"
+            >
+              Aplicar
+            </Button>
+          </div>
+          {lastPrune && (
+            <div className="mt-2 text-[11px] text-muted-foreground" data-testid="bg-csv-retention-last-prune">
+              Última poda: <strong>{lastPrune.removedJobs}</strong> job(s) removido(s),
+              {" "}<strong>{lastPrune.clearedLinks}</strong> link(s) expirado(s) limpo(s).
+            </div>
+          )}
         </div>
       )}
     </div>

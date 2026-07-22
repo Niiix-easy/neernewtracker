@@ -97,6 +97,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
         batchSize: z.number().int().min(1).max(1000).default(100),
         seed: z.string().max(120).optional(),
         reason: z.string().max(500).optional(),
+        simulate: z.boolean().default(false),
       })
       .parse(d),
   )

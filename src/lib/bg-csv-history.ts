@@ -25,6 +25,22 @@ export type BgCsvFilters = {
   scope?: "all" | "filter" | "selection";
 };
 
+export type BgCsvStep = {
+  at: number;                    // epoch ms
+  code: "scanning" | "assembling" | "finalizing" | "signing" | "notifying" | "custom";
+  label: string;                 // texto exibido no feed
+  page?: number | null;          // página atual, quando aplicável
+  rows?: number | null;          // linhas acumuladas até aqui
+};
+
+export type BgCsvNotification = {
+  at: number;                    // epoch ms da tentativa
+  recipient: string | null;      // e-mail destino (ou null se indisponível)
+  ok: boolean;
+  error?: string | null;
+  jobShareTtlSeconds?: number | null;
+};
+
 export type BgCsvJob = {
   id: string;
   startedAt: number;
@@ -46,6 +62,13 @@ export type BgCsvJob = {
   /** E-mail para notificação ao concluir (opt-in). */
   notifyEmail?: string | null;
   notifiedAt?: number | null;
+  /** Feed de etapas para exibição de progresso em tempo real. */
+  progressStep?: BgCsvStep["code"] | null;
+  progressPct?: number | null;   // 0..100 (null quando desconhecido)
+  progressLabel?: string | null;
+  stepsLog?: BgCsvStep[];
+  /** Auditoria de tentativas de envio por e-mail (uma entrada por tentativa). */
+  notifications?: BgCsvNotification[];
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -142,6 +165,38 @@ export async function requestCancelBgCsvJob(id: string): Promise<void> {
   await saveBgCsvJob({ ...j, cancelRequested: true });
 }
 
+/** Anexa um passo ao stepsLog e atualiza progressStep/progressPct/progressLabel. */
+export async function appendBgCsvStep(
+  id: string,
+  step: BgCsvStep,
+  progressPct?: number | null,
+): Promise<void> {
+  const j = await getBgCsvJob(id);
+  if (!j) return;
+  const stepsLog = [...(j.stepsLog ?? []), step].slice(-200); // cap defensivo
+  await saveBgCsvJob({
+    ...j,
+    stepsLog,
+    progressStep: step.code,
+    progressLabel: step.label,
+    progressPct: progressPct ?? j.progressPct ?? null,
+  });
+}
+
+/** Anexa uma entrada de auditoria de notificação por e-mail. */
+export async function appendBgCsvNotification(
+  id: string,
+  entry: BgCsvNotification,
+): Promise<void> {
+  const j = await getBgCsvJob(id);
+  if (!j) return;
+  const notifications = [...(j.notifications ?? []), entry].slice(-50);
+  await saveBgCsvJob({
+    ...j,
+    notifications,
+    notifiedAt: entry.ok ? entry.at : j.notifiedAt ?? null,
+  });
+}
 
 /** Formata bytes para exibição humana. */
 export function fmtBytes(n: number): string {

@@ -34,6 +34,7 @@ export type ShareBgCsvResult = {
   expiresAt: string; // ISO
   emailed: boolean;
   emailReason?: string | null;
+  recipient?: string | null;
 };
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -157,5 +158,5 @@ export const shareBgCsv = createServerFn({ method: "POST" })
       }
     }
 
-    return { signedUrl: signed.signedUrl, expiresAt, emailed, emailReason };
+    return { signedUrl: signed.signedUrl, expiresAt, emailed, emailReason, recipient: data.notifyEmail ? ((claims as { email?: string } | null | undefined)?.email ?? null) : null };
   });

@@ -42,6 +42,7 @@ import { listBackfillHistory } from "@/lib/backfill-history.functions";
 import {
   saveBgCsvJob, saveBgCsvRows, getBgCsvRows, saveBgCsvText,
   findResumableJob, fmtBytes, getBgCsvJob, requestCancelBgCsvJob,
+  appendBgCsvStep, appendBgCsvNotification,
   type BgCsvJob, type BgCsvFilters,
 } from "@/lib/bg-csv-history";
 import { shareBgCsv } from "@/lib/bg-csv-share.functions";
@@ -480,6 +481,11 @@ function Page() {
     job: BgCsvJob,
     all: SensitiveAuditEntry[],
   ) => {
+    await appendBgCsvStep(job.id, {
+      at: Date.now(), code: "finalizing",
+      label: `Finalizando arquivo (${all.length.toLocaleString("pt-BR")} linhas)`,
+      rows: all.length,
+    }, 90);
     const csv = buildCsv(all);
     const sizeBytes = new Blob([csv]).size;
     const finished: BgCsvJob = {
@@ -489,6 +495,9 @@ function Page() {
       rows: all.length,
       sizeBytes,
       cursor: null,
+      progressPct: notifyOnDone ? 95 : 100,
+      progressStep: notifyOnDone ? "signing" : "finalizing",
+      progressLabel: notifyOnDone ? "Assinando link e notificando…" : "Concluído",
     };
     await saveBgCsvJob(finished);
     await saveBgCsvText(job.id, csv);
@@ -517,6 +526,11 @@ function Page() {
 
     // Upload + notificação por e-mail (opt-in). Best-effort — não bloqueia o toast/local.
     if (notifyOnDone) {
+      await appendBgCsvStep(job.id, {
+        at: Date.now(), code: "signing",
+        label: "Enviando ao storage seguro e assinando link…",
+        rows: all.length,
+      }, 95);
       try {
         const b64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -540,15 +554,32 @@ function Page() {
             ...j2,
             sharedUrl: res.signedUrl,
             sharedUrlExpiresAt: new Date(res.expiresAt).getTime(),
-            notifiedAt: res.emailed ? Date.now() : null,
+            notifiedAt: res.emailed ? Date.now() : j2.notifiedAt ?? null,
+            progressStep: "notifying",
+            progressPct: 100,
+            progressLabel: res.emailed ? "Notificação enviada" : "Link gerado (e-mail falhou)",
           });
         }
+        await appendBgCsvNotification(job.id, {
+          at: Date.now(),
+          recipient: res.recipient ?? null,
+          ok: res.emailed,
+          error: res.emailed ? null : (res.emailReason ?? null),
+        });
         setBgHistoryKey((k) => k + 1);
         if (res.emailed) toast.success("Notificação enviada por e-mail.");
         else if (res.emailReason) toast.warning("Link seguro gerado, mas e-mail falhou.", { description: res.emailReason });
       } catch (e) {
-        toast.error("Falha ao gerar link/enviar e-mail", { description: (e as Error).message });
+        const msg = (e as Error).message;
+        await appendBgCsvNotification(job.id, {
+          at: Date.now(), recipient: null, ok: false, error: msg,
+        });
+        toast.error("Falha ao gerar link/enviar e-mail", { description: msg });
       }
+    } else {
+      // Sem notificação: marca 100% concluído.
+      const j2 = await getBgCsvJob(job.id);
+      if (j2) await saveBgCsvJob({ ...j2, progressPct: 100, progressLabel: "Concluído" });
     }
   }, [buildCsv, notifyOnDone, shareBgCsvFn]);
 
@@ -568,9 +599,15 @@ function Page() {
       const job: BgCsvJob = {
         id: jobId, startedAt: Date.now(), finishedAt: null,
         status: "running", filters, cursor: null, rows: 0, sizeBytes: 0, filename,
+        stepsLog: [], notifications: [],
       };
       await saveBgCsvJob(job);
       setBgCsv({ id: jobId, done: sorted.length, total: sorted.length });
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "assembling",
+        label: `Montando CSV a partir de ${sorted.length.toLocaleString("pt-BR")} registros já filtrados`,
+        rows: sorted.length,
+      }, 60);
       await finalizeBgCsv(job, sorted);
       setBgCsv(null);
       return;
@@ -591,9 +628,18 @@ function Page() {
     const job: BgCsvJob = {
       id: jobId, startedAt: resume?.startedAt ?? Date.now(), finishedAt: null,
       status: "running", filters, cursor, rows: all.length, sizeBytes: 0, filename,
+      stepsLog: resume?.stepsLog ?? [], notifications: resume?.notifications ?? [],
     };
     await saveBgCsvJob(job);
     setBgCsv({ id: jobId, done: all.length, total: null });
+    await appendBgCsvStep(jobId, {
+      at: Date.now(), code: "scanning",
+      label: resume
+        ? `Retomando varredura na página ${(resume.failedAtPage ?? 0) + 1}`
+        : "Iniciando varredura por cursor",
+      page: resume?.failedAtPage ?? 0,
+      rows: all.length,
+    }, resume ? 20 : 5);
 
     const PAGE = 500;
     const MAX_PAGES = 200;
@@ -609,6 +655,11 @@ function Page() {
             rows: all.length, cursor, cancelRequested: false, failedAtPage: i,
           };
           await saveBgCsvJob(canceled);
+          await appendBgCsvStep(jobId, {
+            at: Date.now(), code: "custom",
+            label: `Cancelado pelo usuário na página ${i + 1}`,
+            page: i, rows: all.length,
+          }, null);
           toast.warning("Exportação em background cancelada.");
           setBgCsv(null);
           setBgHistoryKey((k) => k + 1);
@@ -627,10 +678,22 @@ function Page() {
         // Checkpoint a cada página — permite retomar exatamente daqui.
         await saveBgCsvRows(jobId, all);
         await saveBgCsvJob({ ...job, rows: all.length, cursor, failedAtPage: null });
+        // Progresso: sem "total" conhecido usamos 5→60% durante varredura.
+        const scanPct = Math.min(60, 5 + Math.round((i + 1) * 2));
+        await appendBgCsvStep(jobId, {
+          at: Date.now(), code: "scanning",
+          label: `Varredura: página ${i + 1} · ${all.length.toLocaleString("pt-BR")} linhas`,
+          page: i + 1, rows: all.length,
+        }, scanPct);
         setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
         if (!nc) break;
         await new Promise((r) => setTimeout(r, 0));
       }
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "assembling",
+        label: `Montando CSV (${all.length.toLocaleString("pt-BR")} linhas)`,
+        rows: all.length,
+      }, 75);
       await finalizeBgCsv(job, all);
     } catch (e) {
       const err = e as Error;

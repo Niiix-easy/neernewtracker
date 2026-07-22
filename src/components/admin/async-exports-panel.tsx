@@ -571,7 +571,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
           <ul className="divide-y">
             {rows.map((r) => {
-              const exp = expiryLabel(r.finished_at);
+              const exp = expiryLabel(r.finished_at, now);
               const isRunning = r.status === "queued" || r.status === "running";
               const failed = r.status === "failed";
               const completed = r.status === "completed";

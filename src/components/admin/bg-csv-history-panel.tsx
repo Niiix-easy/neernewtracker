@@ -1796,7 +1796,53 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           Salvar
                         </Button>
                       </div>
-                    </div>
+                      {/* Import/Export de presets (arquivo JSON portável entre navegadores/ambientes). */}
+                      <div className="flex items-center gap-1 pt-1 border-t mt-1">
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={exportPresetsFile}
+                          disabled={reportPresets.length === 0}
+                          data-testid="bg-csv-report-presets-export"
+                          title="Exportar presets para arquivo JSON"
+                        >
+                          <Package className="h-3 w-3 mr-1" /> Exportar presets
+                        </Button>
+                        <label
+                          className="inline-flex items-center gap-1 h-6 px-2 text-[10px] rounded border cursor-pointer hover:bg-muted flex-1 justify-center"
+                          data-testid="bg-csv-report-presets-import"
+                          title="Importar presets de arquivo JSON"
+                        >
+                          <Upload className="h-3 w-3" /> Importar
+                          <input
+                            type="file" accept="application/json,.json" className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) importPresetsFile(f);
+                              e.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {/* Exportar o CONJUNTO FILTRADO ATUAL (jobs + notificações). */}
+                      <div className="flex items-center gap-1 pt-1 border-t mt-1">
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={() => downloadFilteredSet("csv")}
+                          data-testid="bg-csv-filtered-set-csv"
+                          title="Exportar jobs + falhas do filtro atual (CSV)"
+                        >
+                          Set filtrado CSV
+                        </Button>
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={() => downloadFilteredSet("json")}
+                          data-testid="bg-csv-filtered-set-json"
+                          title="Exportar jobs + falhas do filtro atual (JSON) usando preset selecionado"
+                        >
+                          Set filtrado JSON
+                        </Button>
+                      </div>
+
 
                     {/* Colunas ativas (ordem = ordem de saída no CSV/JSON) */}
                     <div>

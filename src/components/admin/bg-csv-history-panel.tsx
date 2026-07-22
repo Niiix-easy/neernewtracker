@@ -8,10 +8,15 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+} from "@/components/ui/sheet";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
-  ArrowDownWideNarrow, SendHorizonal,
+  ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -32,6 +37,7 @@ import {
   STEP_CODES,
   BACKOFF_MIN_ATTEMPTS, BACKOFF_MAX_ATTEMPTS,
   BACKOFF_MIN_JITTER, BACKOFF_MAX_JITTER,
+  DEFAULT_POLICY_BY_STEP,
   type BackoffPolicy, type BgCsvStepCode,
 } from "@/lib/bg-csv-backoff-config";
 import { useServerFn } from "@tanstack/react-start";
@@ -91,6 +97,81 @@ function useTick(intervalMs: number): number {
   return t;
 }
 
+// ────────────────────────────────────────────────────────────────────
+// COLUNAS do relatório de falhas (persistente)
+// ────────────────────────────────────────────────────────────────────
+export const FAILURE_REPORT_COLUMNS = [
+  "jobId","filename","status","startedAt","finishedAt","kind","code","label",
+  "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
+] as const;
+export type FailureReportColumn = (typeof FAILURE_REPORT_COLUMNS)[number];
+const REPORT_COLS_LS = "nertracker.bg-csv.failureReport.cols.v1";
+function loadReportCols(): FailureReportColumn[] {
+  if (typeof window === "undefined") return [...FAILURE_REPORT_COLUMNS];
+  try {
+    const raw = window.localStorage.getItem(REPORT_COLS_LS);
+    if (!raw) return [...FAILURE_REPORT_COLUMNS];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [...FAILURE_REPORT_COLUMNS];
+    const set = new Set<string>(arr.filter((x) => typeof x === "string"));
+    const out = FAILURE_REPORT_COLUMNS.filter((c) => set.has(c));
+    return out.length > 0 ? (out as FailureReportColumn[]) : [...FAILURE_REPORT_COLUMNS];
+  } catch { return [...FAILURE_REPORT_COLUMNS]; }
+}
+function saveReportCols(cols: FailureReportColumn[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(REPORT_COLS_LS, JSON.stringify(cols)); } catch { /* ignore */ }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// AGENDAMENTOS de reenvio em lote (persistente)
+// ────────────────────────────────────────────────────────────────────
+export type ScheduledBulkResend = {
+  id: string;                                      // uuid
+  scheduledFor: number;                            // epoch ms
+  createdAt: number;                               // epoch ms
+  createdLabel: string;                            // p/ auditoria/UI
+  targets: Array<{ jobId: string; notifIdx: number }>;
+  status: "pending" | "running" | "done" | "canceled" | "expired";
+  lastRunAt?: number | null;
+  result?: { sent: number; skipped: number; failed: number; missing: number } | null;
+};
+const SCHED_LS = "nertracker.bg-csv.schedResends.v1";
+function loadSchedules(): ScheduledBulkResend[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SCHED_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as ScheduledBulkResend[]) : [];
+  } catch { return []; }
+}
+function saveSchedules(list: ScheduledBulkResend[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(SCHED_LS, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// DIFF de política de backoff (para preview do reset)
+// ────────────────────────────────────────────────────────────────────
+export type BackoffDiff = {
+  step: BgCsvStepCode;
+  changed: boolean;
+  fields: Array<{ key: keyof BackoffPolicy; before: number; after: number }>;
+};
+export function computeBackoffDiff(
+  current: BackoffPolicy,
+  next: BackoffPolicy,
+  step: BgCsvStepCode,
+): BackoffDiff {
+  const keys: Array<keyof BackoffPolicy> =
+    ["maxAttempts","baseDelayMs","maxDelayMs","factor","jitterMs"];
+  const fields = keys
+    .filter((k) => current[k] !== next[k])
+    .map((k) => ({ key: k, before: current[k] as number, after: next[k] as number }));
+  return { step, changed: fields.length > 0, fields };
+}
+
 
 export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [jobs, setJobs] = useState<BgCsvJob[]>([]);
@@ -139,6 +220,25 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [backoffPolicies, setBackoffPolicies] =
     useState<Record<BgCsvStepCode, BackoffPolicy>>(() => getAllBackoffPolicies());
   useEffect(() => subscribeBackoffPolicies(() => setBackoffPolicies(getAllBackoffPolicies())), []);
+
+  // ── Colunas do relatório de falhas (persistente por navegador)
+  const [reportCols, setReportColsState] = useState<FailureReportColumn[]>(() => loadReportCols());
+  const [reportColsOpen, setReportColsOpen] = useState(false);
+
+  // ── Agendamentos de reenvio em lote (persistente)
+  const [schedules, setSchedules] = useState<ScheduledBulkResend[]>(() => loadSchedules());
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [scheduleWhen, setScheduleWhen] = useState<string>("");
+
+  // ── Drawer de log completo de uma notificação falhada selecionada
+  const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
+
+  // ── Preview de "restaurar padrões" do backoff (mostra diff antes de aplicar)
+  const [backoffResetPreview, setBackoffResetPreview] = useState<
+    | { kind: "all"; diffs: BackoffDiff[] }
+    | { kind: "step"; step: BgCsvStepCode; diffs: BackoffDiff[] }
+    | null
+  >(null);
 
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
@@ -414,29 +514,36 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [reload, shareBgCsvFn]);
 
   /**
-   * Reenvia em lote TODAS as notificações falhadas selecionadas. Preserva o
-   * destinatário (intrínseco ao server) e registra cada tentativa no histórico,
-   * respeitando idempotência (duplicatas dentro da janela são puladas).
+   * Executa reenvio em lote para uma lista EXPLÍCITA de alvos (jobId+notifIdx).
+   * Reutilizado pelo botão manual e pelo agendador (poller de schedules).
+   * Retorna o resumo final para persistência em auditoria.
    */
-  const bulkResendSelectedFailedNotifications = useCallback(async () => {
-    const targets: Array<{ jobId: string; notifIdx: number }> = [];
-    for (const [jobId, set] of Object.entries(selectedFails)) {
-      for (const idx of set) targets.push({ jobId, notifIdx: idx });
-    }
+  const runBulkResendTargets = useCallback(async (
+    targets: Array<{ jobId: string; notifIdx: number }>,
+    opts?: { source?: "manual" | "scheduled"; scheduleId?: string | null },
+  ): Promise<{ sent: number; skipped: number; failed: number; missing: number; canceled: boolean }> => {
     if (targets.length === 0) {
-      toast.info("Nenhuma notificação falhada selecionada.");
-      return;
+      toast.info("Nenhuma notificação falhada para reenvio.");
+      return { sent: 0, skipped: 0, failed: 0, missing: 0, canceled: false };
     }
     bulkCancelRef.current = false;
     setBulkRunning(true);
     setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
-    let sent = 0, skipped = 0, failed = 0, done = 0;
+    let sent = 0, skipped = 0, failed = 0, missing = 0, done = 0;
     let canceled = false;
     for (const t of targets) {
       if (bulkCancelRef.current) { canceled = true; break; }
       const job = jobs.find((j) => j.id === t.jobId);
       if (!job) {
-        failed++; done++;
+        // Notificação já expirou ou o job foi apagado — contabilizamos como missing.
+        missing++; done++;
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        continue;
+      }
+      const notif = (job.notifications ?? [])[t.notifIdx];
+      if (!notif || notif.ok || notif.skipped) {
+        // Já resolvido desde o agendamento — pula sem reenviar.
+        skipped++; done++;
         setBulkProgress({ done, total: targets.length, sent, skipped, failed });
         continue;
       }
@@ -448,23 +555,34 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       setBulkProgress({ done, total: targets.length, sent, skipped, failed });
     }
     setBulkRunning(false);
-    // Mantém o parcial visível ao cancelar; limpa após alguns segundos.
+    const source = opts?.source ?? "manual";
     if (canceled) {
       toast.warning(
-        `Reenvio em lote cancelado — ${done}/${targets.length} processado(s).`,
-        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).` },
+        `Reenvio em lote (${source === "scheduled" ? "agendado" : "manual"}) cancelado — ${done}/${targets.length} processado(s).`,
+        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s), ${missing} não encontrado(s).` },
       );
     } else {
-      setSelectedFails({});
-      toast[failed === 0 ? "success" : "warning"](
-        `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
-        { description: `Total processado: ${targets.length}.` },
+      if (source === "manual") setSelectedFails({});
+      toast[failed === 0 && missing === 0 ? "success" : "warning"](
+        `Reenvio em lote ${source === "scheduled" ? "(agendado) " : ""}concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s), ${missing} não encontrado(s).`,
+        { description: `Total: ${targets.length}.` },
       );
     }
-    // Deixa o resumo visível por 6s para leitura antes de esconder a barra.
     setTimeout(() => setBulkProgress((p) => (p && p.done >= p.total) || canceled ? null : p), 6000);
     await reload();
-  }, [jobs, reload, resendFailedNotification, selectedFails]);
+    return { sent, skipped, failed, missing, canceled };
+  }, [jobs, reload, resendFailedNotification]);
+
+  /**
+   * Reenvia em lote TODAS as notificações falhadas selecionadas.
+   */
+  const bulkResendSelectedFailedNotifications = useCallback(async () => {
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    await runBulkResendTargets(targets, { source: "manual" });
+  }, [selectedFails, runBulkResendTargets]);
 
   /** Solicita cancelamento cooperativo do reenvio em lote em execução. */
   const cancelBulkResend = useCallback(() => {
@@ -472,6 +590,133 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     bulkCancelRef.current = true;
     toast.info("Cancelamento solicitado — aguardando iteração atual…");
   }, [bulkRunning]);
+
+  // ────────────────────────────────────────────────────────────────
+  // Colunas do relatório
+  // ────────────────────────────────────────────────────────────────
+  const toggleReportCol = useCallback((c: FailureReportColumn) => {
+    setReportColsState((prev) => {
+      const set = new Set(prev);
+      if (set.has(c)) set.delete(c); else set.add(c);
+      const next = FAILURE_REPORT_COLUMNS.filter((x) => set.has(x));
+      saveReportCols(next);
+      return next;
+    });
+  }, []);
+  const resetReportCols = useCallback(() => {
+    setReportColsState([...FAILURE_REPORT_COLUMNS]);
+    saveReportCols([...FAILURE_REPORT_COLUMNS]);
+  }, []);
+
+  // ────────────────────────────────────────────────────────────────
+  // Agendamentos: persistência + poller
+  // ────────────────────────────────────────────────────────────────
+  const persistSchedules = useCallback((updater: (prev: ScheduledBulkResend[]) => ScheduledBulkResend[]) => {
+    setSchedules((prev) => {
+      const next = updater(prev);
+      saveSchedules(next);
+      return next;
+    });
+  }, []);
+
+  const scheduleBulkResend = useCallback((whenIso: string) => {
+    const scheduledFor = new Date(whenIso).getTime();
+    if (!isFinite(scheduledFor)) {
+      toast.error("Horário inválido para agendamento.");
+      return;
+    }
+    if (scheduledFor <= Date.now()) {
+      toast.error("Escolha um horário no futuro para agendar o reenvio.");
+      return;
+    }
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    if (targets.length === 0) {
+      toast.info("Selecione ao menos uma notificação falhada antes de agendar.");
+      return;
+    }
+    const entry: ScheduledBulkResend = {
+      id: crypto.randomUUID(),
+      scheduledFor,
+      createdAt: Date.now(),
+      createdLabel: new Date().toLocaleString("pt-BR"),
+      targets,
+      status: "pending",
+    };
+    persistSchedules((prev) => [entry, ...prev]);
+    toast.success(
+      `Reenvio agendado para ${new Date(scheduledFor).toLocaleString("pt-BR")}`,
+      { description: `${targets.length} notificação(ões) em ${Object.keys(selectedFails).length} job(s).` },
+    );
+    setScheduleDialogOpen(false);
+    setScheduleWhen("");
+  }, [selectedFails, persistSchedules]);
+
+  const cancelSchedule = useCallback((id: string) => {
+    persistSchedules((prev) => prev.map((s) => s.id === id
+      ? { ...s, status: s.status === "pending" ? "canceled" : s.status }
+      : s));
+    toast.info("Agendamento cancelado.");
+  }, [persistSchedules]);
+
+  const removeSchedule = useCallback((id: string) => {
+    persistSchedules((prev) => prev.filter((s) => s.id !== id));
+  }, [persistSchedules]);
+
+  // Poller: a cada 15s, dispara agendamentos vencidos (um por vez).
+  useEffect(() => {
+    let stopped = false;
+    const runDue = async () => {
+      if (stopped || bulkRunning) return;
+      const now = Date.now();
+      const due = schedules.find((s) => s.status === "pending" && s.scheduledFor <= now);
+      if (!due) return;
+      // Marca em execução (defensivo — evita reentrância).
+      persistSchedules((prev) => prev.map((s) => s.id === due.id ? { ...s, status: "running", lastRunAt: now } : s));
+      const result = await runBulkResendTargets(due.targets, { source: "scheduled", scheduleId: due.id });
+      persistSchedules((prev) => prev.map((s) => s.id === due.id
+        ? { ...s, status: result.canceled ? "canceled" : "done", result: { sent: result.sent, skipped: result.skipped, failed: result.failed, missing: result.missing } }
+        : s));
+    };
+    const id = setInterval(() => { void runDue(); }, 15_000);
+    void runDue();
+    return () => { stopped = true; clearInterval(id); };
+  }, [schedules, bulkRunning, persistSchedules, runBulkResendTargets]);
+
+  const pendingSchedules = useMemo(
+    () => schedules.filter((s) => s.status === "pending" || s.status === "running"),
+    [schedules],
+  );
+
+  // ────────────────────────────────────────────────────────────────
+  // Reset preview de backoff
+  // ────────────────────────────────────────────────────────────────
+  const handleRequestBackoffReset = useCallback((target: { kind: "all" } | { kind: "step"; step: BgCsvStepCode }) => {
+    if (target.kind === "all") {
+      const diffs = STEP_CODES.map((code) =>
+        computeBackoffDiff(backoffPolicies[code], DEFAULT_POLICY_BY_STEP[code], code),
+      );
+      setBackoffResetPreview({ kind: "all", diffs });
+    } else {
+      const d = computeBackoffDiff(backoffPolicies[target.step], DEFAULT_POLICY_BY_STEP[target.step], target.step);
+      setBackoffResetPreview({ kind: "step", step: target.step, diffs: [d] });
+    }
+  }, [backoffPolicies]);
+
+  const confirmBackoffReset = useCallback(() => {
+    if (!backoffResetPreview) return;
+    if (backoffResetPreview.kind === "all") {
+      resetAllBackoffPolicies();
+      toast.success("Backoff restaurado aos padrões em todas as etapas.");
+    } else {
+      resetBackoffPolicy(backoffResetPreview.step);
+      toast.info(`Backoff da etapa "${backoffResetPreview.step}" restaurado.`);
+    }
+    setBackoffResetPreview(null);
+  }, [backoffResetPreview]);
+
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {
@@ -782,11 +1027,20 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nenhuma falha nos filtros atuais para relatar.");
       return;
     }
+    const cols: FailureReportColumn[] = reportCols.length > 0
+      ? reportCols
+      : [...FAILURE_REPORT_COLUMNS];
     const filename = `bg-csv-failures-${stamp}.${format}`;
     let blob: Blob;
     if (format === "json") {
+      const projected = rows.map((r) => {
+        const o: Record<string, unknown> = {};
+        for (const c of cols) o[c] = (r as Record<string, unknown>)[c];
+        return o;
+      });
       const payload = {
         generatedAt: new Date().toISOString(),
+        columnsIncluded: cols,
         filtersApplied: {
           status: [...fStatus],
           jobId: fJobId || null,
@@ -798,26 +1052,17 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           sort: fSort,
         },
         totalJobs: filteredJobs.length,
-        totalFailureRows: rows.length,
-        rows,
+        totalFailureRows: projected.length,
+        rows: projected,
       };
       blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
     } else {
-      const header = [
-        "jobId","filename","status","startedAt","finishedAt","kind","code","label",
-        "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
-      ];
-      const lines = [header.join(",")];
+      const lines = [cols.map(csvCell).join(",")];
       for (const r of rows) {
-        lines.push([
-          csvCell(r.jobId), csvCell(r.filename), csvCell(r.status),
-          csvCell(r.startedAt), csvCell(r.finishedAt ?? ""),
-          csvCell(r.kind), csvCell(r.code), csvCell(r.label),
-          csvCell(r.reason), csvCell(r.error), csvCell(r.attempts),
-          csvCell(r.durationMs ?? ""), csvCell(r.recipient ?? ""),
-          csvCell(r.sourceIdx ?? ""), csvCell(r.dedupeKey ?? ""),
-          csvCell(r.page ?? ""),
-        ].join(","));
+        lines.push(cols.map((c) => {
+          const v = (r as Record<string, unknown>)[c];
+          return csvCell(v ?? "");
+        }).join(","));
       }
       blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     }
@@ -826,8 +1071,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s).`);
-  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort]);
+    toast.success(
+      `Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s), ${cols.length}/${FAILURE_REPORT_COLUMNS.length} coluna(s).`,
+    );
+  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort, reportCols]);
 
   if (jobs.length === 0) {
     return (
@@ -840,7 +1087,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
-            <BackoffConfigControl policies={backoffPolicies} />
+            <BackoffConfigControl policies={backoffPolicies} onRequestReset={handleRequestBackoffReset} />
             <ConcurrencyControl stats={slotStats} />
           </div>
         </CardHeader>
@@ -895,7 +1142,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               onChange={(n) => setRetentionDaysState(setRetentionDays(n))}
               lastPrune={lastPrune}
             />
-            <BackoffConfigControl policies={backoffPolicies} />
+            <BackoffConfigControl policies={backoffPolicies} onRequestReset={handleRequestBackoffReset} />
             <ConcurrencyControl stats={slotStats} />
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
@@ -1099,12 +1346,53 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   {filteredJobs.length} job(s) filtrado(s)
                 </span>
                 <div className="flex-1" />
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="bg-csv-failures-report-cols"
+                      className="h-7 px-2 text-[11px]"
+                      title="Escolher quais colunas incluir no relatório de falhas"
+                    >
+                      <Columns3 className="h-3 w-3 mr-1" />
+                      Colunas ({reportCols.length}/{FAILURE_REPORT_COLUMNS.length})
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3 space-y-2" data-testid="bg-csv-failures-report-cols-popover">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Colunas do relatório</span>
+                      <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={resetReportCols}>
+                        Restaurar tudo
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto pr-1">
+                      {FAILURE_REPORT_COLUMNS.map((c) => {
+                        const checked = reportCols.includes(c);
+                        return (
+                          <label key={c} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleReportCol(c)}
+                              data-testid={`bg-csv-failures-report-col-${c}`}
+                            />
+                            <span className="truncate" title={c}>{c}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      A seleção é aplicada aos próximos downloads CSV/JSON e persiste no navegador.
+                    </p>
+                  </PopoverContent>
+                </Popover>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => downloadFilteredFailuresReport("csv")}
                   data-testid="bg-csv-failures-report-csv"
                   className="h-7 px-2 text-[11px]"
+                  disabled={reportCols.length === 0}
                   title="Baixar relatório das falhas filtradas em CSV (anexar em chamado)"
                 >
                   <FileText className="h-3 w-3 mr-1" />
@@ -1116,6 +1404,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   onClick={() => downloadFilteredFailuresReport("json")}
                   data-testid="bg-csv-failures-report-json"
                   className="h-7 px-2 text-[11px]"
+                  disabled={reportCols.length === 0}
                   title="Baixar relatório das falhas filtradas em JSON"
                 >
                   <FileJson className="h-3 w-3 mr-1" />
@@ -1174,6 +1463,25 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   >
                     <SendHorizonal className="h-3 w-3 mr-1" />
                     Reenviar em lote
+                  </Button>
+                )}
+                {!bulkRunning && selectedFailsCount > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-testid="bg-csv-bulk-resend-schedule"
+                    onClick={() => {
+                      // Default: agora + 15 min, formato datetime-local.
+                      const d = new Date(Date.now() + 15 * 60_000);
+                      const pad = (n: number) => String(n).padStart(2, "0");
+                      setScheduleWhen(
+                        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                      );
+                      setScheduleDialogOpen(true);
+                    }}
+                  >
+                    <CalendarClock className="h-3 w-3 mr-1" />
+                    Agendar…
                   </Button>
                 )}
               </div>
@@ -1532,18 +1840,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                                   <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
                                 )}
                                 {!n.ok && !n.skipped && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="ml-auto h-6 px-2 text-[10px]"
-                                    data-testid="bg-csv-notif-resend"
-                                    disabled={resendingKey === resendKey || bulkRunning}
-                                    onClick={() => void resendFailedNotification(job, originalIdx)}
-                                    title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
-                                  >
-                                    <Send className="h-3 w-3 mr-1" />
-                                    {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
-                                  </Button>
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="ml-auto h-6 px-2 text-[10px]"
+                                      data-testid="bg-csv-notif-log"
+                                      onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
+                                      title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                    >
+                                      <ListTree className="h-3 w-3 mr-1" />
+                                      Ver log
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[10px]"
+                                      data-testid="bg-csv-notif-resend"
+                                      disabled={resendingKey === resendKey || bulkRunning}
+                                      onClick={() => void resendFailedNotification(job, originalIdx)}
+                                      title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
+                                    >
+                                      <Send className="h-3 w-3 mr-1" />
+                                      {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
+                                    </Button>
+                                  </>
                                 )}
                               </li>
                             );
@@ -1585,6 +1906,286 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Painel compacto de agendamentos pendentes/em execução */}
+      {pendingSchedules.length > 0 && (
+        <div
+          className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-[11px] space-y-1"
+          data-testid="bg-csv-schedules-panel"
+        >
+          <div className="flex items-center gap-2">
+            <CalendarClock className="h-3 w-3 text-primary" />
+            <span className="font-medium">Reenvios agendados</span>
+            <span className="text-muted-foreground">
+              ({pendingSchedules.length} pendente(s))
+            </span>
+          </div>
+          <ul className="space-y-1">
+            {pendingSchedules.map((s) => {
+              const msLeft = s.scheduledFor - Date.now();
+              const isRunning = s.status === "running";
+              return (
+                <li
+                  key={s.id}
+                  className="flex items-center gap-2 flex-wrap rounded border bg-background/60 px-2 py-1"
+                  data-testid={`bg-csv-schedule-${s.id}`}
+                >
+                  <span className="tabular-nums">
+                    {new Date(s.scheduledFor).toLocaleString("pt-BR")}
+                  </span>
+                  <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
+                    {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
+                  </Badge>
+                  <span className="text-muted-foreground">
+                    {s.targets.length} alvo(s)
+                  </span>
+                  <div className="flex-1" />
+                  {!isRunning && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[10px]"
+                      onClick={() => cancelSchedule(s.id)}
+                      data-testid="bg-csv-schedule-cancel"
+                    >
+                      <XCircle className="h-3 w-3 mr-1" />
+                      Cancelar
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => removeSchedule(s.id)}
+                    data-testid="bg-csv-schedule-remove"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* Dialog: agendar reenvio em lote */}
+      <AlertDialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
+        <AlertDialogContent data-testid="bg-csv-schedule-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Agendar reenvio em lote</AlertDialogTitle>
+            <AlertDialogDescription>
+              O agendamento executará automaticamente com a mesma seleção
+              ({selectedFailsCount} notificação(ões) em {Object.keys(selectedFails).length} job(s)).
+              A verificação roda a cada 15s enquanto o painel estiver aberto — deixe a aba ativa até o horário previsto.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <label className="text-xs flex flex-col gap-1">
+              <span className="text-muted-foreground">Data e horário</span>
+              <input
+                type="datetime-local"
+                value={scheduleWhen}
+                onChange={(e) => setScheduleWhen(e.target.value)}
+                className="h-9 rounded-md border bg-background px-2 text-xs"
+                data-testid="bg-csv-schedule-when"
+                min={(() => {
+                  const d = new Date(Date.now() + 60_000);
+                  const pad = (n: number) => String(n).padStart(2, "0");
+                  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                })()}
+              />
+            </label>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => scheduleBulkResend(scheduleWhen)}
+              data-testid="bg-csv-schedule-confirm"
+              disabled={!scheduleWhen}
+            >
+              Agendar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Dialog: preview do reset de backoff (mostra diff antes de aplicar) */}
+      <AlertDialog
+        open={!!backoffResetPreview}
+        onOpenChange={(o) => { if (!o) setBackoffResetPreview(null); }}
+      >
+        <AlertDialogContent data-testid="bg-csv-backoff-reset-preview">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Restaurar backoff aos padrões
+              {backoffResetPreview?.kind === "step" ? ` — ${backoffResetPreview.step}` : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Os parâmetros abaixo voltarão aos valores padrão e afetarão as próximas retentativas.
+              Se nenhum valor estiver diferente, o reset será um no-op.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="max-h-[280px] overflow-auto space-y-2 py-2 text-[11px]">
+            {backoffResetPreview?.diffs.every((d) => !d.changed) && (
+              <div className="rounded border border-dashed p-2 text-muted-foreground">
+                Nenhum parâmetro difere do padrão — nada será alterado.
+              </div>
+            )}
+            {backoffResetPreview?.diffs.map((d) => (
+              <div
+                key={d.step}
+                className={`rounded border p-2 ${d.changed ? "" : "opacity-50"}`}
+                data-testid={`bg-csv-backoff-diff-${d.step}`}
+              >
+                <div className="font-medium mb-1">{d.step}</div>
+                {d.changed ? (
+                  <ul className="space-y-0.5">
+                    {d.fields.map((f) => (
+                      <li key={f.key} className="flex items-center gap-2 tabular-nums">
+                        <span className="text-muted-foreground w-28">{f.key}</span>
+                        <span className="text-red-600 dark:text-red-400">{f.before}</span>
+                        <span className="text-muted-foreground">→</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{f.after}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="text-muted-foreground">Já está no padrão.</div>
+                )}
+              </div>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmBackoffReset}
+              data-testid="bg-csv-backoff-reset-confirm"
+            >
+              <Undo2 className="h-3 w-3 mr-1" />
+              Restaurar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Drawer: log completo de uma notificação falhada */}
+      <Sheet
+        open={!!notifDrawer}
+        onOpenChange={(o) => { if (!o) setNotifDrawer(null); }}
+      >
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-lg overflow-y-auto"
+          data-testid="bg-csv-notif-log-drawer"
+        >
+          <SheetHeader>
+            <SheetTitle>Log completo da notificação</SheetTitle>
+            <SheetDescription>
+              Sequência de etapas do job (com timestamps) e histórico de tentativas
+              para o alvo selecionado.
+            </SheetDescription>
+          </SheetHeader>
+          {notifDrawer && (() => {
+            const job = jobs.find((j) => j.id === notifDrawer.jobId);
+            if (!job) {
+              return (
+                <div className="mt-4 text-xs text-muted-foreground">
+                  Job não encontrado (pode ter sido apagado pela política de retenção).
+                </div>
+              );
+            }
+            const notif = (job.notifications ?? [])[notifDrawer.notifIdx];
+            const steps = job.stepsLog ?? [];
+            return (
+              <div className="mt-4 space-y-3 text-[11px]">
+                <div className="rounded border p-2 space-y-1">
+                  <div>
+                    <span className="text-muted-foreground">Job:</span>{" "}
+                    <span className="font-mono">{job.filename}</span>
+                    <span className="text-muted-foreground"> ({job.id.slice(0, 8)}…)</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Status atual:</span>{" "}
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">{job.status}</Badge>
+                  </div>
+                  {notif && (
+                    <>
+                      <div>
+                        <span className="text-muted-foreground">Destinatário:</span>{" "}
+                        <span className="font-mono">{notif.recipient ?? "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Tentativa em:</span>{" "}
+                        {new Date(notif.at).toLocaleString("pt-BR")}
+                      </div>
+                      {notif.reason && (
+                        <div>
+                          <span className="text-muted-foreground">Motivo:</span> {notif.reason}
+                        </div>
+                      )}
+                      {notif.error && (
+                        <div className="text-red-600 dark:text-red-400 break-all">
+                          <span className="text-muted-foreground">Erro:</span> {notif.error}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[11px] font-medium mb-1">Etapas do job (feed)</div>
+                  {steps.length === 0 ? (
+                    <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
+                  ) : (
+                    <ol className="space-y-1">
+                      {steps.map((s, i) => {
+                        const dur = typeof s.durationMs === "number" ? s.durationMs : null;
+                        const finishedAt = s.at;
+                        const startedAt = dur !== null ? s.at - dur : null;
+                        return (
+                          <li key={i} className="rounded border p-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                              <span className="text-muted-foreground tabular-nums">
+                                {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
+                                {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
+                              </span>
+                              {dur !== null && (
+                                <span className="text-muted-foreground">· Δ {dur}ms</span>
+                              )}
+                              {typeof s.attempts === "number" && s.attempts > 1 && (
+                                <span className="text-amber-600 dark:text-amber-400">
+                                  · {s.attempts} tentativa(s)
+                                </span>
+                              )}
+                            </div>
+                            {s.lastError && (
+                              <div className="mt-1 text-red-600 dark:text-red-400 break-all">
+                                {s.lastError}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </div>
+                <div className="pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() => void downloadJobReport(job, "json")}
+                    data-testid="bg-csv-notif-log-download"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    Baixar log do job (JSON)
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }
@@ -1753,8 +2354,10 @@ function RetentionControl({
  */
 function BackoffConfigControl({
   policies,
+  onRequestReset,
 }: {
   policies: Record<BgCsvStepCode, BackoffPolicy>;
+  onRequestReset?: (target: { kind: "all" } | { kind: "step"; step: BgCsvStepCode }) => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -1806,8 +2409,12 @@ function BackoffConfigControl({
               variant="ghost"
               className="h-7 text-[11px]"
               onClick={() => {
-                resetAllBackoffPolicies();
-                toast.success("Backoff restaurado aos padrões.");
+                if (onRequestReset) {
+                  onRequestReset({ kind: "all" });
+                } else {
+                  resetAllBackoffPolicies();
+                  toast.success("Backoff restaurado aos padrões.");
+                }
               }}
               data-testid="bg-csv-backoff-reset-all"
             >
@@ -1828,8 +2435,12 @@ function BackoffConfigControl({
                     <button
                       type="button"
                       onClick={() => {
-                        resetBackoffPolicy(code);
-                        toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                        if (onRequestReset) {
+                          onRequestReset({ kind: "step", step: code });
+                        } else {
+                          resetBackoffPolicy(code);
+                          toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                        }
                       }}
                       className="text-[10px] underline text-muted-foreground"
                       data-testid={`bg-csv-backoff-reset-${code}`}

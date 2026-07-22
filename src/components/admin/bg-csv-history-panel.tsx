@@ -4495,6 +4495,33 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
                   </Button>
                 </div>
+                {originalMissingJobId && originalMissingJobId !== jobId && (
+                  <div
+                    className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] flex items-start gap-2"
+                    data-testid="bg-csv-job-agg-original-missing"
+                  >
+                    <span className="text-amber-600 dark:text-amber-400 shrink-0">⚠</span>
+                    <div className="flex-1 min-w-0">
+                      <div>
+                        Este job (<span className="font-mono">{jobId.slice(0, 12)}…</span>) é
+                        o vizinho mais próximo do id do link, que{" "}
+                        <span className="font-mono">{originalMissingJobId.slice(0, 12)}…</span>{" "}
+                        não existe no histórico atual.
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 shrink-0"
+                      onClick={() => setJobAggDrawer(originalMissingJobId)}
+                      title="Forçar abertura do drawer no id original do link (mesmo sem tentativas)"
+                      data-testid="bg-csv-job-agg-back-to-original"
+                    >
+                      <Undo2 className="h-3 w-3 mr-1" />
+                      Voltar ao original
+                    </Button>
+                  </div>
+                )}
                 <div className="rounded border p-2 space-y-1">
                   <div>
                     <span className="text-muted-foreground">Job:</span>{" "}

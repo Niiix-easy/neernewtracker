@@ -67,9 +67,25 @@ function Page() {
       />
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-base">Integrações ({rows.length})</CardTitle>
+          <CardTitle className="text-base flex items-center gap-2">
+            Integrações ({rows.length})
+            {live && (
+              <Badge variant="outline" className="gap-1 text-emerald-600">
+                <Radio className="h-3 w-3 animate-pulse" /> Ao vivo
+              </Badge>
+            )}
+            {dataUpdatedAt ? (
+              <span className="text-xs text-muted-foreground font-normal">
+                atualizado {new Date(dataUpdatedAt).toLocaleTimeString("pt-BR")}
+              </span>
+            ) : null}
+          </CardTitle>
           <div className="flex items-center gap-2">
             <Input placeholder="Buscar..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+            <Button variant="outline" size="sm" onClick={() => setLive((v) => !v)}>
+              <Radio className={"mr-2 h-4 w-4 " + (live ? "text-emerald-600" : "")} />
+              {live ? "Pausar" : "Ao vivo"}
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link to="/admin/marketplace-credential-audit">
                 <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
@@ -91,6 +107,7 @@ function Page() {
             </Button>
           </div>
         </CardHeader>
+
 
         <CardContent>
           <div className="rounded-md border">

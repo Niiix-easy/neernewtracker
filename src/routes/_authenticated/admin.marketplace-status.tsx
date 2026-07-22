@@ -51,7 +51,9 @@ import {
   triggerMarketplaceSyncNow,
   retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
-import { setMarketplaceAutoSyncPaused } from "@/lib/marketplace-controls.functions";
+import { setMarketplaceAutoSyncPaused, bulkSetAutoSyncPaused } from "@/lib/marketplace-controls.functions";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Wrench } from "lucide-react";
 
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({

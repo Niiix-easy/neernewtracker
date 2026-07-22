@@ -590,6 +590,106 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     toast.info("Cancelamento solicitado — aguardando iteração atual…");
   }, [bulkRunning]);
 
+  // ────────────────────────────────────────────────────────────────
+  // Colunas do relatório
+  // ────────────────────────────────────────────────────────────────
+  const toggleReportCol = useCallback((c: FailureReportColumn) => {
+    setReportColsState((prev) => {
+      const set = new Set(prev);
+      if (set.has(c)) set.delete(c); else set.add(c);
+      const next = FAILURE_REPORT_COLUMNS.filter((x) => set.has(x));
+      saveReportCols(next);
+      return next;
+    });
+  }, []);
+  const resetReportCols = useCallback(() => {
+    setReportColsState([...FAILURE_REPORT_COLUMNS]);
+    saveReportCols([...FAILURE_REPORT_COLUMNS]);
+  }, []);
+
+  // ────────────────────────────────────────────────────────────────
+  // Agendamentos: persistência + poller
+  // ────────────────────────────────────────────────────────────────
+  const persistSchedules = useCallback((updater: (prev: ScheduledBulkResend[]) => ScheduledBulkResend[]) => {
+    setSchedules((prev) => {
+      const next = updater(prev);
+      saveSchedules(next);
+      return next;
+    });
+  }, []);
+
+  const scheduleBulkResend = useCallback((whenIso: string) => {
+    const scheduledFor = new Date(whenIso).getTime();
+    if (!isFinite(scheduledFor)) {
+      toast.error("Horário inválido para agendamento.");
+      return;
+    }
+    if (scheduledFor <= Date.now()) {
+      toast.error("Escolha um horário no futuro para agendar o reenvio.");
+      return;
+    }
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    if (targets.length === 0) {
+      toast.info("Selecione ao menos uma notificação falhada antes de agendar.");
+      return;
+    }
+    const entry: ScheduledBulkResend = {
+      id: crypto.randomUUID(),
+      scheduledFor,
+      createdAt: Date.now(),
+      createdLabel: new Date().toLocaleString("pt-BR"),
+      targets,
+      status: "pending",
+    };
+    persistSchedules((prev) => [entry, ...prev]);
+    toast.success(
+      `Reenvio agendado para ${new Date(scheduledFor).toLocaleString("pt-BR")}`,
+      { description: `${targets.length} notificação(ões) em ${Object.keys(selectedFails).length} job(s).` },
+    );
+    setScheduleDialogOpen(false);
+    setScheduleWhen("");
+  }, [selectedFails, persistSchedules]);
+
+  const cancelSchedule = useCallback((id: string) => {
+    persistSchedules((prev) => prev.map((s) => s.id === id
+      ? { ...s, status: s.status === "pending" ? "canceled" : s.status }
+      : s));
+    toast.info("Agendamento cancelado.");
+  }, [persistSchedules]);
+
+  const removeSchedule = useCallback((id: string) => {
+    persistSchedules((prev) => prev.filter((s) => s.id !== id));
+  }, [persistSchedules]);
+
+  // Poller: a cada 15s, dispara agendamentos vencidos (um por vez).
+  useEffect(() => {
+    let stopped = false;
+    const runDue = async () => {
+      if (stopped || bulkRunning) return;
+      const now = Date.now();
+      const due = schedules.find((s) => s.status === "pending" && s.scheduledFor <= now);
+      if (!due) return;
+      // Marca em execução (defensivo — evita reentrância).
+      persistSchedules((prev) => prev.map((s) => s.id === due.id ? { ...s, status: "running", lastRunAt: now } : s));
+      const result = await runBulkResendTargets(due.targets, { source: "scheduled", scheduleId: due.id });
+      persistSchedules((prev) => prev.map((s) => s.id === due.id
+        ? { ...s, status: result.canceled ? "canceled" : "done", result: { sent: result.sent, skipped: result.skipped, failed: result.failed, missing: result.missing } }
+        : s));
+    };
+    const id = setInterval(() => { void runDue(); }, 15_000);
+    void runDue();
+    return () => { stopped = true; clearInterval(id); };
+  }, [schedules, bulkRunning, persistSchedules, runBulkResendTargets]);
+
+  const pendingSchedules = useMemo(
+    () => schedules.filter((s) => s.status === "pending" || s.status === "running"),
+    [schedules],
+  );
+
+
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {
     const steps = job.stepsLog ?? [];

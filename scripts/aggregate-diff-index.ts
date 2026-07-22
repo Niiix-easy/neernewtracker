@@ -287,9 +287,10 @@ function renderIndexHtml(
     <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>
     <button id="share" type="button" aria-label="Copiar URL com o estado atual (busca, filtros e página)" title="Copiar URL com o estado atual">🔗 Copiar link</button>
     <button id="share-qr" type="button" aria-label="Gerar QR code do link atual para compartilhar em dispositivos móveis" title="QR code do link atual">📱 QR</button>
+    <button id="help-how" type="button" aria-label="Como funciona: schema do JSON e layout do CSV exportado" aria-haspopup="dialog" title="Como funciona (schema JSON, colunas CSV)">❓ Como funciona</button>
     <button id="toggle-cmp" type="button" aria-expanded="false" aria-controls="comparison-panel chart-panel" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count" role="status" aria-live="polite"></span>
-    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar, O/I/K para alternar Fora/Toleradas/OK, S para focar cabeçalho de ordenação.</span>
+    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar, O/I/K para alternar Fora/Toleradas/OK, S para focar cabeçalho de ordenação, H para abrir Como funciona.</span>
   </nav>
 
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>

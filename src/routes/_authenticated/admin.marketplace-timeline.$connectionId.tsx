@@ -306,8 +306,20 @@ function Page() {
                   onChange={(e) => setSuppressedSearch(e.target.value)}
                 />
               </div>
+              <Select
+                value={String(suppressedPageSize)}
+                onValueChange={(v) => setSuppressedPageSize(Number(v))}
+              >
+                <SelectTrigger className="h-8 w-24 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {[10, 20, 50, 100].map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n} / pág.</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
+
         </CardHeader>
         <CardContent>
           <ol className="relative border-l pl-4 space-y-3">

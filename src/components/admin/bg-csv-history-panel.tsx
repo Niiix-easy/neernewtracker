@@ -192,6 +192,96 @@ export function parseReportPresetsFile(raw: string): FailureReportPreset[] {
   } catch { return []; }
 }
 
+/**
+ * Valida um arquivo de presets e retorna diagnósticos claros:
+ *  - `errors`: falhas que impedem qualquer import (JSON inválido, formato desconhecido).
+ *  - `warnings`: presets ignorados (sem nome, sem colunas) ou colunas desconhecidas descartadas.
+ *  - `presets`: itens válidos (potencialmente com colunas descartadas).
+ */
+export type ReportPresetsValidation = {
+  presets: FailureReportPreset[];
+  errors: string[];
+  warnings: string[];
+};
+export function validateReportPresetsFile(raw: string): ReportPresetsValidation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let obj: unknown;
+  try { obj = JSON.parse(raw); }
+  catch (e) {
+    return { presets: [], errors: [`Arquivo não é JSON válido: ${(e as Error).message}`], warnings };
+  }
+  const list: unknown = Array.isArray(obj) ? obj : (obj as { presets?: unknown })?.presets;
+  if (!Array.isArray(list)) {
+    errors.push('Formato desconhecido — esperado um array de presets ou { presets: [...] }.');
+    return { presets: [], errors, warnings };
+  }
+  const known = new Set<string>(FAILURE_REPORT_COLUMNS);
+  const presets: FailureReportPreset[] = [];
+  list.forEach((raw, i) => {
+    const p = raw as Partial<FailureReportPreset> | null;
+    const label = p && typeof p.name === "string" && p.name ? `"${p.name}"` : `#${i + 1}`;
+    if (!p || typeof p !== "object") { warnings.push(`Preset ${label}: entrada inválida, ignorada.`); return; }
+    if (typeof p.name !== "string" || !p.name.trim()) { warnings.push(`Preset ${label}: nome ausente, ignorado.`); return; }
+    if (!Array.isArray(p.cols)) { warnings.push(`Preset ${label}: campo "cols" ausente, ignorado.`); return; }
+    const validCols: FailureReportColumn[] = [];
+    const unknownCols: string[] = [];
+    for (const c of p.cols) {
+      if (typeof c === "string" && known.has(c)) validCols.push(c as FailureReportColumn);
+      else if (typeof c === "string") unknownCols.push(c);
+    }
+    if (unknownCols.length > 0) {
+      warnings.push(`Preset ${label}: coluna(s) desconhecida(s) descartada(s): ${unknownCols.join(", ")}.`);
+    }
+    if (validCols.length === 0) { warnings.push(`Preset ${label}: nenhuma coluna reconhecida, ignorado.`); return; }
+    presets.push({
+      id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`),
+      name: p.name.trim(),
+      cols: validCols,
+      createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+    });
+  });
+  if (presets.length === 0 && errors.length === 0) {
+    errors.push("Nenhum preset válido encontrado no arquivo.");
+  }
+  return { presets, errors, warnings };
+}
+
+// ────────────────────────────────────────────────────────────────────
+// PRESETS de FILTROS do histórico (persistente)
+// ────────────────────────────────────────────────────────────────────
+export type BgCsvFilterSortKey =
+  | "recent" | "oldest" | "rows_desc" | "size_desc" | "status"
+  | "attempts_desc" | "reason";
+export type BgCsvFilterPreset = {
+  id: string;
+  name: string;
+  createdAt: number;
+  statuses: BgCsvStatus[];
+  jobId: string;
+  errorContains: string;
+  from: string;
+  to: string;
+  sort: BgCsvFilterSortKey;
+  reasons: string[];
+  lastErrors: string[];
+};
+const FILTER_PRESETS_LS = "nertracker.bg-csv.filterPresets.v1";
+function loadFilterPresets(): BgCsvFilterPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(FILTER_PRESETS_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return (arr as BgCsvFilterPreset[]).filter((p) => p && typeof p.name === "string");
+  } catch { return []; }
+}
+function saveFilterPresets(list: BgCsvFilterPreset[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(FILTER_PRESETS_LS, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
 
 // ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)

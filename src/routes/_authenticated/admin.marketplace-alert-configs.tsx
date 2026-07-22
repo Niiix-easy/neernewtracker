@@ -246,10 +246,14 @@ function Page() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={testingId === r.id}
-                        onClick={() => runTest(r.id)}
+                        disabled={testingId === r.id || previewLoadingId === r.id}
+                        onClick={() => openPreview(r.id)}
                       >
-                        {testingId === r.id ? "Testando…" : "Testar"}
+                        {testingId === r.id
+                          ? "Enviando…"
+                          : previewLoadingId === r.id
+                            ? "Gerando…"
+                            : "Testar"}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
                       <Button variant="ghost" size="sm" onClick={() => remove(r.id)}>

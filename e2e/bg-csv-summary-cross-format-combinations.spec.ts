@@ -12,7 +12,7 @@
  * Debug: `E2E_ENVELOPE_DEBUG=1` salva headers crus + primeiros bytes.
  * Replay offline: `bun scripts/replay-cross-format-diff.ts --dir <test-results>`.
  */
-import { test, expect, type TestInfo, type Download } from "@playwright/test";
+import { test, expect, type Download } from "@playwright/test";
 import { loginAdminOrMock, MOCK_ENABLED } from "./support/mock-auth";
 import { assertEnvelopeWithArtifacts, assertPdfContent } from "./support/download-envelope";
 import { assertResponseEnvelope } from "./support/response-envelope";
@@ -30,6 +30,7 @@ import {
   parseCsvReasonEntries,
   parseJsonReasonEntries,
 } from "./support/structure-validation";
+import { loadDiffConfig, expectedKeysFor, type DiffConfigFile } from "./support/diff-config";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:8080";
 const EMAIL = process.env.TEST_ADMIN_EMAIL ?? process.env.E2E_ADMIN_EMAIL;
@@ -41,12 +42,14 @@ interface FilterCombo {
   to: string;
   reasons: string[];
   pageSize: 25 | 50 | 100;
-  tolerance: ToleranceConfig;
+  /** Override opcional — se ausente, usa config versionada. */
+  toleranceOverride?: ToleranceConfig;
 }
 
 /**
- * Combos: cobrem strict / absolute (margem 1) / relative (5%) para provar
- * que a config de tolerância percorre todo o caminho até o diff/HTML.
+ * Combos parametrizados. Tolerâncias e chaves esperadas vêm do arquivo
+ * versionado `e2e/config/cross-format-diff.config.json` (por combo),
+ * garantindo que o diff seja auditável e reproduzível.
  */
 const COMBOS: FilterCombo[] = [
   {
@@ -55,9 +58,24 @@ const COMBOS: FilterCombo[] = [
     to: "2025-01-31",
     reasons: ["timeout"],
     pageSize: 25,
-    tolerance: { mode: "strict", defaultTolerance: 0 },
   },
   {
+    label: "multi-reason-50-absolute",
+    from: "2025-03-01",
+    to: "2025-03-31",
+    reasons: ["timeout", "network", "quota"],
+    pageSize: 50,
+    toleranceOverride: { mode: "absolute", defaultTolerance: 1, perReason: { quota: 0 } },
+  },
+  {
+    label: "wide-range-100-relative",
+    from: "2025-01-01",
+    to: "2025-06-30",
+    reasons: ["network", "auth"],
+    pageSize: 100,
+    toleranceOverride: { mode: "relative", defaultTolerance: 0.05 },
+  },
+];
     label: "multi-reason-50-absolute",
     from: "2025-03-01",
     to: "2025-03-31",

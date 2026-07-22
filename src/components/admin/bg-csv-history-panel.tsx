@@ -4489,7 +4489,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 const fromTag = effFromMs !== null ? `-from${compact(effFromMs)}` : "";
                 const toTag = effToMs !== null ? `-to${compact(effToMs)}` : "";
                 const reasonTag = selectedReasonFilters.size > 0 ? `-r${selectedReasonFilters.size}` : "";
-                doc.save(`bg-csv-job${jobId.slice(0, 8)}-summary${fromTag}${toTag}${reasonTag}-${stamp}.pdf`);
+                doc.save(safeFilename(`bg-csv-job${jobId.slice(0, 8)}-summary${fromTag}${toTag}${reasonTag}-${stamp}.pdf`));
                 toast.success("Resumo agregado exportado em PDF.", {
                   description: hasReasonFilter
                     ? `Filtro por reason aplicado (${selectedReasonFilters.size}).`

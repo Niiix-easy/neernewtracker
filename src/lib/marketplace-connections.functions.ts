@@ -53,6 +53,32 @@ export const listMarketplaceConnections = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+/**
+ * Retorna as conexões incluindo apenas os campos `expires_at`/`token_expires_at`
+ * do JSON de credenciais — para a tela de reautorização. Não expõe tokens.
+ */
+export const listMarketplaceConnectionsForReauth = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("marketplace_connections")
+      .select("id, platform, account_label, status, last_sync_at, error_message, credentials, created_at, updated_at")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((c: any) => ({
+      id: c.id,
+      platform: c.platform,
+      account_label: c.account_label,
+      status: c.status,
+      last_sync_at: c.last_sync_at,
+      error_message: c.error_message,
+      created_at: c.created_at,
+      updated_at: c.updated_at,
+      expires_at: c.credentials?.expires_at ?? c.credentials?.token_expires_at ?? null,
+    }));
+  });
+
 export const upsertMarketplaceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => UpsertInput.parse(d))

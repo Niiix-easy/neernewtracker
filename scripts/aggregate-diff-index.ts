@@ -1406,9 +1406,32 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     <button id="export-csv" type="button" aria-label="Exportar apenas a divergência do combo e motivo selecionados como CSV" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
     <button id="export-csv-reasons" type="button" aria-label="Exportar motivos do combo selecionado em CSV respeitando ordenação e busca atuais, incluindo links dos artefatos" title="Exportar motivos (ordenação + busca atuais) em CSV com links dos artefatos">⬇︎ CSV motivos (ordenados)</button>
     <button id="share" type="button" aria-label="Copiar URL da visualização atual">🔗 Copiar link</button>
+    <button id="help-how" type="button" aria-label="Como funciona: schema JSON e layout CSV de motivos" aria-haspopup="dialog" title="Como funciona (colunas CSV de motivos)">❓ Como funciona</button>
   </nav>
   <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
   <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="export-overlay" role="alertdialog" aria-modal="true" aria-hidden="true" aria-labelledby="export-title" style="position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;">
+    <div style="background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:480px;box-shadow:0 12px 40px rgba(0,0,0,.25);">
+      <h3 id="export-title" style="margin:0 0 6px;font-size:16px;">Gerando CSV de motivos…</h3>
+      <p id="export-desc" style="margin:4px 0;color:#444;font-size:13px;">Preparando linhas do filtro atual. Não feche a página.</p>
+      <div id="export-bar-wrap" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:8px;background:#eee;border-radius:4px;overflow:hidden;margin:12px 0 6px;"><div id="export-bar" style="height:100%;background:#2f6feb;width:0%;transition:width .2s ease;"></div></div>
+      <p id="export-status" role="status" aria-live="polite" style="margin:4px 0;color:#444;font-size:13px;">Iniciando…</p>
+    </div>
+  </div>
+  <div id="help-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="help-title" style="position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;">
+    <div style="background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:640px;text-align:left;box-shadow:0 12px 40px rgba(0,0,0,.25);">
+      <h3 id="help-title" style="margin:0 0 8px;">Como funciona — CSV de motivos</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">O botão <em>CSV motivos (ordenados)</em> exporta os motivos do combo selecionado respeitando o filtro por motivo e a ordenação atual do cabeçalho (<code>rsort</code> na URL). Inclui contagens PDF/CSV/JSON, deltas, tolerância aplicada, checksums e links.</p>
+      <h4 style="margin:10px 0 4px;font-size:13px;">Colunas (nessa ordem)</h4>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">combo, reason, category, sort, pdf, csv, json, deltaPdf, deltaCsv, toleranceApplied,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</pre>
+      <p style="margin:8px 0 0;font-size:11px;color:#555;"><code>sort</code> vale <code>asc</code>, <code>desc</code> ou <code>none</code>. Células iniciadas por <code>= + - @ tab</code> recebem prefixo <code>'</code> para evitar CSV injection.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="help-close" type="button" aria-label="Fechar Como funciona">Fechar</button>
+      </div>
+    </div>
+  </div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script>

@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       admin_export_jobs: {
         Row: {
+          cancel_requested: boolean
           connection_id: string | null
           content: string | null
           created_at: string
@@ -34,6 +35,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          cancel_requested?: boolean
           connection_id?: string | null
           content?: string | null
           created_at?: string
@@ -52,6 +54,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          cancel_requested?: boolean
           connection_id?: string | null
           content?: string | null
           created_at?: string

@@ -3968,20 +3968,40 @@ function DrawerStepsList({
   const [visible, setVisible] = useState(STEP_PAGE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const q = query.trim().toLowerCase();
+  const parsed = useMemo(() => parseSearchTokens(query), [query]);
+  const hasQuery = parsed.raw.trim().length > 0;
+
+  // Tokens de CONTEXTO: `jobId:` e `reason:` são atributos do drawer (fixos),
+  // então só filtram se o contexto NÃO satisfizer o token; senão são inócuos.
+  const contextExcludes = useMemo(() => {
+    if (parsed.jobIds.length > 0) {
+      const jid = (jobId ?? "").toLowerCase();
+      if (!parsed.jobIds.every((q) => jid.includes(q))) return true;
+    }
+    if (parsed.reasons.length > 0) {
+      const r = (notifReason ?? "").toLowerCase();
+      if (!parsed.reasons.every((q) => r.includes(q))) return true;
+    }
+    return false;
+  }, [parsed, jobId, notifReason]);
+
   const filtered = useMemo(() => {
-    if (!q) return steps;
-    // Se o termo bate com jobId/reason do contexto, mantém tudo — busca é
-    // um filtro "no drawer" (jobId já é fixo por sessão do drawer).
-    const contextMatch =
-      (jobId && jobId.toLowerCase().includes(q)) ||
-      (notifReason && notifReason.toLowerCase().includes(q));
-    if (contextMatch) return steps;
-    return steps.filter((s) =>
-      (s.code && s.code.toLowerCase().includes(q)) ||
-      (s.lastError && s.lastError.toLowerCase().includes(q))
-    );
-  }, [steps, q, jobId, notifReason]);
+    if (!hasQuery) return steps;
+    if (contextExcludes) return [];
+    return steps.filter((s) => {
+      const code = (s.code ?? "").toLowerCase();
+      const err = (s.lastError ?? "").toLowerCase();
+      if (parsed.lastErrors.length > 0 && !parsed.lastErrors.every((q) => err.includes(q))) return false;
+      if (parsed.free.length > 0 && !parsed.free.every((q) => code.includes(q) || err.includes(q))) return false;
+      return true;
+    });
+  }, [steps, hasQuery, contextExcludes, parsed]);
+
+  // Termos a destacar nos highlights (só os que fazem sentido em `code`/`lastError`).
+  const highlightNeedles = useMemo(
+    () => [...parsed.free, ...parsed.lastErrors],
+    [parsed],
+  );
 
   // Reset quando a lista/filtro muda.
   useEffect(() => { setVisible(STEP_PAGE); }, [filtered]);
@@ -4002,9 +4022,24 @@ function DrawerStepsList({
 
   return (
     <>
-      {q && (
-        <div className="text-[10px] text-muted-foreground mb-1" data-testid="bg-csv-drawer-steps-count">
-          {filtered.length} de {steps.length} evento(s) correspondem à busca.
+      {hasQuery && (
+        <div className="text-[10px] text-muted-foreground mb-1 flex flex-wrap items-center gap-1" data-testid="bg-csv-drawer-steps-count">
+          <span>{filtered.length} de {steps.length} evento(s) correspondem.</span>
+          {parsed.jobIds.map((v) => (
+            <Badge key={`j${v}`} variant="secondary" className="text-[9px] px-1 py-0">jobId:{v}</Badge>
+          ))}
+          {parsed.reasons.map((v) => (
+            <Badge key={`r${v}`} variant="secondary" className="text-[9px] px-1 py-0">reason:{v}</Badge>
+          ))}
+          {parsed.lastErrors.map((v) => (
+            <Badge key={`e${v}`} variant="secondary" className="text-[9px] px-1 py-0">lastError:{v}</Badge>
+          ))}
+          {parsed.free.map((v) => (
+            <Badge key={`f${v}`} variant="outline" className="text-[9px] px-1 py-0">{v}</Badge>
+          ))}
+          {contextExcludes && (
+            <span className="text-destructive">· contexto do drawer não corresponde aos tokens.</span>
+          )}
         </div>
       )}
       <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
@@ -4015,7 +4050,9 @@ function DrawerStepsList({
           return (
             <li key={i} className="rounded border p-2">
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                <Badge variant="outline" className="text-[10px] px-1 py-0">
+                  <Highlight text={String(s.code)} needles={highlightNeedles} />
+                </Badge>
                 <span className="text-muted-foreground tabular-nums">
                   {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
                   {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
@@ -4026,7 +4063,9 @@ function DrawerStepsList({
                 )}
               </div>
               {s.lastError && (
-                <div className="mt-1 text-red-600 dark:text-red-400 break-all">{s.lastError}</div>
+                <div className="mt-1 text-red-600 dark:text-red-400 break-all">
+                  <Highlight text={s.lastError} needles={highlightNeedles} />
+                </div>
               )}
             </li>
           );

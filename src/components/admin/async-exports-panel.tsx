@@ -1052,6 +1052,36 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => copyText(details.job.id, "Job ID")}
+                >
+                  <Hash className="mr-1 h-3 w-3" /> Copiar Job ID
+                </Button>
+                {details.job.finished_at && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const iso = expiresAtIso(details.job.finished_at);
+                      if (iso) copyText(iso, "Horário de expiração");
+                    }}
+                    title="Copiar timestamp ISO de expiração do link"
+                  >
+                    <CalendarClock className="mr-1 h-3 w-3" /> Copiar expiração
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => copyShareLink(details.job.id, { finishedAt: details.job.finished_at })}
+                >
+                  <Link2 className="mr-1 h-3 w-3" /> Copiar link
+                </Button>
+              </div>
+
 
               {details.job.error_message && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">

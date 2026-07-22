@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, Download, FileText } from "lucide-react";
+import { Loader2, Download, FileText, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -196,6 +196,29 @@ function SecurityFindingsPage() {
     }
   }
 
+  async function requestRescan() {
+    setBusy(true);
+    try {
+      await record({
+        data: {
+          scanner_name: "manual_request",
+          internal_id: `rescan_${Date.now()}`,
+          finding_name: "Re-scan solicitado via dashboard",
+          severity: "info" as any,
+          status: "open",
+          rationale:
+            "Solicitação registrada. Peça ao agente Lovable para executar o security scanner — o resultado atualizará esta lista automaticamente na próxima carga.",
+        },
+      });
+      toast.success("Re-scan solicitado — peça ao agente Lovable para executar o scanner.");
+      await reload();
+    } catch (e: any) {
+      toast.error(`Erro: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
@@ -237,6 +260,9 @@ function SecurityFindingsPage() {
             </Button>
             <Button variant="outline" size="sm" onClick={exportPdf}>
               <FileText className="h-4 w-4 mr-1" /> PDF
+            </Button>
+            <Button variant="default" size="sm" onClick={requestRescan} disabled={busy}>
+              <RefreshCw className={`h-4 w-4 mr-1 ${busy ? "animate-spin" : ""}`} /> Solicitar re-scan
             </Button>
             <Button variant="outline" size="sm" onClick={reload} disabled={busy}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Recarregar"}

@@ -84,11 +84,19 @@ function useTick(intervalMs: number): number {
 export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [jobs, setJobs] = useState<BgCsvJob[]>([]);
   const [sharingId, setSharingId] = useState<string | null>(null);
+  const [resendingKey, setResendingKey] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [expandedNotif, setExpandedNotif] = useState<Record<string, boolean>>({});
   const [cancelTarget, setCancelTarget] = useState<BgCsvJob | null>(null);
+  const [slotStats, setSlotStats] = useState<BgCsvSlotStats>(() => currentSlotStats());
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);
+
+  // Assina estatísticas de slots (running/waiting/max) para exibir a fila em tempo real.
+  useEffect(() => {
+    setSlotStats(currentSlotStats());
+    return subscribeSlotStats(setSlotStats);
+  }, []);
 
   const reload = useCallback(async () => {
     setJobs(await listBgCsvJobs());
@@ -96,9 +104,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   useEffect(() => { void reload(); }, [reload, refreshKey]);
 
-  // Auto-refresh enquanto houver job running (para atualizar status/rows/steps sem F5).
+  // Auto-refresh enquanto houver job running OU queued.
   useEffect(() => {
-    if (!jobs.some((j) => j.status === "running")) return;
+    if (!jobs.some((j) => j.status === "running" || j.status === "queued")) return;
     const t = setInterval(() => void reload(), 1500);
     return () => clearInterval(t);
   }, [jobs, reload]);
@@ -194,6 +202,172 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     }
   }, [reload, shareBgCsvFn]);
 
+  /**
+   * Reenvia notificação por e-mail para o mesmo destinatário e registra a
+   * nova tentativa no histórico. O e-mail real é sempre o do usuário
+   * autenticado (definido no server-side por `shareBgCsv`), então preservar
+   * o destinatário é intrínseco.
+   */
+  const resendFailedNotification = useCallback(async (job: BgCsvJob, notifIdx: number) => {
+    const key = `${job.id}:${notifIdx}`;
+    const csv = await getBgCsvText(job.id);
+    if (!csv) {
+      toast.error("CSV local indisponível — não é possível reenviar notificação.", {
+        description: "Rode a exportação novamente com os mesmos filtros.",
+      });
+      return;
+    }
+    setResendingKey(key);
+    try {
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const b64 = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const s = String(r.result || "");
+          const i = s.indexOf(",");
+          resolve(i >= 0 ? s.slice(i + 1) : s);
+        };
+        r.onerror = () => reject(r.error ?? new Error("read error"));
+        r.readAsDataURL(blob);
+      });
+      const res = await shareBgCsvFn({
+        data: {
+          jobId: job.id, filename: job.filename, csvBase64: b64,
+          rows: job.rows, sizeBytes: job.sizeBytes,
+          notifyEmail: true,
+        },
+      });
+      const fresh = await getBgCsvJob(job.id);
+      if (fresh) {
+        await saveBgCsvJob({
+          ...fresh,
+          sharedUrl: res.signedUrl,
+          sharedUrlExpiresAt: new Date(res.expiresAt).getTime(),
+          notifiedAt: res.emailed ? Date.now() : fresh.notifiedAt ?? null,
+        });
+      }
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(),
+        recipient: res.recipient ?? null,
+        ok: res.emailed,
+        error: res.emailed ? null : (res.emailReason ?? null),
+      });
+      if (res.emailed) toast.success(`Notificação reenviada${res.recipient ? ` para ${res.recipient}` : ""}.`);
+      else toast.warning("Reenvio falhou novamente.", { description: res.emailReason ?? undefined });
+      await reload();
+    } catch (e) {
+      await appendBgCsvNotification(job.id, {
+        at: Date.now(), recipient: null, ok: false, error: (e as Error).message,
+      });
+      toast.error("Falha ao reenviar notificação", { description: (e as Error).message });
+      await reload();
+    } finally {
+      setResendingKey(null);
+    }
+  }, [reload, shareBgCsvFn]);
+
+  /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
+  const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {
+    const steps = job.stepsLog ?? [];
+    const notifs = job.notifications ?? [];
+    const base = job.filename.replace(/\.csv$/i, "");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    if (format === "json") {
+      const payload = {
+        id: job.id,
+        filename: job.filename,
+        status: job.status,
+        startedAt: new Date(job.startedAt).toISOString(),
+        finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
+        durationMs: job.finishedAt ? job.finishedAt - job.startedAt : null,
+        rows: job.rows,
+        sizeBytes: job.sizeBytes,
+        filters: job.filters,
+        errorMessage: job.errorMessage ?? null,
+        failedAtPage: job.failedAtPage ?? null,
+        queue: {
+          queuedAt: job.queuedAt ? new Date(job.queuedAt).toISOString() : null,
+          queuePosition: job.queuePosition ?? null,
+          queueWaitedMs: job.queueWaitedMs ?? null,
+        },
+        sharedUrl: job.sharedUrl ?? null,
+        sharedUrlExpiresAt: job.sharedUrlExpiresAt
+          ? new Date(job.sharedUrlExpiresAt).toISOString() : null,
+        steps: steps.map((s, i) => ({
+          index: i,
+          at: new Date(s.at).toISOString(),
+          durationFromPrevMs: i > 0 ? s.at - steps[i - 1].at : 0,
+          code: s.code,
+          label: s.label,
+          page: s.page ?? null,
+          rows: s.rows ?? null,
+        })),
+        notifications: notifs.map((n) => ({
+          at: new Date(n.at).toISOString(),
+          recipient: n.recipient,
+          ok: n.ok,
+          error: n.error ?? null,
+        })),
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `${base}-report-${stamp}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("Relatório JSON baixado.");
+      return;
+    }
+    // CSV: três seções (job/steps/notifications) separadas por comentário `# section=`.
+    const lines: string[] = [];
+    lines.push("# section=job");
+    lines.push(["field", "value"].map(csvCell).join(","));
+    const jobRows: Array<[string, unknown]> = [
+      ["id", job.id],
+      ["filename", job.filename],
+      ["status", job.status],
+      ["startedAt", new Date(job.startedAt).toISOString()],
+      ["finishedAt", job.finishedAt ? new Date(job.finishedAt).toISOString() : ""],
+      ["durationMs", job.finishedAt ? job.finishedAt - job.startedAt : ""],
+      ["rows", job.rows],
+      ["sizeBytes", job.sizeBytes],
+      ["errorMessage", job.errorMessage ?? ""],
+      ["failedAtPage", job.failedAtPage ?? ""],
+      ["queuedAt", job.queuedAt ? new Date(job.queuedAt).toISOString() : ""],
+      ["queuePosition", job.queuePosition ?? ""],
+      ["queueWaitedMs", job.queueWaitedMs ?? ""],
+    ];
+    for (const [k, v] of jobRows) lines.push([csvCell(k), csvCell(v)].join(","));
+    lines.push("");
+    lines.push("# section=steps");
+    lines.push(["index", "at", "durationFromPrevMs", "code", "label", "page", "rows"].map(csvCell).join(","));
+    steps.forEach((s, i) => {
+      lines.push([
+        i, new Date(s.at).toISOString(),
+        i > 0 ? s.at - steps[i - 1].at : 0,
+        s.code, s.label, s.page ?? "", s.rows ?? "",
+      ].map(csvCell).join(","));
+    });
+    lines.push("");
+    lines.push("# section=notifications");
+    lines.push(["at", "recipient", "ok", "error"].map(csvCell).join(","));
+    for (const n of notifs) {
+      lines.push([
+        new Date(n.at).toISOString(),
+        n.recipient ?? "",
+        n.ok ? "true" : "false",
+        n.error ?? "",
+      ].map(csvCell).join(","));
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `${base}-report-${stamp}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success("Relatório CSV baixado.");
+  }, []);
+
   const confirmCancel = useCallback(async () => {
     const job = cancelTarget;
     if (!job) return;
@@ -202,24 +376,29 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     toast.info(`Cancelamento solicitado para ${job.filename}`, {
       description: "Encerrando na próxima página processada.",
     });
-    // Refresh imediato para o status refletir no painel.
     await reload();
   }, [cancelTarget, reload]);
 
   const runningCount = useMemo(() => jobs.filter((j) => j.status === "running").length, [jobs]);
+  const queuedCount = useMemo(() => jobs.filter((j) => j.status === "queued").length, [jobs]);
 
   if (jobs.length === 0) {
     return (
-      <Card className="mt-4">
-        <CardHeader className="pb-2">
+      <Card className="mt-4" data-testid="bg-csv-history-panel">
+        <CardHeader className="pb-2 flex flex-row items-center justify-between">
           <CardTitle className="text-sm">Histórico de exports em background</CardTitle>
+          <ConcurrencyControl stats={slotStats} />
         </CardHeader>
         <CardContent className="text-xs text-muted-foreground">
           Nenhum export gerado ainda nesta sessão.
+          <div className="mt-1 text-[11px]">
+            Limite atual: <strong>{slotStats.max}</strong> export(s) simultâneo(s).
+          </div>
         </CardContent>
       </Card>
     );
   }
+
 
   return (
     <>

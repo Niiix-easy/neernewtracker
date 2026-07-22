@@ -50,21 +50,21 @@ function Page() {
 
   const rows = data?.rows ?? [];
 
-  const csvRows = useMemo(
-    () =>
-      rows.map((r: any) => ({
-        created_at: r.created_at,
-        action: r.action,
-        actor_email: r.actor_email ?? "",
-        platform: r.payload?.platform ?? "",
-        account_label: r.payload?.account_label ?? "",
-        connection_id: r.payload?.connection_id ?? "",
-        ok: r.payload?.ok === undefined ? "" : r.payload.ok ? "true" : "false",
-        error: r.payload?.error ?? "",
-        details: r.details ?? "",
-      })),
-    [rows],
+  const csvCols = useMemo(
+    () => [
+      { key: "created_at" as const, header: "created_at", value: (r: any) => r.created_at },
+      { key: "action" as const, header: "action", value: (r: any) => r.action },
+      { key: "actor_email" as const, header: "actor_email", value: (r: any) => r.actor_email ?? "" },
+      { key: "platform" as const, header: "platform", value: (r: any) => r.payload?.platform ?? "" },
+      { key: "account_label" as const, header: "account_label", value: (r: any) => r.payload?.account_label ?? "" },
+      { key: "connection_id" as const, header: "connection_id", value: (r: any) => r.payload?.connection_id ?? "" },
+      { key: "ok" as const, header: "ok", value: (r: any) => (r.payload?.ok === undefined ? "" : r.payload.ok ? "true" : "false") },
+      { key: "error" as const, header: "error", value: (r: any) => r.payload?.error ?? "" },
+      { key: "details" as const, header: "details", value: (r: any) => r.details ?? "" },
+    ],
+    [],
   );
+
 
   if (!role.allowed) return <AccessDeniedCard />;
 

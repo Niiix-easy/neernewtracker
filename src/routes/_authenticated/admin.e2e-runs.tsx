@@ -101,6 +101,59 @@ function E2ERunsPage() {
     });
   }, [rows]);
 
+  function download(name: string, mime: string, content: string) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportLastJson() {
+    const last = rows[0];
+    if (!last) return toast.error("Nenhuma execução para exportar.");
+    download(`e2e-last-${last.id}.json`, "application/json", JSON.stringify(last, null, 2));
+  }
+
+  function exportLastPdf() {
+    const last = rows[0];
+    if (!last) return toast.error("Nenhuma execução para exportar.");
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    let y = 40;
+    doc.setFontSize(16);
+    doc.text(`E2E Report — ${last.module}`, 40, y); y += 24;
+    doc.setFontSize(10);
+    const meta: [string, string][] = [
+      ["Suite", last.suite],
+      ["Status", last.status],
+      ["Duração", last.duration_ms != null ? `${last.duration_ms} ms` : "—"],
+      ["Criado", new Date(last.created_at).toLocaleString("pt-BR")],
+      ["Screenshot", last.screenshot_url ?? "—"],
+      ["HAR", last.har_url ?? "—"],
+      ["Vídeo", last.video_url ?? "—"],
+    ];
+    for (const [k, v] of meta) { doc.text(`${k}: ${v}`, 40, y); y += 14; }
+    if (last.error_message) {
+      y += 8;
+      doc.setFont("helvetica", "bold"); doc.text("Erro:", 40, y); y += 14;
+      doc.setFont("helvetica", "normal");
+      const lines = doc.splitTextToSize(last.error_message, 515);
+      doc.text(lines, 40, y); y += lines.length * 12;
+    }
+    if (last.logs) {
+      y += 8;
+      doc.setFont("helvetica", "bold"); doc.text("Logs:", 40, y); y += 14;
+      doc.setFont("helvetica", "normal");
+      const lines = doc.splitTextToSize(last.logs.slice(0, 8000), 515);
+      doc.text(lines, 40, y);
+    }
+    doc.save(`e2e-last-${last.id}.pdf`);
+  }
+
+  const lastRun = rows[0];
+
   if (loading || !allowed) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
@@ -113,10 +166,10 @@ function E2ERunsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Execuções E2E"
-        description="Progresso e resultado item a item dos testes end-to-end por módulo, incluindo logs e screenshots."
+        description="Progresso e resultado item a item dos testes end-to-end por módulo, incluindo logs, screenshots, HAR e vídeo."
       />
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" onClick={reload} disabled={busy}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <PlayCircle className="h-4 w-4 mr-1" />}
           Atualizar
@@ -128,6 +181,15 @@ function E2ERunsPage() {
         >
           Auto-refresh {autoRefresh ? "ON" : "OFF"} (5s)
         </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Último relatório:</span>
+          <Button size="sm" variant="outline" onClick={exportLastJson} disabled={!lastRun}>
+            <FileJson className="h-4 w-4 mr-1" /> JSON
+          </Button>
+          <Button size="sm" variant="outline" onClick={exportLastPdf} disabled={!lastRun}>
+            <FileText className="h-4 w-4 mr-1" /> PDF
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -1008,7 +1008,7 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
                     ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'}))];
     if (reasonName) filtered = filtered.filter(r => r.reason === reasonName);
     const reasonsSection = filtered.length
-      ? '<table><thead><tr><th>Motivo</th><th>Categoria</th><th>PDF</th><th>CSV</th><th>JSON</th><th>Δ</th><th>Tolerância</th></tr></thead><tbody>' +
+      ? '<table aria-label="Motivos divergentes"><caption class="sr-only">Motivos com contagens PDF/CSV/JSON, deltas e tolerância aplicada.</caption><thead><tr><th scope="col">Motivo</th><th scope="col">Categoria</th><th scope="col">PDF</th><th scope="col">CSV</th><th scope="col">JSON</th><th scope="col">Δ</th><th scope="col">Tolerância</th></tr></thead><tbody>' +
           filtered.map(r => renderReasonRow(r, r.cat)).join('') + '</tbody></table>'
       : '<div class="empty">Nenhuma divergência para este filtro.</div>';
     const checksumRow = (kind) => {

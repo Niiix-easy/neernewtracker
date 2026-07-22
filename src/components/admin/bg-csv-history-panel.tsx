@@ -102,7 +102,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [slotStats, setSlotStats] = useState<BgCsvSlotStats>(() => currentSlotStats());
 
   // ── Filtros / busca / ordenação
-  type SortKey = "recent" | "oldest" | "rows_desc" | "size_desc" | "status";
+  type SortKey =
+    | "recent" | "oldest" | "rows_desc" | "size_desc" | "status"
+    | "attempts_desc" | "reason";
   const ALL_STATUS: BgCsvStatus[] = ["queued", "running", "completed", "canceled", "failed"];
   const [showFilters, setShowFilters] = useState(false);
   const [fStatus, setFStatus] = useState<Set<BgCsvStatus>>(new Set(ALL_STATUS));
@@ -111,15 +113,32 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [fFrom, setFFrom] = useState<string>(""); // datetime-local
   const [fTo, setFTo] = useState<string>("");
   const [fSort, setFSort] = useState<SortKey>("recent");
+  /**
+   * Filtros por MOTIVO estruturado (notification.reason) e por padrão de
+   * lastError (etapas do stepsLog). Uso multi-select por seleção explícita
+   * a partir dos valores presentes na base — não é busca textual.
+   */
+  const [fReasons, setFReasons] = useState<Set<string>>(new Set());
+  const [fLastErrors, setFLastErrors] = useState<Set<string>>(new Set());
 
   // ── Seleção de notificações falhadas p/ reenvio em lote
   //     Estrutura: { [jobId]: Set<notifIdx> }
   const [selectedFails, setSelectedFails] = useState<Record<string, Set<number>>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
+  /** Progresso em tempo real do reenvio em lote (parcial acessível ao cancelar). */
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number; total: number; sent: number; skipped: number; failed: number;
+  } | null>(null);
+  const bulkCancelRef = useRef<boolean>(false);
 
   // ── Retenção
   const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());
   const [lastPrune, setLastPrune] = useState<{ removedJobs: number; clearedLinks: number } | null>(null);
+
+  // ── Config de backoff por etapa (assinatura para re-render em mudanças)
+  const [backoffPolicies, setBackoffPolicies] =
+    useState<Record<BgCsvStepCode, BackoffPolicy>>(() => getAllBackoffPolicies());
+  useEffect(() => subscribeBackoffPolicies(() => setBackoffPolicies(getAllBackoffPolicies())), []);
 
   const shareBgCsvFn = useServerFn(shareBgCsv);
   const tick = useTick(1000);

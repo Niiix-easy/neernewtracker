@@ -908,28 +908,88 @@ function renderIndexHtml(
       return new Uint8Array(await blob.arrayBuffer());
     } finally { URL.revokeObjectURL(url); }
   }
+  // -------- ZIP progress overlay --------
+  const zipOverlay = document.getElementById('zip-overlay');
+  const zipStatus = document.getElementById('zip-status');
+  const zipBar = document.getElementById('zip-bar');
+  const zipBarWrap = document.getElementById('zip-bar-wrap');
+  const zipStepsEl = document.getElementById('zip-steps');
+  let lastFocusedBeforeZip = null;
+  const zipSteps = [
+    { id:'manifest', label:'Coletando manifesto e estado dos filtros' },
+    { id:'cmp-json', label:'Serializando comparação filtrada (JSON)' },
+    { id:'cmp-csv',  label:'Gerando CSV combos × motivos' },
+    { id:'grid-csv', label:'Gerando CSV do grid visível' },
+    { id:'chart',    label:'Renderizando gráfico (SVG + PNG)' },
+    { id:'pack',     label:'Empacotando arquivos no ZIP' },
+  ];
+  function zipRenderSteps(){
+    if (!zipStepsEl) return;
+    zipStepsEl.innerHTML = zipSteps.map(s => '<li data-step="'+s.id+'">'+s.label+'</li>').join('');
+  }
+  function zipShow(){
+    if (!zipOverlay) return;
+    lastFocusedBeforeZip = document.activeElement;
+    zipRenderSteps();
+    zipOverlay.classList.add('show'); zipOverlay.setAttribute('aria-hidden','false');
+    zipBar.style.width='0%'; zipBarWrap.setAttribute('aria-valuenow','0');
+    zipStatus.textContent = 'Iniciando…';
+  }
+  function zipHide(){
+    if (!zipOverlay) return;
+    zipOverlay.classList.remove('show'); zipOverlay.setAttribute('aria-hidden','true');
+    try { lastFocusedBeforeZip && lastFocusedBeforeZip.focus && lastFocusedBeforeZip.focus(); } catch {}
+  }
+  function zipStep(id, msg){
+    const idx = zipSteps.findIndex(s => s.id === id);
+    if (idx < 0) return;
+    for (let i=0;i<zipSteps.length;i++){
+      const li = zipStepsEl && zipStepsEl.querySelector('li[data-step="'+zipSteps[i].id+'"]');
+      if (!li) continue;
+      li.classList.remove('active','done');
+      if (i < idx) li.classList.add('done');
+      else if (i === idx) li.classList.add('active');
+    }
+    const pct = Math.round(((idx) / zipSteps.length) * 100);
+    zipBar.style.width = pct + '%'; zipBarWrap.setAttribute('aria-valuenow', String(pct));
+    zipStatus.textContent = msg || zipSteps[idx].label + '…';
+  }
+  function zipDone(msg){
+    for (const s of zipSteps){
+      const li = zipStepsEl && zipStepsEl.querySelector('li[data-step="'+s.id+'"]');
+      if (li){ li.classList.remove('active'); li.classList.add('done'); }
+    }
+    zipBar.style.width='100%'; zipBarWrap.setAttribute('aria-valuenow','100');
+    zipStatus.textContent = msg || 'Concluído.';
+  }
+
   if (exportZipBtn){
     exportZipBtn.addEventListener('click', async () => {
       exportZipBtn.disabled = true; exportZipBtn.setAttribute('aria-busy','true');
+      zipShow();
+      // Yield para o browser pintar o overlay antes de trabalhar
+      await new Promise(r => setTimeout(r, 30));
       try {
         const enc = new TextEncoder();
         const st = currentState();
         const files = [];
-        // 1) Manifest com estado atual (busca, filtros, página)
+        zipStep('manifest');
         files.push({ name:'manifest.json', bytes: enc.encode(JSON.stringify({
           schema:'diff-zip/v1', exportedAt: new Date().toISOString(),
-          filterState: st, currentPage, pageSize: pageSize(),
+          filterState: st, sortState, currentPage, pageSize: pageSize(),
           shareUrl: serializeState(st).toString(),
         }, null, 2)) });
-        // 2) run-diff-comparison filtrado (JSON)
+        await new Promise(r => setTimeout(r, 0));
         if (comparison){
+          zipStep('cmp-json');
           const filtered = filterComparisonCombos();
           files.push({ name:'run-diff-comparison-filtered.json', bytes: enc.encode(JSON.stringify({
             schema:'run-diff-comparison-filtered/v1', exportedAt: new Date().toISOString(),
             filterState: st, baseline: comparison.baseline||null, candidate: comparison.candidate||null,
             combos: filtered,
           }, null, 2)) });
-          // 3) CSV combos×motivos com checksums
+          await new Promise(r => setTimeout(r, 0));
+          zipStep('cmp-csv');
           const csRef = new Map();
           for (const c of (summary && summary.combos || [])) csRef.set(c.slug, c);
           const headers = ['combo','baselineStatus','candidateStatus','category','reason',
@@ -950,9 +1010,10 @@ function renderIndexHtml(
             push('stillDivergent', c.stillDivergent); push('toleranceShift', c.toleranceShift);
           }
           files.push({ name:'run-diff-comparison-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+          await new Promise(r => setTimeout(r, 0));
         }
-        // 4) CSV combos (equivalente ao export-csv)
         if (summary){
+          zipStep('grid-csv');
           const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
           const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
             'divergent_reasons','tolerated_reasons',
@@ -972,8 +1033,9 @@ function renderIndexHtml(
             ].map(csvCell).join(','));
           }
           files.push({ name:'cross-format-diff-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+          await new Promise(r => setTimeout(r, 0));
         }
-        // 5) Gráfico SVG + PNG (garante render antes)
+        zipStep('chart');
         if (!cmpPanel.classList.contains('show')){ renderChart(); }
         const svgSrc = serializeSvg();
         if (svgSrc){
@@ -985,16 +1047,22 @@ function renderIndexHtml(
             files.push({ name:'chart.png', bytes: png });
           } catch { /* PNG opcional */ }
         }
+        await new Promise(r => setTimeout(r, 0));
+        zipStep('pack', 'Empacotando ' + files.length + ' arquivos…');
         const zip = buildZip(files);
         const blob = new Blob([zip], { type:'application/zip' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = 'cross-format-diff-bundle.zip';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+        zipDone('ZIP pronto (' + files.length + ' arquivos, ' + Math.round(zip.length/1024) + ' KB).');
         flash('ZIP exportado (' + files.length + ' arquivos)');
+        setTimeout(zipHide, 700);
       } catch (e){
+        zipStatus.textContent = 'Falha ao gerar ZIP: ' + (e && e.message || e);
         flash('Falha ao gerar ZIP');
         console.error(e);
+        setTimeout(zipHide, 1800);
       } finally {
         exportZipBtn.disabled = false; exportZipBtn.removeAttribute('aria-busy');
       }

@@ -13,6 +13,11 @@ import {
   Radio,
   Clock,
   BarChart3,
+  Pause,
+  Play,
+  History,
+  BellRing,
+  FlaskConical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
@@ -23,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +51,7 @@ import {
   triggerMarketplaceSyncNow,
   retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
+import { setMarketplaceAutoSyncPaused } from "@/lib/marketplace-controls.functions";
 
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({

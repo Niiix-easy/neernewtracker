@@ -3258,7 +3258,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             ).slice(0, 20);
             return (
               <>
-                <div className="mb-2">
+                <div className="mb-2 space-y-2">
                   <Input
                     placeholder="Filtrar linhas da amostra…"
                     value={selectedPreviewSearch}
@@ -3266,6 +3266,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     className="h-7 text-xs"
                     data-testid="attempts-selected-preview-search"
                   />
+                  <div className="flex items-center gap-2">
+                    <label className="text-[10px] text-muted-foreground shrink-0">Nome do arquivo:</label>
+                    <Input
+                      value={sampleFilename || selectedPreview.filename}
+                      onChange={(e) => setSampleFilename(e.target.value)}
+                      className="h-7 text-xs font-mono"
+                      data-testid="attempts-selected-filename"
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 shrink-0 px-2 text-[10px]"
+                      data-testid="attempts-selected-filename-suggest"
+                      title="Aplica tokens jobId/status/range com base nas linhas exibidas"
+                      onClick={() => {
+                        const ext = selectedPreview.format;
+                        const base = selectedPreview.filename.replace(/\.(csv|json)$/i, "");
+                        const rows = filteredSample as Array<Record<string, unknown>>;
+                        const statuses = Array.from(
+                          new Set(rows.map((r) => String(r.status ?? "")).filter(Boolean)),
+                        );
+                        const dates = rows
+                          .map((r) => String(r.attempted_at ?? r.created_at ?? ""))
+                          .filter(Boolean)
+                          .sort();
+                        const range =
+                          dates.length > 0
+                            ? `${dates[0].slice(0, 10)}_${dates[dates.length - 1].slice(0, 10)}`
+                            : "";
+                        const parts = [base];
+                        if (statuses.length === 1) parts.push(statuses[0]);
+                        if (range) parts.push(range);
+                        setSampleFilename(`${parts.join("-")}.${ext}`);
+                      }}
+                    >
+                      Sugerir tokens
+                    </Button>
+                  </div>
                 </div>
                 <pre
                   className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
@@ -3280,7 +3318,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             );
           })()}
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setSelectedPreview(null)}>
+            <Button variant="outline" onClick={() => { setSelectedPreview(null); setSampleFilename(""); }}>
               Cancelar
             </Button>
             {selectedPreview && (() => {
@@ -3290,6 +3328,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
                   )
                 : selectedPreview.rows;
+              const effectiveName = (sampleFilename || selectedPreview.filename).trim() || selectedPreview.filename;
+              const filteredName = q4
+                ? effectiveName.replace(/(\.(csv|json))?$/i, `-filtered.${selectedPreview.format}`)
+                : effectiveName;
               return (
                 <Button
                   variant="secondary"
@@ -3297,12 +3339,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   data-testid="attempts-selected-download-filtered"
                   title="Baixa apenas as linhas visíveis no filtro atual da amostra"
                   onClick={() => {
-                    const base = selectedPreview.filename.replace(
-                      /\.(csv|json)$/i,
-                      "",
-                    );
-                    const fn = `${base}-filtered.${selectedPreview.format}`;
-                    downloadClientSide(filteredAll, fn, selectedPreview.format);
+                    downloadClientSide(filteredAll, filteredName, selectedPreview.format);
                   }}
                 >
                   <Download className="mr-2 h-4 w-4" /> Baixar amostra filtrada ({filteredAll.length})
@@ -3312,12 +3349,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             <Button
               onClick={() => {
                 if (!selectedPreview) return;
+                const effectiveName = (sampleFilename || selectedPreview.filename).trim() || selectedPreview.filename;
                 downloadClientSide(
                   selectedPreview.rows,
-                  selectedPreview.filename,
+                  effectiveName,
                   selectedPreview.format,
                 );
                 setSelectedPreview(null);
+                setSampleFilename("");
               }}
               disabled={!selectedPreview || selectedPreview.rows.length === 0}
             >

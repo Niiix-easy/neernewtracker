@@ -3953,8 +3953,112 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            const exportAttempts = (format: "csv" | "json") => {
+              const rows = attempts.map((a, i) => ({
+                order: i + 1,
+                at: new Date(a.at).toISOString(),
+                jobId: a.jobId,
+                notifIdx: a.notifIdx,
+                status: a.status,
+                recipient: a.recipient ?? "",
+                // Semanticamente: `lastError` só faz sentido para tentativas que
+                // falharam; para as demais fica vazio.
+                lastError: a.status === "failed" ? (a.reason ?? "") : "",
+                reason: a.reason ?? "",
+              }));
+              const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-attempts-${stamp}`;
+              try {
+                if (format === "json") {
+                  const payload = {
+                    exportedAt: new Date().toISOString(),
+                    jobId,
+                    filename: job?.filename ?? null,
+                    summary,
+                    failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
+                    attempts: rows,
+                    order: "chronological_asc",
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                  triggerDownload(blob, `${base}.json`);
+                } else {
+                  const header = ["order", "at", "jobId", "notifIdx", "status", "recipient", "lastError", "reason"];
+                  const esc = (v: unknown) => {
+                    const s = v == null ? "" : String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                  };
+                  const csv = [
+                    header.join(","),
+                    ...rows.map((r) => header.map((h) => esc((r as Record<string, unknown>)[h])).join(",")),
+                  ].join("\n");
+                  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+                  triggerDownload(blob, `${base}.csv`);
+                }
+                toast.success(`Exportado ${rows.length} tentativa(s) em ${format.toUpperCase()}.`, {
+                  description: "Ordenação cronológica preservada.",
+                });
+              } catch (e) {
+                toast.error("Falha ao exportar tentativas.", {
+                  description: e instanceof Error ? e.message : String(e),
+                });
+              }
+            };
             return (
               <div className="mt-4 space-y-3 text-[11px]">
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  data-testid="bg-csv-job-agg-toolbar"
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportAttempts("csv")}
+                    disabled={attempts.length === 0}
+                    title="Exportar tentativas em CSV (ordem cronológica)"
+                    data-testid="bg-csv-job-agg-export-csv"
+                  >
+                    <FileText className="h-3 w-3 mr-1" />
+                    CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportAttempts("json")}
+                    disabled={attempts.length === 0}
+                    title="Exportar tentativas em JSON (com resumo)"
+                    data-testid="bg-csv-job-agg-export-json"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    JSON
+                  </Button>
+                  <div className="flex-1" />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={
+                      "h-6 px-2 text-[10px] " +
+                      (shareCopyState === "ok"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : shareCopyState === "err"
+                        ? "text-destructive"
+                        : "")
+                    }
+                    onClick={() => void copyShareableFilterLink({ focusJobId: jobId })}
+                    title="Copiar link com os filtros atuais + foco neste job (abre o drawer automaticamente)"
+                    data-testid="bg-csv-job-agg-share"
+                  >
+                    {shareCopyState === "ok" ? (
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                    ) : shareCopyState === "err" ? (
+                      <XCircle className="h-3 w-3 mr-1" />
+                    ) : (
+                      <Share2 className="h-3 w-3 mr-1" />
+                    )}
+                    {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
+                  </Button>
+                </div>
                 <div className="rounded border p-2 space-y-1">
                   <div>
                     <span className="text-muted-foreground">Job:</span>{" "}

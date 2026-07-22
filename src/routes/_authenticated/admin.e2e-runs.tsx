@@ -1,0 +1,275 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Loader2, PlayCircle, CheckCircle2, XCircle, Clock, MinusCircle } from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { useRequireRole } from "@/lib/require-role";
+import { listE2ERuns } from "@/lib/e2e-runs.functions";
+
+export const Route = createFileRoute("/_authenticated/admin/e2e-runs")({
+  head: () => ({
+    meta: [
+      { title: "E2E Runs — NerTracker" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: E2ERunsPage,
+});
+
+type Row = {
+  id: string;
+  suite: string;
+  module: string;
+  status: "pending" | "running" | "passed" | "failed" | "skipped";
+  duration_ms: number | null;
+  logs: string | null;
+  screenshot_url: string | null;
+  error_message: string | null;
+  created_at: string;
+};
+
+const statusMeta: Record<Row["status"], { icon: any; cls: string; label: string }> = {
+  pending: { icon: Clock, cls: "text-muted-foreground", label: "Pendente" },
+  running: { icon: Loader2, cls: "text-blue-500 animate-spin", label: "Rodando" },
+  passed: { icon: CheckCircle2, cls: "text-green-600", label: "Passou" },
+  failed: { icon: XCircle, cls: "text-red-500", label: "Falhou" },
+  skipped: { icon: MinusCircle, cls: "text-yellow-600", label: "Pulado" },
+};
+
+function E2ERunsPage() {
+  const { allowed, loading } = useRequireRole("admin");
+  const list = useServerFn(listE2ERuns);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<Row | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+
+  async function reload() {
+    setBusy(true);
+    try {
+      const res = await list();
+      setRows(res.rows as Row[]);
+    } catch (e: any) {
+      toast.error(`Falha: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!allowed) return;
+    void reload();
+    if (!autoRefresh) return;
+    const id = setInterval(reload, 5000);
+    return () => clearInterval(id);
+  }, [allowed, autoRefresh]);
+
+  const byModule = useMemo(() => {
+    const groups = new Map<string, Row[]>();
+    for (const r of rows) {
+      if (!groups.has(r.module)) groups.set(r.module, []);
+      groups.get(r.module)!.push(r);
+    }
+    return Array.from(groups.entries()).map(([module, items]) => {
+      const total = items.length;
+      const passed = items.filter((i) => i.status === "passed").length;
+      const failed = items.filter((i) => i.status === "failed").length;
+      const running = items.filter((i) => i.status === "running").length;
+      const last = items[0];
+      return { module, total, passed, failed, running, last };
+    });
+  }, [rows]);
+
+  if (loading || !allowed) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Execuções E2E"
+        description="Progresso e resultado item a item dos testes end-to-end por módulo, incluindo logs e screenshots."
+      />
+
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={reload} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <PlayCircle className="h-4 w-4 mr-1" />}
+          Atualizar
+        </Button>
+        <Button
+          variant={autoRefresh ? "default" : "outline"}
+          size="sm"
+          onClick={() => setAutoRefresh((v) => !v)}
+        >
+          Auto-refresh {autoRefresh ? "ON" : "OFF"} (5s)
+        </Button>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {byModule.map((g) => (
+          <Card key={g.module}>
+            <CardHeader>
+              <CardTitle className="text-base">{g.module}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span>Total</span>
+                <span className="font-semibold">{g.total}</span>
+              </div>
+              <div className="flex justify-between text-green-600">
+                <span>Passou</span>
+                <span className="font-semibold">{g.passed}</span>
+              </div>
+              <div className="flex justify-between text-red-500">
+                <span>Falhou</span>
+                <span className="font-semibold">{g.failed}</span>
+              </div>
+              {g.running > 0 && (
+                <div className="flex justify-between text-blue-500">
+                  <span>Rodando</span>
+                  <span className="font-semibold">{g.running}</span>
+                </div>
+              )}
+              {g.last && (
+                <div className="text-xs text-muted-foreground pt-2 border-t">
+                  Última: {new Date(g.last.created_at).toLocaleString("pt-BR")}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+        {byModule.length === 0 && (
+          <Card className="md:col-span-3">
+            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+              Nenhuma execução registrada ainda. Rode <code>bunx playwright test</code> ou
+              execute <code>e2e/auth.setup.ts</code> para começar; o reporter grava aqui via
+              <code> recordE2ERun</code>.
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Histórico</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Status</TableHead>
+                <TableHead>Módulo</TableHead>
+                <TableHead>Suite</TableHead>
+                <TableHead>Duração</TableHead>
+                <TableHead>Criado</TableHead>
+                <TableHead className="text-right">Detalhes</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => {
+                const meta = statusMeta[r.status];
+                const Icon = meta.icon;
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Icon className={`h-4 w-4 ${meta.cls}`} />
+                        <Badge variant="outline">{meta.label}</Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-medium">{r.module}</TableCell>
+                    <TableCell className="text-xs">{r.suite}</TableCell>
+                    <TableCell className="text-xs">
+                      {r.duration_ms != null ? `${r.duration_ms} ms` : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {new Date(r.created_at).toLocaleString("pt-BR")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" onClick={() => setSelected(r)}>
+                        Ver
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-8 text-sm text-muted-foreground">
+                    Sem execuções.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
+        <SheetContent className="max-w-2xl w-full sm:max-w-2xl overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>
+              {selected?.module} — {selected?.suite}
+            </SheetTitle>
+          </SheetHeader>
+          {selected && (
+            <div className="space-y-4 mt-4 text-sm">
+              <div>
+                <div className="font-medium mb-1">Status</div>
+                <Badge variant="outline">{statusMeta[selected.status].label}</Badge>
+              </div>
+              {selected.error_message && (
+                <div>
+                  <div className="font-medium mb-1 text-red-500">Erro</div>
+                  <pre className="text-xs bg-red-500/10 p-3 rounded whitespace-pre-wrap">
+                    {selected.error_message}
+                  </pre>
+                </div>
+              )}
+              {selected.logs && (
+                <div>
+                  <div className="font-medium mb-1">Logs</div>
+                  <pre className="text-xs bg-muted p-3 rounded max-h-96 overflow-y-auto whitespace-pre-wrap">
+                    {selected.logs}
+                  </pre>
+                </div>
+              )}
+              {selected.screenshot_url && (
+                <div>
+                  <div className="font-medium mb-1">Screenshot</div>
+                  <img
+                    src={selected.screenshot_url}
+                    alt="screenshot"
+                    className="w-full rounded border"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}

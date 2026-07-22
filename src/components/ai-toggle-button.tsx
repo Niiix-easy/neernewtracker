@@ -1,4 +1,4 @@
-import { Sparkles, SparklesIcon } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAiEnabled } from "@/hooks/use-ai-enabled";
 
@@ -25,7 +25,7 @@ export function AiToggleButton() {
       {active ? (
         <Sparkles className="h-4 w-4 text-primary" />
       ) : (
-        <SparklesIcon className="h-4 w-4 text-muted-foreground opacity-60" />
+        <Sparkles className="h-4 w-4 text-muted-foreground opacity-60" />
       )}
       <span className="hidden text-xs sm:inline">IA {active ? "on" : "off"}</span>
     </Button>

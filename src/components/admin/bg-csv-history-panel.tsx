@@ -1842,6 +1842,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           Set filtrado JSON
                         </Button>
                       </div>
+                    </div>
+
+
 
 
                     {/* Colunas ativas (ordem = ordem de saída no CSV/JSON) */}

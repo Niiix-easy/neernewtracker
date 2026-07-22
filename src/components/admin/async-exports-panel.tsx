@@ -482,6 +482,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       pl: previewLimit,
       ats: attemptsSearch,
       atp: attemptsPage,
+      atst: attemptsStatusArr,
+      atc: attemptsColsArr,
     },
     (p) => {
       if (p.mine !== undefined) setMineOnly(p.mine === "1");

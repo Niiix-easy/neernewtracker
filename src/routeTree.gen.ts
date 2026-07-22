@@ -100,6 +100,7 @@ import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/publi
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
 import { Route as AuthenticatedAdminPlanosAuditoriaRouteImport } from './routes/_authenticated/admin.planos.auditoria'
+import { Route as AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport } from './routes/_authenticated/admin.marketplace-sync-run.$runId'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 
@@ -619,6 +620,12 @@ const AuthenticatedAdminPlanosAuditoriaRoute =
     path: '/auditoria',
     getParentRoute: () => AuthenticatedAdminPlanosRoute,
   } as any)
+const AuthenticatedAdminMarketplaceSyncRunRunIdRoute =
+  AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport.update({
+    id: '/marketplace-sync-run/$runId',
+    path: '/marketplace-sync-run/$runId',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRunIdRoute =
   AuthenticatedAdminDuplicateMonitorRunIdRouteImport.update({
     id: '/$runId',
@@ -710,6 +717,7 @@ export interface FileRoutesByFullPath {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -804,6 +812,7 @@ export interface FileRoutesByTo {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -900,6 +909,7 @@ export interface FileRoutesById {
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
+  '/_authenticated/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/_authenticated/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -996,6 +1006,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
+    | '/admin/marketplace-sync-run/$runId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1090,6 +1101,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
+    | '/admin/marketplace-sync-run/$runId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1185,6 +1197,7 @@ export interface FileRouteTypes {
     | '/api/public/pwa-manifest'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
+    | '/_authenticated/admin/marketplace-sync-run/$runId'
     | '/_authenticated/admin/planos/auditoria'
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1872,6 +1885,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPlanosAuditoriaRouteImport
       parentRoute: typeof AuthenticatedAdminPlanosRoute
     }
+    '/_authenticated/admin/marketplace-sync-run/$runId': {
+      id: '/_authenticated/admin/marketplace-sync-run/$runId'
+      path: '/marketplace-sync-run/$runId'
+      fullPath: '/admin/marketplace-sync-run/$runId'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/duplicate-monitor/$runId': {
       id: '/_authenticated/admin/duplicate-monitor/$runId'
       path: '/$runId'
@@ -1957,6 +1977,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminWebhookSettingsRoute: typeof AuthenticatedAdminWebhookSettingsRoute
   AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
   AuthenticatedAdminWebhookTrendsRoute: typeof AuthenticatedAdminWebhookTrendsRoute
+  AuthenticatedAdminMarketplaceSyncRunRunIdRoute: typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
@@ -2010,6 +2031,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminWebhookSettingsRoute,
   AuthenticatedAdminWebhookStorageRoute: AuthenticatedAdminWebhookStorageRoute,
   AuthenticatedAdminWebhookTrendsRoute: AuthenticatedAdminWebhookTrendsRoute,
+  AuthenticatedAdminMarketplaceSyncRunRunIdRoute:
+    AuthenticatedAdminMarketplaceSyncRunRunIdRoute,
 }
 
 const AuthenticatedAdminRouteWithChildren =

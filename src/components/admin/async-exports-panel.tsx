@@ -1523,6 +1523,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <Download className="mr-1 h-3 w-3" />
                       {bulkDownloadBusy ? "Baixando…" : `Baixar completo (${terminalSelected.size})`}
                     </Button>
+                    {bulkDownloadBusy && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={cancelBulkDownload}
+                        data-testid="exports-terminal-download-cancel"
+                        title="Cancelar download em lote"
+                      >
+                        <X className="mr-1 h-3 w-3" />
+                        Cancelar
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

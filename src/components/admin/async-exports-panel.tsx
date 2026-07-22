@@ -873,11 +873,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <strong>Cancelamento:</strong> {r.error_message}
                     </div>
                   )}
-                  {isRunning && (
-                    <div className="mt-1 h-1 w-full overflow-hidden rounded bg-muted">
-                      <div className="h-full w-1/3 animate-pulse bg-primary" />
-                    </div>
-                  )}
+                  {isRunning && (() => {
+                    // Progresso ao vivo: se o backend anota params.expected_rows,
+                    // calculamos % contra row_count (atualizado via Realtime pelo
+                    // trigger de postgres_changes). Caso contrário, mostra apenas
+                    // linhas processadas + tempo decorrido com barra indeterminada.
+                    const expected =
+                      typeof r.params?.expected_rows === "number" && r.params.expected_rows > 0
+                        ? r.params.expected_rows
+                        : null;
+                    const processed = typeof r.row_count === "number" ? r.row_count : 0;
+                    const pct = expected ? Math.min(100, Math.round((processed / expected) * 100)) : null;
+                    const elapsedMs = Math.max(0, now - new Date(r.created_at).getTime());
+                    const elapsed =
+                      elapsedMs >= 60_000
+                        ? `${Math.floor(elapsedMs / 60_000)}m${Math.floor((elapsedMs % 60_000) / 1000)}s`
+                        : `${Math.floor(elapsedMs / 1000)}s`;
+                    return (
+                      <div className="mt-1 space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>
+                            {r.status === "queued" ? "aguardando fila" : "processando"} · {processed.toLocaleString("pt-BR")}
+                            {expected ? ` / ${expected.toLocaleString("pt-BR")}` : ""} linhas
+                          </span>
+                          <span>{pct !== null ? `${pct}%` : `decorrido ${elapsed}`}</span>
+                        </div>
+                        <div className="h-1 w-full overflow-hidden rounded bg-muted">
+                          {pct !== null ? (
+                            <div
+                              className="h-full bg-primary transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          ) : (
+                            <div className="h-full w-1/3 animate-pulse bg-primary" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </li>
               );
             })}

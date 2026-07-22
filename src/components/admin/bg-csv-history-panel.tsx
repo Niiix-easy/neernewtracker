@@ -4201,6 +4201,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       </>
                     );
                   })()}
+                  <div className="flex-1" />
                   <Button
                     size="sm"
                     variant="ghost"

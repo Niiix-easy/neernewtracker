@@ -107,6 +107,7 @@ function Page() {
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
   const retryFn = useServerFn(retryMarketplaceIntegration);
   const pauseFn = useServerFn(setMarketplaceAutoSyncPaused);
+  const bulkPauseFn = useServerFn(bulkSetAutoSyncPaused);
   const [q, setQ] = useState("");
   const [live, setLive] = useState(true);
   const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
@@ -114,6 +115,10 @@ function Page() {
   const [pausingId, setPausingId] = useState<string | null>(null);
   const [pauseTarget, setPauseTarget] = useState<null | { connectionId: string; platform: string; label: string; paused: boolean }>(null);
   const [pauseReason, setPauseReason] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState<null | { paused: boolean }>(null);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [retryTarget, setRetryTarget] = useState<null | { connectionId: string; platform: string; label: string }>(null);
   const [retryParams, setRetryParams] = useState<RetryParams>({
     scope: "incremental",

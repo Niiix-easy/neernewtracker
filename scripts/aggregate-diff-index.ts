@@ -347,6 +347,7 @@ function renderIndexHtml(
   const exportCmpCsvBtn = document.getElementById('export-cmp-csv');
   const exportChartSvgBtn = document.getElementById('export-chart-svg');
   const exportChartPngBtn = document.getElementById('export-chart-png');
+  const exportZipBtn = document.getElementById('export-zip');
   const shareBtn = document.getElementById('share');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');

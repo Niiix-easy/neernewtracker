@@ -10,10 +10,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  listMarketplaceConnections,
+  listMarketplaceConnectionsForReauth,
   MARKETPLACE_PLATFORMS,
 } from "@/lib/marketplace-connections.functions";
 import { validateMarketplaceCredentials } from "@/lib/marketplace-sync.functions";
+
 
 export const Route = createFileRoute("/_authenticated/marketplaces/credentials")({
   ssr: false,

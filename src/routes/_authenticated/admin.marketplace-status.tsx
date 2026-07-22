@@ -51,7 +51,9 @@ import {
   triggerMarketplaceSyncNow,
   retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
-import { setMarketplaceAutoSyncPaused } from "@/lib/marketplace-controls.functions";
+import { setMarketplaceAutoSyncPaused, bulkSetAutoSyncPaused } from "@/lib/marketplace-controls.functions";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Wrench } from "lucide-react";
 
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({
@@ -105,6 +107,7 @@ function Page() {
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
   const retryFn = useServerFn(retryMarketplaceIntegration);
   const pauseFn = useServerFn(setMarketplaceAutoSyncPaused);
+  const bulkPauseFn = useServerFn(bulkSetAutoSyncPaused);
   const [q, setQ] = useState("");
   const [live, setLive] = useState(true);
   const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
@@ -112,6 +115,10 @@ function Page() {
   const [pausingId, setPausingId] = useState<string | null>(null);
   const [pauseTarget, setPauseTarget] = useState<null | { connectionId: string; platform: string; label: string; paused: boolean }>(null);
   const [pauseReason, setPauseReason] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState<null | { paused: boolean }>(null);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [retryTarget, setRetryTarget] = useState<null | { connectionId: string; platform: string; label: string }>(null);
   const [retryParams, setRetryParams] = useState<RetryParams>({
     scope: "incremental",
@@ -232,6 +239,25 @@ function Page() {
     }
   };
 
+  const runBulk = async () => {
+    if (!bulkOpen || selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const out = await bulkPauseFn({
+        data: { connectionIds: selectedIds, paused: bulkOpen.paused, reason: bulkReason || undefined },
+      });
+      toast.success(`${out.updated} integrações ${bulkOpen.paused ? "pausadas" : "retomadas"}.`);
+      setBulkOpen(null);
+      setBulkReason("");
+      setSelectedIds([]);
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4 p-4 md:p-6">
       <PageHeader
@@ -300,6 +326,11 @@ function Page() {
                 <BellRing className="mr-2 h-4 w-4" /> Alertas
               </Link>
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-maintenance">
+                <Wrench className="mr-2 h-4 w-4" /> Manutenção
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar
@@ -319,10 +350,32 @@ function Page() {
 
 
         <CardContent>
+          {selectedIds.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 rounded-md border bg-muted/40 p-2 text-sm">
+              <span className="text-muted-foreground">{selectedIds.length} selecionadas</span>
+              <div className="flex-1" />
+              <Button size="sm" variant="outline" onClick={() => setBulkOpen({ paused: true })}>
+                <Pause className="mr-1 h-3 w-3" /> Pausar selecionadas
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setBulkOpen({ paused: false })}>
+                <Play className="mr-1 h-3 w-3" /> Retomar selecionadas
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>Limpar</Button>
+            </div>
+          )}
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8">
+                    <Checkbox
+                      checked={rows.length > 0 && selectedIds.length === rows.length}
+                      onCheckedChange={(v) =>
+                        setSelectedIds(v ? rows.map((r) => r.connectionId) : [])
+                      }
+                      aria-label="Selecionar todas"
+                    />
+                  </TableHead>
                   <TableHead>Plataforma</TableHead>
                   <TableHead>Conta</TableHead>
                   <TableHead>Status</TableHead>
@@ -343,6 +396,17 @@ function Page() {
                   const maxAttempts = lr?.max_attempts ?? 4;
                   return (
                   <TableRow key={r.connectionId}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedIds.includes(r.connectionId)}
+                        onCheckedChange={(v) =>
+                          setSelectedIds((prev) =>
+                            v ? [...prev, r.connectionId] : prev.filter((id) => id !== r.connectionId),
+                          )
+                        }
+                        aria-label={`Selecionar ${r.platform}`}
+                      />
+                    </TableCell>
                     <TableCell className="font-medium">{r.platform}</TableCell>
                     <TableCell>{r.account_label}</TableCell>
                     <TableCell>
@@ -442,7 +506,7 @@ function Page() {
                 })}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={11} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
@@ -567,6 +631,35 @@ function Page() {
             <Button onClick={confirmPause} disabled={!!pausingId}>
               {pauseTarget?.paused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
               {pauseTarget?.paused ? "Retomar" : "Pausar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!bulkOpen} onOpenChange={(o) => !o && setBulkOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {bulkOpen?.paused ? "Pausar em lote" : "Retomar em lote"} ({selectedIds.length})
+            </DialogTitle>
+            <DialogDescription>
+              Esta ação será registrada em auditoria para cada integração afetada.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="bulkReason">Motivo (opcional)</Label>
+            <Textarea
+              id="bulkReason"
+              placeholder="Ex.: janela de manutenção do provedor"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkOpen(null)} disabled={bulkBusy}>Cancelar</Button>
+            <Button onClick={runBulk} disabled={bulkBusy}>
+              {bulkOpen?.paused ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+              Confirmar
             </Button>
           </DialogFooter>
         </DialogContent>

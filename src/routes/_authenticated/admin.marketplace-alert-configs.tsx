@@ -30,6 +30,7 @@ import {
   listMarketplaceAlertConfigs,
   upsertMarketplaceAlertConfig,
   deleteMarketplaceAlertConfig,
+  sendTestMarketplaceAlert,
 } from "@/lib/marketplace-controls.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-alert-configs")({
@@ -72,8 +73,10 @@ function Page() {
   const listFn = useServerFn(listMarketplaceAlertConfigs);
   const upsertFn = useServerFn(upsertMarketplaceAlertConfig);
   const deleteFn = useServerFn(deleteMarketplaceAlertConfig);
+  const testFn = useServerFn(sendTestMarketplaceAlert);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-alert-configs"],
@@ -137,6 +140,22 @@ function Page() {
     }
   };
 
+  const runTest = async (id: string) => {
+    setTestingId(id);
+    try {
+      const out = await testFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      const summary = (out.results ?? [])
+        .map((r) => `${r.channel}: ${r.ok ? "OK" : "FALHOU"} (${r.message})`)
+        .join(" · ");
+      if (out.ok) toast.success(`Alerta de teste enviado — ${summary}`);
+      else toast.error(`Falha no teste — ${summary}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao testar");
+    } finally {
+      setTestingId(null);
+    }
+  };
+
   const rows = query.data ?? [];
 
   return (
@@ -188,6 +207,14 @@ function Page() {
                     </TableCell>
                     <TableCell>{r.enabled ? "sim" : "não"}</TableCell>
                     <TableCell className="text-right space-x-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={testingId === r.id}
+                        onClick={() => runTest(r.id)}
+                      >
+                        {testingId === r.id ? "Testando…" : "Testar"}
+                      </Button>
                       <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
                       <Button variant="ghost" size="sm" onClick={() => remove(r.id)}>
                         <Trash2 className="h-3 w-3" />

@@ -249,7 +249,19 @@ async function runOne(
         .from("marketplace_connections")
         .update({ status: "error", error_message: msg })
         .eq("id", run.connection_id);
-      // Alerta crítico: tentativas esgotadas
+    }
+
+    // Checa janela de manutenção para decidir se envia alertas
+    const nowIso = new Date().toISOString();
+    const { data: mwRows } = await supabaseAdmin
+      .from("marketplace_maintenance_windows")
+      .select("suppress_alerts")
+      .eq("connection_id", run.connection_id)
+      .lte("starts_at", nowIso)
+      .gte("ends_at", nowIso);
+    const suppressAlerts = ((mwRows ?? []) as Array<{ suppress_alerts: boolean }>).some((r) => r.suppress_alerts);
+
+    if (!suppressAlerts && run.attempt >= run.max_attempts) {
       await dispatchMarketplaceSyncAlert(supabaseAdmin, {
         severity: "critical",
         title: `Auto-sync ${run.platform}: falha permanente`,
@@ -262,44 +274,66 @@ async function runOne(
     }
 
     // Alerta por taxa de falha elevada em 24h (mín. 4 runs)
-    const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const { data: last24 } = await supabaseAdmin
-      .from("marketplace_sync_runs")
-      .select("status")
-      .eq("connection_id", run.connection_id)
-      .gte("started_at", since24);
-    const total = (last24 ?? []).length;
-    const failed = (last24 ?? []).filter((r: any) => r.status === "failed").length;
-    if (total >= 4) {
-      const rate = Math.round((failed / total) * 100);
-      if (rate >= FAILURE_RATE_THRESHOLD_PCT) {
-        await dispatchMarketplaceSyncAlert(supabaseAdmin, {
-          severity: "error",
-          title: `Auto-sync ${run.platform}: taxa de falha ${rate}% (24h)`,
-          body: `${failed}/${total} execuções falharam nas últimas 24h. Última mensagem: ${msg.slice(0, 200)}`,
-          runId: run.id,
-          connectionId: run.connection_id,
-          platform: run.platform,
-          baseUrl,
-        });
+    if (!suppressAlerts) {
+      const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { data: last24 } = await supabaseAdmin
+        .from("marketplace_sync_runs")
+        .select("status")
+        .eq("connection_id", run.connection_id)
+        .gte("started_at", since24);
+      const total = (last24 ?? []).length;
+      const failed = (last24 ?? []).filter((r: any) => r.status === "failed").length;
+      if (total >= 4) {
+        const rate = Math.round((failed / total) * 100);
+        if (rate >= FAILURE_RATE_THRESHOLD_PCT) {
+          await dispatchMarketplaceSyncAlert(supabaseAdmin, {
+            severity: "error",
+            title: `Auto-sync ${run.platform}: taxa de falha ${rate}% (24h)`,
+            body: `${failed}/${total} execuções falharam nas últimas 24h. Última mensagem: ${msg.slice(0, 200)}`,
+            runId: run.id,
+            connectionId: run.connection_id,
+            platform: run.platform,
+            baseUrl,
+          });
+        }
       }
-    }
 
-    // Alertas por platform+category (configuráveis em /admin/marketplace-alert-configs)
-    await dispatchByAlertConfig(supabaseAdmin, {
-      platform: run.platform,
-      category: categorizeError(msg),
-      severity: run.attempt >= run.max_attempts ? "critical" : "error",
-      title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
-      body: msg.slice(0, 240),
-      runId: run.id,
-      connectionId: run.connection_id,
-      baseUrl,
-    });
+      // Alertas por platform+category
+      await dispatchByAlertConfig(supabaseAdmin, {
+        platform: run.platform,
+        category: categorizeError(msg),
+        severity: run.attempt >= run.max_attempts ? "critical" : "error",
+        title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
+        body: msg.slice(0, 240),
+        runId: run.id,
+        connectionId: run.connection_id,
+        baseUrl,
+      });
+    }
     return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
   }
 }
 
+
+async function isInMaintenance(
+  supabaseAdmin: any,
+  connectionId: string,
+): Promise<{ suppressRetries: boolean; suppressAlerts: boolean; active: boolean }> {
+  const nowIso = new Date().toISOString();
+  const { data } = await supabaseAdmin
+    .from("marketplace_maintenance_windows")
+    .select("suppress_retries, suppress_alerts")
+    .eq("connection_id", connectionId)
+    .lte("starts_at", nowIso)
+    .gte("ends_at", nowIso);
+  const rows = (data ?? []) as Array<{ suppress_retries: boolean; suppress_alerts: boolean }>;
+  if (rows.length === 0) return { suppressRetries: false, suppressAlerts: false, active: false };
+  return {
+    suppressRetries: rows.some((r) => r.suppress_retries),
+    suppressAlerts: rows.some((r) => r.suppress_alerts),
+    active: true,
+  };
+}
 
 export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
   server: {
@@ -311,7 +345,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const results: Array<{ id: string; ok: boolean; error?: string; attempt: number }> = [];
+        const results: Array<{ id: string; ok: boolean; error?: string; attempt: number; skipped?: string }> = [];
         const baseUrl = baseAppUrl(request);
 
 
@@ -332,6 +366,11 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
             .maybeSingle();
           if (!conn) continue;
           if (conn.auto_sync_paused) continue; // pausado: não processa retry
+          const mw = await isInMaintenance(supabaseAdmin, p.connection_id);
+          if (mw.suppressRetries) {
+            results.push({ id: p.connection_id, ok: false, attempt: p.attempt, skipped: "maintenance_window" });
+            continue;
+          }
           results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
@@ -343,6 +382,11 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
           .eq("auto_sync_paused", false);
 
         for (const c of conns ?? []) {
+          const mw = await isInMaintenance(supabaseAdmin, c.id);
+          if (mw.suppressRetries) {
+            results.push({ id: c.id, ok: false, attempt: 0, skipped: "maintenance_window" });
+            continue;
+          }
           const runIns = await supabaseAdmin
             .from("marketplace_sync_runs")
             .insert({

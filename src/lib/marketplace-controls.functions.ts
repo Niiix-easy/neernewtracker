@@ -468,28 +468,72 @@ export const listMarketplaceIntegrationAuditHistory = createServerFn({ method: "
       .object({
         connectionId: z.string().uuid(),
         action: z.string().max(80).optional(),
+        actions: z.array(z.string().max(80)).max(50).optional(),
+        actorId: z.string().uuid().optional(),
+        eventCategory: z
+          .enum(["any", "pause", "alert", "maintenance"])
+          .default("any"),
         search: z.string().max(200).optional(),
         sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 30),
-        limit: z.number().int().min(1).max(1000).default(300),
+        page: z.number().int().min(1).max(1000).default(1),
+        pageSize: z.number().int().min(1).max(200).default(50),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const since = new Date(Date.now() - data.sinceHours * 3600 * 1000).toISOString();
+    const from = (data.page - 1) * data.pageSize;
+    const to = from + data.pageSize - 1;
+
+    // Mapa de categorias para lista de ações
+    const CATEGORY_ACTIONS: Record<string, string[]> = {
+      pause: ["marketplace_autosync_pause", "marketplace_autosync_resume", "marketplace_autosync_pause_bulk", "marketplace_autosync_resume_bulk"],
+      alert: ["marketplace_alert_config_upsert", "marketplace_alert_config_delete", "marketplace_alert_config_test"],
+      maintenance: ["marketplace_maintenance_create", "marketplace_maintenance_update", "marketplace_maintenance_delete"],
+    };
+
     let q = context.supabase
       .from("admin_sensitive_audit")
-      .select("id, action, actor_id, route, target, details, payload, created_at")
+      .select("id, action, actor_id, route, target, details, payload, created_at", { count: "exact" })
       .gte("created_at", since)
       .contains("payload", { connection_id: data.connectionId })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
-    if (data.action) q = q.eq("action", data.action);
+      .range(from, to);
+
+    const actionsList: string[] = [];
+    if (data.action) actionsList.push(data.action);
+    if (data.actions?.length) actionsList.push(...data.actions);
+    if (data.eventCategory !== "any") actionsList.push(...CATEGORY_ACTIONS[data.eventCategory]);
+    const uniq = Array.from(new Set(actionsList));
+    if (uniq.length === 1) q = q.eq("action", uniq[0]);
+    else if (uniq.length > 1) q = q.in("action", uniq);
+
+    if (data.actorId) q = q.eq("actor_id", data.actorId);
     if (data.search) q = q.ilike("details", `%${data.search}%`);
-    const { data: items, error } = await q;
+    const { data: items, error, count } = await q;
     if (error) throw new Error(error.message);
-    return { items: items ?? [], generatedAt: new Date().toISOString() };
+
+    // Lista de atores distintos para popular o filtro
+    const { data: actorRows } = await context.supabase
+      .from("admin_sensitive_audit")
+      .select("actor_id")
+      .gte("created_at", since)
+      .contains("payload", { connection_id: data.connectionId })
+      .limit(1000);
+    const actors = Array.from(new Set((actorRows ?? []).map((r: any) => r.actor_id).filter(Boolean))) as string[];
+
+    return {
+      items: items ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+      actors,
+      generatedAt: new Date().toISOString(),
+    };
   });
+
+
 
 // ----- Janelas de manutenção ---------------------------------------------
 

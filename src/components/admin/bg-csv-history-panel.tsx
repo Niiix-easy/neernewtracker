@@ -2122,12 +2122,32 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-[11px] space-y-1"
           data-testid="bg-csv-schedules-panel"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <CalendarClock className="h-3 w-3 text-primary" />
             <span className="font-medium">Reenvios agendados</span>
-            <span className="text-muted-foreground">
-              ({pendingSchedules.length} pendente(s))
+            <span
+              className="text-muted-foreground tabular-nums"
+              data-testid="bg-csv-schedules-count"
+              data-tick={tick}
+            >
+              ({pendingSchedules.filter((s) => s.status === "pending").length} na fila
+              {" · "}{pendingSchedules.filter((s) => s.status === "running").length} executando)
             </span>
+            {(() => {
+              const nextMs = Math.min(
+                ...pendingSchedules
+                  .filter((s) => s.status === "pending")
+                  .map((s) => s.scheduledFor - Date.now()),
+              );
+              return isFinite(nextMs) ? (
+                <span
+                  className="ml-auto text-[10px] text-muted-foreground"
+                  data-testid="bg-csv-schedules-next"
+                >
+                  próximo em <span className="font-mono">{fmtRemaining(nextMs)}</span>
+                </span>
+              ) : null;
+            })()}
           </div>
           <ul className="space-y-1">
             {pendingSchedules.map((s) => {
@@ -2145,9 +2165,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
                     {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
                   </Badge>
+                  {!isRunning && (
+                    <span
+                      className="text-[10px] text-muted-foreground font-mono"
+                      data-testid="bg-csv-schedule-countdown"
+                    >
+                      {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                    </span>
+                  )}
                   <span className="text-muted-foreground">
                     {s.targets.length} alvo(s)
                   </span>
+
                   <div className="flex-1" />
                   {!isRunning && (
                     <Button

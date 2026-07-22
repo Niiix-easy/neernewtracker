@@ -2837,6 +2837,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             }
             const selCols = previewCols[jobId];
             const activeCols = selCols && selCols.length > 0 ? allCols.filter((c) => selCols.includes(c)) : allCols;
+            const q3 = previewSearch.trim().toLowerCase();
+            if (q3) {
+              rowsData = rowsData.filter((row) =>
+                activeCols.some((c) => String(row?.[c] ?? "").toLowerCase().includes(q3)),
+              );
+            }
             return (
               <div className="space-y-2">
                 {allCols.length > 0 && (

@@ -1,0 +1,187 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { ArrowLeft, RefreshCw, Search } from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import { listMarketplaceIntegrationTimeline } from "@/lib/marketplace-controls.functions";
+
+export const Route = createFileRoute("/_authenticated/admin/marketplace-timeline/$connectionId")({
+  head: () => ({
+    meta: [
+      { title: "Timeline da integração · NerTracker" },
+      { name: "description", content: "Histórico cronológico de tentativas e eventos por integração de marketplace." },
+    ],
+  }),
+  component: Page,
+});
+
+const CATEGORIES = ["any", "auth", "rate_limit", "timeout", "validation", "network", "other"] as const;
+const STATUSES = ["any", "success", "failed", "pending", "running"] as const;
+const WINDOWS = [
+  { label: "24h", value: 24 },
+  { label: "7d", value: 24 * 7 },
+  { label: "30d", value: 24 * 30 },
+];
+
+function Page() {
+  const role = useRequireRole("admin", { mode: "deny" });
+  const { connectionId } = Route.useParams();
+  const fn = useServerFn(listMarketplaceIntegrationTimeline);
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("any");
+  const [status, setStatus] = useState<(typeof STATUSES)[number]>("any");
+  const [search, setSearch] = useState("");
+  const [sinceHours, setSinceHours] = useState(24 * 7);
+  const [limit] = useState(200);
+
+  const query = useQuery({
+    queryKey: ["admin", "marketplace-timeline", connectionId, category, status, search, sinceHours],
+    queryFn: () => fn({ data: { connectionId, category, status, search: search || undefined, sinceHours, limit } }),
+    enabled: role.allowed,
+  });
+
+  const items = query.data?.items ?? [];
+  const conn = query.data?.connection as any;
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { failed: 0, success: 0, recovery: 0 };
+    for (const it of items) {
+      if (it.status === "failed") c.failed++;
+      else if (it.status === "success") c.success++;
+      if (it.event === "recovery") c.recovery++;
+    }
+    return c;
+  }, [items]);
+
+  if (!role.allowed) return <AccessDeniedCard />;
+
+  return (
+    <div className="space-y-4 p-4 md:p-6">
+      <PageHeader
+        title={`Timeline · ${conn?.platform ?? "integração"}${conn?.account_label ? ` · ${conn.account_label}` : ""}`}
+        description="Todos os eventos cronológicos (tentativas, erros e recuperações) da integração."
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline" size="sm">
+          <Link to="/admin/marketplace-status">
+            <ArrowLeft className="mr-2 h-4 w-4" /> Voltar ao status
+          </Link>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => query.refetch()} disabled={query.isFetching}>
+          <RefreshCw className={"mr-2 h-4 w-4 " + (query.isFetching ? "animate-spin" : "")} />
+          Atualizar
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Filtros</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div>
+            <label className="text-xs text-muted-foreground">Categoria</label>
+            <Select value={category} onValueChange={(v) => setCategory(v as (typeof CATEGORIES)[number])}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Status</label>
+            <Select value={status} onValueChange={(v) => setStatus(v as (typeof STATUSES)[number])}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Período</label>
+            <Select value={String(sinceHours)} onValueChange={(v) => setSinceHours(Number(v))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {WINDOWS.map((w) => <SelectItem key={w.value} value={String(w.value)}>{w.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Busca no erro</label>
+            <div className="relative">
+              <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                className="pl-8"
+                placeholder="ex.: timeout"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-3 gap-2 text-sm">
+        <Card><CardContent className="pt-4">Falhas: <strong>{counts.failed}</strong></CardContent></Card>
+        <Card><CardContent className="pt-4">Sucessos: <strong>{counts.success}</strong></CardContent></Card>
+        <Card><CardContent className="pt-4">Recuperações: <strong>{counts.recovery}</strong></CardContent></Card>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Eventos ({items.length})</CardTitle></CardHeader>
+        <CardContent>
+          <ol className="relative border-l pl-4 space-y-3">
+            {items.map((it: any) => (
+              <li key={it.id} className="relative">
+                <span
+                  className={
+                    "absolute -left-[9px] top-1.5 h-3 w-3 rounded-full " +
+                    (it.status === "failed"
+                      ? "bg-red-500"
+                      : it.event === "recovery"
+                      ? "bg-amber-500"
+                      : it.status === "success"
+                      ? "bg-emerald-500"
+                      : "bg-muted-foreground")
+                  }
+                />
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {new Date(it.started_at).toLocaleString("pt-BR")}
+                  </span>
+                  <Badge variant={it.status === "failed" ? "destructive" : "outline"}>
+                    {it.status}
+                  </Badge>
+                  {it.category && <Badge variant="secondary">{it.category}</Badge>}
+                  <span className="text-xs text-muted-foreground">
+                    tentativa {it.attempt}/{it.max_attempts} · {it.kind}
+                  </span>
+                  <Button asChild variant="ghost" size="sm" className="ml-auto">
+                    <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: it.id }}>Ver run</Link>
+                  </Button>
+                </div>
+                {it.error_message && (
+                  <div className="mt-1 text-xs text-red-600 break-all">{it.error_message}</div>
+                )}
+              </li>
+            ))}
+            {items.length === 0 && (
+              <li className="text-sm text-muted-foreground">Sem eventos no período selecionado.</li>
+            )}
+          </ol>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

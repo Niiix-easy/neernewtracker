@@ -20,14 +20,14 @@ export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" }
     await assertAdmin(context.supabase, context.userId);
     const { data: conns, error } = await context.supabase
       .from("marketplace_connections")
-      .select("id, user_id, platform, account_label, status, last_sync_at, error_message, updated_at")
+      .select("id, user_id, platform, account_label, status, last_sync_at, error_message, updated_at, auto_sync_paused, auto_sync_paused_at, auto_sync_paused_reason, auto_sync_paused_by")
       .order("platform", { ascending: true });
     if (error) throw new Error(error.message);
 
     const since24 = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const { data: runs, error: runsErr } = await context.supabase
       .from("marketplace_sync_runs")
-      .select("id, connection_id, status, kind, started_at, finished_at, duration_ms, error_message, orders_new, orders_updated")
+      .select("id, connection_id, status, kind, started_at, finished_at, duration_ms, error_message, orders_new, orders_updated, attempt, max_attempts, next_retry_at, parent_run_id")
       .gte("started_at", since24)
       .order("started_at", { ascending: false })
       .limit(2000);
@@ -53,6 +53,9 @@ export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" }
         status: c.status,
         error_message: c.error_message,
         last_sync_at: c.last_sync_at,
+        auto_sync_paused: !!c.auto_sync_paused,
+        auto_sync_paused_at: c.auto_sync_paused_at,
+        auto_sync_paused_reason: c.auto_sync_paused_reason,
         runs_24h: list.length,
         failures_24h: failed,
         success_24h: success,
@@ -94,6 +97,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
         batchSize: z.number().int().min(1).max(1000).default(100),
         seed: z.string().max(120).optional(),
         reason: z.string().max(500).optional(),
+        simulate: z.boolean().default(false),
       })
       .parse(d),
   )
@@ -121,7 +125,47 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       batch_size: data.batchSize,
       seed: data.seed ?? null,
       reason: data.reason ?? null,
+      simulate: !!data.simulate,
     };
+
+    // Modo simular: valida credenciais/params sem enfileirar um run real.
+    if (data.simulate) {
+      const validations: { field: string; ok: boolean; message: string }[] = [];
+      validations.push({ field: "scope", ok: true, message: `Escopo "${data.scope}" válido` });
+      validations.push({
+        field: "batchSize",
+        ok: data.batchSize > 0 && data.batchSize <= 1000,
+        message: `Lote ${data.batchSize} dentro do limite (1–1000)`,
+      });
+      validations.push({
+        field: "seed",
+        ok: !data.seed || data.seed.length <= 120,
+        message: data.seed ? `Seed "${data.seed}" com ${data.seed.length}/120 chars` : "Sem seed (usa cursor padrão)",
+      });
+      validations.push({
+        field: "reason",
+        ok: !!data.reason && data.reason.trim().length >= 3,
+        message: data.reason ? "Motivo registrado" : "Motivo recomendado para auditoria",
+      });
+      const okAll = validations.every((v) => v.ok);
+      await context.supabase.from("admin_sensitive_audit").insert({
+        action: "marketplace_sync_manual_retry_simulate",
+        actor_id: context.userId,
+        route: "/admin/marketplace-status",
+        target: "marketplace_connections",
+        details: `Simulação de retry (${data.scope}) para ${(conn as any).platform} / ${(conn as any).account_label}`,
+        payload: {
+          connection_id: conn.id,
+          platform: (conn as any).platform,
+          parent_run_id: parentId,
+          params,
+          validations,
+          ok: okAll,
+          at: new Date().toISOString(),
+        },
+      });
+      return { ok: okAll, simulated: true, params, validations, runId: null as string | null };
+    }
 
     const { data: inserted, error } = await context.supabase
       .from("marketplace_sync_runs")
@@ -157,7 +201,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       },
     });
 
-    return { ok: true, runId: inserted.id, params };
+    return { ok: true, simulated: false, runId: inserted.id, params, validations: [] };
   });
 
 /**

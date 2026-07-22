@@ -79,6 +79,78 @@ async function dispatchMarketplaceSyncAlert(
   }
 }
 
+function categorizeError(msg: string | null | undefined): string {
+  const m = (msg ?? "").toLowerCase();
+  if (!m) return "other";
+  if (/(401|403|unauthor|forbidden|token|invalid[_ ]?grant|api[_ ]?key|credential)/.test(m)) return "auth";
+  if (/(429|rate[_ ]?limit|too many requests|quota)/.test(m)) return "rate_limit";
+  if (/(timeout|timed out|etimedout|deadline)/.test(m)) return "timeout";
+  if (/(validation|schema|invalid[_ ]?payload|zod|bad request|400)/.test(m)) return "validation";
+  if (/(network|econnrefused|enotfound|fetch failed|socket|dns|5\d\d)/.test(m)) return "network";
+  return "other";
+}
+
+async function dispatchByAlertConfig(
+  supabaseAdmin: any,
+  args: {
+    platform: string;
+    category: string;
+    severity: "warn" | "error" | "critical";
+    title: string;
+    body: string;
+    runId: string | null;
+    connectionId: string;
+    baseUrl: string;
+  },
+) {
+  const { data: configs } = await supabaseAdmin
+    .from("marketplace_sync_alert_configs")
+    .select("*")
+    .eq("enabled", true)
+    .eq("platform", args.platform)
+    .in("category", [args.category, "any"]);
+  if (!configs || configs.length === 0) return;
+  const order = { info: 0, warn: 1, error: 2, critical: 3 } as const;
+  const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const { data: last24 } = await supabaseAdmin
+    .from("marketplace_sync_runs")
+    .select("status, error_message")
+    .eq("connection_id", args.connectionId)
+    .gte("started_at", since24);
+  const failsByCat = new Map<string, number>();
+  for (const r of last24 ?? []) {
+    if (r.status !== "failed") continue;
+    const cat = categorizeError(r.error_message);
+    failsByCat.set(cat, (failsByCat.get(cat) ?? 0) + 1);
+  }
+  const count = args.category === "any" ? Array.from(failsByCat.values()).reduce((a, b) => a + b, 0) : failsByCat.get(args.category) ?? 0;
+  const link = args.runId ? `${args.baseUrl}/admin/marketplace-sync-run/${args.runId}` : `${args.baseUrl}/admin/marketplace-status`;
+  for (const cfg of configs) {
+    if (order[args.severity] < order[cfg.min_severity as keyof typeof order]) continue;
+    if (count < (cfg.threshold_24h ?? 0)) continue;
+    const text = `⚠️ *${args.title}* [${args.platform}/${args.category}]\n${args.body}\nOcorrências 24h: ${count} (threshold ${cfg.threshold_24h})\nRun: ${link}`;
+    if (cfg.slack_webhook_url) {
+      try {
+        await fetch(cfg.slack_webhook_url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+      } catch { /* ignore */ }
+    }
+    if (cfg.email_to) {
+      await supabaseAdmin.from("webhook_notifications_sent").insert({
+        channel: "email",
+        recipient: cfg.email_to,
+        subject: args.title,
+        body: text,
+        severity: args.severity,
+        metadata: { runId: args.runId, connectionId: args.connectionId, platform: args.platform, category: args.category, link },
+      }).then(() => null).catch(() => null);
+    }
+  }
+}
+
 
 async function runOne(
   supabaseAdmin: any,
@@ -212,6 +284,18 @@ async function runOne(
         });
       }
     }
+
+    // Alertas por platform+category (configuráveis em /admin/marketplace-alert-configs)
+    await dispatchByAlertConfig(supabaseAdmin, {
+      platform: run.platform,
+      category: categorizeError(msg),
+      severity: run.attempt >= run.max_attempts ? "critical" : "error",
+      title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
+      body: msg.slice(0, 240),
+      runId: run.id,
+      connectionId: run.connection_id,
+      baseUrl,
+    });
     return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
   }
 }
@@ -243,18 +327,20 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
         for (const p of pending ?? []) {
           const { data: conn } = await supabaseAdmin
             .from("marketplace_connections")
-            .select("credentials, status")
+            .select("credentials, status, auto_sync_paused")
             .eq("id", p.connection_id)
             .maybeSingle();
           if (!conn) continue;
+          if (conn.auto_sync_paused) continue; // pausado: não processa retry
           results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
         // 2) Ciclo normal de sincronização (attempt=1) por conexão connected
         const { data: conns } = await supabaseAdmin
           .from("marketplace_connections")
-          .select("id, user_id, platform, credentials")
-          .eq("status", "connected");
+          .select("id, user_id, platform, credentials, auto_sync_paused")
+          .eq("status", "connected")
+          .eq("auto_sync_paused", false);
 
         for (const c of conns ?? []) {
           const runIns = await supabaseAdmin

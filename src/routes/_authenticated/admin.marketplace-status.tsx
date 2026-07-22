@@ -13,6 +13,11 @@ import {
   Radio,
   Clock,
   BarChart3,
+  Pause,
+  Play,
+  History,
+  BellRing,
+  FlaskConical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
@@ -23,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +51,7 @@ import {
   triggerMarketplaceSyncNow,
   retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
+import { setMarketplaceAutoSyncPaused } from "@/lib/marketplace-controls.functions";
 
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-status")({
@@ -82,6 +89,13 @@ type RetryParams = {
   batchSize: number;
   seed: string;
   reason: string;
+  simulate: boolean;
+};
+
+type SimulationResult = {
+  ok: boolean;
+  validations: { field: string; ok: boolean; message: string }[];
+  params: Record<string, unknown>;
 };
 
 function Page() {
@@ -90,17 +104,23 @@ function Page() {
   const statsFn = useServerFn(listMarketplaceFailureStats);
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
   const retryFn = useServerFn(retryMarketplaceIntegration);
+  const pauseFn = useServerFn(setMarketplaceAutoSyncPaused);
   const [q, setQ] = useState("");
   const [live, setLive] = useState(true);
   const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [pausingId, setPausingId] = useState<string | null>(null);
+  const [pauseTarget, setPauseTarget] = useState<null | { connectionId: string; platform: string; label: string; paused: boolean }>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [retryTarget, setRetryTarget] = useState<null | { connectionId: string; platform: string; label: string }>(null);
   const [retryParams, setRetryParams] = useState<RetryParams>({
     scope: "incremental",
     batchSize: 100,
     seed: "",
     reason: "",
+    simulate: false,
   });
+  const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-status"],
     queryFn: () => listFn(),
@@ -157,7 +177,8 @@ function Page() {
 
   const openRetry = (r: { connectionId: string; platform: string; account_label: string }) => {
     setRetryTarget({ connectionId: r.connectionId, platform: r.platform, label: r.account_label });
-    setRetryParams({ scope: "incremental", batchSize: 100, seed: "", reason: "" });
+    setRetryParams({ scope: "incremental", batchSize: 100, seed: "", reason: "", simulate: false });
+    setSimResult(null);
   };
   const confirmRetry = async () => {
     if (!retryTarget) return;
@@ -170,15 +191,44 @@ function Page() {
           batchSize: retryParams.batchSize,
           seed: retryParams.seed || undefined,
           reason: retryParams.reason || undefined,
+          simulate: retryParams.simulate,
         },
       });
-      toast.success(`Retry agendado (run ${String(res.runId).slice(0, 8)}…). Cron processará em breve.`);
-      setRetryTarget(null);
-      refetch();
+      if (retryParams.simulate) {
+        setSimResult({ ok: !!res.ok, validations: res.validations ?? [], params: res.params ?? {} });
+        if (res.ok) toast.success("Simulação OK — parâmetros válidos, sem executar sync.");
+        else toast.warning("Simulação com avisos — revise os itens sinalizados.");
+      } else {
+        toast.success(`Retry agendado (run ${String(res.runId ?? "").slice(0, 8)}…). Cron processará em breve.`);
+        setRetryTarget(null);
+        refetch();
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao agendar retry");
     } finally {
       setRetrying(null);
+    }
+  };
+
+  const confirmPause = async () => {
+    if (!pauseTarget) return;
+    setPausingId(pauseTarget.connectionId);
+    try {
+      await pauseFn({
+        data: {
+          connectionId: pauseTarget.connectionId,
+          paused: !pauseTarget.paused,
+          reason: pauseReason || undefined,
+        },
+      });
+      toast.success(pauseTarget.paused ? "Auto-sync retomado." : "Auto-sync pausado.");
+      setPauseTarget(null);
+      setPauseReason("");
+      refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao alterar pausa");
+    } finally {
+      setPausingId(null);
     }
   };
 
@@ -245,6 +295,11 @@ function Page() {
                 <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
               </Link>
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-alert-configs">
+                <BellRing className="mr-2 h-4 w-4" /> Alertas
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar
@@ -291,7 +346,11 @@ function Page() {
                     <TableCell className="font-medium">{r.platform}</TableCell>
                     <TableCell>{r.account_label}</TableCell>
                     <TableCell>
-                      {r.status === "connected" ? (
+                      {r.auto_sync_paused ? (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                          <Pause className="mr-1 h-3 w-3" /> pausado
+                        </Badge>
+                      ) : r.status === "connected" ? (
                         <Badge className="bg-emerald-500/15 text-emerald-600">
                           <CheckCircle2 className="mr-1 h-3 w-3" /> ok
                         </Badge>
@@ -313,10 +372,14 @@ function Page() {
                       )}
                     </TableCell>
                     <TableCell className="max-w-[240px] truncate text-xs text-red-600">
-                      {r.error_message ?? ""}
+                      {r.auto_sync_paused && r.auto_sync_paused_reason
+                        ? `⏸ ${r.auto_sync_paused_reason}`
+                        : (r.error_message ?? "")}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {nextRetry ? (
+                      {r.auto_sync_paused ? (
+                        <span className="text-amber-700 dark:text-amber-400">Auto-sync pausado</span>
+                      ) : nextRetry ? (
                         <div className="flex flex-col">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" /> {new Date(nextRetry).toLocaleString("pt-BR")}
@@ -341,15 +404,38 @@ function Page() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={retrying === r.connectionId}
-                        onClick={() => openRetry(r)}
-                      >
-                        <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
-                        Retentar
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button asChild variant="ghost" size="sm" title="Timeline da integração">
+                          <Link to="/admin/marketplace-timeline/$connectionId" params={{ connectionId: r.connectionId }}>
+                            <History className="h-3 w-3" />
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={r.auto_sync_paused ? "Retomar auto-sync" : "Pausar auto-sync"}
+                          disabled={pausingId === r.connectionId}
+                          onClick={() =>
+                            setPauseTarget({
+                              connectionId: r.connectionId,
+                              platform: r.platform,
+                              label: r.account_label,
+                              paused: !!r.auto_sync_paused,
+                            })
+                          }
+                        >
+                          {r.auto_sync_paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={retrying === r.connectionId}
+                          onClick={() => openRetry(r)}
+                        >
+                          <RotateCw className={"mr-2 h-3 w-3 " + (retrying === r.connectionId ? "animate-spin" : "")} />
+                          Retentar
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                   );
@@ -423,12 +509,64 @@ function Page() {
                 onChange={(e) => setRetryParams((p) => ({ ...p, reason: e.target.value }))}
               />
             </div>
+            <div className="flex items-center justify-between rounded-md border p-2">
+              <div className="flex items-center gap-2 text-sm">
+                <FlaskConical className="h-4 w-4 text-muted-foreground" />
+                <span>Modo simular (valida parâmetros sem executar)</span>
+              </div>
+              <Switch
+                checked={retryParams.simulate}
+                onCheckedChange={(v) => {
+                  setRetryParams((p) => ({ ...p, simulate: v }));
+                  setSimResult(null);
+                }}
+              />
+            </div>
+            {simResult && (
+              <div className="rounded-md border p-2 text-xs space-y-1">
+                <div className={simResult.ok ? "text-emerald-600" : "text-amber-600"}>
+                  {simResult.ok ? "✓ Simulação OK" : "⚠ Simulação com avisos"}
+                </div>
+                {simResult.validations.map((v, i) => (
+                  <div key={i} className={v.ok ? "text-muted-foreground" : "text-amber-700"}>
+                    {v.ok ? "✓" : "⚠"} <strong>{v.field}:</strong> {v.message}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRetryTarget(null)}>Cancelar</Button>
             <Button onClick={confirmRetry} disabled={!!retrying}>
               <RotateCw className={"mr-2 h-4 w-4 " + (retrying ? "animate-spin" : "")} />
-              Confirmar retry
+              {retryParams.simulate ? "Simular" : "Confirmar retry"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!pauseTarget} onOpenChange={(o) => { if (!o) { setPauseTarget(null); setPauseReason(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{pauseTarget?.paused ? "Retomar auto-sync" : "Pausar auto-sync"}</DialogTitle>
+            <DialogDescription>
+              {pauseTarget?.platform} · {pauseTarget?.label} — a mudança é registrada no histórico da integração.
+            </DialogDescription>
+          </DialogHeader>
+          <div>
+            <Label htmlFor="pauseReason">Motivo (opcional)</Label>
+            <Textarea
+              id="pauseReason"
+              placeholder="Ex.: investigando rate limit da API"
+              value={pauseReason}
+              onChange={(e) => setPauseReason(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setPauseTarget(null); setPauseReason(""); }}>Cancelar</Button>
+            <Button onClick={confirmPause} disabled={!!pausingId}>
+              {pauseTarget?.paused ? <Play className="mr-2 h-4 w-4" /> : <Pause className="mr-2 h-4 w-4" />}
+              {pauseTarget?.paused ? "Retomar" : "Pausar"}
             </Button>
           </DialogFooter>
         </DialogContent>

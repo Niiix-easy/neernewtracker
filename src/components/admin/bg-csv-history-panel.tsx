@@ -1788,14 +1788,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         }
         if (best && best.score > 0) {
           setJobAggDrawer(best.id);
+          setOriginalMissingJobId(target);
           window.setTimeout(() => scrollAndHighlight(best!.id), 250);
           toast.warning("Job do link não foi encontrado no histórico atual.", {
-            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char).`,
+            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char). Use "voltar ao original" no drawer para forçar o id do link.`,
           });
         } else {
-          setJobAggDrawer(null);
+          setJobAggDrawer(target);
+          setOriginalMissingJobId(target);
           toast.warning("Job do link não existe no histórico atual.", {
-            description: "Nenhum job próximo foi encontrado para sugerir.",
+            description: "Abrimos o drawer vazio para o id original — nenhuma tentativa disponível.",
           });
         }
       }, 1600);

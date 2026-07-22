@@ -1189,6 +1189,105 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
 
               {(() => {
+                // Histórico de tentativas: derivado das transições (queued após running/failed = nova tentativa)
+                // + entradas de auditoria com action contendo "retry"/"regenerate".
+                const txAll = (details.transitions ?? []) as any[];
+                const auAll = (details.audit ?? []) as any[];
+                const sortedTx = [...txAll].sort(
+                  (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
+                );
+                type Attempt = {
+                  n: number;
+                  startedAt: string;
+                  endedAt: string | null;
+                  status: string;
+                  errorMessage: string | null;
+                  triggeredBy: string | null;
+                };
+                const attempts: Attempt[] = [];
+                let current: Attempt | null = null;
+                for (const t of sortedTx) {
+                  const st = String(t.status ?? "");
+                  if (st === "queued" || st === "running") {
+                    if (!current || current.status === "completed" || current.status === "failed" || current.status === "canceled") {
+                      current = {
+                        n: attempts.length + 1,
+                        startedAt: t.at,
+                        endedAt: null,
+                        status: st,
+                        errorMessage: null,
+                        triggeredBy: t.source ?? null,
+                      };
+                      attempts.push(current);
+                    } else {
+                      current.status = st;
+                    }
+                  } else if (current) {
+                    current.status = st;
+                    current.endedAt = t.at;
+                    if (t.note && (st === "failed" || st === "canceled")) current.errorMessage = t.note;
+                  }
+                }
+                const retryEvents = auAll.filter((a: any) =>
+                  /retry|regenerate|re[-_]tent/i.test(String(a.action ?? "")),
+                );
+                if (attempts.length === 0) return null;
+                return (
+                  <div>
+                    <div className="mb-1 flex items-center gap-2">
+                      <ListTree className="h-3 w-3 text-muted-foreground" />
+                      <div className="text-xs uppercase text-muted-foreground">
+                        Histórico de tentativas ({attempts.length}{retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""})
+                      </div>
+                    </div>
+                    <ol className="space-y-1">
+                      {attempts.map((a) => {
+                        const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
+                        const dur = durMs !== null
+                          ? durMs >= 60_000
+                            ? `${Math.floor(durMs / 60_000)}m${Math.floor((durMs % 60_000) / 1000)}s`
+                            : `${Math.floor(durMs / 1000)}s`
+                          : "em andamento";
+                        return (
+                          <li key={a.n} className="rounded border p-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="outline">Tentativa #{a.n}</Badge>
+                              <Badge
+                                variant={
+                                  a.status === "completed"
+                                    ? "default"
+                                    : a.status === "failed"
+                                      ? "destructive"
+                                      : a.status === "canceled"
+                                        ? "outline"
+                                        : "secondary"
+                                }
+                              >
+                                {a.status}
+                              </Badge>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {new Date(a.startedAt).toLocaleString("pt-BR")}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">· duração {dur}</span>
+                              {a.triggeredBy && (
+                                <span className="text-[10px] text-muted-foreground">· fonte {a.triggeredBy}</span>
+                              )}
+                            </div>
+                            {a.errorMessage && (
+                              <div className="mt-1 rounded border border-red-200 bg-red-50 p-1.5 text-[11px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                                {a.errorMessage}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+                );
+              })()}
+
+
+              {(() => {
                 const txAll = (details.transitions ?? []) as any[];
                 const knownStatuses = Array.from(
                   new Set(txAll.map((t: any) => String(t.status ?? "")).filter(Boolean)),

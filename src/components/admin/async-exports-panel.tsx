@@ -531,15 +531,16 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   // consumindo a fila persistida item a item. Falhas param a fila e ficam
   // registradas em `bulkFailures` para retry seletivo. Cancelamento e
   // recarregamento preservam os itens pendentes.
-  async function downloadTerminalBatch(seed: TerminalEvent[] | null) {
+  async function downloadTerminalBatch(seed: TerminalEvent[] | null, opts?: { kind?: "batch" | "retry-failed" }) {
     if (bulkDownloadBusy) return;
+    const kind: "batch" | "retry-failed" = opts?.kind ?? "batch";
     // Se veio `seed`, inicia nova fila; caso contrário, retoma a fila existente.
     let queue: QueueItem[];
     if (seed && seed.length > 0) {
       queue = seed.map((s) => ({ id: s.id, filename: s.filename, at: s.at }));
       setBulkQueue(queue);
-      // Limpa falhas antigas ao começar batch novo.
-      setBulkFailures([]);
+      // Limpa falhas antigas ao começar batch novo (não em retry-failed).
+      if (kind === "batch") setBulkFailures([]);
     } else {
       queue = bulkQueue;
     }
@@ -577,6 +578,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       setBulkFailures((prev) => [...prev, ...failedNow]);
     }
     const canceledCount = queue.length; // itens restantes = cancelados
+    const canceledIds = queue.map((q) => q.id);
+    // Registra rodada no histórico auditável (últimas 50).
+    setBulkRunHistory((prev) => [
+      {
+        at: Date.now(),
+        kind,
+        totalOriginal,
+        succeeded,
+        failed: failedNow.map((f) => ({ id: f.id, reason: f.reason })),
+        canceled: canceledIds,
+      },
+      ...prev,
+    ].slice(0, 50));
     const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
     toast.success(
       `Batch: ${succeeded.length} sucesso, ${failedNow.length} falha, ${canceledCount} pendente(s).`,
@@ -596,7 +610,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     const seed: TerminalEvent[] = bulkFailures.map((f) => ({
       id: f.id, filename: f.filename, at: f.at, status: "completed" as const,
     })) as unknown as TerminalEvent[];
-    void downloadTerminalBatch(seed);
+    // Limpa falhas antes do retry para que a próxima rodada acumule só as novas.
+    setBulkFailures([]);
+    void downloadTerminalBatch(seed, { kind: "retry-failed" });
   }
 
   function clearBulkFailures() {

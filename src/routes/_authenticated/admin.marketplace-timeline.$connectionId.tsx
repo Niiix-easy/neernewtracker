@@ -497,6 +497,19 @@ function Page() {
         currentParams={{ category, status, search: search || undefined, sinceHours, limit }}
         itemCount={items.length}
       />
+
+      <AsyncExportsPanel
+        kind="suppressed"
+        connectionId={connectionId}
+        currentParams={{
+          category: suppressedCategory,
+          search: suppressedSearch || undefined,
+          sinceHours,
+          limit,
+        }}
+        itemCount={counts.suppressed}
+      />
+
     </div>
   );
 }

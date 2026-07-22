@@ -393,6 +393,12 @@ function renderIndexHtml(
   const exportChartPngBtn = document.getElementById('export-chart-png');
   const exportZipBtn = document.getElementById('export-zip');
   const shareBtn = document.getElementById('share');
+  const shareQrBtn = document.getElementById('share-qr');
+  const qrOverlay = document.getElementById('qr-overlay');
+  const qrImg = document.getElementById('qr-img');
+  const qrUrlEl = document.getElementById('qr-url');
+  const qrCopyBtn = document.getElementById('qr-copy');
+  const qrCloseBtn = document.getElementById('qr-close');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');
   const cmpBody = document.getElementById('comparison-body');

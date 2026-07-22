@@ -364,6 +364,19 @@ function renderIndexHtml(
     </div>
   </div>
 
+  <div id="qr-overlay" class="zip-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-title" aria-hidden="true">
+    <div class="zip-dialog" style="text-align:center;">
+      <h3 id="qr-title" style="margin:0 0 8px;">QR code do link atual</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">Aponte a câmera do dispositivo móvel para abrir esta visualização.</p>
+      <img id="qr-img" alt="QR code do link atual" width="240" height="240" style="display:block;margin:0 auto;background:#fff;border:1px solid #e0e0e0;border-radius:6px;">
+      <p id="qr-url" style="word-break:break-all;font-size:11px;color:#444;margin:8px 0;"></p>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button id="qr-copy" type="button">Copiar link</button>
+        <button id="qr-close" type="button" aria-label="Fechar QR code">Fechar</button>
+      </div>
+    </div>
+  </div>
+
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
 <script>

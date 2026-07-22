@@ -61,16 +61,60 @@ type Props = {
 };
 
 const DOWNLOAD_TTL_HOURS = 24;
+const MAX_AUDIT_DAYS = 365;
+const AUDIT_ROW_LIMIT_HINT = 5000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function expiryLabel(finishedAt: string | null): { text: string; expired: boolean } {
-  if (!finishedAt) return { text: "—", expired: false };
+function expiryLabel(
+  finishedAt: string | null,
+  now: number = Date.now(),
+): { text: string; expired: boolean; warning: boolean; remainingMs: number } {
+  if (!finishedAt) return { text: "—", expired: false, warning: false, remainingMs: 0 };
   const finished = new Date(finishedAt).getTime();
   const expiresAt = finished + DOWNLOAD_TTL_HOURS * 3600 * 1000;
-  const remainingMs = expiresAt - Date.now();
-  if (remainingMs <= 0) return { text: "link expirado", expired: true };
+  const remainingMs = expiresAt - now;
+  if (remainingMs <= 0) return { text: "link expirado", expired: true, warning: false, remainingMs: 0 };
   const hours = Math.floor(remainingMs / 3_600_000);
   const minutes = Math.floor((remainingMs % 3_600_000) / 60_000);
-  return { text: `expira em ${hours}h${minutes.toString().padStart(2, "0")}m`, expired: false };
+  const seconds = Math.floor((remainingMs % 60_000) / 1000);
+  const warning = remainingMs < 60 * 60 * 1000; // < 1h
+  const text =
+    hours > 0
+      ? `expira em ${hours}h${minutes.toString().padStart(2, "0")}m`
+      : minutes > 0
+        ? `expira em ${minutes}m${seconds.toString().padStart(2, "0")}s`
+        : `expira em ${seconds}s`;
+  return { text, expired: false, warning, remainingMs };
+}
+
+function useNow(intervalMs: number = 30_000): number {
+  const [now, setNow] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+function usePersistedState<T>(key: string, initial: T, parse?: (raw: string) => T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw === null) return initial;
+      return parse ? parse(raw) : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* quota / privacy mode */
+    }
+  }, [key, value]);
+  return [value, setValue];
 }
 
 async function downloadFromRow(dlFn: any, id: string, filename: string) {
@@ -115,24 +159,33 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
 
+  const persistBase = `admin-exports:${kind}:${connectionId}`;
+  const now = useNow(30_000);
+
   // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = usePersistedState<string | null>(`${persistBase}:detailsId`, null);
   const [bulkDialog, setBulkDialog] = useState<null | { action: "cancel" | "retry"; ids: string[] }>(null);
   const [bulkReasons, setBulkReasons] = useState<Record<string, string>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [auditDialogOpen, setAuditDialogOpen] = useState(false);
-  const [auditSinceDays, setAuditSinceDays] = useState<number>(30);
-  const [auditActorId, setAuditActorId] = useState<string>("");
-  const [auditStatuses, setAuditStatuses] = useState<Set<string>>(new Set());
-  const [auditKinds, setAuditKinds] = useState<Set<string>>(new Set());
+  const [auditSinceDays, setAuditSinceDays] = usePersistedState<number>(`${persistBase}:auditSinceDays`, 30);
+  const [auditActorId, setAuditActorId] = usePersistedState<string>(`${persistBase}:auditActorId`, "");
+  const [auditStatusesArr, setAuditStatusesArr] = usePersistedState<string[]>(`${persistBase}:auditStatuses`, []);
+  const [auditKindsArr, setAuditKindsArr] = usePersistedState<string[]>(`${persistBase}:auditKinds`, []);
+  const auditStatuses = useMemo(() => new Set(auditStatusesArr), [auditStatusesArr]);
+  const auditKinds = useMemo(() => new Set(auditKindsArr), [auditKindsArr]);
+  const setAuditStatuses = (fn: (prev: Set<string>) => Set<string>) =>
+    setAuditStatusesArr(Array.from(fn(new Set(auditStatusesArr))));
+  const setAuditKinds = (fn: (prev: Set<string>) => Set<string>) =>
+    setAuditKindsArr(Array.from(fn(new Set(auditKindsArr))));
   const [auditBusy, setAuditBusy] = useState(false);
 
-  // Drawer: paginação/busca de transições e auditoria
-  const [txSearch, setTxSearch] = useState("");
-  const [txPage, setTxPage] = useState(0);
-  const [auditSearch, setAuditSearch] = useState("");
-  const [auditPage, setAuditPage] = useState(0);
+  // Drawer: paginação/busca de transições e auditoria (persistidas)
+  const [txSearch, setTxSearch] = usePersistedState<string>(`${persistBase}:txSearch`, "");
+  const [txPage, setTxPage] = usePersistedState<number>(`${persistBase}:txPage`, 0);
+  const [auditSearch, setAuditSearch] = usePersistedState<string>(`${persistBase}:auditSearch`, "");
+  const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
 
   useEffect(() => {
@@ -385,7 +438,31 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
+  // Validação client-side dos filtros do export de auditoria
+  const auditValidation = useMemo(() => {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    if (!Number.isFinite(auditSinceDays) || auditSinceDays < 1) {
+      errors.push("Informe um intervalo válido (mínimo 1 dia).");
+    } else if (auditSinceDays > MAX_AUDIT_DAYS) {
+      errors.push(`Intervalo máximo é ${MAX_AUDIT_DAYS} dias.`);
+    } else if (auditSinceDays > 90) {
+      warnings.push(
+        `Intervalo grande (${auditSinceDays} dias) pode ultrapassar o limite do servidor (~${AUDIT_ROW_LIMIT_HINT} linhas). Se falhar, reduza o intervalo ou filtre por status/tipo.`,
+      );
+    }
+    const actor = auditActorId.trim();
+    if (actor && !UUID_RE.test(actor)) {
+      errors.push("Ator deve ser um UUID válido (ou deixe em branco).");
+    }
+    return { errors, warnings, ok: errors.length === 0 };
+  }, [auditSinceDays, auditActorId]);
+
   const submitAuditExport = async (format: "csv" | "json") => {
+    if (!auditValidation.ok) {
+      toast.error(auditValidation.errors[0]);
+      return;
+    }
     setAuditBusy(true);
     try {
       await enqueueAuditFn({
@@ -401,19 +478,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       setAuditDialogOpen(false);
       q.refetch();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao enfileirar auditoria");
+      const msg = e instanceof Error ? e.message : "Falha ao enfileirar auditoria";
+      const overLimit = /limit|too many|max.*rows|exceed/i.test(msg);
+      toast.error(msg, {
+        description: overLimit
+          ? `Reduza o intervalo (< ${auditSinceDays} dias), informe um ator específico ou filtre por status/tipo para ficar abaixo de ~${AUDIT_ROW_LIMIT_HINT} linhas.`
+          : undefined,
+        duration: 10000,
+      });
     } finally {
       setAuditBusy(false);
     }
   };
 
-  // Reset paginação/busca do drawer quando trocar de job
-  useEffect(() => {
-    setTxSearch("");
-    setTxPage(0);
-    setAuditSearch("");
-    setAuditPage(0);
-  }, [detailsId]);
+
+
+
 
 
   const details: any = detailsQuery.data;
@@ -523,7 +603,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
           <ul className="divide-y">
             {rows.map((r) => {
-              const exp = expiryLabel(r.finished_at);
+              const exp = expiryLabel(r.finished_at, now);
               const isRunning = r.status === "queued" || r.status === "running";
               const failed = r.status === "failed";
               const completed = r.status === "completed";
@@ -574,8 +654,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <span
                         className={
                           "flex items-center gap-1 text-xs " +
-                          (exp.expired ? "text-red-600" : "text-muted-foreground")
+                          (exp.expired
+                            ? "text-red-600"
+                            : exp.warning
+                              ? "text-amber-600"
+                              : "text-muted-foreground")
                         }
+                        title={exp.expired ? "Link expirado" : "Tempo restante para expirar"}
                       >
                         <Clock className="h-3 w-3" /> {exp.text}
                       </span>
@@ -696,8 +781,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       ? new Date(details.job.finished_at).toLocaleString("pt-BR")
                       : "—"}
                   </div>
+                  {details.job.status === "completed" && details.job.finished_at && (() => {
+                    const exp = expiryLabel(details.job.finished_at, now);
+                    return (
+                      <div
+                        className={
+                          "mt-1 flex items-center gap-1 text-[11px] " +
+                          (exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground")
+                        }
+                      >
+                        <Clock className="h-3 w-3" /> {exp.text}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
+
 
               {details.job.error_message && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
@@ -975,15 +1074,45 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
               <p className="text-[10px] text-muted-foreground">Sem seleção = todos os tipos.</p>
             </div>
+            {(auditValidation.errors.length > 0 || auditValidation.warnings.length > 0) && (
+              <div className="space-y-1">
+                {auditValidation.errors.map((msg, i) => (
+                  <div
+                    key={`e-${i}`}
+                    className="rounded-md border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"
+                  >
+                    {msg}
+                  </div>
+                ))}
+                {auditValidation.warnings.map((msg, i) => (
+                  <div
+                    key={`w-${i}`}
+                    className="rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300"
+                  >
+                    {msg}
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[10px] text-muted-foreground">
+              Limite do servidor: ~{AUDIT_ROW_LIMIT_HINT} linhas por export. Se ultrapassar, reduza o intervalo ou aplique filtros de status/tipo/ator.
+            </p>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setAuditDialogOpen(false)} disabled={auditBusy}>
               Voltar
             </Button>
-            <Button variant="outline" onClick={() => submitAuditExport("csv")} disabled={auditBusy}>
+            <Button
+              variant="outline"
+              onClick={() => submitAuditExport("csv")}
+              disabled={auditBusy || !auditValidation.ok}
+            >
               <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV
             </Button>
-            <Button onClick={() => submitAuditExport("json")} disabled={auditBusy}>
+            <Button
+              onClick={() => submitAuditExport("json")}
+              disabled={auditBusy || !auditValidation.ok}
+            >
               <FileJson className="mr-2 h-4 w-4" /> JSON
             </Button>
           </DialogFooter>

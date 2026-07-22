@@ -20,14 +20,14 @@ export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" }
     await assertAdmin(context.supabase, context.userId);
     const { data: conns, error } = await context.supabase
       .from("marketplace_connections")
-      .select("id, user_id, platform, account_label, status, last_sync_at, error_message, updated_at")
+      .select("id, user_id, platform, account_label, status, last_sync_at, error_message, updated_at, auto_sync_paused, auto_sync_paused_at, auto_sync_paused_reason, auto_sync_paused_by")
       .order("platform", { ascending: true });
     if (error) throw new Error(error.message);
 
     const since24 = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const { data: runs, error: runsErr } = await context.supabase
       .from("marketplace_sync_runs")
-      .select("id, connection_id, status, kind, started_at, finished_at, duration_ms, error_message, orders_new, orders_updated")
+      .select("id, connection_id, status, kind, started_at, finished_at, duration_ms, error_message, orders_new, orders_updated, attempt, max_attempts, next_retry_at, parent_run_id")
       .gte("started_at", since24)
       .order("started_at", { ascending: false })
       .limit(2000);
@@ -53,6 +53,9 @@ export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" }
         status: c.status,
         error_message: c.error_message,
         last_sync_at: c.last_sync_at,
+        auto_sync_paused: !!c.auto_sync_paused,
+        auto_sync_paused_at: c.auto_sync_paused_at,
+        auto_sync_paused_reason: c.auto_sync_paused_reason,
         runs_24h: list.length,
         failures_24h: failed,
         success_24h: success,

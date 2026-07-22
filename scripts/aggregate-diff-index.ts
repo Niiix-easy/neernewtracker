@@ -279,7 +279,9 @@ function renderIndexHtml(
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button" aria-label="Limpar busca e filtros">Limpar</button>
-    <button id="export-csv" type="button" aria-label="Exportar linhas filtradas em CSV" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
+    <button id="export-csv" type="button" aria-label="Exportar apenas as linhas visíveis da página atual em CSV" title="Exportar CSV da página visível">⬇︎ CSV (página)</button>
+    <button id="export-csv-all" type="button" aria-label="Exportar TODOS os combos filtrados em CSV (ignorando paginação, mantendo busca, toggles e ordenação)" title="Exportar CSV de todos os combos filtrados">⬇︎ CSV (todos filtrados)</button>
+    <button id="export-json-combos" type="button" aria-label="Exportar TODOS os combos filtrados em JSON (busca, toggles, ordenação, links e checksums)" title="Exportar JSON de todos os combos filtrados">⬇︎ JSON (combos)</button>
     <button id="export-cmp-csv" type="button" aria-label="Exportar comparação filtrada em CSV" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
     <button id="export-cmp-json" type="button" aria-label="Exportar comparação filtrada em JSON" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
     <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>

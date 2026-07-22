@@ -4481,7 +4481,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               if (guardExport() || isExporting) return;
               setExportingKind(format === "csv" ? "summary-csv" : "summary-json");
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-              const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
+              const compact = (ms: number | null) =>
+                ms === null ? "" : new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+              const fromTag = effFromMs !== null ? `-from${compact(effFromMs)}` : "";
+              const toTag = effToMs !== null ? `-to${compact(effToMs)}` : "";
+              const reasonTag = selectedReasonFilters.size > 0 ? `-r${selectedReasonFilters.size}` : "";
+              const jobTag = `job${jobId.slice(0, 8)}`;
+              const base = `bg-csv-${jobTag}-summary${fromTag}${toTag}${reasonTag}-${stamp}`;
               const rangeMeta = {
                 attemptedFrom: effFromMs !== null ? new Date(effFromMs).toISOString() : null,
                 attemptedTo: effToMs !== null ? new Date(effToMs).toISOString() : null,

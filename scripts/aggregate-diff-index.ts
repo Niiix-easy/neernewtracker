@@ -563,6 +563,9 @@ function renderIndexHtml(
     }
     const p = parseInt(url.searchParams.get('p')||'', 10);
     if (!isNaN(p) && p > 0) currentPage = p;
+    const sortParam = url.searchParams.get('sort') || '';
+    const m = /^(combo|status|reason):(asc|desc)$/.exec(sortParam);
+    if (m){ sortState = { key: m[1], dir: m[2] }; applySort(); }
   })();
 
   // Keyboard shortcuts: "/" foca busca, Esc limpa busca ativa.

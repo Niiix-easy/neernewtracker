@@ -598,9 +598,18 @@ function Page() {
     const job: BgCsvJob = {
       id: jobId, startedAt: resume?.startedAt ?? Date.now(), finishedAt: null,
       status: "running", filters, cursor, rows: all.length, sizeBytes: 0, filename,
+      stepsLog: resume?.stepsLog ?? [], notifications: resume?.notifications ?? [],
     };
     await saveBgCsvJob(job);
     setBgCsv({ id: jobId, done: all.length, total: null });
+    await appendBgCsvStep(jobId, {
+      at: Date.now(), code: "scanning",
+      label: resume
+        ? `Retomando varredura na página ${(resume.failedAtPage ?? 0) + 1}`
+        : "Iniciando varredura por cursor",
+      page: resume?.failedAtPage ?? 0,
+      rows: all.length,
+    }, resume ? 20 : 5);
 
     const PAGE = 500;
     const MAX_PAGES = 200;
@@ -616,6 +625,11 @@ function Page() {
             rows: all.length, cursor, cancelRequested: false, failedAtPage: i,
           };
           await saveBgCsvJob(canceled);
+          await appendBgCsvStep(jobId, {
+            at: Date.now(), code: "custom",
+            label: `Cancelado pelo usuário na página ${i + 1}`,
+            page: i, rows: all.length,
+          }, null);
           toast.warning("Exportação em background cancelada.");
           setBgCsv(null);
           setBgHistoryKey((k) => k + 1);
@@ -634,10 +648,22 @@ function Page() {
         // Checkpoint a cada página — permite retomar exatamente daqui.
         await saveBgCsvRows(jobId, all);
         await saveBgCsvJob({ ...job, rows: all.length, cursor, failedAtPage: null });
+        // Progresso: sem "total" conhecido usamos 5→60% durante varredura.
+        const scanPct = Math.min(60, 5 + Math.round((i + 1) * 2));
+        await appendBgCsvStep(jobId, {
+          at: Date.now(), code: "scanning",
+          label: `Varredura: página ${i + 1} · ${all.length.toLocaleString("pt-BR")} linhas`,
+          page: i + 1, rows: all.length,
+        }, scanPct);
         setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
         if (!nc) break;
         await new Promise((r) => setTimeout(r, 0));
       }
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "assembling",
+        label: `Montando CSV (${all.length.toLocaleString("pt-BR")} linhas)`,
+        rows: all.length,
+      }, 75);
       await finalizeBgCsv(job, all);
     } catch (e) {
       const err = e as Error;

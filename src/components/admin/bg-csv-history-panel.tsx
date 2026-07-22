@@ -4166,10 +4166,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           {jobAggDrawer && (() => {
             const jobId = jobAggDrawer;
             const job = jobs.find((j) => j.id === jobId);
-            const attempts = (bulkProgress?.attempts ?? [])
+            const allAttempts = (bulkProgress?.attempts ?? [])
               .filter((a) => a.jobId === jobId)
               .slice()
               .sort((a, b) => a.at - b.at);
+            // Filtro por intervalo temporal: combina tokens da busca avançada
+            // (`attemptedFrom:` / `attemptedTo:`) com os inputs locais do drawer
+            // — quando os dois estão preenchidos, prevalece a INTERSEÇÃO
+            // (limite mais restrito de cada lado). Isso permite ao usuário
+            // refinar visualmente sobre um link compartilhado.
+            const parsedTokens = parseSearchTokens(notifDrawerQuery);
+            const localFromMs = attemptFromInput ? Date.parse(attemptFromInput) : NaN;
+            const localToMs = attemptToInput ? Date.parse(attemptToInput) : NaN;
+            const effFromMs = [parsedTokens.attemptedFromMs, Number.isFinite(localFromMs) ? localFromMs : null]
+              .filter((v): v is number => v !== null)
+              .reduce<number | null>((acc, v) => acc === null ? v : Math.max(acc, v), null);
+            const effToMs = [parsedTokens.attemptedToMs, Number.isFinite(localToMs) ? localToMs : null]
+              .filter((v): v is number => v !== null)
+              .reduce<number | null>((acc, v) => acc === null ? v : Math.min(acc, v), null);
+            const hasRange = effFromMs !== null || effToMs !== null;
+            const attempts = !hasRange
+              ? allAttempts
+              : allAttempts.filter((a) =>
+                  (effFromMs === null || a.at >= effFromMs) &&
+                  (effToMs === null || a.at <= effToMs),
+                );
             type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
             const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
             const failsByReason = new Map<string, number>();
@@ -4182,6 +4203,85 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            /**
+             * Exporta o RESUMO AGREGADO (contagens por status + falhas por
+             * reason) do job atual em CSV ou JSON. Respeita o intervalo
+             * temporal aplicado — se houver filtro, o resumo reflete o
+             * subconjunto e inclui os metadados do range no cabeçalho.
+             */
+            const exportSummary = (format: "csv" | "json") => {
+              const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
+              const rangeMeta = {
+                attemptedFrom: effFromMs !== null ? new Date(effFromMs).toISOString() : null,
+                attemptedTo: effToMs !== null ? new Date(effToMs).toISOString() : null,
+                filtered: hasRange,
+                consideredAttempts: attempts.length,
+                totalAttempts: allAttempts.length,
+              };
+              const download = (blob: Blob, filename: string) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url; a.download = filename;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              };
+              try {
+                if (format === "json") {
+                  const payload = {
+                    exportedAt: new Date().toISOString(),
+                    jobId,
+                    filename: job?.filename ?? null,
+                    kind: "aggregated_summary",
+                    range: rangeMeta,
+                    countsByStatus: {
+                      total: summary.total,
+                      running: summary.running,
+                      sent: summary.sent,
+                      skipped: summary.skipped,
+                      failed: summary.failed,
+                      missing: summary.missing,
+                    },
+                    failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
+                  };
+                  download(
+                    new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
+                    `${base}.json`,
+                  );
+                } else {
+                  const esc = (v: unknown) => {
+                    const s = v == null ? "" : String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                  };
+                  const lines: string[] = [];
+                  lines.push(
+                    `# kind=aggregated_summary jobId=${jobId} exportedAt=${new Date().toISOString()}` +
+                    ` attemptedFrom=${rangeMeta.attemptedFrom ?? ""} attemptedTo=${rangeMeta.attemptedTo ?? ""}` +
+                    ` consideredAttempts=${rangeMeta.consideredAttempts} totalAttempts=${rangeMeta.totalAttempts}`,
+                  );
+                  lines.push("section,key,count");
+                  for (const k of ["total", "running", "sent", "skipped", "failed", "missing"] as const) {
+                    lines.push(`status,${k},${summary[k] ?? 0}`);
+                  }
+                  for (const [reason, count] of failRows) {
+                    lines.push(`reason,${esc(reason)},${count}`);
+                  }
+                  download(
+                    new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }),
+                    `${base}.csv`,
+                  );
+                }
+                toast.success(`Resumo agregado exportado em ${format.toUpperCase()}.`, {
+                  description: hasRange
+                    ? `Intervalo aplicado (${attempts.length}/${allAttempts.length} tentativas).`
+                    : `${attempts.length} tentativa(s) consideradas.`,
+                });
+              } catch (e) {
+                toast.error("Falha ao exportar resumo agregado.", {
+                  description: e instanceof Error ? e.message : String(e),
+                });
+              }
+            };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
               const onlyFailed = opts?.onlyFailed === true;
               const source = onlyFailed

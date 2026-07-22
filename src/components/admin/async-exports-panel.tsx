@@ -413,6 +413,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
+  const persistBase = `admin-exports:${kind}:${connectionId}`;
+  const now = useNow(30_000);
   // Feed de terminações não vistas (badge no header) — id + status + filename.
   type TerminalEvent = {
     id: string;
@@ -423,16 +425,31 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   };
   const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
-  // Janela recente para filtrar terminações (em minutos).
-  const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
-  // Ordenação da lista de terminações no painel.
-  const [terminalSort, setTerminalSort] = useState<"recent" | "jobid" | "filename">("recent");
-  // Confirmação de reexecução a partir do painel de terminações.
-  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent | null>(null);
+  // Filtro/janela/ordenação/busca do painel — persistidos por painel (kind+conn).
+  const [terminalStatusFilter, setTerminalStatusFilter] = usePersistedState<"all" | "completed" | "failed" | "canceled">(
+    `${persistBase}:terminalStatus`,
+    "all",
+  );
+  const [terminalWindowMin, setTerminalWindowMin] = usePersistedState<number>(
+    `${persistBase}:terminalWindow`,
+    60,
+  );
+  const [terminalSort, setTerminalSort] = usePersistedState<"recent" | "jobid" | "filename">(
+    `${persistBase}:terminalSort`,
+    "recent",
+  );
+  const [terminalSearch, setTerminalSearch] = usePersistedState<string>(
+    `${persistBase}:terminalSearch`,
+    "",
+  );
+  // Seleção múltipla de terminações para reexecução em lote.
+  const [terminalSelected, setTerminalSelected] = useState<Set<string>>(new Set());
+  // Confirmação de reexecução: aceita 1 ou N itens (bulk quando length > 1).
+  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
+  // Rastreia jobs recém-reexecutados para emitir toasts intermediários
+  // (queued/running) até o próximo estado terminal.
+  const retryTrackedRef = useRef<Map<string, string>>(new Map());
 
-  const persistBase = `admin-exports:${kind}:${connectionId}`;
-  const now = useNow(30_000);
 
   // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -472,6 +489,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewSearch, setPreviewSearch] = useState<string>("");
   // Busca client-side dentro da amostra do diálogo de "prévia do download".
   const [selectedPreviewSearch, setSelectedPreviewSearch] = useState<string>("");
+  // Nome de arquivo editável para o download da amostra filtrada / completa.
+  // Sincronizado quando o diálogo abre (via effect) e resetado ao fechar.
+  const [sampleFilename, setSampleFilename] = useState<string>("");
 
   // Presets nomeados para filtros/ordenação do drawer + limite da prévia
   type DrawerPreset = {
@@ -772,6 +792,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       const isTerminal = r.status === "failed" || r.status === "canceled" || r.status === "completed";
       const shortId = String(r.id).slice(0, 8);
       const idAndStatus = `Job #${shortId} · status: ${r.status}`;
+      // Progresso em tempo real para jobs recém-reexecutados: emite toast em
+      // cada transição (queued/running) e libera o rastreio ao terminar.
+      const tracked = retryTrackedRef.current.get(r.id);
+      if (tracked && tracked !== r.status && (r.status === "queued" || r.status === "running")) {
+        retryTrackedRef.current.set(r.id, r.status);
+        toast.info(`Reexecução em andamento — #${shortId}`, {
+          description: `Estado atual: ${r.status}.`,
+          duration: 3500,
+        });
+      }
+      if (isTerminal && tracked) {
+        retryTrackedRef.current.delete(r.id);
+        toast[r.status === "completed" ? "success" : r.status === "failed" ? "error" : "info"](
+          `Reexecução ${r.status} — #${shortId}`,
+          { description: `Job ${r.id}`, duration: 5000 },
+        );
+      }
       if (isTerminal) {
         setTerminalUnread((cur) => {
           if (cur.some((t) => t.id === r.id && t.status === r.status)) return cur;
@@ -913,16 +950,25 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const retry = async (id: string) => {
     const reason = window.prompt("Motivo da re-tentativa (opcional):", "") ?? undefined;
     setRetrying(id);
+    // Marca o job como "rastreado" para emitir toasts intermediários
+    // (queued/running) até o próximo estado terminal.
+    retryTrackedRef.current.set(id, "pending");
     try {
       await retryFn({ data: { id, reason: reason || undefined } });
-      toast.success("Export reenviado à fila — acompanhando em tempo real.");
+      const shortId = String(id).slice(0, 8);
+      toast.info(`Reexecução enfileirada — #${shortId}`, {
+        description: `Job ${id} · aguardando estados: queued → running → conclusão.`,
+        duration: 6000,
+      });
       q.refetch();
     } catch (e) {
+      retryTrackedRef.current.delete(id);
       toast.error(e instanceof Error ? e.message : "Falha ao re-tentar");
     } finally {
       setRetrying(null);
     }
   };
+
 
   const cancel = async (id: string) => {
     const reason = window.prompt("Motivo do cancelamento (opcional):", "") ?? undefined;
@@ -1279,11 +1325,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         <CardContent>
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
+            const searchTerm = terminalSearch.trim().toLowerCase();
             const filtered = terminalUnread
               .filter(
                 (t) =>
                   t.at >= cutoff &&
-                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter) &&
+                  (searchTerm === "" ||
+                    t.id.toLowerCase().includes(searchTerm) ||
+                    t.filename.toLowerCase().includes(searchTerm)),
               )
               .slice()
               .sort((a, b) => {
@@ -1333,7 +1383,29 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <SelectItem value="filename">Por arquivo</SelectItem>
                     </SelectContent>
                   </Select>
-                  <div className="ml-auto flex gap-1">
+                  <Input
+                    value={terminalSearch}
+                    onChange={(e) => setTerminalSearch(e.target.value)}
+                    placeholder="Buscar Job ID / arquivo"
+                    className="h-7 w-44 text-[11px]"
+                    data-testid="exports-terminal-search"
+                  />
+                  <div className="ml-auto flex flex-wrap items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      disabled={terminalSelected.size === 0}
+                      data-testid="exports-terminal-retry-bulk"
+                      onClick={() => {
+                        const items = filtered.filter((t) => terminalSelected.has(`${t.id}:${t.at}`));
+                        if (items.length > 0) setRetryConfirm(items);
+                      }}
+                      title="Reexecutar itens selecionados"
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Reexecutar selecionados ({terminalSelected.size})
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1354,8 +1426,26 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   </div>
                 </div>
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
-                  {filtered.map((t) => (
-                    <li key={`${t.id}:${t.at}`} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                  {filtered.map((t) => {
+                    const key = `${t.id}:${t.at}`;
+                    const selected = terminalSelected.has(key);
+                    return (
+                    <li key={key} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(e) => {
+                          setTerminalSelected((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(key);
+                            else next.delete(key);
+                            return next;
+                          });
+                        }}
+                        className="h-3.5 w-3.5"
+                        aria-label="Selecionar terminação"
+                        data-testid="exports-terminal-select"
+                      />
                       <Badge
                         variant={t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"}
                         className="text-[10px]"
@@ -1376,19 +1466,36 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       >
                         <Hash className="h-3 w-3" />
                       </Button>
+                      {t.status === "completed" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          data-testid="exports-terminal-download-full"
+                          title="Baixar o export completo deste job"
+                          onClick={() =>
+                            download(t.id, t.filename).catch((e) =>
+                              toast.error(e instanceof Error ? e.message : "Falha ao baixar"),
+                            )
+                          }
+                        >
+                          <Download className="h-3 w-3" />
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
                         className="h-6 px-2 text-[10px]"
                         disabled={retrying === t.id}
-                        onClick={() => setRetryConfirm(t)}
+                        onClick={() => setRetryConfirm([t])}
                         data-testid="exports-terminal-retry"
                       >
                         <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />
                         Reexecutar
                       </Button>
                     </li>
-                  ))}
+                    );
+                  })}
                   {filtered.length === 0 && (
                     <li className="p-2 text-[11px] text-muted-foreground">
                       Nenhuma terminação no filtro atual.
@@ -3122,7 +3229,17 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       </Sheet>
 
       {/* Prévia CSV/JSON das tentativas selecionadas — usuário confirma antes de baixar. */}
-      <Dialog open={!!selectedPreview} onOpenChange={(o) => !o && setSelectedPreview(null)}>
+      <Dialog
+        open={!!selectedPreview}
+        onOpenChange={(o) => {
+          if (!o) {
+            setSelectedPreview(null);
+            setSampleFilename("");
+          } else if (selectedPreview && !sampleFilename) {
+            setSampleFilename(selectedPreview.filename);
+          }
+        }}
+      >
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>Prévia do download ({selectedPreview?.format?.toUpperCase()})</DialogTitle>
@@ -3141,7 +3258,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             ).slice(0, 20);
             return (
               <>
-                <div className="mb-2">
+                <div className="mb-2 space-y-2">
                   <Input
                     placeholder="Filtrar linhas da amostra…"
                     value={selectedPreviewSearch}
@@ -3149,6 +3266,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     className="h-7 text-xs"
                     data-testid="attempts-selected-preview-search"
                   />
+                  <div className="flex items-center gap-2">
+                    <label className="text-[10px] text-muted-foreground shrink-0">Nome do arquivo:</label>
+                    <Input
+                      value={sampleFilename || selectedPreview.filename}
+                      onChange={(e) => setSampleFilename(e.target.value)}
+                      className="h-7 text-xs font-mono"
+                      data-testid="attempts-selected-filename"
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 shrink-0 px-2 text-[10px]"
+                      data-testid="attempts-selected-filename-suggest"
+                      title="Aplica tokens jobId/status/range com base nas linhas exibidas"
+                      onClick={() => {
+                        const ext = selectedPreview.format;
+                        const base = selectedPreview.filename.replace(/\.(csv|json)$/i, "");
+                        const rows = filteredSample as Array<Record<string, unknown>>;
+                        const statuses = Array.from(
+                          new Set(rows.map((r) => String(r.status ?? "")).filter(Boolean)),
+                        );
+                        const dates = rows
+                          .map((r) => String(r.attempted_at ?? r.created_at ?? ""))
+                          .filter(Boolean)
+                          .sort();
+                        const range =
+                          dates.length > 0
+                            ? `${dates[0].slice(0, 10)}_${dates[dates.length - 1].slice(0, 10)}`
+                            : "";
+                        const parts = [base];
+                        if (statuses.length === 1) parts.push(statuses[0]);
+                        if (range) parts.push(range);
+                        setSampleFilename(`${parts.join("-")}.${ext}`);
+                      }}
+                    >
+                      Sugerir tokens
+                    </Button>
+                  </div>
                 </div>
                 <pre
                   className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
@@ -3163,7 +3318,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             );
           })()}
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setSelectedPreview(null)}>
+            <Button variant="outline" onClick={() => { setSelectedPreview(null); setSampleFilename(""); }}>
               Cancelar
             </Button>
             {selectedPreview && (() => {
@@ -3173,6 +3328,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
                   )
                 : selectedPreview.rows;
+              const effectiveName = (sampleFilename || selectedPreview.filename).trim() || selectedPreview.filename;
+              const filteredName = q4
+                ? effectiveName.replace(/(\.(csv|json))?$/i, `-filtered.${selectedPreview.format}`)
+                : effectiveName;
               return (
                 <Button
                   variant="secondary"
@@ -3180,12 +3339,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   data-testid="attempts-selected-download-filtered"
                   title="Baixa apenas as linhas visíveis no filtro atual da amostra"
                   onClick={() => {
-                    const base = selectedPreview.filename.replace(
-                      /\.(csv|json)$/i,
-                      "",
-                    );
-                    const fn = `${base}-filtered.${selectedPreview.format}`;
-                    downloadClientSide(filteredAll, fn, selectedPreview.format);
+                    downloadClientSide(filteredAll, filteredName, selectedPreview.format);
                   }}
                 >
                   <Download className="mr-2 h-4 w-4" /> Baixar amostra filtrada ({filteredAll.length})
@@ -3195,12 +3349,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             <Button
               onClick={() => {
                 if (!selectedPreview) return;
+                const effectiveName = (sampleFilename || selectedPreview.filename).trim() || selectedPreview.filename;
                 downloadClientSide(
                   selectedPreview.rows,
-                  selectedPreview.filename,
+                  effectiveName,
                   selectedPreview.format,
                 );
                 setSelectedPreview(null);
+                setSampleFilename("");
               }}
               disabled={!selectedPreview || selectedPreview.rows.length === 0}
             >
@@ -3210,66 +3366,88 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         </DialogContent>
       </Dialog>
 
-      {/* Confirmação de reexecução a partir do painel de terminações. */}
+      {/* Confirmação de reexecução (single ou bulk) a partir do painel de terminações. */}
       <Dialog open={!!retryConfirm} onOpenChange={(o) => !o && setRetryConfirm(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Reexecutar este export?</DialogTitle>
+            <DialogTitle>
+              {retryConfirm && retryConfirm.length > 1
+                ? `Reexecutar ${retryConfirm.length} exports?`
+                : "Reexecutar este export?"}
+            </DialogTitle>
             <DialogDescription>
-              Um novo job será criado com os mesmos parâmetros deste export.
+              Um novo job será criado (com os mesmos parâmetros) para cada item selecionado.
             </DialogDescription>
           </DialogHeader>
-          {retryConfirm && (() => {
-            const exp = expiryLabel(retryConfirm.finishedAt);
-            return (
-              <div className="space-y-1 rounded border bg-muted/30 p-3 text-xs" data-testid="exports-terminal-retry-summary">
-                <div>
-                  <span className="text-muted-foreground">Job ID:</span>{" "}
-                  <span className="font-mono">{retryConfirm.id}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Status atual:</span>{" "}
-                  <Badge
-                    variant={
-                      retryConfirm.status === "completed"
-                        ? "default"
-                        : retryConfirm.status === "failed"
-                        ? "destructive"
-                        : "outline"
-                    }
-                    className="text-[10px]"
-                  >
-                    {retryConfirm.status}
-                  </Badge>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Arquivo:</span>{" "}
-                  <span className="font-mono">{retryConfirm.filename}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Expiração vigente:</span>{" "}
-                  <span className={exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : ""}>
-                    {exp.text}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
+          {retryConfirm && (
+            <div className="max-h-64 space-y-2 overflow-auto" data-testid="exports-terminal-retry-summary">
+              {retryConfirm.map((t) => {
+                const exp = expiryLabel(t.finishedAt);
+                return (
+                  <div key={t.id} className="space-y-1 rounded border bg-muted/30 p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"
+                        }
+                        className="text-[10px]"
+                      >
+                        {t.status}
+                      </Badge>
+                      <span className="font-mono text-[10px]">#{t.id.slice(0, 8)}</span>
+                      <span className="truncate font-mono text-[10px] text-muted-foreground">{t.filename}</span>
+                      <span
+                        className={
+                          "ml-auto text-[10px] " +
+                          (exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : "text-muted-foreground")
+                        }
+                      >
+                        {exp.text}
+                      </span>
+                      {t.status === "completed" && !exp.expired && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          data-testid="exports-terminal-retry-download"
+                          title="Baixar o export completo deste job sem passar pela prévia"
+                          onClick={() =>
+                            download(t.id, t.filename).catch((e) =>
+                              toast.error(e instanceof Error ? e.message : "Falha ao baixar"),
+                            )
+                          }
+                        >
+                          <Download className="mr-1 h-3 w-3" /> Baixar completo
+                        </Button>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-muted-foreground">{t.id}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRetryConfirm(null)}>
               Cancelar
             </Button>
             <Button
               data-testid="exports-terminal-retry-confirm"
-              disabled={!retryConfirm || retrying === retryConfirm.id}
-              onClick={() => {
-                const t = retryConfirm;
-                if (!t) return;
+              disabled={!retryConfirm || retryConfirm.length === 0}
+              onClick={async () => {
+                const list = retryConfirm;
+                if (!list) return;
                 setRetryConfirm(null);
-                retry(t.id);
+                setTerminalSelected(new Set());
+                for (const t of list) {
+                  await retry(t.id);
+                }
               }}
             >
-              <RotateCcw className="mr-2 h-4 w-4" /> Confirmar reexecução
+              <RotateCcw className="mr-2 h-4 w-4" />
+              {retryConfirm && retryConfirm.length > 1
+                ? `Confirmar reexecução (${retryConfirm.length})`
+                : "Confirmar reexecução"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3277,4 +3455,5 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     </>
   );
 }
+
 

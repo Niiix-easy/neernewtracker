@@ -70,12 +70,33 @@ const users = [
 
 function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading, currentRole, requiredRole, redirectTo } = useRequireRole("admin");
 
-  if (loading || !allowed) {
+
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (!allowed) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center p-6">
+        <div
+          role="alert"
+          data-testid="admin-access-denied"
+          className="max-w-md rounded-lg border border-destructive/40 bg-destructive/5 p-6 text-center"
+        >
+          <div className="mb-2 text-2xl font-semibold text-destructive">🔒 Acesso negado</div>
+          <p className="text-sm text-muted-foreground">
+            Role detectada: <strong>{currentRole ?? "nenhuma (não autenticado)"}</strong>.
+            <br />
+            Necessário: <strong>{requiredRole}</strong>.
+            <br />
+            Redirecionando para <code>{redirectTo}</code>…
+          </p>
+        </div>
       </div>
     );
   }
@@ -296,8 +317,38 @@ function AdminNavCard({
   title: string;
   desc: string;
 }) {
+  const navigate = useNavigate();
+  const handleClick = (e: React.MouseEvent) => {
+    // Telemetria de clique — permite identificar rapidamente rotas quebradas.
+    try {
+      console.info("[admin-nav] click", { to, title, ts: new Date().toISOString() });
+    } catch {}
+    // Fallback: se por algum motivo o <Link> não responder (ex.: erro de
+    // hydratação), forçamos navegação programática e mostramos toast.
+    if (e.defaultPrevented) return;
+    // watchdog: se após 800ms a URL não mudou, tentar navegação manual.
+    const before = typeof window !== "undefined" ? window.location.pathname : "";
+    window.setTimeout(() => {
+      if (typeof window === "undefined") return;
+      if (window.location.pathname === before) {
+        console.warn("[admin-nav] Link não navegou, tentando fallback", { to });
+        try {
+          navigate({ to });
+        } catch (err) {
+          toast.error("Não foi possível abrir o módulo", {
+            description: `${title} (${to}): ${(err as Error).message}`,
+          });
+        }
+      }
+    }, 800);
+  };
   return (
-    <Link to={to} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+    <Link
+      to={to}
+      onClick={handleClick}
+      data-testid={`admin-nav-${to.replace(/^\/+/, "").replace(/\//g, "-")}`}
+      className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
       <Card className="h-full cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/30">
         <CardContent className="flex items-start justify-between gap-3 p-4">
           <div className="flex items-start gap-3">

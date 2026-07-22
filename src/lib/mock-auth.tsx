@@ -79,6 +79,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    // Fluxo de recuperação de senha: se o link do e-mail cair em uma rota
+    // diferente de /reset-password (por Site URL do Supabase apontar para
+    // origin), redireciona preservando query/hash antes do onAuthStateChange
+    // marcar SIGNED_IN e mandar o usuário para /resumo.
+    if (typeof window !== "undefined") {
+      const pathname = window.location.pathname;
+      const search = new URLSearchParams(window.location.search);
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const isRecovery =
+        search.get("type") === "recovery" || hash.get("type") === "recovery";
+      const isRecoveryRoute =
+        pathname === "/reset-password" || pathname === "/auth/reset";
+      if (isRecovery && !isRecoveryRoute) {
+        window.location.replace(
+          `/reset-password${window.location.search}${window.location.hash}`,
+        );
+        return;
+      }
+    }
+
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       if (data.session?.user) {
@@ -89,8 +109,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+      if (event === "PASSWORD_RECOVERY") {
+        // Nunca deixe o app tratar recovery como login normal.
+        if (
+          typeof window !== "undefined" &&
+          window.location.pathname !== "/reset-password" &&
+          window.location.pathname !== "/auth/reset"
+        ) {
+          window.location.replace("/reset-password");
+          return;
+        }
+        // Já está na tela certa — não populamos `user` para não disparar
+        // redirects de páginas autenticadas.
+        return;
+      }
       if (event === "SIGNED_OUT" || !session?.user) {
         setUser(null);
+        return;
+      }
+      // Se estamos na tela de recovery, não hidratamos user (evita redirect).
+      if (
+        typeof window !== "undefined" &&
+        (window.location.pathname === "/reset-password" ||
+          window.location.pathname === "/auth/reset")
+      ) {
         return;
       }
       // Evita bloquear a UI: resolve papel em background.
@@ -112,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, []);
+
 
   const signIn: AuthState["signIn"] = async (email, password) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });

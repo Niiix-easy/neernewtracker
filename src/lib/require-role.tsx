@@ -47,12 +47,20 @@ export function useRequireRole(
       return;
     }
     if (user.role !== role && mode === "redirect") {
-      toast.error("Acesso restrito — permissão insuficiente.");
+      toast.error("Acesso restrito", {
+        description: `Sua role atual é "${user.role}" — necessário "${role}". Redirecionando para ${redirectTo}.`,
+      });
       navigate({ to: redirectTo, replace: true });
     }
   }, [user, loading, role, redirectTo, mode, navigate]);
 
-  return { allowed: !!user && user.role === role, loading };
+  return {
+    allowed: !!user && user.role === role,
+    loading,
+    currentRole: user?.role ?? null,
+    requiredRole: role,
+    redirectTo,
+  };
 }
 
 export function RoleGate({

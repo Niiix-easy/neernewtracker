@@ -1210,9 +1210,6 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
       th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); } });
     }
   }
-  // Sentinel to prevent duplicate history.replaceState below
-  function _noop(){
-  }
 
   fillCombos();
   const initialCombo = params.get('combo');

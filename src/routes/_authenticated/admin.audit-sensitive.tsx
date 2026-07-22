@@ -45,6 +45,7 @@ import {
   appendBgCsvStep, appendBgCsvNotification,
   type BgCsvJob, type BgCsvFilters,
 } from "@/lib/bg-csv-history";
+import { acquireSlot, releaseSlot, currentSlotStats } from "@/lib/bg-csv-concurrency";
 import { shareBgCsv } from "@/lib/bg-csv-share.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { BgCsvHistoryPanel } from "@/components/admin/bg-csv-history-panel";

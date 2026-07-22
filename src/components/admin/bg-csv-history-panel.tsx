@@ -4652,24 +4652,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("csv")}
-                    disabled={attempts.length === 0}
+                    disabled={attempts.length === 0 || isExporting}
+                    aria-busy={exportingKind === "csv"}
                     title="Exportar TODAS as tentativas em CSV (ordem cronológica, coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    CSV
+                    {exportingKind === "csv" ? "gerando…" : "CSV"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("json")}
-                    disabled={attempts.length === 0}
+                    disabled={attempts.length === 0 || isExporting}
+                    aria-busy={exportingKind === "json"}
                     title="Exportar TODAS as tentativas em JSON (com resumo e coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
-                    JSON
+                    {exportingKind === "json" ? "gerando…" : "JSON"}
                   </Button>
                   {(() => {
                     const failedCount = summary.failed;
@@ -4681,13 +4683,14 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           variant="outline"
                           className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
                           onClick={() => exportAttempts("csv", { onlyFailed: true })}
-                          disabled={failedCount === 0}
+                          disabled={failedCount === 0 || isExporting}
+                          aria-busy={exportingKind === "failed-csv"}
                           title="Exportar SOMENTE tentativas com status = failed em CSV (ordem cronológica)"
                           data-testid="bg-csv-job-agg-export-failed-csv"
                         >
                           <FileText className="h-3 w-3 mr-1" />
-                          Falhas CSV
-                          {failedCount > 0 && (
+                          {exportingKind === "failed-csv" ? "gerando…" : "Falhas CSV"}
+                          {failedCount > 0 && exportingKind !== "failed-csv" && (
                             <Badge variant="destructive" className="ml-1 h-4 px-1 text-[9px]">
                               {failedCount}
                             </Badge>
@@ -4698,12 +4701,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           variant="outline"
                           className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
                           onClick={() => exportAttempts("json", { onlyFailed: true })}
-                          disabled={failedCount === 0}
+                          disabled={failedCount === 0 || isExporting}
+                          aria-busy={exportingKind === "failed-json"}
                           title="Exportar SOMENTE tentativas com status = failed em JSON (ordem cronológica)"
                           data-testid="bg-csv-job-agg-export-failed-json"
                         >
                           <FileJson className="h-3 w-3 mr-1" />
-                          Falhas JSON
+                          {exportingKind === "failed-json" ? "gerando…" : "Falhas JSON"}
                         </Button>
                       </>
                     );
@@ -4714,38 +4718,65 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportSummary("csv")}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-csv"}
                     title="Exportar resumo agregado (contagens por status e por reason) em CSV"
                     data-testid="bg-csv-job-agg-export-summary-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    Resumo CSV
+                    {exportingKind === "summary-csv" ? "gerando…" : "Resumo CSV"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportSummary("json")}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-json"}
                     title="Exportar resumo agregado (contagens por status e por reason) em JSON"
                     data-testid="bg-csv-job-agg-export-summary-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
-                    Resumo JSON
+                    {exportingKind === "summary-json" ? "gerando…" : "Resumo JSON"}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-6 px-2 text-[10px]"
                     onClick={() => void exportSummaryPdf()}
-                    disabled={summary.total === 0}
+                    disabled={summary.total === 0 || isExporting}
+                    aria-busy={exportingKind === "summary-pdf"}
                     title="Exportar resumo agregado (contagens por status e por reason) em PDF"
                     data-testid="bg-csv-job-agg-export-summary-pdf"
                   >
                     <FileText className="h-3 w-3 mr-1" />
-                    Resumo PDF
+                    {exportingKind === "summary-pdf" ? "gerando…" : "Resumo PDF"}
                   </Button>
                   <div className="flex-1" />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={
+                      "h-6 px-2 text-[10px] " +
+                      (copyDrawerUrlState === "ok"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : copyDrawerUrlState === "err"
+                        ? "text-destructive"
+                        : "")
+                    }
+                    onClick={() => void copyDrawerUrl()}
+                    title="Copiar a URL atual do drawer (inclui intervalo, reason, page size e focusJobId)"
+                    data-testid="bg-csv-job-agg-copy-url"
+                  >
+                    {copyDrawerUrlState === "ok" ? (
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                    ) : copyDrawerUrlState === "err" ? (
+                      <XCircle className="h-3 w-3 mr-1" />
+                    ) : (
+                      <Share2 className="h-3 w-3 mr-1" />
+                    )}
+                    {copyDrawerUrlState === "ok" ? "URL copiada!" : "Copiar URL"}
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"

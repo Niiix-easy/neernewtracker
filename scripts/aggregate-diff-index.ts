@@ -703,6 +703,40 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     try { await navigator.clipboard.writeText(location.href); shareBtn.textContent='✓ Copiado'; setTimeout(()=>shareBtn.textContent='🔗 Copiar link',1500); }
     catch { window.prompt('Copie o link:', location.href); }
   });
+  function csvCell(v){ const s=v==null?'':String(v); return '"' + s.replace(/"/g,'""').replace(/\\r?\\n/g,' ') + '"'; }
+  exportBtn.addEventListener('click', () => {
+    const slug = comboSel.value;
+    const combo = combos.find(c => c.slug === slug);
+    if (!combo){ alert('Selecione um combo antes de exportar.'); return; }
+    const reasonName = reasonSel.value;
+    const all = [
+      ...(combo.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
+      ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'})),
+    ];
+    const rows = reasonName ? all.filter(r => r.reason === reasonName) : all;
+    if (!rows.length){ alert('Nada para exportar neste filtro.'); return; }
+    const cs = combo.checksums || {}, links = combo.links || {};
+    const headers = ['combo','reason','category','pdf','csv','json','deltaPdf','deltaCsv','toleranceApplied',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_pdf','link_csv','link_json','link_diff_html','link_diff_json','link_checksums'];
+    const lines = [headers.map(csvCell).join(',')];
+    const cksum = (k,a) => (cs[k] && cs[k][a]) || '';
+    for (const r of rows){
+      lines.push([
+        combo.slug, r.reason, r.cat, r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
+        cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
+        cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
+        links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
+      ].map(csvCell).join(','));
+    }
+    const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
+    const name = 'diff-detail-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-all') + '.csv';
+    const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  });
   render();
 })();
 </script>

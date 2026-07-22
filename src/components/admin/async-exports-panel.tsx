@@ -789,6 +789,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       const isTerminal = r.status === "failed" || r.status === "canceled" || r.status === "completed";
       const shortId = String(r.id).slice(0, 8);
       const idAndStatus = `Job #${shortId} · status: ${r.status}`;
+      // Progresso em tempo real para jobs recém-reexecutados: emite toast em
+      // cada transição (queued/running) e libera o rastreio ao terminar.
+      const tracked = retryTrackedRef.current.get(r.id);
+      if (tracked && tracked !== r.status && (r.status === "queued" || r.status === "running")) {
+        retryTrackedRef.current.set(r.id, r.status);
+        toast.info(`Reexecução em andamento — #${shortId}`, {
+          description: `Estado atual: ${r.status}.`,
+          duration: 3500,
+        });
+      }
+      if (isTerminal && tracked) {
+        retryTrackedRef.current.delete(r.id);
+        toast[r.status === "completed" ? "success" : r.status === "failed" ? "error" : "info"](
+          `Reexecução ${r.status} — #${shortId}`,
+          { description: `Job ${r.id}`, duration: 5000 },
+        );
+      }
       if (isTerminal) {
         setTerminalUnread((cur) => {
           if (cur.some((t) => t.id === r.id && t.status === r.status)) return cur;

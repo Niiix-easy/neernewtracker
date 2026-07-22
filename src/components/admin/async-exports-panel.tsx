@@ -3227,66 +3227,88 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         </DialogContent>
       </Dialog>
 
-      {/* Confirmação de reexecução a partir do painel de terminações. */}
+      {/* Confirmação de reexecução (single ou bulk) a partir do painel de terminações. */}
       <Dialog open={!!retryConfirm} onOpenChange={(o) => !o && setRetryConfirm(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Reexecutar este export?</DialogTitle>
+            <DialogTitle>
+              {retryConfirm && retryConfirm.length > 1
+                ? `Reexecutar ${retryConfirm.length} exports?`
+                : "Reexecutar este export?"}
+            </DialogTitle>
             <DialogDescription>
-              Um novo job será criado com os mesmos parâmetros deste export.
+              Um novo job será criado (com os mesmos parâmetros) para cada item selecionado.
             </DialogDescription>
           </DialogHeader>
-          {retryConfirm && (() => {
-            const exp = expiryLabel(retryConfirm.finishedAt);
-            return (
-              <div className="space-y-1 rounded border bg-muted/30 p-3 text-xs" data-testid="exports-terminal-retry-summary">
-                <div>
-                  <span className="text-muted-foreground">Job ID:</span>{" "}
-                  <span className="font-mono">{retryConfirm.id}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Status atual:</span>{" "}
-                  <Badge
-                    variant={
-                      retryConfirm.status === "completed"
-                        ? "default"
-                        : retryConfirm.status === "failed"
-                        ? "destructive"
-                        : "outline"
-                    }
-                    className="text-[10px]"
-                  >
-                    {retryConfirm.status}
-                  </Badge>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Arquivo:</span>{" "}
-                  <span className="font-mono">{retryConfirm.filename}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Expiração vigente:</span>{" "}
-                  <span className={exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : ""}>
-                    {exp.text}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
+          {retryConfirm && (
+            <div className="max-h-64 space-y-2 overflow-auto" data-testid="exports-terminal-retry-summary">
+              {retryConfirm.map((t) => {
+                const exp = expiryLabel(t.finishedAt);
+                return (
+                  <div key={t.id} className="space-y-1 rounded border bg-muted/30 p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"
+                        }
+                        className="text-[10px]"
+                      >
+                        {t.status}
+                      </Badge>
+                      <span className="font-mono text-[10px]">#{t.id.slice(0, 8)}</span>
+                      <span className="truncate font-mono text-[10px] text-muted-foreground">{t.filename}</span>
+                      <span
+                        className={
+                          "ml-auto text-[10px] " +
+                          (exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : "text-muted-foreground")
+                        }
+                      >
+                        {exp.text}
+                      </span>
+                      {t.status === "completed" && !exp.expired && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          data-testid="exports-terminal-retry-download"
+                          title="Baixar o export completo deste job sem passar pela prévia"
+                          onClick={() =>
+                            download(t.id, t.filename).catch((e) =>
+                              toast.error(e instanceof Error ? e.message : "Falha ao baixar"),
+                            )
+                          }
+                        >
+                          <Download className="mr-1 h-3 w-3" /> Baixar completo
+                        </Button>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-muted-foreground">{t.id}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRetryConfirm(null)}>
               Cancelar
             </Button>
             <Button
               data-testid="exports-terminal-retry-confirm"
-              disabled={!retryConfirm || retrying === retryConfirm.id}
-              onClick={() => {
-                const t = retryConfirm;
-                if (!t) return;
+              disabled={!retryConfirm || retryConfirm.length === 0}
+              onClick={async () => {
+                const list = retryConfirm;
+                if (!list) return;
                 setRetryConfirm(null);
-                retry(t.id);
+                setTerminalSelected(new Set());
+                for (const t of list) {
+                  await retry(t.id);
+                }
               }}
             >
-              <RotateCcw className="mr-2 h-4 w-4" /> Confirmar reexecução
+              <RotateCcw className="mr-2 h-4 w-4" />
+              {retryConfirm && retryConfirm.length > 1
+                ? `Confirmar reexecução (${retryConfirm.length})`
+                : "Confirmar reexecução"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3294,4 +3316,5 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     </>
   );
 }
+
 

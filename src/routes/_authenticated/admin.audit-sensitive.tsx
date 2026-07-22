@@ -300,6 +300,26 @@ function Page() {
   }
 
   const handleExportCsv = useCallback(() => {
+    // Preamble com filtros/paginação — paridade com PDF.
+    const filterSummary =
+      [
+        integration && `integração=${integration}`,
+        incident && `incidente=${incident}`,
+        userQ && `usuário=${userQ}`,
+        q && `busca=${q}`,
+        from && `de=${from}`,
+        to && `até=${to}`,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "nenhum";
+    const preamble = [
+      `# NerTracker — Auditoria sensível`,
+      `# Gerado em: ${new Date().toISOString()}`,
+      `# Filtros: ${filterSummary}`,
+      `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
+    ]
+      .map((l) => esc(l))
+      .join("\n");
     const header = [
       "timestamp", "integracao", "incidente", "usuario",
       "alvo", "detalhes", "acao", "rota", "audit_link",
@@ -315,10 +335,10 @@ function Page() {
       esc(e.route),
       esc(auditLink(e)),
     ].join(","));
-    const csv = [header, ...lines].join("\n") + "\n";
+    const csv = [preamble, header, ...lines].join("\n") + "\n";
     downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
     toast.success(`CSV exportado (${sorted.length} registro(s)).`);
-  }, [sorted]);
+  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
   const handleExportJson = useCallback(() => {
     const payload = {

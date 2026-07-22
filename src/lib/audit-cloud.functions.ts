@@ -62,6 +62,56 @@ export const listSensitiveAuditCloud = createServerFn({ method: "GET" })
     return rows ?? [];
   });
 
+/**
+ * Paginação por cursor (keyset) — evita OFFSET caro em coleções grandes.
+ * Retorna itens ordenados por `created_at DESC, id DESC`. O `nextCursor`
+ * é `{ createdAt, id }` do último item para navegar para trás no tempo.
+ * Filtros de coluna são aplicados no servidor; busca livre continua no
+ * cliente sobre a página carregada.
+ */
+export const listSensitiveAuditPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        limit: z.number().int().min(1).max(500).default(50),
+        cursor: z.object({ createdAt: z.string(), id: z.string() }).nullable().optional(),
+        target: z.string().trim().max(200).optional(),
+        actorEmail: z.string().trim().max(200).optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
+      })
+      .parse(data ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    let query = context.supabase
+      .from("admin_sensitive_audit")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(data.limit + 1); // +1 sentinela para detectar próxima página
+    if (data.target) query = query.ilike("target", `%${data.target}%`);
+    if (data.actorEmail) query = query.ilike("actor_email", `%${data.actorEmail}%`);
+    if (data.from) query = query.gte("created_at", new Date(`${data.from}T00:00:00`).toISOString());
+    if (data.to) query = query.lte("created_at", new Date(`${data.to}T23:59:59.999`).toISOString());
+    if (data.cursor) {
+      // Keyset: linhas estritamente "abaixo" do cursor na ordenação desc.
+      query = query.or(
+        `created_at.lt.${data.cursor.createdAt},and(created_at.eq.${data.cursor.createdAt},id.lt.${data.cursor.id})`,
+      );
+    }
+    const { data: rows, error } = await query;
+    if (error) throw new Error(error.message);
+    const items = rows ?? [];
+    const hasMore = items.length > data.limit;
+    const trimmed = hasMore ? items.slice(0, data.limit) : items;
+    const last = trimmed[trimmed.length - 1];
+    return {
+      items: trimmed,
+      nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+    };
+  });
+
 export const clearSensitiveAuditCloud = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

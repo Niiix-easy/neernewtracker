@@ -1862,6 +1862,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ────────────────────────────────────────────────────────────────
   const URL_QUERY_PARAM = "bgcsvq";
   const URL_JOB_PARAM = "bgcsvjob";
+  const URL_FROM_PARAM = "bgcsvfrom";
+  const URL_TO_PARAM = "bgcsvto";
+  const URL_REASON_PARAM = "bgcsvreason";
+  const URL_PAGESIZE_PARAM = "bgcsvps";
   const urlHydratedRef = useRef(false);
   useEffect(() => {
     if (typeof window === "undefined" || urlHydratedRef.current) return;
@@ -1869,7 +1873,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     const params = new URLSearchParams(window.location.search);
     const q = params.get(URL_QUERY_PARAM);
     const jid = params.get(URL_JOB_PARAM);
+    const from = params.get(URL_FROM_PARAM);
+    const to = params.get(URL_TO_PARAM);
+    const reasons = params.get(URL_REASON_PARAM);
+    const ps = params.get(URL_PAGESIZE_PARAM);
     if (q && q.length > 0) setNotifDrawerQuery(q);
+    if (from && from.length > 0) setAttemptFromInput(from);
+    if (to && to.length > 0) setAttemptToInput(to);
+    if (reasons && reasons.length > 0) {
+      // valores separados por vírgula (URL-safe); ignora entradas vazias.
+      const list = reasons.split(",").map((s) => s.trim()).filter(Boolean);
+      if (list.length > 0) setSelectedReasonFilters(new Set(list));
+    }
+    if (ps !== null) {
+      const n = Number(ps);
+      if (Number.isFinite(n) && n >= 0) setAttemptsPageSize(n);
+    }
     if (jid && jid.length > 0) {
       // Delay curto para permitir que dados agregados carreguem antes de abrir.
       window.setTimeout(() => setJobAggDrawer(jid), 200);
@@ -1883,8 +1902,23 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     else url.searchParams.delete(URL_QUERY_PARAM);
     if (jobAggDrawer) url.searchParams.set(URL_JOB_PARAM, jobAggDrawer);
     else url.searchParams.delete(URL_JOB_PARAM);
+    // Só persistimos intervalo/reason enquanto o drawer está aberto —
+    // esses estados são "sub-estado" do drawer e não fazem sentido isolados.
+    if (jobAggDrawer && attemptFromInput) url.searchParams.set(URL_FROM_PARAM, attemptFromInput);
+    else url.searchParams.delete(URL_FROM_PARAM);
+    if (jobAggDrawer && attemptToInput) url.searchParams.set(URL_TO_PARAM, attemptToInput);
+    else url.searchParams.delete(URL_TO_PARAM);
+    if (jobAggDrawer && selectedReasonFilters.size > 0) {
+      url.searchParams.set(URL_REASON_PARAM, Array.from(selectedReasonFilters).join(","));
+    } else {
+      url.searchParams.delete(URL_REASON_PARAM);
+    }
+    // page size é preferência persistente do usuário — sempre reflete no URL
+    // (default 50 é omitido para manter URLs curtos).
+    if (attemptsPageSize !== 50) url.searchParams.set(URL_PAGESIZE_PARAM, String(attemptsPageSize));
+    else url.searchParams.delete(URL_PAGESIZE_PARAM);
     window.history.replaceState({}, "", url.toString());
-  }, [notifDrawerQuery, jobAggDrawer]);
+  }, [notifDrawerQuery, jobAggDrawer, attemptFromInput, attemptToInput, selectedReasonFilters, attemptsPageSize]);
 
   /**
    * Atalhos de teclado para a busca avançada do drawer de log:

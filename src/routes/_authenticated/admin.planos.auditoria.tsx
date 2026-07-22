@@ -412,9 +412,21 @@ function AuditoriaPage() {
               const avgLatencyMs = Math.round((cur.avgLatencyMs * cur.polls + latencyMs) / nextPolls);
               const maxLatencyMs = Math.max(cur.maxLatencyMs, latencyMs);
               const history = [
-                { requestId, at: Date.now(), latencyMs, lagMs, newEvents: count, duplicates: duplicateIds.length },
+                { requestId, at: Date.now(), latencyMs, lagMs, newEvents: count, duplicates: duplicateIds.length, source: "poll" as const },
                 ...cur.history,
               ].slice(0, 20);
+              const now = Date.now();
+              const newSuppressed = duplicateIds.map((id) => {
+                const row = nextRows.find((r) => r.id === id);
+                return {
+                  id,
+                  requestId,
+                  at: now,
+                  source: "poll" as const,
+                  correlationId: row ? String((row.details as any)?.correlation_id ?? "") || undefined : undefined,
+                };
+              });
+              const suppressedDuplicates = [...newSuppressed, ...cur.suppressedDuplicates].slice(0, 100);
               return {
                 polls: nextPolls,
                 lastLatencyMs: latencyMs,
@@ -426,6 +438,7 @@ function AuditoriaPage() {
                 avgLatencyMs,
                 maxLatencyMs,
                 history,
+                suppressedDuplicates,
               };
             });
             const payload = {
@@ -448,10 +461,84 @@ function AuditoriaPage() {
           /* silencioso — polling não deve poluir UI */
         }
       })();
-    }, 5000);
+    }, streamConnected ? 30000 : 5000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, liveEnabled, bulkRunning, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+  }, [allowed, liveEnabled, bulkRunning, streamConnected, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+
+  // Streaming via Supabase Realtime — INSERT em admin_sensitive_audit.
+  // Fallback: se a subscrição falhar, o polling continua em 5s (acima).
+  useEffect(() => {
+    if (!allowed || !liveEnabled) return;
+    const channel = supabase
+      .channel("admin-audit-live")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "admin_sensitive_audit" },
+        (payload) => {
+          const row = payload.new as AuditRow;
+          if (!row || !["plan_manual_single_sync", "plan_manual_single_sync_blocked"].includes(row.action)) return;
+          const requestId = (typeof crypto !== "undefined" && "randomUUID" in crypto)
+            ? crypto.randomUUID()
+            : `stream-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const receivedAt = Date.now();
+          const createdAt = row.created_at ? new Date(row.created_at).getTime() : receivedAt;
+          const lagMs = Math.max(0, receivedAt - createdAt);
+          setRows((prev) => {
+            if (prev.some((r) => r.id === row.id)) {
+              // Duplicado (já veio via poll ou stream)
+              setLiveTelemetry((cur) => ({
+                ...cur,
+                duplicatesSuppressed: cur.duplicatesSuppressed + 1,
+                suppressedDuplicates: [
+                  {
+                    id: row.id,
+                    requestId,
+                    at: receivedAt,
+                    source: "stream" as const,
+                    correlationId: String((row.details as any)?.correlation_id ?? "") || undefined,
+                  },
+                  ...cur.suppressedDuplicates,
+                ].slice(0, 100),
+              }));
+              console.warn("[audit-live-dedup] duplicate stream event suppressed", { id: row.id, requestId });
+              return prev;
+            }
+            setLiveTelemetry((cur) => {
+              const history = [
+                { requestId, at: receivedAt, latencyMs: 0, lagMs, newEvents: 1, duplicates: 0, source: "stream" as const },
+                ...cur.history,
+              ].slice(0, 20);
+              return {
+                ...cur,
+                lastLagMs: lagMs,
+                lastNew: 1,
+                lastRequestId: requestId,
+                history,
+              };
+            });
+            console.info("[audit-live-stream] new event", { id: row.id, requestId, lagMs });
+            toast.info("Novo evento recebido (stream)");
+            setLastRefresh(receivedAt);
+            return [row, ...prev];
+          });
+        },
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setStreamConnected(true);
+          console.info("[audit-live-stream] connected");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setStreamConnected(false);
+          console.warn("[audit-live-stream] disconnected", status);
+        }
+      });
+    return () => {
+      setStreamConnected(false);
+      supabase.removeChannel(channel);
+    };
+  }, [allowed, liveEnabled]);
+
 
   // Filtro client-side (busca livre + marketplace/adapter)
   const filteredAll = useMemo(() => {

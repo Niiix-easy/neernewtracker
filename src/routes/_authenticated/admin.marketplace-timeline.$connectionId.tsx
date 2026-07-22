@@ -97,6 +97,37 @@ function Page() {
     return c;
   }, [items]);
 
+  // Agrupa eventos suprimidos por janela de manutenção.
+  const suppressedByWindow = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const w of windows) map.set(w.id, []);
+    for (const it of items) {
+      if (!it.in_maintenance) continue;
+      for (const w of windows) {
+        if (it.started_at >= w.starts_at && it.started_at <= w.ends_at) {
+          map.get(w.id)?.push(it);
+          break;
+        }
+      }
+    }
+    return map;
+  }, [items, windows]);
+
+  const filterSuppressed = (list: any[]) => {
+    return list.filter((it) => {
+      if (suppressedCategory !== "any") {
+        const cat = it.category || (it.status === "failed" ? "other" : "");
+        if (cat !== suppressedCategory) return false;
+      }
+      if (suppressedSearch.trim()) {
+        const needle = suppressedSearch.toLowerCase();
+        const hay = `${it.error_message ?? ""} ${it.kind ?? ""} ${it.status ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+  };
+
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ connection: conn, items, generatedAt: new Date().toISOString() }, null, 2)], {

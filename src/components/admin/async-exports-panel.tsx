@@ -852,6 +852,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     setBulkDialog(null);
     setSelected(new Set());
     setBulkProgress(null);
+    setBulkConfirmed(false);
   };
 
   // Validação client-side dos filtros do export de auditoria

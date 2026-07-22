@@ -102,6 +102,106 @@ function useTick(intervalMs: number): number {
 }
 
 // ────────────────────────────────────────────────────────────────────
+// BUSCA AVANÇADA (drawer de log completo)
+// Suporta tokens `jobId:`, `reason:`, `lastError:` (aspas p/ multi-palavra)
+// e texto livre. Ex.: `reason:"template" lastError:timeout falha upload`.
+// ────────────────────────────────────────────────────────────────────
+export type ParsedSearch = {
+  jobIds: string[];
+  reasons: string[];
+  lastErrors: string[];
+  free: string[];
+  raw: string;
+};
+const TOKEN_RE = /(jobId|reason|lastError):("([^"]*)"|(\S+))/gi;
+export function parseSearchTokens(input: string): ParsedSearch {
+  const raw = input ?? "";
+  const jobIds: string[] = [];
+  const reasons: string[] = [];
+  const lastErrors: string[] = [];
+  let stripped = raw;
+  for (const m of raw.matchAll(TOKEN_RE)) {
+    const key = m[1].toLowerCase();
+    const val = (m[3] ?? m[4] ?? "").toLowerCase();
+    if (!val) continue;
+    if (key === "jobid") jobIds.push(val);
+    else if (key === "reason") reasons.push(val);
+    else if (key === "lasterror") lastErrors.push(val);
+    stripped = stripped.replace(m[0], " ");
+  }
+  const free = stripped.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return { jobIds, reasons, lastErrors, free, raw };
+}
+
+/** Destaca ocorrências (case-insensitive) de `needles` em `text`. */
+export function Highlight({ text, needles }: { text: string; needles: string[] }) {
+  const cleaned = needles.filter((n) => n && n.trim().length > 0);
+  if (cleaned.length === 0 || !text) return <>{text}</>;
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(${cleaned.map(escape).join("|")})`, "ig");
+  const parts = text.split(re);
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 === 1
+          ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-500/30 rounded px-0.5">{p}</mark>
+          : <span key={i}>{p}</span>,
+      )}
+    </>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────
+// LINK COMPARTILHÁVEL (?bgcsv=<base64url>) — codifica critérios de
+// filtro + preset ativo em uma URL portável entre ambientes.
+// ────────────────────────────────────────────────────────────────────
+export const BG_CSV_SHARE_PARAM = "bgcsv";
+export type ShareableFilterState = {
+  statuses: BgCsvStatus[];
+  jobId: string;
+  errorContains: string;
+  from: string;
+  to: string;
+  sort: string;
+  reasons: string[];
+  lastErrors: string[];
+  preset?: BgCsvFilterPreset | null;
+};
+function b64urlEncode(s: string): string {
+  const b64 = typeof btoa === "function"
+    ? btoa(unescape(encodeURIComponent(s)))
+    : Buffer.from(s, "utf8").toString("base64");
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(s: string): string {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+  return typeof atob === "function"
+    ? decodeURIComponent(escape(atob(b64)))
+    : Buffer.from(b64, "base64").toString("utf8");
+}
+export function encodeShareState(state: ShareableFilterState): string {
+  return b64urlEncode(JSON.stringify({ v: 1, ...state }));
+}
+export function decodeShareState(token: string): ShareableFilterState | null {
+  try {
+    const obj = JSON.parse(b64urlDecode(token));
+    if (!obj || typeof obj !== "object") return null;
+    return {
+      statuses: Array.isArray(obj.statuses) ? obj.statuses : [],
+      jobId: typeof obj.jobId === "string" ? obj.jobId : "",
+      errorContains: typeof obj.errorContains === "string" ? obj.errorContains : "",
+      from: typeof obj.from === "string" ? obj.from : "",
+      to: typeof obj.to === "string" ? obj.to : "",
+      sort: typeof obj.sort === "string" ? obj.sort : "recent",
+      reasons: Array.isArray(obj.reasons) ? obj.reasons : [],
+      lastErrors: Array.isArray(obj.lastErrors) ? obj.lastErrors : [],
+      preset: obj.preset && typeof obj.preset === "object" ? obj.preset : null,
+    };
+  } catch { return null; }
+}
+
+
+// ────────────────────────────────────────────────────────────────────
 // COLUNAS do relatório de falhas (persistente)
 // ────────────────────────────────────────────────────────────────────
 export const FAILURE_REPORT_COLUMNS = [
@@ -517,6 +617,11 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
+
+  // ── Drawer com tentativas cronológicas de um job (agregado por jobId)
+  const [jobAggDrawer, setJobAggDrawer] = useState<string | null>(null);
+  // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
+  const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 
   // ── Preview de "restaurar padrões" do backoff (mostra diff antes de aplicar)
   const [backoffResetPreview, setBackoffResetPreview] = useState<
@@ -1415,6 +1520,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFSort("recent");
     setFReasons(new Set());
     setFLastErrors(new Set());
+    setActiveFilterPresetName(null);
   }, [ALL_STATUS]);
 
   // ── Filter presets (perfis salvos)
@@ -1459,6 +1565,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFSort(p.sort ?? "recent");
     setFReasons(new Set(p.reasons ?? []));
     setFLastErrors(new Set(p.lastErrors ?? []));
+    setActiveFilterPresetName(p.name);
     toast.info(`Perfil "${p.name}" aplicado.`);
   }, [filterPresets, ALL_STATUS]);
   const deleteFilterPreset = useCallback((id: string) => {
@@ -1477,6 +1584,87 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success(`${filterPresets.length} perfil(is) de filtro exportado(s).`);
   }, [filterPresets]);
+
+  /**
+   * Gera um LINK COMPARTILHÁVEL contendo os critérios atuais + o preset ativo
+   * (payload completo) codificados em `?bgcsv=<base64url>`. Copia para o
+   * clipboard. Ao abrir a URL em outro ambiente, os filtros são reidratados.
+   */
+  const copyShareableFilterLink = useCallback(async () => {
+    const preset =
+      activeFilterPresetName
+        ? (filterPresets.find((p) => p.name === activeFilterPresetName) ?? null)
+        : null;
+    const state: ShareableFilterState = {
+      statuses: [...fStatus] as BgCsvStatus[],
+      jobId: fJobId,
+      errorContains: fError,
+      from: fFrom,
+      to: fTo,
+      sort: fSort,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+      preset,
+    };
+    const token = encodeShareState(state);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set(BG_CSV_SHARE_PARAM, token);
+    const link = url.toString();
+    try {
+      await navigator.clipboard?.writeText(link);
+      toast.success("Link compartilhável copiado.", {
+        description: preset
+          ? `Inclui perfil "${preset.name}" + critérios atuais.`
+          : "Inclui critérios atuais (nenhum perfil ativo).",
+      });
+    } catch {
+      // Fallback: mostra o link em um prompt (para ambientes sem clipboard).
+      window.prompt("Copie o link:", link);
+    }
+  }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, activeFilterPresetName, filterPresets]);
+
+  /**
+   * Reidrata filtros a partir do parâmetro `?bgcsv=` na URL (uma vez, no mount).
+   * Se o link inclui `preset` e ele ainda não existir no ambiente atual,
+   * salva automaticamente para reutilização.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get(BG_CSV_SHARE_PARAM);
+    if (!token) return;
+    const decoded = decodeShareState(token);
+    if (!decoded) {
+      toast.error("Link compartilhável inválido ou corrompido.");
+      return;
+    }
+    setFStatus(new Set((decoded.statuses.length > 0 ? decoded.statuses : ALL_STATUS) as BgCsvStatus[]));
+    setFJobId(decoded.jobId ?? "");
+    setFError(decoded.errorContains ?? "");
+    setFFrom(decoded.from ?? "");
+    setFTo(decoded.to ?? "");
+    setFSort((decoded.sort as typeof fSort) ?? "recent");
+    setFReasons(new Set(decoded.reasons ?? []));
+    setFLastErrors(new Set(decoded.lastErrors ?? []));
+    setShowFilters(true);
+    if (decoded.preset) {
+      persistFilterPresets((prev) => {
+        if (prev.some((p) => p.name.toLowerCase() === decoded.preset!.name.toLowerCase())) return prev;
+        return [{ ...decoded.preset!, id: crypto.randomUUID?.() ?? `fp_${Date.now()}` }, ...prev];
+      });
+      setActiveFilterPresetName(decoded.preset.name);
+    }
+    toast.info("Filtros aplicados a partir do link compartilhado.", {
+      description: decoded.preset ? `Perfil "${decoded.preset.name}" também importado.` : undefined,
+    });
+    // Limpa o parâmetro da URL sem recarregar a página.
+    params.delete(BG_CSV_SHARE_PARAM);
+    const clean = window.location.pathname + (params.toString() ? `?${params}` : "") + window.location.hash;
+    window.history.replaceState({}, "", clean);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
 
   const importFilterPresetsFile = useCallback(async (file: File) => {
     try {
@@ -1696,6 +1884,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nada no conjunto filtrado atual.");
       return;
     }
+    const sortApplied = fSort;
+    const filtersApplied = {
+      status: [...fStatus],
+      jobId: fJobId || null,
+      errorContains: fError || null,
+      from: fFrom || null,
+      to: fTo || null,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+    };
     if (format === "json") {
       const projectedNotifs = notifRows.map((r) => {
         const o: Record<string, unknown> = {};
@@ -1706,6 +1904,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         generatedAt: new Date().toISOString(),
         kind: "filteredSet",
         columnsIncluded: cols,
+        sortApplied,
+        filtersApplied,
         totalJobs: jobsRows.length,
         totalFailedNotifications: projectedNotifs.length,
         jobs: jobsRows,
@@ -1719,7 +1919,12 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else {
       const lines: string[] = [];
+      lines.push(`# generatedAt=${new Date().toISOString()}`);
+      lines.push(`# sortApplied=${sortApplied}`);
+      lines.push(`# filtersApplied=${JSON.stringify(filtersApplied)}`);
+      lines.push(`# columnsIncluded=${cols.join("|")}`);
       lines.push("# section=jobs");
+
       const jobCols = ["id","filename","status","startedAt","finishedAt","rows","sizeBytes","errorMessage","failedAtPage","failedNotifications","totalNotifications"];
       lines.push(jobCols.map(csvCell).join(","));
       for (const j of jobsRows) {
@@ -1741,7 +1946,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     toast.success(
       `Conjunto filtrado (${format.toUpperCase()}) baixado — ${jobsRows.length} job(s), ${notifRows.length} falha(s).`,
     );
-  }, [filteredJobs, reportCols]);
+  }, [filteredJobs, reportCols, fSort, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors]);
 
   // ────────────────────────────────────────────────────────────────
   // "Virtualização" leve: auto-carrega mais itens quando o sentinel
@@ -1831,6 +2036,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
             />
             <BackoffConfigControl policies={backoffPolicies} onRequestReset={handleRequestBackoffReset} />
             <ConcurrencyControl stats={slotStats} />
+            <Button
+              size="sm" variant="ghost"
+              onClick={() => void copyShareableFilterLink()}
+              title="Copiar link compartilhável com os filtros atuais + preset"
+              data-testid="bg-csv-share-filters-link"
+              className="h-7 px-2 text-[11px]"
+            >
+              <Share2 className="h-3 w-3 mr-1" />
+              Compartilhar filtros
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
             </Button>
@@ -2504,7 +2719,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           </thead>
                           <tbody>
                             {rows.map(([jobId, a]) => (
-                              <tr key={jobId} className="border-t" data-testid={`bg-csv-bulk-by-job-row-${jobId}`}>
+                              <tr
+                                key={jobId}
+                                className="border-t cursor-pointer hover:bg-muted/70"
+                                data-testid={`bg-csv-bulk-by-job-row-${jobId}`}
+                                onClick={() => setJobAggDrawer(jobId)}
+                                title="Ver tentativas cronológicas deste job"
+                              >
                                 <td className="px-2 py-0.5 truncate max-w-[140px]" title={jobId}>{jobId.slice(0, 10)}…</td>
                                 <td className="px-2 py-0.5 text-right tabular-nums">{a.total}</td>
                                 <td className="px-2 py-0.5 text-right tabular-nums text-primary">{a.running}</td>
@@ -3601,6 +3822,122 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           })()}
         </SheetContent>
       </Sheet>
+
+      {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) setJobAggDrawer(null); }}>
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-lg overflow-y-auto"
+          data-testid="bg-csv-job-agg-drawer"
+        >
+          <SheetHeader>
+            <SheetTitle>Tentativas do job (agregado)</SheetTitle>
+            <SheetDescription>
+              Sequência cronológica de tentativas deste job durante o reenvio em lote,
+              com resumo por status. Atualiza em tempo real enquanto o lote roda.
+            </SheetDescription>
+          </SheetHeader>
+          {jobAggDrawer && (() => {
+            const jobId = jobAggDrawer;
+            const job = jobs.find((j) => j.id === jobId);
+            const attempts = (bulkProgress?.attempts ?? [])
+              .filter((a) => a.jobId === jobId)
+              .slice()
+              .sort((a, b) => a.at - b.at);
+            type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
+            const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
+            const failsByReason = new Map<string, number>();
+            for (const a of attempts) {
+              summary[a.status] = (summary[a.status] ?? 0) + 1;
+              summary.total += 1;
+              if (a.status === "failed") {
+                const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+                failsByReason.set(key, (failsByReason.get(key) ?? 0) + 1);
+              }
+            }
+            const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            return (
+              <div className="mt-4 space-y-3 text-[11px]">
+                <div className="rounded border p-2 space-y-1">
+                  <div>
+                    <span className="text-muted-foreground">Job:</span>{" "}
+                    <span className="font-mono">{job?.filename ?? "—"}</span>
+                    <span className="text-muted-foreground"> ({jobId.slice(0, 8)}…)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[10px]">
+                    <Badge variant="outline">total {summary.total}</Badge>
+                    <Badge variant="outline" className="border-primary/40 text-primary">em curso {summary.running}</Badge>
+                    <Badge variant="outline" className="border-emerald-500/40 text-emerald-500">enviados {summary.sent}</Badge>
+                    <Badge variant="outline" className="border-amber-500/40 text-amber-500">pulados {summary.skipped}</Badge>
+                    <Badge variant="outline" className="border-destructive/40 text-destructive">falhas {summary.failed}</Badge>
+                    <Badge variant="outline" className="text-muted-foreground">ausentes {summary.missing}</Badge>
+                  </div>
+                </div>
+
+                {failRows.length > 0 && (
+                  <div className="rounded border p-2" data-testid="bg-csv-job-agg-fail-summary">
+                    <div className="text-[11px] font-medium mb-1">Resumo de falhas por motivo</div>
+                    <ul className="space-y-0.5 font-mono text-[10px]">
+                      {failRows.map(([reason, n]) => (
+                        <li key={reason} className="flex items-center gap-2">
+                          <span className="truncate flex-1" title={reason}>{reason}</span>
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
+                            {n}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div>
+                  <div className="text-[11px] font-medium mb-1">
+                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length})</span>
+                  </div>
+                  {attempts.length === 0 ? (
+                    <div className="text-muted-foreground italic">
+                      Nenhuma tentativa registrada para este job na sessão atual do reenvio.
+                    </div>
+                  ) : (
+                    <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">
+                      {attempts.map((a, i) => {
+                        const badgeColor =
+                          a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
+                          : a.status === "failed" ? "text-destructive border-destructive/40"
+                          : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
+                          : a.status === "running" ? "text-primary border-primary/40"
+                          : "text-muted-foreground";
+                        return (
+                          <li key={`${a.at}_${i}`} className="rounded border p-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
+                              <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
+                              <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
+                              <span className="text-muted-foreground tabular-nums">
+                                {new Date(a.at).toLocaleTimeString("pt-BR")}
+                              </span>
+                            </div>
+                            {a.recipient && (
+                              <div className="mt-0.5 text-muted-foreground break-all">
+                                <span>→ </span>{a.recipient}
+                              </div>
+                            )}
+                            {a.reason && (
+                              <div className="mt-0.5 break-all">
+                                <span className="text-muted-foreground">motivo:</span> {a.reason}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }
@@ -3631,20 +3968,40 @@ function DrawerStepsList({
   const [visible, setVisible] = useState(STEP_PAGE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const q = query.trim().toLowerCase();
+  const parsed = useMemo(() => parseSearchTokens(query), [query]);
+  const hasQuery = parsed.raw.trim().length > 0;
+
+  // Tokens de CONTEXTO: `jobId:` e `reason:` são atributos do drawer (fixos),
+  // então só filtram se o contexto NÃO satisfizer o token; senão são inócuos.
+  const contextExcludes = useMemo(() => {
+    if (parsed.jobIds.length > 0) {
+      const jid = (jobId ?? "").toLowerCase();
+      if (!parsed.jobIds.every((q) => jid.includes(q))) return true;
+    }
+    if (parsed.reasons.length > 0) {
+      const r = (notifReason ?? "").toLowerCase();
+      if (!parsed.reasons.every((q) => r.includes(q))) return true;
+    }
+    return false;
+  }, [parsed, jobId, notifReason]);
+
   const filtered = useMemo(() => {
-    if (!q) return steps;
-    // Se o termo bate com jobId/reason do contexto, mantém tudo — busca é
-    // um filtro "no drawer" (jobId já é fixo por sessão do drawer).
-    const contextMatch =
-      (jobId && jobId.toLowerCase().includes(q)) ||
-      (notifReason && notifReason.toLowerCase().includes(q));
-    if (contextMatch) return steps;
-    return steps.filter((s) =>
-      (s.code && s.code.toLowerCase().includes(q)) ||
-      (s.lastError && s.lastError.toLowerCase().includes(q))
-    );
-  }, [steps, q, jobId, notifReason]);
+    if (!hasQuery) return steps;
+    if (contextExcludes) return [];
+    return steps.filter((s) => {
+      const code = (s.code ?? "").toLowerCase();
+      const err = (s.lastError ?? "").toLowerCase();
+      if (parsed.lastErrors.length > 0 && !parsed.lastErrors.every((q) => err.includes(q))) return false;
+      if (parsed.free.length > 0 && !parsed.free.every((q) => code.includes(q) || err.includes(q))) return false;
+      return true;
+    });
+  }, [steps, hasQuery, contextExcludes, parsed]);
+
+  // Termos a destacar nos highlights (só os que fazem sentido em `code`/`lastError`).
+  const highlightNeedles = useMemo(
+    () => [...parsed.free, ...parsed.lastErrors],
+    [parsed],
+  );
 
   // Reset quando a lista/filtro muda.
   useEffect(() => { setVisible(STEP_PAGE); }, [filtered]);
@@ -3665,9 +4022,24 @@ function DrawerStepsList({
 
   return (
     <>
-      {q && (
-        <div className="text-[10px] text-muted-foreground mb-1" data-testid="bg-csv-drawer-steps-count">
-          {filtered.length} de {steps.length} evento(s) correspondem à busca.
+      {hasQuery && (
+        <div className="text-[10px] text-muted-foreground mb-1 flex flex-wrap items-center gap-1" data-testid="bg-csv-drawer-steps-count">
+          <span>{filtered.length} de {steps.length} evento(s) correspondem.</span>
+          {parsed.jobIds.map((v) => (
+            <Badge key={`j${v}`} variant="secondary" className="text-[9px] px-1 py-0">jobId:{v}</Badge>
+          ))}
+          {parsed.reasons.map((v) => (
+            <Badge key={`r${v}`} variant="secondary" className="text-[9px] px-1 py-0">reason:{v}</Badge>
+          ))}
+          {parsed.lastErrors.map((v) => (
+            <Badge key={`e${v}`} variant="secondary" className="text-[9px] px-1 py-0">lastError:{v}</Badge>
+          ))}
+          {parsed.free.map((v) => (
+            <Badge key={`f${v}`} variant="outline" className="text-[9px] px-1 py-0">{v}</Badge>
+          ))}
+          {contextExcludes && (
+            <span className="text-destructive">· contexto do drawer não corresponde aos tokens.</span>
+          )}
         </div>
       )}
       <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
@@ -3678,7 +4050,9 @@ function DrawerStepsList({
           return (
             <li key={i} className="rounded border p-2">
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                <Badge variant="outline" className="text-[10px] px-1 py-0">
+                  <Highlight text={String(s.code)} needles={highlightNeedles} />
+                </Badge>
                 <span className="text-muted-foreground tabular-nums">
                   {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
                   {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
@@ -3689,7 +4063,9 @@ function DrawerStepsList({
                 )}
               </div>
               {s.lastError && (
-                <div className="mt-1 text-red-600 dark:text-red-400 break-all">{s.lastError}</div>
+                <div className="mt-1 text-red-600 dark:text-red-400 break-all">
+                  <Highlight text={s.lastError} needles={highlightNeedles} />
+                </div>
               )}
             </li>
           );

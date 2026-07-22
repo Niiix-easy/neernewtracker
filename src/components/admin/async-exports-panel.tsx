@@ -459,34 +459,69 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const bulkCancelRef = useRef<boolean>(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
 
+  function cancelBulkDownload() {
+    if (!bulkDownloadBusy) return;
+    bulkCancelRef.current = true;
+    const done = bulkProgress?.done ?? 0;
+    toast.message("Cancelando download em lote…", {
+      description: `${done} job(s) concluídos até o momento.`,
+    });
+  }
+
   // Baixa sequencialmente o export completo de uma lista de terminações,
-  // emitindo toasts com jobId e status por item.
+  // emitindo toasts com jobId e status por item, com suporte a cancelamento
+  // e barra de progresso 0–100%.
   async function downloadTerminalBatch(items: TerminalEvent[]) {
     if (items.length === 0 || bulkDownloadBusy) return;
+    bulkCancelRef.current = false;
     setBulkDownloadBusy(true);
-    let ok = 0;
-    let fail = 0;
+    setBulkProgress({ done: 0, total: items.length });
+    const succeeded: string[] = [];
+    const failed: { id: string; reason: string }[] = [];
+    const canceled: string[] = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      if (bulkCancelRef.current) {
+        // Todos os restantes contam como cancelados.
+        for (let j = i; j < items.length; j++) canceled.push(items[j].id);
+        break;
+      }
       const label = `#${it.id.slice(0, 8)} (${i + 1}/${items.length})`;
       try {
         toast.message(`Baixando ${label}…`, { description: it.filename });
         await downloadFromRow(dlFn, it.id, it.filename);
-        ok++;
+        succeeded.push(it.id);
         toast.success(`Baixado ${label}`, { description: it.filename });
       } catch (e) {
-        fail++;
+        failed.push({ id: it.id, reason: e instanceof Error ? e.message : String(e) });
         toast.error(`Falha ao baixar ${label}`, {
           description: e instanceof Error ? e.message : String(e),
         });
       }
+      setBulkProgress({ done: i + 1, total: items.length });
     }
     setBulkDownloadBusy(false);
-    toast.success(`Batch concluído: ${ok} sucesso(s), ${fail} falha(s).`);
+    bulkCancelRef.current = false;
+    const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
+    const total = succeeded.length + failed.length + canceled.length;
+    toast.success(
+      `Batch concluído (${total}): ${succeeded.length} sucesso, ${failed.length} falha, ${canceled.length} cancelado(s).`,
+      {
+        description:
+          `Sucesso: ${fmt(succeeded)}\n` +
+          `Falha: ${fmt(failed.map((f) => f.id))}\n` +
+          `Cancelado: ${fmt(canceled)}`,
+        duration: 10000,
+      },
+    );
+    // Mantém a barra visível brevemente para feedback antes de sumir.
+    setTimeout(() => setBulkProgress(null), 1200);
   }
 
 

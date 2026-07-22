@@ -84,7 +84,7 @@ function Page() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => downloadCsv("marketplace-credential-audit.csv", toCsv(csvRows))}
+              onClick={() => downloadCsv("marketplace-credential-audit.csv", toCsv(rows as any[], csvCols as any))}
               disabled={rows.length === 0}
             >
               <Download className="mr-2 h-4 w-4" /> CSV

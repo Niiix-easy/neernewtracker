@@ -1148,7 +1148,13 @@ function AuditoriaPage() {
                   data-testid="live-threshold-latency"
                 />
               </div>
-              <span className="text-[10px] text-muted-foreground">valores salvos neste navegador · 0 desativa o alerta</span>
+              <span className="text-[10px] text-muted-foreground" data-testid="live-thresholds-sync-state">
+                salvos no servidor{thresholdsSyncState === "saving" ? " · salvando…" : thresholdsSyncState === "saved" ? " · sincronizado" : thresholdsSyncState === "error" ? " · falha (cache local)" : thresholdsSyncState === "loading" ? " · carregando…" : ""} · 0 desativa o alerta
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">Origem:</span>
+                <span className="text-[10px] font-medium">{streamConnected ? "Realtime (fallback poll 30s)" : "Poll 5s"}</span>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
               <div>

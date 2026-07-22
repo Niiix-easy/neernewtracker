@@ -1796,6 +1796,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nada no conjunto filtrado atual.");
       return;
     }
+    const sortApplied = fSort;
+    const filtersApplied = {
+      status: [...fStatus],
+      jobId: fJobId || null,
+      errorContains: fError || null,
+      from: fFrom || null,
+      to: fTo || null,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+    };
     if (format === "json") {
       const projectedNotifs = notifRows.map((r) => {
         const o: Record<string, unknown> = {};
@@ -1806,6 +1816,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         generatedAt: new Date().toISOString(),
         kind: "filteredSet",
         columnsIncluded: cols,
+        sortApplied,
+        filtersApplied,
         totalJobs: jobsRows.length,
         totalFailedNotifications: projectedNotifs.length,
         jobs: jobsRows,
@@ -1819,7 +1831,12 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else {
       const lines: string[] = [];
+      lines.push(`# generatedAt=${new Date().toISOString()}`);
+      lines.push(`# sortApplied=${sortApplied}`);
+      lines.push(`# filtersApplied=${JSON.stringify(filtersApplied)}`);
+      lines.push(`# columnsIncluded=${cols.join("|")}`);
       lines.push("# section=jobs");
+
       const jobCols = ["id","filename","status","startedAt","finishedAt","rows","sizeBytes","errorMessage","failedAtPage","failedNotifications","totalNotifications"];
       lines.push(jobCols.map(csvCell).join(","));
       for (const j of jobsRows) {

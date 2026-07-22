@@ -4256,15 +4256,30 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               .filter((v): v is number => v !== null)
               .reduce<number | null>((acc, v) => acc === null ? v : Math.min(acc, v), null);
             const hasRange = effFromMs !== null || effToMs !== null;
-            const attempts = !hasRange
+            const rangeFiltered = !hasRange
               ? allAttempts
               : allAttempts.filter((a) =>
                   (effFromMs === null || a.at >= effFromMs) &&
                   (effToMs === null || a.at <= effToMs),
                 );
+            // Após o range, aplicamos o filtro por REASON (chips clicáveis).
+            // O universo do range é preservado em `rangeFiltered` para que a
+            // lista de motivos permaneça completa mesmo com filtro ativo —
+            // caso contrário desmarcar o único reason selecionado esconderia
+            // as opções restantes.
+            const hasReasonFilter = selectedReasonFilters.size > 0;
+            const attempts = !hasReasonFilter
+              ? rangeFiltered
+              : rangeFiltered.filter((a) => {
+                  const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+                  return selectedReasonFilters.has(key);
+                });
             type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
             const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
             const failsByReason = new Map<string, number>();
+            // Contagens de status/failsByReason refletem o subconjunto EXPORTADO
+            // (respeita reason filter). Isso mantém a coerência entre a UI e o
+            // que sai no CSV/JSON/PDF.
             for (const a of attempts) {
               summary[a.status] = (summary[a.status] ?? 0) + 1;
               summary.total += 1;
@@ -4273,7 +4288,104 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 failsByReason.set(key, (failsByReason.get(key) ?? 0) + 1);
               }
             }
+            // failRowsAll = pool de chips clicáveis (todas as reasons do range).
+            const failsByReasonAll = new Map<string, number>();
+            for (const a of rangeFiltered) {
+              if (a.status !== "failed") continue;
+              const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+              failsByReasonAll.set(key, (failsByReasonAll.get(key) ?? 0) + 1);
+            }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            const failRowsAll = Array.from(failsByReasonAll.entries()).sort((a, b) => b[1] - a[1]);
+            const toggleReason = (reason: string) => {
+              setSelectedReasonFilters((prev) => {
+                const next = new Set(prev);
+                if (next.has(reason)) next.delete(reason);
+                else next.add(reason);
+                return next;
+              });
+            };
+            /**
+             * Guard para todos os exports do drawer: se o usuário não tem
+             * permissão (sinalizado por `bg-csv-export-forbidden`),
+             * exibimos o erro dentro do drawer e devolvemos `true`
+             * para o chamador abortar antes de disparar o download.
+             */
+            const guardExport = (): boolean => {
+              const msg = isExportForbidden();
+              if (msg) {
+                setDrawerExportError(msg);
+                toast.error("Exportação bloqueada", { description: msg });
+                return true;
+              }
+              setDrawerExportError(null);
+              return false;
+            };
+            /**
+             * Exporta o resumo agregado em PDF (jsPDF + autoTable) — respeita
+             * intervalo temporal, reason filter e mostra range/counts/reasons.
+             */
+            const exportSummaryPdf = async () => {
+              if (guardExport()) return;
+              try {
+                const [{ default: jsPDF }, autoTableMod] = await Promise.all([
+                  import("jspdf"),
+                  import("jspdf-autotable"),
+                ]);
+                const autoTable = (autoTableMod as { default: (doc: unknown, opts: unknown) => void }).default;
+                const doc = new jsPDF({ unit: "pt", format: "a4" });
+                const now = new Date();
+                doc.setFontSize(14);
+                doc.text("Resumo agregado — job de reenvio em lote", 40, 40);
+                doc.setFontSize(9);
+                doc.setTextColor(90);
+                doc.text(`Exportado em ${now.toLocaleString("pt-BR")}`, 40, 56);
+                doc.setTextColor(0);
+                doc.setFontSize(10);
+                doc.text(`Job: ${job?.filename ?? "—"}  (${jobId})`, 40, 76);
+                const rangeLine =
+                  `Intervalo: ${effFromMs !== null ? new Date(effFromMs).toLocaleString("pt-BR") : "—"}` +
+                  ` → ${effToMs !== null ? new Date(effToMs).toLocaleString("pt-BR") : "—"}`;
+                doc.text(rangeLine, 40, 92);
+                doc.text(
+                  `Tentativas consideradas: ${attempts.length} de ${allAttempts.length}` +
+                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : ""),
+                  40,
+                  108,
+                );
+                autoTable(doc, {
+                  startY: 130,
+                  head: [["Status", "Contagem"]],
+                  body: (["total", "running", "sent", "skipped", "failed", "missing"] as const).map(
+                    (k) => [k, String(summary[k] ?? 0)],
+                  ),
+                  styles: { fontSize: 9 },
+                  headStyles: { fillColor: [30, 41, 59] },
+                });
+                type WithLast = { lastAutoTable?: { finalY?: number } };
+                const afterStatus = (doc as unknown as WithLast).lastAutoTable?.finalY ?? 200;
+                if (failRows.length > 0) {
+                  autoTable(doc, {
+                    startY: afterStatus + 20,
+                    head: [["Motivo (reason)", "Falhas"]],
+                    body: failRows.map(([r, n]) => [r, String(n)]),
+                    styles: { fontSize: 9 },
+                    headStyles: { fillColor: [127, 29, 29] },
+                  });
+                }
+                const stamp = now.toISOString().replace(/[:.]/g, "-");
+                doc.save(`bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}.pdf`);
+                toast.success("Resumo agregado exportado em PDF.", {
+                  description: hasReasonFilter
+                    ? `Filtro por reason aplicado (${selectedReasonFilters.size}).`
+                    : `${attempts.length} tentativa(s) consideradas.`,
+                });
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                setDrawerExportError(`Falha ao gerar PDF: ${msg}`);
+                toast.error("Falha ao gerar PDF do resumo", { description: msg });
+              }
+            };
             /**
              * Exporta o RESUMO AGREGADO (contagens por status + falhas por
              * reason) do job atual em CSV ou JSON. Respeita o intervalo

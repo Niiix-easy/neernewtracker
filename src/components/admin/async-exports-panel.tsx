@@ -427,6 +427,60 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     for (const c of ATTEMPT_COL_DEFS) if (attemptsCols.has(c.key)) out[c.key] = full[c.key];
     return out;
   };
+
+  // Presets nomeados para o histórico de tentativas (busca/página/status/colunas)
+  type AttemptsPreset = {
+    name: string;
+    search: string;
+    page: number;
+    statuses: string[];
+    cols: string[];
+  };
+  const [attemptsPresets, setAttemptsPresets] = usePersistedState<AttemptsPreset[]>(
+    `${persistBase}:attemptsPresets`,
+    [],
+  );
+  const applyAttemptsPreset = (p: AttemptsPreset) => {
+    setAttemptsSearch(p.search);
+    setAttemptsPage(p.page);
+    setAttemptsStatusArr([...p.statuses]);
+    setAttemptsColsArr([...p.cols]);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  };
+  const saveAttemptsPreset = () => {
+    const name = window.prompt("Nome do preset de tentativas:");
+    if (!name?.trim()) return;
+    const snap: AttemptsPreset = {
+      name: name.trim(),
+      search: attemptsSearch,
+      page: attemptsPage,
+      statuses: [...attemptsStatusArr],
+      cols: [...attemptsColsArr],
+    };
+    setAttemptsPresets((prev) => [...prev.filter((x) => x.name !== snap.name), snap]);
+    toast.success(`Preset "${snap.name}" salvo.`);
+  };
+  const deleteAttemptsPreset = (name: string) => {
+    if (!confirm(`Remover preset "${name}"?`)) return;
+    setAttemptsPresets((prev) => prev.filter((p) => p.name !== name));
+  };
+
+  // Dialog para personalizar nome de arquivo antes de baixar página atual
+  const [filenameDialog, setFilenameDialog] = useState<null | {
+    format: "csv" | "json";
+    filename: string;
+    rows: Array<Record<string, unknown>>;
+  }>(null);
+
+  // Drawer de detalhes de uma tentativa individual (payload completo)
+  const [attemptDetailsFor, setAttemptDetailsFor] = useState<null | {
+    n: number;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    errorMessage: string | null;
+    triggeredBy: string | null;
+  }>(null);
   const [bulkProgress, setBulkProgress] = useState<null | {
     total: number;
     ok: number;

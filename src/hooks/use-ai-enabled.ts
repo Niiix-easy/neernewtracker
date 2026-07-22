@@ -6,7 +6,7 @@
  * usuário ver a IA ativa. Admins podem desligar globalmente para todos.
  */
 import { useCallback, useEffect, useState } from "react";
-import { getGlobalAiEnabled, setGlobalAiEnabled } from "@/lib/app-settings.functions";
+import { getGlobalAiEnabled, setGlobalAiEnabled, logUserAiToggle } from "@/lib/app-settings.functions";
 import { toast } from "sonner";
 
 const LOCAL_KEY = "user.ai_enabled";
@@ -32,10 +32,13 @@ export function useAiEnabled() {
   }, []);
 
   const setUserEnabled = useCallback((v: boolean) => {
+    const previous = readLocal();
     setUserEnabledState(v);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(LOCAL_KEY, String(v));
     }
+    // Best-effort — não bloqueia UX se o log falhar.
+    logUserAiToggle({ data: { previous, next: v } }).catch(() => {});
     toast.success(v ? "IA ativada para sua conta." : "IA desativada para sua conta.");
   }, []);
 

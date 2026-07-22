@@ -640,12 +640,16 @@ function renderIndexHtml(
 
 
   q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
-  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));
-  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); });
-  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); });
-  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); });
-  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); });
-  pgSize.addEventListener('change', () => { currentPage = 1; apply(); });
+  [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => {
+    currentPage = 1; apply();
+    const labels = { 'show-out':'Fora da tolerância', 'show-within':'Toleradas (dentro)', 'show-ok':'OK' };
+    announce((labels[cb.id]||cb.id) + ': ' + (cb.checked?'ativado':'desativado'));
+  }));
+  pgFirst.addEventListener('click', () => { currentPage = 1; apply(); announce('Primeira página. ' + pgInfo.textContent); });
+  pgPrev.addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); apply(); announce('Página anterior. ' + pgInfo.textContent); });
+  pgNext.addEventListener('click', () => { currentPage = currentPage + 1; apply(); announce('Próxima página. ' + pgInfo.textContent); });
+  pgLast.addEventListener('click', () => { currentPage = 1e9; apply(); announce('Última página. ' + pgInfo.textContent); });
+  pgSize.addEventListener('change', () => { currentPage = 1; apply(); announce('Itens por página alterado. ' + pgInfo.textContent); });
   clearBtn.addEventListener('click', () => {
     q.value=''; cbOut.checked=true; cbWithin.checked=true; cbOk.checked=true; currentPage=1; apply(); flash('Filtros limpos');
   });

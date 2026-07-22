@@ -696,11 +696,11 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const handleRequestBackoffReset = useCallback((target: { kind: "all" } | { kind: "step"; step: BgCsvStepCode }) => {
     if (target.kind === "all") {
       const diffs = STEP_CODES.map((code) =>
-        computeBackoffDiff(policies[code], DEFAULT_POLICY_BY_STEP[code], code),
+        computeBackoffDiff(backoffPolicies[code], DEFAULT_POLICY_BY_STEP[code], code),
       );
       setBackoffResetPreview({ kind: "all", diffs });
     } else {
-      const d = computeBackoffDiff(policies[target.step], DEFAULT_POLICY_BY_STEP[target.step], target.step);
+      const d = computeBackoffDiff(backoffPolicies[target.step], DEFAULT_POLICY_BY_STEP[target.step], target.step);
       setBackoffResetPreview({ kind: "step", step: target.step, diffs: [d] });
     }
   }, [policies]);

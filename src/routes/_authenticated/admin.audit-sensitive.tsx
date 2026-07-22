@@ -590,125 +590,176 @@ function Page() {
     scope?: "all" | "filter";
   }) => {
     const scope = opts.scope ?? (bgScopeCurrent ? "filter" : "all");
-    // Escopo "filter": não faz fetch adicional — usa `sorted` (já em memória).
-    if (scope === "filter" && !opts.resumeFrom) {
-      const jobId = crypto.randomUUID();
-      const filename = `nertracker-audit-bg-filter-${Date.now()}.csv`;
-      const filters: BgCsvFilters = {
-        integration, incident, user: userQ, q, from, to, scope: "filter",
-      };
-      const job: BgCsvJob = {
-        id: jobId, startedAt: Date.now(), finishedAt: null,
-        status: "running", filters, cursor: null, rows: 0, sizeBytes: 0, filename,
-        stepsLog: [], notifications: [],
-      };
-      await saveBgCsvJob(job);
-      setBgCsv({ id: jobId, done: sorted.length, total: sorted.length });
-      await appendBgCsvStep(jobId, {
-        at: Date.now(), code: "assembling",
-        label: `Montando CSV a partir de ${sorted.length.toLocaleString("pt-BR")} registros já filtrados`,
-        rows: sorted.length,
-      }, 60);
-      await finalizeBgCsv(job, sorted);
-      setBgCsv(null);
-      return;
-    }
-
-    // Escopo "all": itera todas as páginas via cursor, com persistência para retomada.
-    bgCancelRef.current = false;
     const resume = opts.resumeFrom ?? null;
     const jobId = resume?.id ?? crypto.randomUUID();
-    const filename = resume?.filename ?? `nertracker-audit-bg-${Date.now()}.csv`;
+    const filename = resume?.filename
+      ?? (scope === "filter"
+        ? `nertracker-audit-bg-filter-${Date.now()}.csv`
+        : `nertracker-audit-bg-${Date.now()}.csv`);
     const filters: BgCsvFilters = resume?.filters ?? {
-      integration, incident, user: userQ, q, from, to, scope: "all",
+      integration, incident, user: userQ, q, from, to,
+      scope: scope === "filter" ? "filter" : "all",
     };
-    let all: SensitiveAuditEntry[] = resume
-      ? ((await getBgCsvRows(jobId)) as SensitiveAuditEntry[])
-      : [];
-    let cursor: AuditCursor | null = (resume?.cursor as AuditCursor | null) ?? null;
-    const job: BgCsvJob = {
-      id: jobId, startedAt: resume?.startedAt ?? Date.now(), finishedAt: null,
-      status: "running", filters, cursor, rows: all.length, sizeBytes: 0, filename,
-      stepsLog: resume?.stepsLog ?? [], notifications: resume?.notifications ?? [],
-    };
-    await saveBgCsvJob(job);
-    setBgCsv({ id: jobId, done: all.length, total: null });
-    await appendBgCsvStep(jobId, {
-      at: Date.now(), code: "scanning",
-      label: resume
-        ? `Retomando varredura na página ${(resume.failedAtPage ?? 0) + 1}`
-        : "Iniciando varredura por cursor",
-      page: resume?.failedAtPage ?? 0,
-      rows: all.length,
-    }, resume ? 20 : 5);
 
-    const PAGE = 500;
-    const MAX_PAGES = 200;
-    let pageIndex = 0;
-    try {
-      for (let i = 0; i < MAX_PAGES; i++) {
-        pageIndex = i;
-        // Cancelamento cooperativo: ref local (mesma sessão) OU flag persistida (via painel).
-        const persisted = await getBgCsvJob(jobId);
-        if (bgCancelRef.current || persisted?.cancelRequested) {
-          const canceled: BgCsvJob = {
-            ...job, status: "canceled", finishedAt: Date.now(),
-            rows: all.length, cursor, cancelRequested: false, failedAtPage: i,
-          };
-          await saveBgCsvJob(canceled);
-          await appendBgCsvStep(jobId, {
-            at: Date.now(), code: "custom",
-            label: `Cancelado pelo usuário na página ${i + 1}`,
-            page: i, rows: all.length,
-          }, null);
-          toast.warning("Exportação em background cancelada.");
-          setBgCsv(null);
-          setBgHistoryKey((k) => k + 1);
-          return;
-        }
-        const { items, nextCursor: nc } = await loadSensitiveAuditPage({
-          limit: PAGE,
-          cursor,
-          target: (filters.integration || "").trim() || undefined,
-          actorEmail: (filters.user || "").trim() || undefined,
-          from: filters.from || undefined,
-          to: filters.to || undefined,
-        });
-        all = all.concat(items);
-        cursor = nc;
-        // Checkpoint a cada página — permite retomar exatamente daqui.
-        await saveBgCsvRows(jobId, all);
-        await saveBgCsvJob({ ...job, rows: all.length, cursor, failedAtPage: null });
-        // Progresso: sem "total" conhecido usamos 5→60% durante varredura.
-        const scanPct = Math.min(60, 5 + Math.round((i + 1) * 2));
-        await appendBgCsvStep(jobId, {
-          at: Date.now(), code: "scanning",
-          label: `Varredura: página ${i + 1} · ${all.length.toLocaleString("pt-BR")} linhas`,
-          page: i + 1, rows: all.length,
-        }, scanPct);
-        setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
-        if (!nc) break;
-        await new Promise((r) => setTimeout(r, 0));
-      }
+    // 1) Persiste o job como "queued" ANTES de tentar adquirir slot, para
+    //    ele aparecer na fila do painel imediatamente e sobreviver a reload.
+    const queuedJob: BgCsvJob = {
+      id: jobId,
+      startedAt: resume?.startedAt ?? Date.now(),
+      finishedAt: null,
+      status: "queued",
+      filters,
+      cursor: (resume?.cursor as unknown) ?? null,
+      rows: resume?.rows ?? 0,
+      sizeBytes: 0,
+      filename,
+      stepsLog: resume?.stepsLog ?? [],
+      notifications: resume?.notifications ?? [],
+      queuedAt: Date.now(),
+      queuePosition: null,
+    };
+    await saveBgCsvJob(queuedJob);
+    setBgHistoryKey((k) => k + 1);
+
+    // 2) Avisa se vai enfileirar (slot indisponível).
+    const preStats = currentSlotStats();
+    const willQueue = preStats.running >= preStats.max;
+    if (willQueue) {
       await appendBgCsvStep(jobId, {
-        at: Date.now(), code: "assembling",
-        label: `Montando CSV (${all.length.toLocaleString("pt-BR")} linhas)`,
-        rows: all.length,
-      }, 75);
-      await finalizeBgCsv(job, all);
-    } catch (e) {
-      const err = e as Error;
-      const failed: BgCsvJob = {
-        ...job, status: "failed", finishedAt: Date.now(),
-        rows: all.length, cursor, errorMessage: err.message, failedAtPage: pageIndex,
-      };
-      await saveBgCsvJob(failed);
-      toast.error(`Falha no export (página ${pageIndex + 1}). Use "Retomar" para continuar.`, {
-        description: err.message,
+        at: Date.now(), code: "custom",
+        label: `Na fila (${preStats.waiting + 1}ª posição) · limite ${preStats.max} simultâneo(s)`,
+      }, null);
+      toast.info(`Export enfileirado (${preStats.waiting + 1}ª posição)`, {
+        description: `Limite atual: ${preStats.max} export(s) simultâneo(s). Ajuste no painel.`,
       });
+      const j = await getBgCsvJob(jobId);
+      if (j) await saveBgCsvJob({ ...j, queuePosition: preStats.waiting + 1 });
       setBgHistoryKey((k) => k + 1);
+    }
+
+    // 3) Adquire o slot (aguarda se necessário).
+    const slot = await acquireSlot();
+    if (slot.waited) {
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "custom",
+        label: `Slot liberado após ${(slot.waitedMs / 1000).toFixed(1)}s de espera na fila`,
+      }, 5);
+    }
+
+    try {
+      // Escopo "filter": não faz fetch adicional — usa `sorted` (já em memória).
+      if (scope === "filter" && !resume) {
+        const job: BgCsvJob = {
+          ...queuedJob,
+          status: "running",
+          rows: sorted.length,
+          queueWaitedMs: slot.waitedMs || null,
+        };
+        await saveBgCsvJob(job);
+        setBgCsv({ id: jobId, done: sorted.length, total: sorted.length });
+        await appendBgCsvStep(jobId, {
+          at: Date.now(), code: "assembling",
+          label: `Montando CSV a partir de ${sorted.length.toLocaleString("pt-BR")} registros já filtrados`,
+          rows: sorted.length,
+        }, 60);
+        await finalizeBgCsv(job, sorted);
+        setBgCsv(null);
+        return;
+      }
+
+      // Escopo "all": itera todas as páginas via cursor, com persistência para retomada.
+      bgCancelRef.current = false;
+      let all: SensitiveAuditEntry[] = resume
+        ? ((await getBgCsvRows(jobId)) as SensitiveAuditEntry[])
+        : [];
+      let cursor: AuditCursor | null = (resume?.cursor as AuditCursor | null) ?? null;
+      const job: BgCsvJob = {
+        ...queuedJob,
+        status: "running",
+        cursor,
+        rows: all.length,
+        queueWaitedMs: slot.waitedMs || null,
+      };
+      await saveBgCsvJob(job);
+      setBgCsv({ id: jobId, done: all.length, total: null });
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "scanning",
+        label: resume
+          ? `Retomando varredura na página ${(resume.failedAtPage ?? 0) + 1}`
+          : "Iniciando varredura por cursor",
+        page: resume?.failedAtPage ?? 0,
+        rows: all.length,
+      }, resume ? 20 : 5);
+
+      const PAGE = 500;
+      const MAX_PAGES = 200;
+      let pageIndex = 0;
+      try {
+        for (let i = 0; i < MAX_PAGES; i++) {
+          pageIndex = i;
+          // Cancelamento cooperativo: ref local (mesma sessão) OU flag persistida (via painel).
+          const persisted = await getBgCsvJob(jobId);
+          if (bgCancelRef.current || persisted?.cancelRequested) {
+            const canceled: BgCsvJob = {
+              ...job, status: "canceled", finishedAt: Date.now(),
+              rows: all.length, cursor, cancelRequested: false, failedAtPage: i,
+            };
+            await saveBgCsvJob(canceled);
+            await appendBgCsvStep(jobId, {
+              at: Date.now(), code: "custom",
+              label: `Cancelado pelo usuário na página ${i + 1}`,
+              page: i, rows: all.length,
+            }, null);
+            toast.warning("Exportação em background cancelada.");
+            setBgCsv(null);
+            setBgHistoryKey((k) => k + 1);
+            return;
+          }
+          const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+            limit: PAGE,
+            cursor,
+            target: (filters.integration || "").trim() || undefined,
+            actorEmail: (filters.user || "").trim() || undefined,
+            from: filters.from || undefined,
+            to: filters.to || undefined,
+          });
+          all = all.concat(items);
+          cursor = nc;
+          // Checkpoint a cada página — permite retomar exatamente daqui.
+          await saveBgCsvRows(jobId, all);
+          await saveBgCsvJob({ ...job, rows: all.length, cursor, failedAtPage: null });
+          const scanPct = Math.min(60, 5 + Math.round((i + 1) * 2));
+          await appendBgCsvStep(jobId, {
+            at: Date.now(), code: "scanning",
+            label: `Varredura: página ${i + 1} · ${all.length.toLocaleString("pt-BR")} linhas`,
+            page: i + 1, rows: all.length,
+          }, scanPct);
+          setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
+          if (!nc) break;
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        await appendBgCsvStep(jobId, {
+          at: Date.now(), code: "assembling",
+          label: `Montando CSV (${all.length.toLocaleString("pt-BR")} linhas)`,
+          rows: all.length,
+        }, 75);
+        await finalizeBgCsv(job, all);
+      } catch (e) {
+        const err = e as Error;
+        const failed: BgCsvJob = {
+          ...job, status: "failed", finishedAt: Date.now(),
+          rows: all.length, cursor, errorMessage: err.message, failedAtPage: pageIndex,
+        };
+        await saveBgCsvJob(failed);
+        toast.error(`Falha no export (página ${pageIndex + 1}). Use "Retomar" para continuar.`, {
+          description: err.message,
+        });
+        setBgHistoryKey((k) => k + 1);
+      } finally {
+        setBgCsv(null);
+      }
     } finally {
-      setBgCsv(null);
+      releaseSlot();
     }
   }, [bgScopeCurrent, integration, incident, userQ, q, from, to, sorted, finalizeBgCsv]);
 

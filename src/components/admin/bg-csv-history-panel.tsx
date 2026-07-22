@@ -3921,9 +3921,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       type="search"
                       value={notifDrawerQuery}
                       onChange={(e) => setNotifDrawerQuery(e.target.value)}
-                      placeholder="Buscar por jobId:, reason:, lastError: ou texto…"
+                      placeholder="Buscar (Ctrl+K): jobId:, reason:, lastError: ou texto…"
                       className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
                       data-testid="bg-csv-notif-log-search"
+                      aria-keyshortcuts="Control+K Alt+K Alt+Shift+K"
                     />
                     {(() => {
                       // Ações rápidas: contam tokens e texto livre para permitir

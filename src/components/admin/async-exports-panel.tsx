@@ -367,6 +367,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     });
   };
 
+  // Histórico de tentativas: busca, paginação, seleção e progresso de ações em lote
+  const [attemptsSearch, setAttemptsSearch] = usePersistedState<string>(`${persistBase}:attemptsSearch`, "");
+  const [attemptsPage, setAttemptsPage] = usePersistedState<number>(`${persistBase}:attemptsPage`, 0);
+  const [selectedAttempts, setSelectedAttempts] = useState<Set<number>>(new Set());
+  const ATTEMPTS_PAGE_SIZE = 5;
+  const [bulkProgress, setBulkProgress] = useState<null | {
+    total: number;
+    ok: number;
+    fail: number;
+    canceled: number;
+    currentId?: string;
+    errors: Array<{ id: string; message: string }>;
+  }>(null);
+
+  /**
+   * Copia um link que restaura o preset atual do drawer (busca/ordenação/
+   * status das transições + limite da prévia). O destino aplica os
+   * parâmetros via useUrlSync na montagem, sem precisar salvar o preset.
+   */
+  const copyPresetLink = async () => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams();
+    if (txSearch) sp.set(`${urlNs}.tx`, txSearch);
+    sp.set(`${urlNs}.txs`, txSort);
+    if (txStatusArr.length) sp.set(`${urlNs}.txst`, txStatusArr.join(","));
+    sp.set(`${urlNs}.pl`, String(previewLimit));
+    if (detailsId) sp.set(`${urlNs}.details`, detailsId);
+    const url = `${window.location.origin}${window.location.pathname}?${sp.toString()}${window.location.hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link do preset copiado.", {
+        description: "Ao abrir o link, filtros/ordenação e limite da prévia serão restaurados.",
+      });
+    } catch {
+      toast.error("Falha ao copiar link do preset.");
+    }
+  };
+
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;
   useUrlSync(
@@ -385,6 +423,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       st: auditStatusesArr,
       kd: auditKindsArr,
       pl: previewLimit,
+      ats: attemptsSearch,
+      atp: attemptsPage,
     },
     (p) => {
       if (p.mine !== undefined) setMineOnly(p.mine === "1");
@@ -400,6 +440,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       if (p.st !== undefined) setAuditStatusesArr(p.st ? p.st.split(",").filter(Boolean) : []);
       if (p.kd !== undefined) setAuditKindsArr(p.kd ? p.kd.split(",").filter(Boolean) : []);
       if (p.pl !== undefined) setPreviewLimit(Math.max(1, Number(p.pl) || 20));
+      if (p.ats !== undefined) setAttemptsSearch(p.ats);
+      if (p.atp !== undefined) setAttemptsPage(Math.max(0, Number(p.atp) || 0));
     },
   );
 
@@ -684,22 +726,69 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const submitBulk = async () => {
     if (!bulkDialog) return;
     setBulkBusy(true);
+    const action = bulkDialog.action;
+    const ids = bulkDialog.ids;
+    setBulkProgress({ total: ids.length, ok: 0, fail: 0, canceled: 0, errors: [] });
+    const fn = action === "cancel" ? bulkCancelFn : bulkRetryFn;
     try {
-      const items = bulkDialog.ids.map((id) => ({ id, reason: bulkReasons[id]?.trim() || undefined }));
-      const fn = bulkDialog.action === "cancel" ? bulkCancelFn : bulkRetryFn;
-      const out: any = await fn({ data: { items } });
-      const ok = (out.results ?? []).filter((r: any) => r.ok).length;
-      const fail = (out.results ?? []).length - ok;
-      if (fail === 0) toast.success(`${ok} job(s) processado(s).`);
-      else toast.warning(`${ok} ok · ${fail} com erro. Veja detalhes no drawer de cada job.`);
-      setBulkDialog(null);
-      setSelected(new Set());
+      // Processa item a item para conseguirmos exibir progresso em tempo real
+      // (contagem de sucesso/falha/cancelamento) e o job atual sendo tratado.
+      for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
+        const reason = bulkReasons[id]?.trim() || undefined;
+        try {
+          const out: any = await fn({ data: { items: [{ id, reason }] } });
+          const res = (out?.results ?? [])[0];
+          if (res?.ok) {
+            setBulkProgress((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ok: prev.ok + 1,
+                    canceled: action === "cancel" ? prev.canceled + 1 : prev.canceled,
+                  }
+                : prev,
+            );
+          } else {
+            const message = res?.error ?? "erro desconhecido";
+            setBulkProgress((prev) =>
+              prev ? { ...prev, fail: prev.fail + 1, errors: [...prev.errors, { id, message }] } : prev,
+            );
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "falha na chamada";
+          setBulkProgress((prev) =>
+            prev ? { ...prev, fail: prev.fail + 1, errors: [...prev.errors, { id, message }] } : prev,
+          );
+        }
+      }
+      // Snapshot final para o toast (funcional-safe pois setState é assíncrono)
+      let okFinal = 0;
+      let failFinal = 0;
+      setBulkProgress((prev) => {
+        if (prev) {
+          okFinal = prev.ok;
+          failFinal = prev.fail;
+        }
+        return prev;
+      });
+      // aguarda o flush do state acima
+      await new Promise((r) => setTimeout(r, 0));
+      if (failFinal === 0) toast.success(`${okFinal} job(s) processado(s).`);
+      else toast.warning(`${okFinal} ok · ${failFinal} com erro. Veja detalhes no painel de progresso.`);
       q.refetch();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
     } finally {
       setBulkBusy(false);
     }
+  };
+
+  /** Fecha o diálogo de lote e limpa o painel de progresso. */
+  const closeBulk = () => {
+    setBulkDialog(null);
+    setSelected(new Set());
+    setBulkProgress(null);
   };
 
   // Validação client-side dos filtros do export de auditoria
@@ -1232,25 +1321,132 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   /retry|regenerate|re[-_]tent/i.test(String(a.action ?? "")),
                 );
                 if (attempts.length === 0) return null;
+
+                // Busca client-side + paginação
+                const q2 = attemptsSearch.trim().toLowerCase();
+                const filtered = q2
+                  ? attempts.filter(
+                      (a) =>
+                        String(a.n).includes(q2) ||
+                        a.status.toLowerCase().includes(q2) ||
+                        (a.errorMessage ?? "").toLowerCase().includes(q2) ||
+                        (a.triggeredBy ?? "").toLowerCase().includes(q2),
+                    )
+                  : attempts;
+                const pages = Math.max(1, Math.ceil(filtered.length / ATTEMPTS_PAGE_SIZE));
+                const page = Math.min(attemptsPage, pages - 1);
+                const slice = filtered.slice(page * ATTEMPTS_PAGE_SIZE, page * ATTEMPTS_PAGE_SIZE + ATTEMPTS_PAGE_SIZE);
+                const selectedRows = attempts.filter((a) => selectedAttempts.has(a.n));
+
                 return (
                   <div>
-                    <div className="mb-1 flex items-center gap-2">
-                      <ListTree className="h-3 w-3 text-muted-foreground" />
-                      <div className="text-xs uppercase text-muted-foreground">
-                        Histórico de tentativas ({attempts.length}{retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""})
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ListTree className="h-3 w-3 text-muted-foreground" />
+                        <div className="text-xs uppercase text-muted-foreground">
+                          Histórico de tentativas ({filtered.length}/{attempts.length}
+                          {retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""}
+                          {selectedRows.length > 0 ? ` · ${selectedRows.length} selecionada(s)` : ""})
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Input
+                          placeholder="Buscar tentativa…"
+                          value={attemptsSearch}
+                          onChange={(e) => {
+                            setAttemptsSearch(e.target.value);
+                            setAttemptsPage(0);
+                          }}
+                          className="h-7 max-w-[180px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={selectedRows.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              selectedRows.map((a) => ({
+                                attempt: a.n,
+                                status: a.status,
+                                started_at: a.startedAt,
+                                ended_at: a.endedAt,
+                                triggered_by: a.triggeredBy,
+                                error_message: a.errorMessage,
+                              })),
+                              `job-${details.job.id}-attempts.csv`,
+                              "csv",
+                            )
+                          }
+                          title="Baixar tentativas selecionadas (CSV)"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={selectedRows.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              selectedRows.map((a) => ({
+                                attempt: a.n,
+                                status: a.status,
+                                started_at: a.startedAt,
+                                ended_at: a.endedAt,
+                                triggered_by: a.triggeredBy,
+                                error_message: a.errorMessage,
+                              })),
+                              `job-${details.job.id}-attempts.json`,
+                              "json",
+                            )
+                          }
+                          title="Baixar tentativas selecionadas (JSON)"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() =>
+                            setSelectedAttempts(
+                              selectedAttempts.size === filtered.length
+                                ? new Set()
+                                : new Set(filtered.map((a) => a.n)),
+                            )
+                          }
+                        >
+                          {selectedAttempts.size === filtered.length && filtered.length > 0
+                            ? "Limpar"
+                            : "Selecionar todos"}
+                        </Button>
                       </div>
                     </div>
                     <ol className="space-y-1">
-                      {attempts.map((a) => {
+                      {slice.map((a) => {
                         const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
                         const dur = durMs !== null
                           ? durMs >= 60_000
                             ? `${Math.floor(durMs / 60_000)}m${Math.floor((durMs % 60_000) / 1000)}s`
                             : `${Math.floor(durMs / 1000)}s`
                           : "em andamento";
+                        const checked = selectedAttempts.has(a.n);
                         return (
                           <li key={a.n} className="rounded border p-2 text-xs">
                             <div className="flex flex-wrap items-center gap-2">
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(v) => {
+                                  setSelectedAttempts((prev) => {
+                                    const n = new Set(prev);
+                                    if (v) n.add(a.n);
+                                    else n.delete(a.n);
+                                    return n;
+                                  });
+                                }}
+                                aria-label={`Selecionar tentativa ${a.n}`}
+                              />
                               <Badge variant="outline">Tentativa #{a.n}</Badge>
                               <Badge
                                 variant={
@@ -1281,7 +1477,21 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           </li>
                         );
                       })}
+                      {filtered.length === 0 && (
+                        <li className="text-xs text-muted-foreground">Nenhuma tentativa corresponde à busca.</li>
+                      )}
                     </ol>
+                    {pages > 1 && (
+                      <div className="mt-2 flex items-center justify-between text-xs">
+                        <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setAttemptsPage(Math.max(0, page - 1))}>
+                          Anterior
+                        </Button>
+                        <span className="text-muted-foreground">Página {page + 1} de {pages}</span>
+                        <Button size="sm" variant="ghost" disabled={page >= pages - 1} onClick={() => setAttemptsPage(Math.min(pages - 1, page + 1))}>
+                          Próxima
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -1385,6 +1595,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                             </SelectItem>
                           </SelectContent>
                         </Select>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={copyPresetLink}
+                          title="Compartilhar link que restaura filtros/ordenação e limite da prévia"
+                        >
+                          <Link2 className="mr-1 h-3 w-3" /> Compartilhar preset
+                        </Button>
                         {/* Download filtrado */}
                         <Button
                           size="sm"
@@ -1580,7 +1799,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       </Sheet>
 
       {/* Diálogo de ações em lote */}
-      <Dialog open={!!bulkDialog} onOpenChange={(o) => !o && setBulkDialog(null)}>
+      <Dialog open={!!bulkDialog} onOpenChange={(o) => !o && !bulkBusy && closeBulk()}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -1615,39 +1834,88 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               })}
             </ul>
           </div>
-          <div className="max-h-72 space-y-2 overflow-y-auto">
-            {bulkDialog?.ids.map((id) => {
-              const r = rows.find((x) => x.id === id);
-              return (
-                <div key={id} className="space-y-1 rounded border p-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Badge variant="outline">{r?.status}</Badge>
-                    <span className="font-mono">{r?.format?.toUpperCase()}</span>
-                    <span className="truncate text-muted-foreground">{r?.filename}</span>
-                  </div>
-                  <Input
-                    placeholder="Motivo (opcional)"
-                    value={bulkReasons[id] ?? ""}
-                    onChange={(e) =>
-                      setBulkReasons((prev) => ({ ...prev, [id]: e.target.value }))
-                    }
+          {/* Painel de progresso em tempo real */}
+          {bulkProgress && (() => {
+            const p = bulkProgress;
+            const done = p.ok + p.fail;
+            const pct = p.total > 0 ? Math.round((done / p.total) * 100) : 0;
+            return (
+              <div className="rounded-md border p-2 text-xs">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="font-medium">
+                    Progresso: {done}/{p.total} ({pct}%)
+                  </span>
+                  {bulkBusy && p.currentId && (
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      atual: {p.currentId.slice(0, 8)}…
+                    </span>
+                  )}
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
-              );
-            })}
-          </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                  <Badge variant="default">✓ {p.ok} concluído(s)</Badge>
+                  {bulkDialog?.action === "cancel" && (
+                    <Badge variant="outline">⨯ {p.canceled} cancelado(s)</Badge>
+                  )}
+                  <Badge variant={p.fail > 0 ? "destructive" : "secondary"}>
+                    ! {p.fail} falha(s)
+                  </Badge>
+                </div>
+                {p.errors.length > 0 && (
+                  <ul className="mt-2 max-h-24 space-y-0.5 overflow-y-auto rounded border border-red-200 bg-red-50 p-1.5 text-[10px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                    {p.errors.map((e, i) => (
+                      <li key={i}>
+                        <span className="font-mono">{e.id.slice(0, 8)}…</span> — {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
+          {!bulkProgress && (
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {bulkDialog?.ids.map((id) => {
+                const r = rows.find((x) => x.id === id);
+                return (
+                  <div key={id} className="space-y-1 rounded border p-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <Badge variant="outline">{r?.status}</Badge>
+                      <span className="font-mono">{r?.format?.toUpperCase()}</span>
+                      <span className="truncate text-muted-foreground">{r?.filename}</span>
+                    </div>
+                    <Input
+                      placeholder="Motivo (opcional)"
+                      value={bulkReasons[id] ?? ""}
+                      onChange={(e) =>
+                        setBulkReasons((prev) => ({ ...prev, [id]: e.target.value }))
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setBulkDialog(null)} disabled={bulkBusy}>
-              Voltar
+            <Button variant="ghost" onClick={closeBulk} disabled={bulkBusy}>
+              {bulkProgress && !bulkBusy ? "Fechar" : "Voltar"}
             </Button>
-            <Button onClick={submitBulk} disabled={bulkBusy}>
-              {bulkBusy
-                ? "Processando…"
-                : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
-            </Button>
+            {!bulkProgress && (
+              <Button onClick={submitBulk} disabled={bulkBusy}>
+                {bulkBusy
+                  ? "Processando…"
+                  : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
 
       {/* Diálogo do export de auditoria */}
       <Dialog open={auditDialogOpen} onOpenChange={setAuditDialogOpen}>

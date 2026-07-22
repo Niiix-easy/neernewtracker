@@ -2719,7 +2719,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           </thead>
                           <tbody>
                             {rows.map(([jobId, a]) => (
-                              <tr key={jobId} className="border-t" data-testid={`bg-csv-bulk-by-job-row-${jobId}`}>
+                              <tr
+                                key={jobId}
+                                className="border-t cursor-pointer hover:bg-muted/70"
+                                data-testid={`bg-csv-bulk-by-job-row-${jobId}`}
+                                onClick={() => setJobAggDrawer(jobId)}
+                                title="Ver tentativas cronológicas deste job"
+                              >
                                 <td className="px-2 py-0.5 truncate max-w-[140px]" title={jobId}>{jobId.slice(0, 10)}…</td>
                                 <td className="px-2 py-0.5 text-right tabular-nums">{a.total}</td>
                                 <td className="px-2 py-0.5 text-right tabular-nums text-primary">{a.running}</td>

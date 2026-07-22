@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ArrowLeft, RefreshCw, Search, FileJson, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { listMarketplaceIntegrationAuditHistory } from "@/lib/marketplace-controls.functions";
+import { AsyncExportsPanel } from "@/components/admin/async-exports-panel";
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-audit-history/$connectionId")({
   head: () => ({
@@ -48,54 +49,42 @@ const ACTIONS = [
   "marketplace_maintenance_delete",
 ] as const;
 
+const CATEGORIES = ["any", "pause", "alert", "maintenance", "other"] as const;
+const PAGE_SIZES = [20, 50, 100, 200] as const;
+
 function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const { connectionId } = Route.useParams();
   const fn = useServerFn(listMarketplaceIntegrationAuditHistory);
   const [action, setAction] = useState<(typeof ACTIONS)[number]>("any");
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("any");
+  const [actor, setActor] = useState("");
   const [search, setSearch] = useState("");
   const [sinceHours, setSinceHours] = useState(24 * 30);
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(50);
+  const [page, setPage] = useState(0);
+
+  const filters = {
+    connectionId,
+    action: action === "any" ? undefined : action,
+    category: category === "any" ? undefined : category,
+    actor: actor.trim() || undefined,
+    search: search || undefined,
+    sinceHours,
+  };
 
   const query = useQuery({
-    queryKey: ["admin", "marketplace-audit-history", connectionId, action, search, sinceHours],
+    queryKey: ["admin", "marketplace-audit-history", filters, page, pageSize],
     queryFn: () =>
       fn({
-        data: {
-          connectionId,
-          action: action === "any" ? undefined : action,
-          search: search || undefined,
-          sinceHours,
-          limit: 300,
-        },
+        data: { ...filters, limit: pageSize, offset: page * pageSize },
       }),
     enabled: role.allowed,
   });
 
   const items = query.data?.items ?? [];
-
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-${connectionId}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  const exportCsv = () => {
-    const headers = ["created_at", "action", "actor_id", "details"];
-    const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [headers.join(",")].concat(
-      items.map((i: any) => headers.map((h) => esc(i[h])).join(",")),
-    );
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-${connectionId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const total = query.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   if (!role.allowed) return <AccessDeniedCard />;
 
@@ -116,23 +105,22 @@ function Page() {
           <RefreshCw className={"mr-2 h-4 w-4 " + (query.isFetching ? "animate-spin" : "")} />
           Atualizar
         </Button>
-        <div className="flex-1" />
-        <Button variant="outline" size="sm" onClick={exportCsv} disabled={items.length === 0}>
-          <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV
-        </Button>
-        <Button variant="outline" size="sm" onClick={exportJson} disabled={items.length === 0}>
-          <FileJson className="mr-2 h-4 w-4" /> JSON
-        </Button>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Filtros</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <CardContent className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <label className="text-xs text-muted-foreground">Ação</label>
-            <Select value={action} onValueChange={(v) => setAction(v as (typeof ACTIONS)[number])}>
+            <Select
+              value={action}
+              onValueChange={(v) => {
+                setAction(v as (typeof ACTIONS)[number]);
+                setPage(0);
+              }}
+            >
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {ACTIONS.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
@@ -140,13 +128,45 @@ function Page() {
             </Select>
           </div>
           <div>
+            <label className="text-xs text-muted-foreground">Categoria</label>
+            <Select
+              value={category}
+              onValueChange={(v) => {
+                setCategory(v as (typeof CATEGORIES)[number]);
+                setPage(0);
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
             <label className="text-xs text-muted-foreground">Período</label>
-            <Select value={String(sinceHours)} onValueChange={(v) => setSinceHours(Number(v))}>
+            <Select
+              value={String(sinceHours)}
+              onValueChange={(v) => {
+                setSinceHours(Number(v));
+                setPage(0);
+              }}
+            >
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {WINDOWS.map((w) => <SelectItem key={w.value} value={String(w.value)}>{w.label}</SelectItem>)}
               </SelectContent>
             </Select>
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Ator (user id / email)</label>
+            <Input
+              placeholder="uuid ou fragmento"
+              value={actor}
+              onChange={(e) => {
+                setActor(e.target.value);
+                setPage(0);
+              }}
+            />
           </div>
           <div>
             <label className="text-xs text-muted-foreground">Busca em detalhes</label>
@@ -156,7 +176,10 @@ function Page() {
                 className="pl-8"
                 placeholder="ex.: pausa"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(0);
+                }}
               />
             </div>
           </div>
@@ -164,7 +187,26 @@ function Page() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Eventos ({items.length})</CardTitle></CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-base">
+            Eventos — página {page + 1}/{totalPages} · total {total}
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Itens por página</span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => {
+                setPageSize(Number(v) as (typeof PAGE_SIZES)[number]);
+                setPage(0);
+              }}
+            >
+              <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZES.map((s) => <SelectItem key={s} value={String(s)}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
         <CardContent>
           <ol className="relative border-l pl-4 space-y-3">
             {items.map((it: any) => (
@@ -175,6 +217,7 @@ function Page() {
                     {new Date(it.created_at).toLocaleString("pt-BR")}
                   </span>
                   <Badge variant="outline">{it.action}</Badge>
+                  {it.category && <Badge variant="secondary">{it.category}</Badge>}
                   <span className="text-xs text-muted-foreground">by {String(it.actor_id ?? "—").slice(0, 8)}…</span>
                 </div>
                 {it.details && <div className="mt-1 text-sm">{it.details}</div>}
@@ -190,8 +233,36 @@ function Page() {
               <li className="text-sm text-muted-foreground">Sem eventos no período selecionado.</li>
             )}
           </ol>
+          <div className="mt-4 flex items-center justify-between">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 0 || query.isFetching}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              Anterior
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {page * pageSize + 1}–{Math.min((page + 1) * pageSize, total)} de {total}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page + 1 >= totalPages || query.isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Próxima
+            </Button>
+          </div>
         </CardContent>
       </Card>
+
+      <AsyncExportsPanel
+        kind="audit"
+        connectionId={connectionId}
+        currentParams={filters}
+        itemCount={total}
+      />
     </div>
   );
 }

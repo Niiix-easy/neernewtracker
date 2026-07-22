@@ -211,8 +211,40 @@ export const listMarketplaceIntegrationTimeline = createServerFn({ method: "POST
     if (data.category !== "any") {
       items = items.filter((i) => i.status === "failed" && i.category === data.category);
     }
-    return { connection: conn, items, generatedAt: new Date().toISOString() };
+
+    // Janelas de manutenção que se sobrepõem ao período — usadas para
+    // marcar eventos suprimidos e para renderizar marcadores início/fim.
+    const rangeStart = since;
+    const rangeEnd = new Date().toISOString();
+    const { data: winRows } = await context.supabase
+      .from("marketplace_maintenance_windows")
+      .select("id, starts_at, ends_at, reason, suppress_alerts, suppress_retries")
+      .eq("connection_id", conn.id)
+      .or(`and(starts_at.lte.${rangeEnd},ends_at.gte.${rangeStart})`);
+    const windows = (winRows ?? []) as Array<{
+      id: string;
+      starts_at: string;
+      ends_at: string;
+      reason: string | null;
+      suppress_alerts: boolean;
+      suppress_retries: boolean;
+    }>;
+
+    // Anota eventos que caíram dentro de uma janela como suprimidos.
+    const itemsWithMaint = items.map((it) => {
+      const w = windows.find((w) => it.started_at >= w.starts_at && it.started_at <= w.ends_at);
+      return { ...it, in_maintenance: !!w, maintenance_id: w?.id ?? null };
+    });
+
+    return {
+      connection: conn,
+      items: itemsWithMaint,
+      maintenanceWindows: windows,
+      generatedAt: new Date().toISOString(),
+    };
   });
+
+
 
 // ----- Alert configs por marketplace/categoria ---------------------------
 
@@ -298,6 +330,71 @@ export const deleteMarketplaceAlertConfig = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// ----- Preview do payload de alerta (sem enviar) -------------------------
+
+function buildAlertPreview(cfg: any, note?: string) {
+  const stamp = new Date().toISOString();
+  const subject = `[TESTE] Alerta ${cfg.platform}/${cfg.category}`;
+  const body =
+    `🧪 *Teste de alerta* — ${cfg.platform} / ${cfg.category}\n` +
+    `Severidade mín.: ${cfg.min_severity} · Threshold 24h: ${cfg.threshold_24h}\n` +
+    `Disparado por admin em ${stamp}${note ? `\nNota: ${note}` : ""}`;
+  return { subject, body, stamp };
+}
+
+export const previewTestMarketplaceAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ configId: z.string().uuid(), note: z.string().max(300).optional() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: cfg, error } = await context.supabase
+      .from("marketplace_sync_alert_configs")
+      .select("*")
+      .eq("id", data.configId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!cfg) throw new Error("config_not_found");
+    const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
+    const targets: { channel: "slack" | "email"; target: string; payload: string }[] = [];
+    if (cfg.slack_webhook_url) {
+      const masked = (() => {
+        try {
+          const u = new URL(cfg.slack_webhook_url);
+          return `${u.origin}${u.pathname.replace(/(services\/)T[^/]+\/B[^/]+\/.+/, "$1***/***/***")}`;
+        } catch {
+          return "[url inválida]";
+        }
+      })();
+      targets.push({ channel: "slack", target: masked, payload: JSON.stringify({ text: body }, null, 2) });
+    }
+    if (cfg.email_to) {
+      targets.push({
+        channel: "email",
+        target: cfg.email_to,
+        payload: JSON.stringify(
+          { subject, body, to: cfg.email_to, provider: cfg.platform, severity: cfg.min_severity },
+          null,
+          2,
+        ),
+      });
+    }
+    return {
+      config: {
+        id: cfg.id,
+        platform: cfg.platform,
+        category: cfg.category,
+        min_severity: cfg.min_severity,
+        threshold_24h: cfg.threshold_24h,
+      },
+      subject,
+      body,
+      stamp,
+      targets,
+    };
+  });
+
 // ----- Teste manual de envio de alerta -----------------------------------
 
 export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
@@ -316,12 +413,8 @@ export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
     if (!cfg) throw new Error("config_not_found");
 
     const results: { channel: "slack" | "email"; ok: boolean; message: string }[] = [];
-    const stamp = new Date().toISOString();
-    const subject = `[TESTE] Alerta ${cfg.platform}/${cfg.category}`;
-    const body =
-      `🧪 *Teste de alerta* — ${cfg.platform} / ${cfg.category}\n` +
-      `Severidade mín.: ${cfg.min_severity} · Threshold 24h: ${cfg.threshold_24h}\n` +
-      `Disparado por admin em ${stamp}${data.note ? `\nNota: ${data.note}` : ""}`;
+    const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
+
 
     if (cfg.slack_webhook_url) {
       try {
@@ -375,28 +468,72 @@ export const listMarketplaceIntegrationAuditHistory = createServerFn({ method: "
       .object({
         connectionId: z.string().uuid(),
         action: z.string().max(80).optional(),
+        actions: z.array(z.string().max(80)).max(50).optional(),
+        actorId: z.string().uuid().optional(),
+        eventCategory: z
+          .enum(["any", "pause", "alert", "maintenance"])
+          .default("any"),
         search: z.string().max(200).optional(),
         sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 30),
-        limit: z.number().int().min(1).max(1000).default(300),
+        page: z.number().int().min(1).max(1000).default(1),
+        pageSize: z.number().int().min(1).max(200).default(50),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const since = new Date(Date.now() - data.sinceHours * 3600 * 1000).toISOString();
+    const from = (data.page - 1) * data.pageSize;
+    const to = from + data.pageSize - 1;
+
+    // Mapa de categorias para lista de ações
+    const CATEGORY_ACTIONS: Record<string, string[]> = {
+      pause: ["marketplace_autosync_pause", "marketplace_autosync_resume", "marketplace_autosync_pause_bulk", "marketplace_autosync_resume_bulk"],
+      alert: ["marketplace_alert_config_upsert", "marketplace_alert_config_delete", "marketplace_alert_config_test"],
+      maintenance: ["marketplace_maintenance_create", "marketplace_maintenance_update", "marketplace_maintenance_delete"],
+    };
+
     let q = context.supabase
       .from("admin_sensitive_audit")
-      .select("id, action, actor_id, route, target, details, payload, created_at")
+      .select("id, action, actor_id, route, target, details, payload, created_at", { count: "exact" })
       .gte("created_at", since)
       .contains("payload", { connection_id: data.connectionId })
       .order("created_at", { ascending: false })
-      .limit(data.limit);
-    if (data.action) q = q.eq("action", data.action);
+      .range(from, to);
+
+    const actionsList: string[] = [];
+    if (data.action) actionsList.push(data.action);
+    if (data.actions?.length) actionsList.push(...data.actions);
+    if (data.eventCategory !== "any") actionsList.push(...CATEGORY_ACTIONS[data.eventCategory]);
+    const uniq = Array.from(new Set(actionsList));
+    if (uniq.length === 1) q = q.eq("action", uniq[0]);
+    else if (uniq.length > 1) q = q.in("action", uniq);
+
+    if (data.actorId) q = q.eq("actor_id", data.actorId);
     if (data.search) q = q.ilike("details", `%${data.search}%`);
-    const { data: items, error } = await q;
+    const { data: items, error, count } = await q;
     if (error) throw new Error(error.message);
-    return { items: items ?? [], generatedAt: new Date().toISOString() };
+
+    // Lista de atores distintos para popular o filtro
+    const { data: actorRows } = await context.supabase
+      .from("admin_sensitive_audit")
+      .select("actor_id")
+      .gte("created_at", since)
+      .contains("payload", { connection_id: data.connectionId })
+      .limit(1000);
+    const actors = Array.from(new Set((actorRows ?? []).map((r: any) => r.actor_id).filter(Boolean))) as string[];
+
+    return {
+      items: items ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+      actors,
+      generatedAt: new Date().toISOString(),
+    };
   });
+
+
 
 // ----- Janelas de manutenção ---------------------------------------------
 

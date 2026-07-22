@@ -1,0 +1,300 @@
+/**
+ * Exports assíncronos (CSV/JSON) da timeline e do histórico de auditoria
+ * por integração de marketplace. Registra progresso em admin_export_jobs
+ * e mantém o conteúdo pronto para download (base64).
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+async function assertAdmin(supabase: any, userId: string) {
+  const { data, error } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
+  if (error) throw new Error("role_check_failed");
+  if (!data) throw new Error("forbidden");
+}
+
+// --------- Params schemas -------------------------------------------------
+
+const TimelineParams = z.object({
+  connectionId: z.string().uuid(),
+  category: z.string().default("any"),
+  status: z.string().default("any"),
+  search: z.string().optional(),
+  sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 7),
+  limit: z.number().int().min(1).max(10000).default(5000),
+});
+
+const AuditParams = z.object({
+  connectionId: z.string().uuid(),
+  action: z.string().max(80).optional(),
+  actorId: z.string().uuid().optional(),
+  search: z.string().max(200).optional(),
+  sinceHours: z.number().int().min(1).max(24 * 365).default(24 * 90),
+  limit: z.number().int().min(1).max(10000).default(5000),
+});
+
+const EnqueueSchema = z.object({
+  kind: z.enum(["timeline", "audit"]),
+  format: z.enum(["csv", "json"]),
+  params: z.unknown(),
+});
+
+// --------- Helpers --------------------------------------------------------
+
+function csvEscape(v: any): string {
+  return `"${String(v ?? "").replace(/"/g, '""')}"`;
+}
+
+function toCsv(rows: Array<Record<string, any>>, headers: string[]): string {
+  const head = headers.join(",");
+  const body = rows.map((r) => headers.map((h) => csvEscape(r[h])).join(",")).join("\n");
+  return `${head}\n${body}`;
+}
+
+function b64encode(s: string): string {
+  // eslint-disable-next-line no-undef
+  return Buffer.from(s, "utf-8").toString("base64");
+}
+
+function categorizeError(msg: string | null): string {
+  const m = (msg ?? "").toLowerCase();
+  if (!m) return "other";
+  if (/(401|403|unauthor|forbidden|token|invalid_grant)/.test(m)) return "auth";
+  if (/(429|rate.?limit|too many)/.test(m)) return "rate_limit";
+  if (/(timeout|timed.?out|etimedout)/.test(m)) return "timeout";
+  if (/(validation|schema|zod|invalid.?payload)/.test(m)) return "validation";
+  if (/(econn|enotfound|network|fetch failed)/.test(m)) return "network";
+  return "other";
+}
+
+// --------- Enqueue --------------------------------------------------------
+
+export const enqueueAdminExport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => EnqueueSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+
+    const params = data.kind === "timeline"
+      ? TimelineParams.parse(data.params)
+      : AuditParams.parse(data.params);
+
+    const filename = `${data.kind}-${(params as any).connectionId}-${Date.now()}.${data.format}`;
+
+    const { data: job, error } = await context.supabase
+      .from("admin_export_jobs")
+      .insert({
+        user_id: context.userId,
+        connection_id: (params as any).connectionId,
+        kind: data.kind,
+        format: data.format,
+        params: params as any,
+        status: "queued",
+        filename,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+
+    // executa em background (fire-and-forget). Como server fns Cloudflare Workers
+    // não têm ctx.waitUntil aqui exposto, executamos inline mas curto: até 5000 linhas.
+    try {
+      await runExportJob(context.supabase, job.id);
+    } catch {
+      // engolimos; status/erro já persistido em runExportJob
+    }
+
+    return { jobId: job.id };
+  });
+
+async function runExportJob(supabase: any, jobId: string) {
+  const started = new Date().toISOString();
+  await supabase.from("admin_export_jobs").update({ status: "running", started_at: started }).eq("id", jobId);
+
+  try {
+    const { data: job, error: jErr } = await supabase
+      .from("admin_export_jobs")
+      .select("*")
+      .eq("id", jobId)
+      .single();
+    if (jErr || !job) throw new Error(jErr?.message ?? "job_not_found");
+
+    let rows: any[] = [];
+    let headers: string[] = [];
+
+    if (job.kind === "timeline") {
+      const p = job.params as z.infer<typeof TimelineParams>;
+      const since = new Date(Date.now() - p.sinceHours * 3600 * 1000).toISOString();
+      let q = supabase
+        .from("marketplace_sync_runs")
+        .select("id, status, kind, attempt, max_attempts, started_at, finished_at, duration_ms, error_message, next_retry_at")
+        .eq("connection_id", p.connectionId)
+        .gte("started_at", since)
+        .order("started_at", { ascending: false })
+        .limit(p.limit);
+      if (p.status !== "any") q = q.eq("status", p.status);
+      if (p.search) q = q.ilike("error_message", `%${p.search}%`);
+      const { data: runs, error } = await q;
+      if (error) throw new Error(error.message);
+
+      const { data: windows } = await supabase
+        .from("marketplace_maintenance_windows")
+        .select("id, starts_at, ends_at, reason, suppress_alerts, suppress_retries")
+        .eq("connection_id", p.connectionId);
+
+      rows = (runs ?? []).map((r: any) => {
+        const cat = r.status === "failed" ? categorizeError(r.error_message) : "";
+        const withinMaintenance = (windows ?? []).some(
+          (w: any) => r.started_at >= w.starts_at && r.started_at <= w.ends_at,
+        );
+        return {
+          id: r.id,
+          started_at: r.started_at,
+          finished_at: r.finished_at,
+          status: r.status,
+          event: r.status === "failed" ? "error" : (r.attempt ?? 1) > 1 && r.status === "success" ? "recovery" : r.status,
+          category: cat,
+          kind: r.kind,
+          attempt: r.attempt ?? 1,
+          max_attempts: r.max_attempts ?? 1,
+          duration_ms: r.duration_ms ?? 0,
+          error_message: r.error_message ?? "",
+          in_maintenance: withinMaintenance ? "yes" : "no",
+        };
+      });
+      headers = [
+        "id",
+        "started_at",
+        "finished_at",
+        "status",
+        "event",
+        "category",
+        "kind",
+        "attempt",
+        "max_attempts",
+        "duration_ms",
+        "error_message",
+        "in_maintenance",
+      ];
+    } else {
+      const p = job.params as z.infer<typeof AuditParams>;
+      const since = new Date(Date.now() - p.sinceHours * 3600 * 1000).toISOString();
+      let q = supabase
+        .from("admin_sensitive_audit")
+        .select("id, action, actor_id, route, target, details, payload, created_at")
+        .gte("created_at", since)
+        .contains("payload", { connection_id: p.connectionId })
+        .order("created_at", { ascending: false })
+        .limit(p.limit);
+      if (p.action) q = q.eq("action", p.action);
+      if (p.actorId) q = q.eq("actor_id", p.actorId);
+      if (p.search) q = q.ilike("details", `%${p.search}%`);
+      const { data: items, error } = await q;
+      if (error) throw new Error(error.message);
+
+      rows = (items ?? []).map((i: any) => ({
+        id: i.id,
+        created_at: i.created_at,
+        action: i.action,
+        actor_id: i.actor_id ?? "",
+        route: i.route ?? "",
+        target: i.target ?? "",
+        details: i.details ?? "",
+        payload: typeof i.payload === "object" ? JSON.stringify(i.payload) : String(i.payload ?? ""),
+      }));
+      headers = ["id", "created_at", "action", "actor_id", "route", "target", "details", "payload"];
+    }
+
+    const content =
+      job.format === "csv" ? toCsv(rows, headers) : JSON.stringify({ rows, generatedAt: new Date().toISOString() }, null, 2);
+    const encoded = b64encode(content);
+
+    await supabase
+      .from("admin_export_jobs")
+      .update({
+        status: "completed",
+        content: encoded,
+        row_count: rows.length,
+        size_bytes: content.length,
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+  } catch (e) {
+    await supabase
+      .from("admin_export_jobs")
+      .update({
+        status: "failed",
+        error_message: e instanceof Error ? e.message : String(e),
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+  }
+}
+
+// --------- List / Get / Download / Delete --------------------------------
+
+export const listAdminExports = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        connectionId: z.string().uuid().optional(),
+        kind: z.enum(["timeline", "audit"]).optional(),
+        limit: z.number().int().min(1).max(200).default(50),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = context.supabase
+      .from("admin_export_jobs")
+      .select("id, kind, format, status, row_count, size_bytes, filename, error_message, started_at, finished_at, created_at, connection_id, params")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.connectionId) q = q.eq("connection_id", data.connectionId);
+    if (data.kind) q = q.eq("kind", data.kind);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+export const getAdminExport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: row, error } = await context.supabase
+      .from("admin_export_jobs")
+      .select("id, kind, format, status, row_count, size_bytes, filename, error_message, started_at, finished_at, created_at, connection_id, params")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("not_found");
+    return row;
+  });
+
+export const downloadAdminExport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: row, error } = await context.supabase
+      .from("admin_export_jobs")
+      .select("filename, format, content, status")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("not_found");
+    if (row.status !== "completed") throw new Error("not_ready");
+    return { filename: row.filename, format: row.format, content: row.content };
+  });
+
+export const deleteAdminExport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase.from("admin_export_jobs").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });

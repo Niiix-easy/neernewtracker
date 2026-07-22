@@ -31,6 +31,7 @@ import {
   upsertMarketplaceAlertConfig,
   deleteMarketplaceAlertConfig,
   sendTestMarketplaceAlert,
+  previewTestMarketplaceAlert,
 } from "@/lib/marketplace-controls.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-alert-configs")({
@@ -74,9 +75,21 @@ function Page() {
   const upsertFn = useServerFn(upsertMarketplaceAlertConfig);
   const deleteFn = useServerFn(deleteMarketplaceAlertConfig);
   const testFn = useServerFn(sendTestMarketplaceAlert);
+  const previewFn = useServerFn(previewTestMarketplaceAlert);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<null | {
+    configId: string;
+    note: string;
+    subject: string;
+    body: string;
+    stamp: string;
+    targets: Array<{ channel: "slack" | "email"; target: string; payload: string }>;
+    platform: string;
+    category: string;
+  }>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-alert-configs"],
@@ -140,15 +153,38 @@ function Page() {
     }
   };
 
-  const runTest = async (id: string) => {
-    setTestingId(id);
+  const openPreview = async (id: string) => {
+    setPreviewLoadingId(id);
     try {
-      const out = await testFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      const out = await previewFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      setPreview({
+        configId: id,
+        note: "Teste manual pela UI admin",
+        subject: out.subject,
+        body: out.body,
+        stamp: out.stamp,
+        targets: out.targets,
+        platform: out.config.platform,
+        category: out.config.category,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao gerar preview");
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const runTest = async () => {
+    if (!preview) return;
+    setTestingId(preview.configId);
+    try {
+      const out = await testFn({ data: { configId: preview.configId, note: preview.note } });
       const summary = (out.results ?? [])
         .map((r) => `${r.channel}: ${r.ok ? "OK" : "FALHOU"} (${r.message})`)
         .join(" · ");
       if (out.ok) toast.success(`Alerta de teste enviado — ${summary}`);
       else toast.error(`Falha no teste — ${summary}`);
+      setPreview(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao testar");
     } finally {
@@ -210,10 +246,14 @@ function Page() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={testingId === r.id}
-                        onClick={() => runTest(r.id)}
+                        disabled={testingId === r.id || previewLoadingId === r.id}
+                        onClick={() => openPreview(r.id)}
                       >
-                        {testingId === r.id ? "Testando…" : "Testar"}
+                        {testingId === r.id
+                          ? "Enviando…"
+                          : previewLoadingId === r.id
+                            ? "Gerando…"
+                            : "Testar"}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
                       <Button variant="ghost" size="sm" onClick={() => remove(r.id)}>
@@ -316,6 +356,67 @@ function Page() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Preview do alerta — {preview?.platform}/{preview?.category}
+            </DialogTitle>
+          </DialogHeader>
+          {preview && (
+            <div className="space-y-3">
+              <div className="rounded-md border p-3">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Assunto</div>
+                <div className="mt-1 text-sm">{preview.subject}</div>
+              </div>
+              <div className="rounded-md border p-3">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Mensagem</div>
+                <pre className="mt-1 whitespace-pre-wrap text-sm">{preview.body}</pre>
+              </div>
+              <div>
+                <Label>Nota (opcional)</Label>
+                <Input
+                  value={preview.note}
+                  onChange={(e) => setPreview({ ...preview, note: e.target.value })}
+                  maxLength={300}
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="text-xs font-semibold uppercase text-muted-foreground">Destinos</div>
+                {preview.targets.length === 0 && (
+                  <div className="text-sm text-muted-foreground">
+                    Nenhum destinatário configurado — cadastre Slack ou e-mail antes de testar.
+                  </div>
+                )}
+                {preview.targets.map((t, i) => (
+                  <div key={i} className="rounded-md border p-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase">{t.channel}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{t.target}</span>
+                    </div>
+                    <pre className="mt-1 overflow-x-auto rounded bg-muted p-2 text-xs">{t.payload}</pre>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPreview(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={runTest}
+              disabled={
+                !!testingId || !preview || preview.targets.length === 0
+              }
+            >
+              {testingId ? "Enviando…" : "Confirmar e enviar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+

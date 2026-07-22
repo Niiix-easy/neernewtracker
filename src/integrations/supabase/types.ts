@@ -14,6 +14,63 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_export_jobs: {
+        Row: {
+          connection_id: string | null
+          content: string | null
+          created_at: string
+          error_message: string | null
+          filename: string
+          finished_at: string | null
+          format: string
+          id: string
+          kind: string
+          params: Json
+          row_count: number
+          size_bytes: number
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          connection_id?: string | null
+          content?: string | null
+          created_at?: string
+          error_message?: string | null
+          filename: string
+          finished_at?: string | null
+          format: string
+          id?: string
+          kind: string
+          params?: Json
+          row_count?: number
+          size_bytes?: number
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string | null
+          content?: string | null
+          created_at?: string
+          error_message?: string | null
+          filename?: string
+          finished_at?: string | null
+          format?: string
+          id?: string
+          kind?: string
+          params?: Json
+          row_count?: number
+          size_bytes?: number
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       admin_live_thresholds: {
         Row: {
           duplicates: number

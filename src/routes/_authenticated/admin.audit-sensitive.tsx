@@ -442,6 +442,52 @@ function Page() {
     toast.success(`JSON exportado (${sorted.length} registro(s)).`);
   }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
 
+  const handleExportCsvBackground = useCallback(async () => {
+    if (bgCsv) { bgCancelRef.current = true; toast.info("Cancelando exportação em segundo plano…"); return; }
+    bgCancelRef.current = false;
+    setBgCsv({ done: 0, total: null });
+    const all: SensitiveAuditEntry[] = [];
+    let cursor: AuditCursor | null = null;
+    const PAGE = 500;
+    const MAX_PAGES = 200; // hard cap ~100k rows
+    try {
+      for (let i = 0; i < MAX_PAGES; i++) {
+        if (bgCancelRef.current) { toast.warning("Exportação em background cancelada."); setBgCsv(null); return; }
+        const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+          limit: PAGE,
+          cursor,
+          target: integration.trim() || undefined,
+          actorEmail: userQ.trim() || undefined,
+          from: from || undefined,
+          to: to || undefined,
+        });
+        all.push(...items);
+        setBgCsv({ done: all.length, total: nc ? null : all.length });
+        if (!nc) break;
+        cursor = nc;
+        // yield to UI
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
+      const lines = all.map((e) => [
+        esc(e.createdAt), esc(e.target ?? ""), esc(e.details ?? ""),
+        esc(e.actorEmail ?? e.actorId ?? ""), esc(e.target ?? ""),
+        esc(e.details ?? ""), esc(e.action), esc(e.route), esc(auditLink(e)),
+      ].join(","));
+      const preamble = [
+        `# NerTracker — Auditoria sensível (BG)`,
+        `# Gerado em: ${new Date().toISOString()}`,
+        `# Total: ${all.length}`,
+      ].map((l) => esc(l)).join("\n");
+      downloadCsv(`nertracker-audit-bg-${Date.now()}.csv`, [preamble, header, ...lines].join("\n") + "\n");
+      toast.success(`CSV em background pronto (${all.length} registros).`);
+    } catch (e) {
+      toast.error("Falha na exportação em background", { description: (e as Error).message });
+    } finally {
+      setBgCsv(null);
+    }
+  }, [bgCsv, integration, userQ, from, to]);
+
   const handleExportPdf = useCallback(() => {
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const now = new Date();

@@ -569,9 +569,15 @@ function Page() {
       const job: BgCsvJob = {
         id: jobId, startedAt: Date.now(), finishedAt: null,
         status: "running", filters, cursor: null, rows: 0, sizeBytes: 0, filename,
+        stepsLog: [], notifications: [],
       };
       await saveBgCsvJob(job);
       setBgCsv({ id: jobId, done: sorted.length, total: sorted.length });
+      await appendBgCsvStep(jobId, {
+        at: Date.now(), code: "assembling",
+        label: `Montando CSV a partir de ${sorted.length.toLocaleString("pt-BR")} registros já filtrados`,
+        rows: sorted.length,
+      }, 60);
       await finalizeBgCsv(job, sorted);
       setBgCsv(null);
       return;

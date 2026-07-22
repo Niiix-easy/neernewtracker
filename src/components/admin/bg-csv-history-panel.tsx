@@ -110,27 +110,44 @@ export type ParsedSearch = {
   jobIds: string[];
   reasons: string[];
   lastErrors: string[];
+  /** Limite inferior de `attemptedAt` (epoch ms) parseado do token `attemptedFrom:`. */
+  attemptedFromMs: number | null;
+  /** Limite superior de `attemptedAt` (epoch ms) parseado do token `attemptedTo:`. */
+  attemptedToMs: number | null;
   free: string[];
   raw: string;
 };
-const TOKEN_RE = /(jobId|reason|lastError):("([^"]*)"|(\S+))/gi;
+const TOKEN_RE = /(jobId|reason|lastError|attemptedFrom|attemptedTo):("([^"]*)"|(\S+))/gi;
+/** Converte um valor livre em epoch ms (aceita ISO, `YYYY-MM-DDTHH:mm`, `YYYY-MM-DD` ou epoch ms). */
+function parseTimeToken(v: string): number | null {
+  if (!v) return null;
+  if (/^\d{10,}$/.test(v)) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
 export function parseSearchTokens(input: string): ParsedSearch {
   const raw = input ?? "";
   const jobIds: string[] = [];
   const reasons: string[] = [];
   const lastErrors: string[] = [];
+  let attemptedFromMs: number | null = null;
+  let attemptedToMs: number | null = null;
   let stripped = raw;
   for (const m of raw.matchAll(TOKEN_RE)) {
     const key = m[1].toLowerCase();
-    const val = (m[3] ?? m[4] ?? "").toLowerCase();
+    // Preserva case original para tokens de tempo (ISO é case-sensitive na parte 'T').
+    const rawVal = (m[3] ?? m[4] ?? "");
+    const val = rawVal.toLowerCase();
     if (!val) continue;
     if (key === "jobid") jobIds.push(val);
     else if (key === "reason") reasons.push(val);
     else if (key === "lasterror") lastErrors.push(val);
+    else if (key === "attemptedfrom") attemptedFromMs = parseTimeToken(rawVal);
+    else if (key === "attemptedto") attemptedToMs = parseTimeToken(rawVal);
     stripped = stripped.replace(m[0], " ");
   }
   const free = stripped.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return { jobIds, reasons, lastErrors, free, raw };
+  return { jobIds, reasons, lastErrors, attemptedFromMs, attemptedToMs, free, raw };
 }
 
 /** Destaca ocorrências (case-insensitive) de `needles` em `text`. */
@@ -623,6 +640,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   // ── Drawer com tentativas cronológicas de um job (agregado por jobId)
   const [jobAggDrawer, setJobAggDrawer] = useState<string | null>(null);
+  /**
+   * Quando o `focusJobId` do link compartilhado NÃO existe no histórico atual
+   * e abrimos automaticamente o "vizinho mais próximo", guardamos aqui o id
+   * original — para renderizar o botão "voltar ao original" e permitir ao
+   * usuário forçar a abertura mesmo sem dados (o drawer mostra vazio + aviso).
+   */
+  const [originalMissingJobId, setOriginalMissingJobId] = useState<string | null>(null);
+  /** Filtros locais de intervalo temporal para as tentativas do jobAggDrawer. */
+  const [attemptFromInput, setAttemptFromInput] = useState<string>("");
+  const [attemptToInput, setAttemptToInput] = useState<string>("");
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 
@@ -1761,14 +1788,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         }
         if (best && best.score > 0) {
           setJobAggDrawer(best.id);
+          setOriginalMissingJobId(target);
           window.setTimeout(() => scrollAndHighlight(best!.id), 250);
           toast.warning("Job do link não foi encontrado no histórico atual.", {
-            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char).`,
+            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char). Use "voltar ao original" no drawer para forçar o id do link.`,
           });
         } else {
-          setJobAggDrawer(null);
+          setJobAggDrawer(target);
+          setOriginalMissingJobId(target);
           toast.warning("Job do link não existe no histórico atual.", {
-            description: "Nenhum job próximo foi encontrado para sugerir.",
+            description: "Abrimos o drawer vazio para o id original — nenhuma tentativa disponível.",
           });
         }
       }, 1600);
@@ -1785,6 +1814,40 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     window.history.replaceState({}, "", clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ────────────────────────────────────────────────────────────────
+  // PERSISTÊNCIA de tokens de busca + focusJobId direto na URL
+  // (?bgcsvq=<query>&bgcsvjob=<jobId>) — permite recarregar/compartilhar
+  // exatamente a mesma visualização sem depender do payload completo
+  // do `?bgcsv=`. Sincronização bidirecional:
+  //   1) Hidratamos uma vez no mount, antes do usuário interagir.
+  //   2) Atualizamos com `history.replaceState` a cada mudança relevante.
+  // ────────────────────────────────────────────────────────────────
+  const URL_QUERY_PARAM = "bgcsvq";
+  const URL_JOB_PARAM = "bgcsvjob";
+  const urlHydratedRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || urlHydratedRef.current) return;
+    urlHydratedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get(URL_QUERY_PARAM);
+    const jid = params.get(URL_JOB_PARAM);
+    if (q && q.length > 0) setNotifDrawerQuery(q);
+    if (jid && jid.length > 0) {
+      // Delay curto para permitir que dados agregados carreguem antes de abrir.
+      window.setTimeout(() => setJobAggDrawer(jid), 200);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (typeof window === "undefined" || !urlHydratedRef.current) return;
+    const url = new URL(window.location.href);
+    if (notifDrawerQuery.trim().length > 0) url.searchParams.set(URL_QUERY_PARAM, notifDrawerQuery);
+    else url.searchParams.delete(URL_QUERY_PARAM);
+    if (jobAggDrawer) url.searchParams.set(URL_JOB_PARAM, jobAggDrawer);
+    else url.searchParams.delete(URL_JOB_PARAM);
+    window.history.replaceState({}, "", url.toString());
+  }, [notifDrawerQuery, jobAggDrawer]);
 
   /**
    * Atalhos de teclado para a busca avançada do drawer de log:
@@ -4087,7 +4150,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       </Sheet>
 
       {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
-      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) setJobAggDrawer(null); }}>
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setAttemptFromInput(""); setAttemptToInput(""); } }}>
         <SheetContent
           side="right"
           className="w-full sm:max-w-lg overflow-y-auto"
@@ -4103,10 +4166,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           {jobAggDrawer && (() => {
             const jobId = jobAggDrawer;
             const job = jobs.find((j) => j.id === jobId);
-            const attempts = (bulkProgress?.attempts ?? [])
+            const allAttempts = (bulkProgress?.attempts ?? [])
               .filter((a) => a.jobId === jobId)
               .slice()
               .sort((a, b) => a.at - b.at);
+            // Filtro por intervalo temporal: combina tokens da busca avançada
+            // (`attemptedFrom:` / `attemptedTo:`) com os inputs locais do drawer
+            // — quando os dois estão preenchidos, prevalece a INTERSEÇÃO
+            // (limite mais restrito de cada lado). Isso permite ao usuário
+            // refinar visualmente sobre um link compartilhado.
+            const parsedTokens = parseSearchTokens(notifDrawerQuery);
+            const localFromMs = attemptFromInput ? Date.parse(attemptFromInput) : NaN;
+            const localToMs = attemptToInput ? Date.parse(attemptToInput) : NaN;
+            const effFromMs = [parsedTokens.attemptedFromMs, Number.isFinite(localFromMs) ? localFromMs : null]
+              .filter((v): v is number => v !== null)
+              .reduce<number | null>((acc, v) => acc === null ? v : Math.max(acc, v), null);
+            const effToMs = [parsedTokens.attemptedToMs, Number.isFinite(localToMs) ? localToMs : null]
+              .filter((v): v is number => v !== null)
+              .reduce<number | null>((acc, v) => acc === null ? v : Math.min(acc, v), null);
+            const hasRange = effFromMs !== null || effToMs !== null;
+            const attempts = !hasRange
+              ? allAttempts
+              : allAttempts.filter((a) =>
+                  (effFromMs === null || a.at >= effFromMs) &&
+                  (effToMs === null || a.at <= effToMs),
+                );
             type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
             const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
             const failsByReason = new Map<string, number>();
@@ -4119,6 +4203,85 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            /**
+             * Exporta o RESUMO AGREGADO (contagens por status + falhas por
+             * reason) do job atual em CSV ou JSON. Respeita o intervalo
+             * temporal aplicado — se houver filtro, o resumo reflete o
+             * subconjunto e inclui os metadados do range no cabeçalho.
+             */
+            const exportSummary = (format: "csv" | "json") => {
+              const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
+              const rangeMeta = {
+                attemptedFrom: effFromMs !== null ? new Date(effFromMs).toISOString() : null,
+                attemptedTo: effToMs !== null ? new Date(effToMs).toISOString() : null,
+                filtered: hasRange,
+                consideredAttempts: attempts.length,
+                totalAttempts: allAttempts.length,
+              };
+              const download = (blob: Blob, filename: string) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url; a.download = filename;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              };
+              try {
+                if (format === "json") {
+                  const payload = {
+                    exportedAt: new Date().toISOString(),
+                    jobId,
+                    filename: job?.filename ?? null,
+                    kind: "aggregated_summary",
+                    range: rangeMeta,
+                    countsByStatus: {
+                      total: summary.total,
+                      running: summary.running,
+                      sent: summary.sent,
+                      skipped: summary.skipped,
+                      failed: summary.failed,
+                      missing: summary.missing,
+                    },
+                    failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
+                  };
+                  download(
+                    new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
+                    `${base}.json`,
+                  );
+                } else {
+                  const esc = (v: unknown) => {
+                    const s = v == null ? "" : String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                  };
+                  const lines: string[] = [];
+                  lines.push(
+                    `# kind=aggregated_summary jobId=${jobId} exportedAt=${new Date().toISOString()}` +
+                    ` attemptedFrom=${rangeMeta.attemptedFrom ?? ""} attemptedTo=${rangeMeta.attemptedTo ?? ""}` +
+                    ` consideredAttempts=${rangeMeta.consideredAttempts} totalAttempts=${rangeMeta.totalAttempts}`,
+                  );
+                  lines.push("section,key,count");
+                  for (const k of ["total", "running", "sent", "skipped", "failed", "missing"] as const) {
+                    lines.push(`status,${k},${summary[k] ?? 0}`);
+                  }
+                  for (const [reason, count] of failRows) {
+                    lines.push(`reason,${esc(reason)},${count}`);
+                  }
+                  download(
+                    new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }),
+                    `${base}.csv`,
+                  );
+                }
+                toast.success(`Resumo agregado exportado em ${format.toUpperCase()}.`, {
+                  description: hasRange
+                    ? `Intervalo aplicado (${attempts.length}/${allAttempts.length} tentativas).`
+                    : `${attempts.length} tentativa(s) consideradas.`,
+                });
+              } catch (e) {
+                toast.error("Falha ao exportar resumo agregado.", {
+                  description: e instanceof Error ? e.message : String(e),
+                });
+              }
+            };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
               const onlyFailed = opts?.onlyFailed === true;
               const source = onlyFailed
@@ -4281,6 +4444,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       </>
                     );
                   })()}
+                  <div className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportSummary("csv")}
+                    disabled={summary.total === 0}
+                    title="Exportar resumo agregado (contagens por status e por reason) em CSV"
+                    data-testid="bg-csv-job-agg-export-summary-csv"
+                  >
+                    <FileText className="h-3 w-3 mr-1" />
+                    Resumo CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportSummary("json")}
+                    disabled={summary.total === 0}
+                    title="Exportar resumo agregado (contagens por status e por reason) em JSON"
+                    data-testid="bg-csv-job-agg-export-summary-json"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    Resumo JSON
+                  </Button>
                   <div className="flex-1" />
                   <Button
                     size="sm"
@@ -4307,6 +4495,33 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
                   </Button>
                 </div>
+                {originalMissingJobId && originalMissingJobId !== jobId && (
+                  <div
+                    className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] flex items-start gap-2"
+                    data-testid="bg-csv-job-agg-original-missing"
+                  >
+                    <span className="text-amber-600 dark:text-amber-400 shrink-0">⚠</span>
+                    <div className="flex-1 min-w-0">
+                      <div>
+                        Este job (<span className="font-mono">{jobId.slice(0, 12)}…</span>) é
+                        o vizinho mais próximo do id do link, que{" "}
+                        <span className="font-mono">{originalMissingJobId.slice(0, 12)}…</span>{" "}
+                        não existe no histórico atual.
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 shrink-0"
+                      onClick={() => setJobAggDrawer(originalMissingJobId)}
+                      title="Forçar abertura do drawer no id original do link (mesmo sem tentativas)"
+                      data-testid="bg-csv-job-agg-back-to-original"
+                    >
+                      <Undo2 className="h-3 w-3 mr-1" />
+                      Voltar ao original
+                    </Button>
+                  </div>
+                )}
                 <div className="rounded border p-2 space-y-1">
                   <div>
                     <span className="text-muted-foreground">Job:</span>{" "}
@@ -4339,13 +4554,66 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </div>
                 )}
 
+                <div
+                  className="rounded border p-2 space-y-1"
+                  data-testid="bg-csv-job-agg-time-filter"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-muted-foreground text-[10px]">Intervalo attemptedAt:</span>
+                    <input
+                      type="datetime-local"
+                      value={attemptFromInput}
+                      onChange={(e) => setAttemptFromInput(e.target.value)}
+                      className="h-6 rounded border bg-background px-1 text-[10px]"
+                      title="Filtrar tentativas com attemptedAt ≥ este instante"
+                      data-testid="bg-csv-job-agg-from"
+                    />
+                    <span className="text-muted-foreground text-[10px]">até</span>
+                    <input
+                      type="datetime-local"
+                      value={attemptToInput}
+                      onChange={(e) => setAttemptToInput(e.target.value)}
+                      className="h-6 rounded border bg-background px-1 text-[10px]"
+                      title="Filtrar tentativas com attemptedAt ≤ este instante"
+                      data-testid="bg-csv-job-agg-to"
+                    />
+                    {(attemptFromInput || attemptToInput) && (
+                      <button
+                        type="button"
+                        onClick={() => { setAttemptFromInput(""); setAttemptToInput(""); }}
+                        className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                        title="Limpar intervalo local"
+                        data-testid="bg-csv-job-agg-clear-range"
+                      >
+                        limpar intervalo
+                      </button>
+                    )}
+                    {(parsedTokens.attemptedFromMs !== null || parsedTokens.attemptedToMs !== null) && (
+                      <Badge variant="outline" className="text-[9px] px-1 py-0">
+                        via tokens attemptedFrom:/attemptedTo:
+                      </Badge>
+                    )}
+                  </div>
+                  {hasRange && (
+                    <div className="text-[10px] text-muted-foreground">
+                      Aplicado: {effFromMs !== null ? new Date(effFromMs).toLocaleString("pt-BR") : "—"}
+                      {" → "}
+                      {effToMs !== null ? new Date(effToMs).toLocaleString("pt-BR") : "—"}
+                      {" · "}
+                      {attempts.length}/{allAttempts.length} tentativa(s)
+                    </div>
+                  )}
+                </div>
+
                 <div>
                   <div className="text-[11px] font-medium mb-1">
-                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length})</span>
+                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length}{hasRange ? ` / ${allAttempts.length}` : ""})</span>
                   </div>
                   {attempts.length === 0 ? (
                     <div className="text-muted-foreground italic">
-                      Nenhuma tentativa registrada para este job na sessão atual do reenvio.
+                      {allAttempts.length > 0
+                        ? "Nenhuma tentativa dentro do intervalo aplicado."
+                        : "Nenhuma tentativa registrada para este job na sessão atual do reenvio."}
                     </div>
                   ) : (
                     <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">

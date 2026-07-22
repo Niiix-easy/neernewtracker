@@ -755,6 +755,12 @@ export const enqueueExportsAuditExport = createServerFn({ method: "POST" })
         actions: z
           .array(z.enum(["admin_export_retry", "admin_export_cancel"]))
           .default(["admin_export_retry", "admin_export_cancel"]),
+        statuses: z
+          .array(z.enum(["queued", "running", "completed", "failed", "canceled"]))
+          .optional(),
+        exportKinds: z
+          .array(z.enum(["timeline", "audit", "suppressed", "exports_audit"]))
+          .optional(),
       })
       .parse(d),
   )
@@ -764,6 +770,8 @@ export const enqueueExportsAuditExport = createServerFn({ method: "POST" })
       actorId: data.actorId,
       sinceHours: data.sinceHours,
       actions: data.actions,
+      statuses: data.statuses,
+      exportKinds: data.exportKinds,
     });
     const filename = `exports-audit-${Date.now()}.${data.format}`;
     const { data: job, error } = await context.supabase

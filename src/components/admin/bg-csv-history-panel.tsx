@@ -1438,6 +1438,25 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     Reenviar em lote
                   </Button>
                 )}
+                {!bulkRunning && selectedFailsCount > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-testid="bg-csv-bulk-resend-schedule"
+                    onClick={() => {
+                      // Default: agora + 15 min, formato datetime-local.
+                      const d = new Date(Date.now() + 15 * 60_000);
+                      const pad = (n: number) => String(n).padStart(2, "0");
+                      setScheduleWhen(
+                        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                      );
+                      setScheduleDialogOpen(true);
+                    }}
+                  >
+                    <CalendarClock className="h-3 w-3 mr-1" />
+                    Agendar…
+                  </Button>
+                )}
               </div>
 
               {/* Progresso + resumo parcial (visível durante e após o run) */}

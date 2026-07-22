@@ -389,6 +389,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const notifiedRef = useRef<Map<string, string>>(new Map());
+  // Feed de terminações não vistas (badge no header) — id + status + filename.
+  type TerminalEvent = {
+    id: string;
+    status: "completed" | "failed" | "canceled";
+    filename: string;
+    finishedAt: string | null;
+    at: number;
+  };
+  const [terminalUnread, setTerminalUnread] = useState<TerminalEvent[]>([]);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);

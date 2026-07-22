@@ -4576,7 +4576,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   }
                   download(
                     new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }),
-                    `${base}.csv`,
+                    safeFilename(`${base}.csv`),
                   );
                 }
                 toast.success(`Resumo agregado exportado em ${format.toUpperCase()}.`, {

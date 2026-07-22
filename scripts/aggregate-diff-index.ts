@@ -780,33 +780,57 @@ link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</p
   const exportStatus = document.getElementById('export-status');
   const exportTitle = document.getElementById('export-title');
   const exportDesc = document.getElementById('export-desc');
+  const exportMeta = document.getElementById('export-meta');
+  const exportCancelBtn = document.getElementById('export-cancel');
+  const CANCELLED = Symbol('cancelled');
+  let exportToken = { cancelled: false, startedAt: 0 };
   function openExportOverlay(title, desc){
     if (!exportOverlay) return;
+    exportToken = { cancelled: false, startedAt: Date.now() };
     if (exportTitle) exportTitle.textContent = title;
     if (exportDesc) exportDesc.textContent = desc;
     if (exportBar) exportBar.style.width = '0%';
     if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow','0');
     if (exportStatus) exportStatus.textContent = 'Iniciando…';
+    if (exportMeta) exportMeta.textContent = '0% • decorrido 0s';
+    if (exportCancelBtn) { exportCancelBtn.disabled = false; exportCancelBtn.textContent = 'Cancelar'; }
     exportOverlay.classList.add('show'); exportOverlay.setAttribute('aria-hidden','false');
   }
+  function fmtSecs(ms){ const s = Math.max(0, Math.round(ms/1000)); return s + 's'; }
   function updateExportProgress(done, total, label){
     const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 100;
     if (exportBar) exportBar.style.width = pct + '%';
     if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow', String(pct));
     if (exportStatus) exportStatus.textContent = label || (done + ' / ' + total + ' (' + pct + '%)');
+    if (exportMeta){
+      const elapsed = Date.now() - (exportToken.startedAt || Date.now());
+      let etaTxt = '';
+      if (done > 0 && done < total){
+        const eta = elapsed * (total - done) / done;
+        etaTxt = ' • ETA ' + fmtSecs(eta);
+      }
+      exportMeta.textContent = pct + '% • decorrido ' + fmtSecs(elapsed) + etaTxt;
+    }
   }
   function closeExportOverlay(){
     if (!exportOverlay) return;
     exportOverlay.classList.remove('show'); exportOverlay.setAttribute('aria-hidden','true');
   }
+  if (exportCancelBtn) exportCancelBtn.addEventListener('click', () => {
+    exportToken.cancelled = true;
+    exportCancelBtn.disabled = true;
+    exportCancelBtn.textContent = 'Cancelando…';
+    if (exportStatus) exportStatus.textContent = 'Cancelando…';
+    announce('Exportação cancelada pelo usuário');
+  });
   function yieldToUI(){ return new Promise(function(r){ setTimeout(r, 0); }); }
   async function processInChunks(items, chunkSize, onItem, onProgress){
     const total = items.length;
     for (let i = 0; i < total; i += chunkSize){
+      if (exportToken.cancelled) throw CANCELLED;
       const end = Math.min(total, i + chunkSize);
       for (let j = i; j < end; j++) onItem(items[j], j);
       onProgress(end, total);
-      // Só cede a UI quando existir uma próxima fatia — evita atraso final.
       if (end < total) await yieldToUI();
     }
   }

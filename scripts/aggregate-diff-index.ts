@@ -462,6 +462,14 @@ function renderIndexHtml(
     }
   }
 
+  const thCombo = document.getElementById('th-combo');
+  const thStatus = document.getElementById('th-status');
+  const thReasons = document.getElementById('th-reasons');
+  const sortableThs = { combo: thCombo, status: thStatus, reason: thReasons };
+  const tbody = document.querySelector('#grid tbody');
+  const originalOrder = rows.slice();
+  let sortState = { key: '', dir: '' }; // key: combo|status|reason|''; dir: asc|desc
+
   function currentState(){
     return { term:(q.value||'').trim(), out:cbOut.checked, within:cbWithin.checked, ok:cbOk.checked, cmp:cmpPanel.classList.contains('show') };
   }
@@ -471,7 +479,49 @@ function renderIndexHtml(
     url.searchParams.set('s', [s.out?'o':'', s.within?'w':'', s.ok?'k':''].filter(Boolean).join(''));
     if (s.cmp) url.searchParams.set('cmp','1'); else url.searchParams.delete('cmp');
     if (currentPage > 1) url.searchParams.set('p', String(currentPage)); else url.searchParams.delete('p');
+    if (sortState.key && sortState.dir) url.searchParams.set('sort', sortState.key + ':' + sortState.dir);
+    else url.searchParams.delete('sort');
     return url;
+  }
+
+  function applySort(){
+    // Update aria-sort visual state
+    for (const [k, el] of Object.entries(sortableThs)){
+      if (!el) continue;
+      el.setAttribute('aria-sort', (sortState.key===k) ? (sortState.dir==='desc'?'descending':'ascending') : 'none');
+    }
+    let ordered = originalOrder.slice();
+    if (sortState.key){
+      const attr = sortState.key === 'reason' ? 'firstReason' : sortState.key === 'status' ? 'status' : 'slug';
+      const mult = sortState.dir === 'desc' ? -1 : 1;
+      ordered.sort((a,b) => {
+        const av = (a.dataset[attr] || '').toString();
+        const bv = (b.dataset[attr] || '').toString();
+        return av.localeCompare(bv, 'pt-BR', { numeric:true, sensitivity:'base' }) * mult;
+      });
+    }
+    if (tbody){
+      const frag = document.createDocumentFragment();
+      for (const r of ordered) frag.appendChild(r);
+      tbody.appendChild(frag);
+    }
+    // Keep `rows` array in the same visible order used by pagination
+    rows.length = 0; for (const r of ordered) rows.push(r);
+  }
+
+  function toggleSort(key){
+    if (sortState.key !== key) sortState = { key, dir: 'asc' };
+    else if (sortState.dir === 'asc') sortState.dir = 'desc';
+    else sortState = { key: '', dir: '' };
+    currentPage = 1;
+    applySort();
+    apply();
+    flash(sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida');
+  }
+  for (const [k, el] of Object.entries(sortableThs)){
+    if (!el) continue;
+    el.addEventListener('click', () => toggleSort(k));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleSort(k); } });
   }
 
   function apply(){

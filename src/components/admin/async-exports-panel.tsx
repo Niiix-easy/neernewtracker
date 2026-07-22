@@ -426,6 +426,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [terminalStatusFilter, setTerminalStatusFilter] = useState<"all" | "completed" | "failed" | "canceled">("all");
   // Janela recente para filtrar terminações (em minutos).
   const [terminalWindowMin, setTerminalWindowMin] = useState<number>(60);
+  // Ordenação da lista de terminações no painel.
+  const [terminalSort, setTerminalSort] = useState<"recent" | "jobid" | "filename">("recent");
+  // Confirmação de reexecução a partir do painel de terminações.
+  const [retryConfirm, setRetryConfirm] = useState<TerminalEvent | null>(null);
 
   const persistBase = `admin-exports:${kind}:${connectionId}`;
   const now = useNow(30_000);
@@ -1275,11 +1279,21 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         <CardContent>
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
-            const filtered = terminalUnread.filter(
-              (t) =>
-                t.at >= cutoff &&
-                (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
-            );
+            const filtered = terminalUnread
+              .filter(
+                (t) =>
+                  t.at >= cutoff &&
+                  (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+              )
+              .slice()
+              .sort((a, b) => {
+                if (terminalSort === "jobid") return a.id.localeCompare(b.id);
+                if (terminalSort === "filename") return a.filename.localeCompare(b.filename);
+                return b.at - a.at; // recent
+              });
+            const filteredIds = new Set(filtered.map((f) => `${f.id}:${f.at}`));
+            const markFilteredRead = () =>
+              setTerminalUnread((prev) => prev.filter((t) => !filteredIds.has(`${t.id}:${t.at}`)));
             return (
               <div
                 className="mb-3 space-y-2 rounded-md border bg-muted/30 p-2 text-xs"
@@ -1309,7 +1323,28 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <SelectItem value="1440">Últimas 24 horas</SelectItem>
                     </SelectContent>
                   </Select>
+                  <Select value={terminalSort} onValueChange={(v) => setTerminalSort(v as any)}>
+                    <SelectTrigger className="h-7 w-36 text-[11px]" data-testid="exports-terminal-sort">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="recent">Mais recentes</SelectItem>
+                      <SelectItem value="jobid">Por Job ID</SelectItem>
+                      <SelectItem value="filename">Por arquivo</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <div className="ml-auto flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={markFilteredRead}
+                      disabled={filtered.length === 0}
+                      data-testid="exports-terminal-mark-filtered-read"
+                      title="Marcar como lidos os itens visíveis no filtro atual"
+                    >
+                      Marcar filtrados como lidos
+                    </Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalUnread([])}>
                       Limpar
                     </Button>
@@ -1346,7 +1381,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         variant="outline"
                         className="h-6 px-2 text-[10px]"
                         disabled={retrying === t.id}
-                        onClick={() => retry(t.id)}
+                        onClick={() => setRetryConfirm(t)}
                         data-testid="exports-terminal-retry"
                       >
                         <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />
@@ -1363,6 +1398,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
             );
           })()}
+
 
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2 text-xs">
@@ -3126,10 +3162,36 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </>
             );
           })()}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setSelectedPreview(null)}>
               Cancelar
             </Button>
+            {selectedPreview && (() => {
+              const q4 = selectedPreviewSearch.trim().toLowerCase();
+              const filteredAll = q4
+                ? selectedPreview.rows.filter((r) =>
+                    attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
+                  )
+                : selectedPreview.rows;
+              return (
+                <Button
+                  variant="secondary"
+                  disabled={filteredAll.length === 0}
+                  data-testid="attempts-selected-download-filtered"
+                  title="Baixa apenas as linhas visíveis no filtro atual da amostra"
+                  onClick={() => {
+                    const base = selectedPreview.filename.replace(
+                      /\.(csv|json)$/i,
+                      "",
+                    );
+                    const fn = `${base}-filtered.${selectedPreview.format}`;
+                    downloadClientSide(filteredAll, fn, selectedPreview.format);
+                  }}
+                >
+                  <Download className="mr-2 h-4 w-4" /> Baixar amostra filtrada ({filteredAll.length})
+                </Button>
+              );
+            })()}
             <Button
               onClick={() => {
                 if (!selectedPreview) return;
@@ -3147,6 +3209,72 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmação de reexecução a partir do painel de terminações. */}
+      <Dialog open={!!retryConfirm} onOpenChange={(o) => !o && setRetryConfirm(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reexecutar este export?</DialogTitle>
+            <DialogDescription>
+              Um novo job será criado com os mesmos parâmetros deste export.
+            </DialogDescription>
+          </DialogHeader>
+          {retryConfirm && (() => {
+            const exp = expiryLabel(retryConfirm.finishedAt);
+            return (
+              <div className="space-y-1 rounded border bg-muted/30 p-3 text-xs" data-testid="exports-terminal-retry-summary">
+                <div>
+                  <span className="text-muted-foreground">Job ID:</span>{" "}
+                  <span className="font-mono">{retryConfirm.id}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Status atual:</span>{" "}
+                  <Badge
+                    variant={
+                      retryConfirm.status === "completed"
+                        ? "default"
+                        : retryConfirm.status === "failed"
+                        ? "destructive"
+                        : "outline"
+                    }
+                    className="text-[10px]"
+                  >
+                    {retryConfirm.status}
+                  </Badge>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Arquivo:</span>{" "}
+                  <span className="font-mono">{retryConfirm.filename}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Expiração vigente:</span>{" "}
+                  <span className={exp.expired ? "text-destructive" : exp.warning ? "text-amber-600" : ""}>
+                    {exp.text}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRetryConfirm(null)}>
+              Cancelar
+            </Button>
+            <Button
+              data-testid="exports-terminal-retry-confirm"
+              disabled={!retryConfirm || retrying === retryConfirm.id}
+              onClick={() => {
+                const t = retryConfirm;
+                if (!t) return;
+                setRetryConfirm(null);
+                retry(t.id);
+              }}
+            >
+              <RotateCcw className="mr-2 h-4 w-4" /> Confirmar reexecução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
+

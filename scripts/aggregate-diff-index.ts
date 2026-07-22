@@ -611,9 +611,11 @@ function renderIndexHtml(
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
     const lines = [headers.map(csvCell).join(',')];
-    const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
-    for (const c of (summary.combos || [])){
-      if (!visibleSlugs.has(c.slug)) continue;
+    const byslug = new Map((summary.combos||[]).map(c => [c.slug, c]));
+    // Iterate DOM rows so ordering (sort) and filter (busca/toggles) are respected.
+    for (const r of rows){
+      if (r.classList.contains('hidden')) continue;
+      const c = byslug.get(r.dataset.slug); if (!c) continue;
       const cs = c.checksums || {}, links = c.links || {};
       lines.push([
         c.slug, c.status, c.counts.divergent, c.counts.tolerated,
@@ -628,6 +630,7 @@ function renderIndexHtml(
     downloadBlob('cross-format-diff-filtered.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
     flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
   });
+
 
   // Fora → newlyDivergent + stillDivergent · Dentro → toleranceShift · OK → resolved
   function filterComparisonCombos(){

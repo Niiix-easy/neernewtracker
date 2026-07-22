@@ -175,10 +175,12 @@ function renderIndexHtml(
       const tolReasons = d.tolerated.map((r) => reasonLink(r.reason)).join(", ") || "—";
       const search = `${d.slug} ${d.comparisonMode} ${allReasons}`.toLowerCase();
       const detailsHref = `diff-details.html?combo=${encodeURIComponent(d.slug)}`;
+      const firstReason = (d.divergent[0]?.reason || d.tolerated[0]?.reason || "").toLowerCase();
       return `<tr class="row status-${statusClass}"
         data-slug="${esc(d.slug)}"
         data-status="${statusClass}"
         data-search="${esc(search)}"
+        data-first-reason="${esc(firstReason)}"
         data-divergent="${d.divergent.length}"
         data-tolerated="${d.tolerated.length}">
         <td><strong><a href="${esc(detailsHref)}">${esc(d.slug)}</a></strong><br><small>${esc(d.generatedAt)}</small></td>
@@ -218,7 +220,22 @@ function renderIndexHtml(
   .toolbar label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;user-select:none;}
   .toolbar button{padding:6px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:13px;}
   .toolbar button:hover{background:#f2f2f2;}
+  .toolbar button[aria-busy=true]{opacity:.6;cursor:progress;}
   .toolbar .count{color:#555;font-size:12px;margin-left:auto;}
+  th.sortable{cursor:pointer;user-select:none;}
+  th.sortable:hover{background:#f2f2f2;}
+  th.sortable::after{content:' ⇅';color:#aaa;font-size:11px;}
+  th.sortable[aria-sort=ascending]::after{content:' ▲';color:#111;}
+  th.sortable[aria-sort=descending]::after{content:' ▼';color:#111;}
+  .zip-overlay{position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;}
+  .zip-overlay.show{display:flex;}
+  .zip-dialog{background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:480px;box-shadow:0 12px 40px rgba(0,0,0,.25);}
+  .zip-dialog h3{margin:0 0 6px;font-size:16px;}
+  .zip-dialog p{margin:4px 0;color:#444;font-size:13px;}
+  .zip-progress-bar{height:8px;background:#eee;border-radius:4px;overflow:hidden;margin:12px 0 6px;}
+  .zip-progress-fill{height:100%;background:#2f6feb;transition:width .2s ease;width:0%;}
+  .zip-steps{margin:8px 0 0;padding:0;list-style:none;font-size:12px;color:#555;max-height:120px;overflow:auto;}
+  .zip-steps li{padding:2px 0;} .zip-steps li.done::before{content:'✓ ';color:#2ba24c;} .zip-steps li.active::before{content:'▸ ';color:#2f6feb;}
   table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;}
   th{background:#f6f8fa;} tr.status-out{background:#fff1f0;} tr.status-within{background:#fffbe6;}
@@ -315,8 +332,11 @@ function renderIndexHtml(
   <table id="grid" aria-label="Combos com resultado do diff cross-format">
     <caption class="sr-only">Lista de combos com status, motivos divergentes, checksums e links para artefatos.</caption>
     <thead><tr>
-      <th scope="col">Combo / Gerado em</th><th scope="col">Status</th><th scope="col">Modo</th>
-      <th scope="col">Motivos</th><th scope="col">Diff HTML</th><th scope="col">Checksums</th><th scope="col">Artefatos</th>
+      <th scope="col" id="th-combo" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar por combo">Combo / Gerado em</th>
+      <th scope="col" id="th-status" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar por status">Status</th>
+      <th scope="col">Modo</th>
+      <th scope="col" id="th-reasons" class="sortable" tabindex="0" role="columnheader" aria-sort="none" title="Ordenar pelo primeiro motivo">Motivos</th>
+      <th scope="col">Diff HTML</th><th scope="col">Checksums</th><th scope="col">Artefatos</th>
     </tr></thead>
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>
@@ -332,6 +352,16 @@ function renderIndexHtml(
   </div>
 
   <div id="flash" class="flash" role="status"></div>
+
+  <div id="zip-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="zip-title" aria-describedby="zip-desc" aria-hidden="true">
+    <div class="zip-dialog">
+      <h3 id="zip-title">Montando ZIP…</h3>
+      <p id="zip-desc">Empacotando artefatos do filtro atual (JSON, CSVs, gráfico). Isso leva alguns segundos — não feche a página.</p>
+      <div class="zip-progress-bar" role="progressbar" aria-labelledby="zip-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="zip-bar-wrap"><div class="zip-progress-fill" id="zip-bar"></div></div>
+      <p id="zip-status" role="status" aria-live="polite">Iniciando…</p>
+      <ol id="zip-steps" class="zip-steps" aria-label="Etapas do empacotamento"></ol>
+    </div>
+  </div>
 
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
@@ -432,6 +462,14 @@ function renderIndexHtml(
     }
   }
 
+  const thCombo = document.getElementById('th-combo');
+  const thStatus = document.getElementById('th-status');
+  const thReasons = document.getElementById('th-reasons');
+  const sortableThs = { combo: thCombo, status: thStatus, reason: thReasons };
+  const tbody = document.querySelector('#grid tbody');
+  const originalOrder = rows.slice();
+  let sortState = { key: '', dir: '' }; // key: combo|status|reason|''; dir: asc|desc
+
   function currentState(){
     return { term:(q.value||'').trim(), out:cbOut.checked, within:cbWithin.checked, ok:cbOk.checked, cmp:cmpPanel.classList.contains('show') };
   }
@@ -441,7 +479,49 @@ function renderIndexHtml(
     url.searchParams.set('s', [s.out?'o':'', s.within?'w':'', s.ok?'k':''].filter(Boolean).join(''));
     if (s.cmp) url.searchParams.set('cmp','1'); else url.searchParams.delete('cmp');
     if (currentPage > 1) url.searchParams.set('p', String(currentPage)); else url.searchParams.delete('p');
+    if (sortState.key && sortState.dir) url.searchParams.set('sort', sortState.key + ':' + sortState.dir);
+    else url.searchParams.delete('sort');
     return url;
+  }
+
+  function applySort(){
+    // Update aria-sort visual state
+    for (const [k, el] of Object.entries(sortableThs)){
+      if (!el) continue;
+      el.setAttribute('aria-sort', (sortState.key===k) ? (sortState.dir==='desc'?'descending':'ascending') : 'none');
+    }
+    let ordered = originalOrder.slice();
+    if (sortState.key){
+      const attr = sortState.key === 'reason' ? 'firstReason' : sortState.key === 'status' ? 'status' : 'slug';
+      const mult = sortState.dir === 'desc' ? -1 : 1;
+      ordered.sort((a,b) => {
+        const av = (a.dataset[attr] || '').toString();
+        const bv = (b.dataset[attr] || '').toString();
+        return av.localeCompare(bv, 'pt-BR', { numeric:true, sensitivity:'base' }) * mult;
+      });
+    }
+    if (tbody){
+      const frag = document.createDocumentFragment();
+      for (const r of ordered) frag.appendChild(r);
+      tbody.appendChild(frag);
+    }
+    // Keep the rows array in the same visible order used by pagination
+    rows.length = 0; for (const r of ordered) rows.push(r);
+  }
+
+  function toggleSort(key){
+    if (sortState.key !== key) sortState = { key, dir: 'asc' };
+    else if (sortState.dir === 'asc') sortState.dir = 'desc';
+    else sortState = { key: '', dir: '' };
+    currentPage = 1;
+    applySort();
+    apply();
+    flash(sortState.key ? ('Ordenado por ' + key + ' (' + sortState.dir + ')') : 'Ordenação removida');
+  }
+  for (const [k, el] of Object.entries(sortableThs)){
+    if (!el) continue;
+    el.addEventListener('click', () => toggleSort(k));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleSort(k); } });
   }
 
   function apply(){
@@ -483,6 +563,9 @@ function renderIndexHtml(
     }
     const p = parseInt(url.searchParams.get('p')||'', 10);
     if (!isNaN(p) && p > 0) currentPage = p;
+    const sortParam = url.searchParams.get('sort') || '';
+    const m = /^(combo|status|reason):(asc|desc)$/.exec(sortParam);
+    if (m){ sortState = { key: m[1], dir: m[2] }; applySort(); }
   })();
 
   // Keyboard shortcuts: "/" foca busca, Esc limpa busca ativa.
@@ -825,28 +908,88 @@ function renderIndexHtml(
       return new Uint8Array(await blob.arrayBuffer());
     } finally { URL.revokeObjectURL(url); }
   }
+  // -------- ZIP progress overlay --------
+  const zipOverlay = document.getElementById('zip-overlay');
+  const zipStatus = document.getElementById('zip-status');
+  const zipBar = document.getElementById('zip-bar');
+  const zipBarWrap = document.getElementById('zip-bar-wrap');
+  const zipStepsEl = document.getElementById('zip-steps');
+  let lastFocusedBeforeZip = null;
+  const zipSteps = [
+    { id:'manifest', label:'Coletando manifesto e estado dos filtros' },
+    { id:'cmp-json', label:'Serializando comparação filtrada (JSON)' },
+    { id:'cmp-csv',  label:'Gerando CSV combos × motivos' },
+    { id:'grid-csv', label:'Gerando CSV do grid visível' },
+    { id:'chart',    label:'Renderizando gráfico (SVG + PNG)' },
+    { id:'pack',     label:'Empacotando arquivos no ZIP' },
+  ];
+  function zipRenderSteps(){
+    if (!zipStepsEl) return;
+    zipStepsEl.innerHTML = zipSteps.map(s => '<li data-step="'+s.id+'">'+s.label+'</li>').join('');
+  }
+  function zipShow(){
+    if (!zipOverlay) return;
+    lastFocusedBeforeZip = document.activeElement;
+    zipRenderSteps();
+    zipOverlay.classList.add('show'); zipOverlay.setAttribute('aria-hidden','false');
+    zipBar.style.width='0%'; zipBarWrap.setAttribute('aria-valuenow','0');
+    zipStatus.textContent = 'Iniciando…';
+  }
+  function zipHide(){
+    if (!zipOverlay) return;
+    zipOverlay.classList.remove('show'); zipOverlay.setAttribute('aria-hidden','true');
+    try { lastFocusedBeforeZip && lastFocusedBeforeZip.focus && lastFocusedBeforeZip.focus(); } catch {}
+  }
+  function zipStep(id, msg){
+    const idx = zipSteps.findIndex(s => s.id === id);
+    if (idx < 0) return;
+    for (let i=0;i<zipSteps.length;i++){
+      const li = zipStepsEl && zipStepsEl.querySelector('li[data-step="'+zipSteps[i].id+'"]');
+      if (!li) continue;
+      li.classList.remove('active','done');
+      if (i < idx) li.classList.add('done');
+      else if (i === idx) li.classList.add('active');
+    }
+    const pct = Math.round(((idx) / zipSteps.length) * 100);
+    zipBar.style.width = pct + '%'; zipBarWrap.setAttribute('aria-valuenow', String(pct));
+    zipStatus.textContent = msg || zipSteps[idx].label + '…';
+  }
+  function zipDone(msg){
+    for (const s of zipSteps){
+      const li = zipStepsEl && zipStepsEl.querySelector('li[data-step="'+s.id+'"]');
+      if (li){ li.classList.remove('active'); li.classList.add('done'); }
+    }
+    zipBar.style.width='100%'; zipBarWrap.setAttribute('aria-valuenow','100');
+    zipStatus.textContent = msg || 'Concluído.';
+  }
+
   if (exportZipBtn){
     exportZipBtn.addEventListener('click', async () => {
       exportZipBtn.disabled = true; exportZipBtn.setAttribute('aria-busy','true');
+      zipShow();
+      // Yield para o browser pintar o overlay antes de trabalhar
+      await new Promise(r => setTimeout(r, 30));
       try {
         const enc = new TextEncoder();
         const st = currentState();
         const files = [];
-        // 1) Manifest com estado atual (busca, filtros, página)
+        zipStep('manifest');
         files.push({ name:'manifest.json', bytes: enc.encode(JSON.stringify({
           schema:'diff-zip/v1', exportedAt: new Date().toISOString(),
-          filterState: st, currentPage, pageSize: pageSize(),
+          filterState: st, sortState, currentPage, pageSize: pageSize(),
           shareUrl: serializeState(st).toString(),
         }, null, 2)) });
-        // 2) run-diff-comparison filtrado (JSON)
+        await new Promise(r => setTimeout(r, 0));
         if (comparison){
+          zipStep('cmp-json');
           const filtered = filterComparisonCombos();
           files.push({ name:'run-diff-comparison-filtered.json', bytes: enc.encode(JSON.stringify({
             schema:'run-diff-comparison-filtered/v1', exportedAt: new Date().toISOString(),
             filterState: st, baseline: comparison.baseline||null, candidate: comparison.candidate||null,
             combos: filtered,
           }, null, 2)) });
-          // 3) CSV combos×motivos com checksums
+          await new Promise(r => setTimeout(r, 0));
+          zipStep('cmp-csv');
           const csRef = new Map();
           for (const c of (summary && summary.combos || [])) csRef.set(c.slug, c);
           const headers = ['combo','baselineStatus','candidateStatus','category','reason',
@@ -867,9 +1010,10 @@ function renderIndexHtml(
             push('stillDivergent', c.stillDivergent); push('toleranceShift', c.toleranceShift);
           }
           files.push({ name:'run-diff-comparison-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+          await new Promise(r => setTimeout(r, 0));
         }
-        // 4) CSV combos (equivalente ao export-csv)
         if (summary){
+          zipStep('grid-csv');
           const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
           const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
             'divergent_reasons','tolerated_reasons',
@@ -889,8 +1033,9 @@ function renderIndexHtml(
             ].map(csvCell).join(','));
           }
           files.push({ name:'cross-format-diff-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+          await new Promise(r => setTimeout(r, 0));
         }
-        // 5) Gráfico SVG + PNG (garante render antes)
+        zipStep('chart');
         if (!cmpPanel.classList.contains('show')){ renderChart(); }
         const svgSrc = serializeSvg();
         if (svgSrc){
@@ -902,16 +1047,22 @@ function renderIndexHtml(
             files.push({ name:'chart.png', bytes: png });
           } catch { /* PNG opcional */ }
         }
+        await new Promise(r => setTimeout(r, 0));
+        zipStep('pack', 'Empacotando ' + files.length + ' arquivos…');
         const zip = buildZip(files);
         const blob = new Blob([zip], { type:'application/zip' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = 'cross-format-diff-bundle.zip';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+        zipDone('ZIP pronto (' + files.length + ' arquivos, ' + Math.round(zip.length/1024) + ' KB).');
         flash('ZIP exportado (' + files.length + ' arquivos)');
+        setTimeout(zipHide, 700);
       } catch (e){
+        zipStatus.textContent = 'Falha ao gerar ZIP: ' + (e && e.message || e);
         flash('Falha ao gerar ZIP');
         console.error(e);
+        setTimeout(zipHide, 1800);
       } finally {
         exportZipBtn.disabled = false; exportZipBtn.removeAttribute('aria-busy');
       }
@@ -941,6 +1092,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
   table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;} th{background:#f6f8fa;}
+  th.sortable{cursor:pointer;user-select:none;}
+  th.sortable:hover{background:#eef1f5;}
+  th.sortable::after{content:' ⇅';color:#aaa;font-size:11px;}
+  th.sortable[aria-sort=ascending]::after{content:' ▲';color:#111;}
+  th.sortable[aria-sort=descending]::after{content:' ▼';color:#111;}
   .badge{padding:2px 6px;border-radius:4px;font-size:12px;}
   .ok{background:#e6ffed;color:#046c1a;} .warn{background:#fff8e1;color:#996500;} .fail{background:#ffe6e6;color:#a10000;}
   .empty{color:#666;font-style:italic;padding:12px;border:1px dashed #ccc;border-radius:6px;}
@@ -977,6 +1133,7 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   const shareBtn = document.getElementById('share');
   const exportBtn = document.getElementById('export-csv');
   const params = new URLSearchParams(location.search);
+  let reasonSort = (params.get('rsort') === 'asc' || params.get('rsort') === 'desc') ? params.get('rsort') : '';
 
   function esc(v){ return String(v==null?'':v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -1007,8 +1164,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     let filtered = [...(combo.divergentReasons||[]).map(r=>({...r,cat:'divergent'})),
                     ...(combo.toleratedReasons||[]).map(r=>({...r,cat:'tolerated'}))];
     if (reasonName) filtered = filtered.filter(r => r.reason === reasonName);
+    if (reasonSort === 'asc') filtered.sort((a,b) => a.reason.localeCompare(b.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    else if (reasonSort === 'desc') filtered.sort((a,b) => b.reason.localeCompare(a.reason,'pt-BR',{numeric:true,sensitivity:'base'}));
+    const sortAttr = reasonSort==='asc' ? 'ascending' : reasonSort==='desc' ? 'descending' : 'none';
     const reasonsSection = filtered.length
-      ? '<table aria-label="Motivos divergentes"><caption class="sr-only">Motivos com contagens PDF/CSV/JSON, deltas e tolerância aplicada.</caption><thead><tr><th scope="col">Motivo</th><th scope="col">Categoria</th><th scope="col">PDF</th><th scope="col">CSV</th><th scope="col">JSON</th><th scope="col">Δ</th><th scope="col">Tolerância</th></tr></thead><tbody>' +
+      ? '<table aria-label="Motivos divergentes"><caption class="sr-only">Motivos com contagens PDF/CSV/JSON, deltas e tolerância aplicada. Clique no cabeçalho Motivo para ordenar.</caption><thead><tr><th scope="col" id="th-reason" class="sortable" tabindex="0" aria-sort="' + sortAttr + '" role="columnheader" title="Ordenar por motivo">Motivo</th><th scope="col">Categoria</th><th scope="col">PDF</th><th scope="col">CSV</th><th scope="col">JSON</th><th scope="col">Δ</th><th scope="col">Tolerância</th></tr></thead><tbody>' +
           filtered.map(r => renderReasonRow(r, r.cat)).join('') + '</tbody></table>'
       : '<div class="empty">Nenhuma divergência para este filtro.</div>';
     const checksumRow = (kind) => {
@@ -1040,7 +1200,15 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     const url = new URL(location.href);
     url.searchParams.set('combo', slug);
     if (reasonName) url.searchParams.set('reason', reasonName); else url.searchParams.delete('reason');
+    if (reasonSort) url.searchParams.set('rsort', reasonSort); else url.searchParams.delete('rsort');
     history.replaceState(null, '', url);
+    // Wire the sortable Motivo header (rendered fresh each render())
+    const th = document.getElementById('th-reason');
+    if (th){
+      const cycle = () => { reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : ''; render(); };
+      th.addEventListener('click', cycle);
+      th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); } });
+    }
   }
 
   fillCombos();

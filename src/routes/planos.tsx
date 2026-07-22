@@ -39,6 +39,9 @@ function PublicPlansPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["public-plans"],
     queryFn: () => listFn() as Promise<Plan[]>,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   const fmt = (cents: number, cur: string) =>

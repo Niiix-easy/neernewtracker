@@ -158,5 +158,5 @@ export const shareBgCsv = createServerFn({ method: "POST" })
       }
     }
 
-    return { signedUrl: signed.signedUrl, expiresAt, emailed, emailReason };
+    return { signedUrl: signed.signedUrl, expiresAt, emailed, emailReason, recipient: data.notifyEmail ? ((claims as { email?: string } | null | undefined)?.email ?? null) : null };
   });

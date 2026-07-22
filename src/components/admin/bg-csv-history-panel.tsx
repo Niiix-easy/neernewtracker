@@ -91,6 +91,33 @@ function csvCell(v: unknown): string {
   return safe;
 }
 
+/**
+ * Sanitiza nome de arquivo para download: remove caracteres de path, controle
+ * e reservados de sistemas de arquivos (Windows/macOS/Linux), colapsa
+ * separadores, e garante que o resultado final (incluindo extensão) fique
+ * dentro do limite de 200 chars — bem abaixo do teto típico de 255 bytes.
+ * Preserva a extensão sempre que possível ao truncar.
+ */
+export function safeFilename(name: string, maxLen = 200): string {
+  const cleaned = String(name)
+    // Substitui separadores de path e chars reservados/controle por "_"
+    .replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, "_")
+    // Colapsa múltiplos "_" e traços
+    .replace(/_+/g, "_")
+    .replace(/^[._-]+/, "")
+    .trim();
+  const safe = cleaned.length > 0 ? cleaned : "download";
+  if (safe.length <= maxLen) return safe;
+  const dot = safe.lastIndexOf(".");
+  if (dot > 0 && safe.length - dot <= 10) {
+    const ext = safe.slice(dot);
+    return safe.slice(0, Math.max(1, maxLen - ext.length)) + ext;
+  }
+  return safe.slice(0, maxLen);
+}
+
+
+
 /** Tick para forçar re-render por segundo (contadores/countdown). */
 function useTick(intervalMs: number): number {
   const [t, setT] = useState(0);

@@ -55,3 +55,55 @@ export const recordE2ERun = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { row };
   });
+
+/**
+ * Enfileira uma nova execução (status="pending") para cada módulo cuja
+ * última run terminou em "failed". Reaproveita as mesmas seeds
+ * (nenhuma alteração em seed é feita) e registra tudo em novas linhas de
+ * `e2e_test_runs` com suite marcada como `rerun:<módulo>` para que o
+ * runner externo (CI / Playwright) escolha os módulos alvo via
+ * `--grep` ou simplesmente identifique o batch pendente.
+ *
+ * Retorna a lista de módulos enfileirados. Se nenhum módulo estiver em
+ * falha na última run, retorna `modules: []`.
+ */
+export const rerunFailedModules = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+
+    // Última linha por módulo.
+    const { data: rows, error } = await context.supabase
+      .from("e2e_test_runs")
+      .select("id, module, status, created_at, suite")
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) throw new Error(error.message);
+
+    const latestByModule = new Map<string, any>();
+    for (const r of rows ?? []) {
+      if (!latestByModule.has(r.module)) latestByModule.set(r.module, r);
+    }
+    const failedModules = Array.from(latestByModule.values())
+      .filter((r) => r.status === "failed")
+      .map((r) => r.module as string);
+
+    if (failedModules.length === 0) {
+      return { modules: [], batch_id: null as string | null };
+    }
+
+    const batchId = `rerun-${Date.now()}`;
+    const inserts = failedModules.map((mod) => ({
+      module: mod,
+      suite: `rerun:${mod}`,
+      status: "pending" as const,
+      logs: `Reexecução enfileirada em batch ${batchId} reaproveitando seeds existentes (selo e2e-seed).`,
+      recorded_by: context.userId,
+    }));
+    const { error: insErr } = await context.supabase
+      .from("e2e_test_runs")
+      .insert(inserts);
+    if (insErr) throw new Error(insErr.message);
+
+    return { modules: failedModules, batch_id: batchId };
+  });

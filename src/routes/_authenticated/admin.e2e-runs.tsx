@@ -201,6 +201,9 @@ function E2ERunsPage() {
           {busy ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <PlayCircle className="h-4 w-4 mr-1" />}
           Atualizar
         </Button>
+        <Button variant="secondary" size="sm" onClick={handleRerunFailed} disabled={busy}>
+          Reexecutar módulos que falharam
+        </Button>
         <Button
           variant={autoRefresh ? "default" : "outline"}
           size="sm"

@@ -44,7 +44,7 @@ function expirationInfo(cred: any): { at: string | null; expired: boolean; expir
 }
 
 function Page() {
-  const listFn = useServerFn(listMarketplaceConnections);
+  const listFn = useServerFn(listMarketplaceConnectionsForReauth);
   const validateFn = useServerFn(validateMarketplaceCredentials);
   const [busy, setBusy] = useState<string | null>(null);
   const { data, refetch, isFetching } = useQuery({

@@ -8,6 +8,9 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +20,7 @@ import {
   ChevronDown, ChevronRight, ChevronUp, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
   ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
+  Pencil, Upload, Package,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -158,11 +162,45 @@ function saveReportPresets(presets: FailureReportPreset[]): void {
   try { window.localStorage.setItem(REPORT_PRESETS_LS, JSON.stringify(presets)); } catch { /* ignore */ }
 }
 
+/** Serializa presets para um arquivo JSON portável entre navegadores/ambientes. */
+export function serializeReportPresetsFile(presets: FailureReportPreset[]): string {
+  return JSON.stringify(
+    { kind: "bg-csv.failureReport.presets", version: 1, exportedAt: new Date().toISOString(), presets },
+    null,
+    2,
+  );
+}
+
+/** Faz parse defensivo do arquivo de presets, ignorando entradas inválidas/duplicadas. */
+export function parseReportPresetsFile(raw: string): FailureReportPreset[] {
+  try {
+    const obj = JSON.parse(raw);
+    const list: unknown = Array.isArray(obj) ? obj : obj?.presets;
+    if (!Array.isArray(list)) return [];
+    const set = new Set<string>(FAILURE_REPORT_COLUMNS);
+    return list
+      .filter((p: unknown): p is FailureReportPreset =>
+        !!p && typeof (p as FailureReportPreset).name === "string"
+        && Array.isArray((p as FailureReportPreset).cols))
+      .map((p) => ({
+        id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`),
+        name: p.name,
+        cols: p.cols.filter((c: string): c is FailureReportColumn => set.has(c)),
+        createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+      }))
+      .filter((p) => p.cols.length > 0);
+  } catch { return []; }
+}
 
 
 // ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)
 // ────────────────────────────────────────────────────────────────────
+export type ScheduleHistoryEntry = {
+  at: number;
+  action: "created" | "edited" | "canceled" | "cancel_requested";
+  changes?: Array<{ field: "scheduledFor" | "targets"; before: unknown; after: unknown }>;
+};
 export type ScheduledBulkResend = {
   id: string;                                      // uuid
   scheduledFor: number;                            // epoch ms
@@ -172,6 +210,8 @@ export type ScheduledBulkResend = {
   status: "pending" | "running" | "done" | "canceled" | "expired";
   lastRunAt?: number | null;
   result?: { sent: number; skipped: number; failed: number; missing: number } | null;
+  /** Auditoria de mudanças: created/edited/canceled com diff. */
+  history?: ScheduleHistoryEntry[];
 };
 const SCHED_LS = "nertracker.bg-csv.schedResends.v1";
 function loadSchedules(): ScheduledBulkResend[] {
@@ -180,7 +220,8 @@ function loadSchedules(): ScheduledBulkResend[] {
     const raw = window.localStorage.getItem(SCHED_LS);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? (arr as ScheduledBulkResend[]) : [];
+    if (!Array.isArray(arr)) return [];
+    return (arr as ScheduledBulkResend[]).map((s) => ({ ...s, history: Array.isArray(s.history) ? s.history : [] }));
   } catch { return []; }
 }
 function saveSchedules(list: ScheduledBulkResend[]): void {
@@ -276,6 +317,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [schedules, setSchedules] = useState<ScheduledBulkResend[]>(() => loadSchedules());
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [scheduleWhen, setScheduleWhen] = useState<string>("");
+
+  // ── Cancelamento de agendamento: confirmação + estado "cancelando…"
+  const [pendingScheduleCancel, setPendingScheduleCancel] = useState<string | null>(null);
+  const [cancelingScheduleIds, setCancelingScheduleIds] = useState<Set<string>>(() => new Set());
+
+  // ── Edição de agendamento (data/hora + destinatários/alvos)
+  const [editingSchedule, setEditingSchedule] = useState<ScheduledBulkResend | null>(null);
+  const [editScheduleWhen, setEditScheduleWhen] = useState<string>("");
+  const [editScheduleTargets, setEditScheduleTargets] = useState<Array<{ jobId: string; notifIdx: number }>>([]);
+  const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState<string | null>(null);
+
+  // ── Sentinel para auto-carregamento incremental (virtualização leve)
+  const jobsSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // ── Import de presets (input file oculto)
+  const presetsImportInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
@@ -741,6 +798,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       createdLabel: new Date().toLocaleString("pt-BR"),
       targets,
       status: "pending",
+      history: [{ at: Date.now(), action: "created" }],
     };
     persistSchedules((prev) => [entry, ...prev]);
     toast.success(
@@ -751,16 +809,124 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setScheduleWhen("");
   }, [selectedFails, persistSchedules]);
 
-  const cancelSchedule = useCallback((id: string) => {
+  /** Passo 1: abre a confirmação (não cancela ainda). */
+  const requestCancelSchedule = useCallback((id: string) => {
+    setPendingScheduleCancel(id);
+  }, []);
+
+  /** Passo 2: confirma cancelamento — exibe "cancelando…" e aplica após 400ms para feedback visual. */
+  const confirmCancelSchedule = useCallback(() => {
+    const id = pendingScheduleCancel;
+    if (!id) return;
+    setPendingScheduleCancel(null);
+    setCancelingScheduleIds((prev) => { const n = new Set(prev); n.add(id); return n; });
     persistSchedules((prev) => prev.map((s) => s.id === id
-      ? { ...s, status: s.status === "pending" ? "canceled" : s.status }
+      ? { ...s, history: [...(s.history ?? []), { at: Date.now(), action: "cancel_requested" }] }
       : s));
-    toast.info("Agendamento cancelado.");
-  }, [persistSchedules]);
+    // Simula estado transitório para o contador ao vivo reagir e o usuário perceber.
+    window.setTimeout(() => {
+      persistSchedules((prev) => prev.map((s) => s.id === id
+        ? { ...s, status: s.status === "pending" ? "canceled" : s.status,
+            history: [...(s.history ?? []), { at: Date.now(), action: "canceled" }] }
+        : s));
+      setCancelingScheduleIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
+      toast.info("Agendamento cancelado.");
+    }, 400);
+  }, [pendingScheduleCancel, persistSchedules]);
 
   const removeSchedule = useCallback((id: string) => {
     persistSchedules((prev) => prev.filter((s) => s.id !== id));
   }, [persistSchedules]);
+
+  /** Abre o editor com valores atuais do agendamento (data/hora + alvos). */
+  const openEditSchedule = useCallback((sch: ScheduledBulkResend) => {
+    setEditingSchedule(sch);
+    const d = new Date(sch.scheduledFor);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setEditScheduleWhen(
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    );
+    setEditScheduleTargets([...sch.targets]);
+  }, []);
+
+  const saveEditSchedule = useCallback(() => {
+    const sch = editingSchedule;
+    if (!sch) return;
+    const nextWhen = new Date(editScheduleWhen).getTime();
+    if (!isFinite(nextWhen)) { toast.error("Horário inválido."); return; }
+    if (nextWhen <= Date.now()) { toast.error("Escolha um horário no futuro."); return; }
+    if (editScheduleTargets.length === 0) { toast.error("Mantenha ao menos um alvo."); return; }
+    const changes: ScheduleHistoryEntry["changes"] = [];
+    if (nextWhen !== sch.scheduledFor) {
+      changes.push({
+        field: "scheduledFor",
+        before: new Date(sch.scheduledFor).toISOString(),
+        after: new Date(nextWhen).toISOString(),
+      });
+    }
+    const beforeKeys = sch.targets.map((t) => `${t.jobId}:${t.notifIdx}`).sort();
+    const afterKeys = editScheduleTargets.map((t) => `${t.jobId}:${t.notifIdx}`).sort();
+    if (JSON.stringify(beforeKeys) !== JSON.stringify(afterKeys)) {
+      changes.push({ field: "targets", before: beforeKeys, after: afterKeys });
+    }
+    persistSchedules((prev) => prev.map((s) => s.id === sch.id
+      ? {
+          ...s,
+          scheduledFor: nextWhen,
+          targets: [...editScheduleTargets],
+          history: [...(s.history ?? []), { at: Date.now(), action: "edited", changes }],
+        }
+      : s));
+    setEditingSchedule(null);
+    toast.success(
+      changes.length === 0
+        ? "Agendamento salvo (sem mudanças detectadas)."
+        : `Agendamento atualizado — ${changes.length} campo(s) alterado(s).`,
+    );
+  }, [editingSchedule, editScheduleWhen, editScheduleTargets, persistSchedules]);
+
+  // ── Import/Export de presets de colunas do relatório
+  const exportPresetsFile = useCallback(() => {
+    if (reportPresets.length === 0) { toast.info("Nenhum preset para exportar."); return; }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const blob = new Blob([serializeReportPresetsFile(reportPresets)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `bg-csv-report-presets-${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`${reportPresets.length} preset(s) exportado(s).`);
+  }, [reportPresets]);
+
+  const importPresetsFile = useCallback(async (file: File) => {
+    try {
+      const raw = await file.text();
+      const incoming = parseReportPresetsFile(raw);
+      if (incoming.length === 0) { toast.error("Arquivo não contém presets válidos."); return; }
+      persistPresets((prev) => {
+        const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
+        const merged = [...prev];
+        let renamed = 0;
+        for (const p of incoming) {
+          let name = p.name;
+          if (existingNames.has(name.toLowerCase())) {
+            name = `${p.name} (importado ${new Date().toLocaleString("pt-BR")})`;
+            renamed++;
+          }
+          merged.push({ ...p, id: crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`, name });
+          existingNames.add(name.toLowerCase());
+        }
+        toast.success(
+          `${incoming.length} preset(s) importado(s).`,
+          renamed > 0 ? { description: `${renamed} renomeado(s) por conflito de nome.` } : undefined,
+        );
+        return merged;
+      });
+    } catch (e) {
+      toast.error("Falha ao importar presets.", { description: (e as Error).message });
+    }
+  }, [persistPresets]);
+
 
   // Poller: a cada 15s, dispara agendamentos vencidos (um por vez).
   useEffect(() => {
@@ -1176,6 +1342,116 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     );
   }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort, reportCols]);
 
+  /**
+   * Exporta o CONJUNTO FILTRADO ATUAL: metadados dos jobs (uma seção) e
+   * notificações falhadas (outra seção). Reaproveita `reportCols` como
+   * projeção para as notificações. Ideal para snapshots compartilháveis
+   * do estado do painel — não é apenas relatório de falhas.
+   */
+  const downloadFilteredSet = useCallback((format: "json" | "csv") => {
+    const cols: FailureReportColumn[] = reportCols.length > 0 ? reportCols : [...FAILURE_REPORT_COLUMNS];
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const jobsRows = filteredJobs.map((j) => ({
+      id: j.id, filename: j.filename, status: j.status,
+      startedAt: new Date(j.startedAt).toISOString(),
+      finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+      rows: j.rows, sizeBytes: j.sizeBytes,
+      errorMessage: j.errorMessage ?? null, failedAtPage: j.failedAtPage ?? null,
+      failedNotifications: (j.notifications ?? []).filter((n) => !n.ok).length,
+      totalNotifications: (j.notifications ?? []).length,
+    }));
+    const notifRows: Array<Record<string, unknown>> = [];
+    for (const j of filteredJobs) {
+      for (let i = 0; i < (j.notifications ?? []).length; i++) {
+        const n = j.notifications![i];
+        if (n.ok) continue;
+        notifRows.push({
+          jobId: j.id, filename: j.filename, status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "notification",
+          code: n.skipped ? "notification.skipped" : "notification.failed",
+          label: `Tentativa em ${new Date(n.at).toLocaleString("pt-BR")}`,
+          reason: n.reason ?? "", error: n.error ?? "",
+          attempts: 1, durationMs: null,
+          recipient: n.recipient ?? null,
+          sourceIdx: n.sourceIdx ?? null,
+          dedupeKey: n.dedupeKey ?? null,
+          page: null,
+        });
+      }
+    }
+    if (jobsRows.length === 0 && notifRows.length === 0) {
+      toast.info("Nada no conjunto filtrado atual.");
+      return;
+    }
+    if (format === "json") {
+      const projectedNotifs = notifRows.map((r) => {
+        const o: Record<string, unknown> = {};
+        for (const c of cols) o[c] = r[c];
+        return o;
+      });
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        kind: "filteredSet",
+        columnsIncluded: cols,
+        totalJobs: jobsRows.length,
+        totalFailedNotifications: projectedNotifs.length,
+        jobs: jobsRows,
+        failedNotifications: projectedNotifs,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `bg-csv-set-${stamp}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else {
+      const lines: string[] = [];
+      lines.push("# section=jobs");
+      const jobCols = ["id","filename","status","startedAt","finishedAt","rows","sizeBytes","errorMessage","failedAtPage","failedNotifications","totalNotifications"];
+      lines.push(jobCols.map(csvCell).join(","));
+      for (const j of jobsRows) {
+        lines.push(jobCols.map((c) => csvCell((j as Record<string, unknown>)[c] ?? "")).join(","));
+      }
+      lines.push("");
+      lines.push("# section=failed_notifications");
+      lines.push(cols.map(csvCell).join(","));
+      for (const r of notifRows) {
+        lines.push(cols.map((c) => csvCell(r[c] ?? "")).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `bg-csv-set-${stamp}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    toast.success(
+      `Conjunto filtrado (${format.toUpperCase()}) baixado — ${jobsRows.length} job(s), ${notifRows.length} falha(s).`,
+    );
+  }, [filteredJobs, reportCols]);
+
+  // ────────────────────────────────────────────────────────────────
+  // "Virtualização" leve: auto-carrega mais itens quando o sentinel
+  // fica visível, evitando renderizar milhares de rows de uma vez.
+  // Mantém compatibilidade com o botão manual "Carregar mais".
+  // ────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const el = jobsSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) {
+          setVisibleJobs((n) => Math.min(n + 20, jobs.length));
+        }
+      }
+    }, { rootMargin: "200px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [jobs.length, visibleJobs]);
+
+
   if (jobs.length === 0) {
     return (
       <Card className="mt-4" data-testid="bg-csv-history-panel">
@@ -1523,7 +1799,56 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           Salvar
                         </Button>
                       </div>
+                      {/* Import/Export de presets (arquivo JSON portável entre navegadores/ambientes). */}
+                      <div className="flex items-center gap-1 pt-1 border-t mt-1">
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={exportPresetsFile}
+                          disabled={reportPresets.length === 0}
+                          data-testid="bg-csv-report-presets-export"
+                          title="Exportar presets para arquivo JSON"
+                        >
+                          <Package className="h-3 w-3 mr-1" /> Exportar presets
+                        </Button>
+                        <label
+                          className="inline-flex items-center gap-1 h-6 px-2 text-[10px] rounded border cursor-pointer hover:bg-muted flex-1 justify-center"
+                          data-testid="bg-csv-report-presets-import"
+                          title="Importar presets de arquivo JSON"
+                        >
+                          <Upload className="h-3 w-3" /> Importar
+                          <input
+                            type="file" accept="application/json,.json" className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) importPresetsFile(f);
+                              e.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {/* Exportar o CONJUNTO FILTRADO ATUAL (jobs + notificações). */}
+                      <div className="flex items-center gap-1 pt-1 border-t mt-1">
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={() => downloadFilteredSet("csv")}
+                          data-testid="bg-csv-filtered-set-csv"
+                          title="Exportar jobs + falhas do filtro atual (CSV)"
+                        >
+                          Set filtrado CSV
+                        </Button>
+                        <Button
+                          size="sm" variant="outline" className="h-6 px-2 text-[10px] flex-1"
+                          onClick={() => downloadFilteredSet("json")}
+                          data-testid="bg-csv-filtered-set-json"
+                          title="Exportar jobs + falhas do filtro atual (JSON) usando preset selecionado"
+                        >
+                          Set filtrado JSON
+                        </Button>
+                      </div>
                     </div>
+
+
+
 
                     {/* Colunas ativas (ordem = ordem de saída no CSV/JSON) */}
                     <div>
@@ -2159,6 +2484,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               </div>
             </div>
           )}
+          {/* Sentinel para auto-carregar mais itens ao rolar (virtualização leve). */}
+          {filteredJobs.length > visibleJobs && (
+            <div ref={jobsSentinelRef} data-testid="bg-csv-jobs-sentinel" aria-hidden className="h-1" />
+          )}
           {visibleJobs > 20 && filteredJobs.length > 20 && (
             <div className="flex justify-end">
               <Button
@@ -2239,52 +2568,103 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
             {pendingSchedules.map((s) => {
               const msLeft = s.scheduledFor - Date.now();
               const isRunning = s.status === "running";
+              const isCanceling = cancelingScheduleIds.has(s.id);
+              const historyOpen = scheduleHistoryOpen === s.id;
               return (
                 <li
                   key={s.id}
-                  className="flex items-center gap-2 flex-wrap rounded border bg-background/60 px-2 py-1"
+                  className="rounded border bg-background/60 px-2 py-1"
                   data-testid={`bg-csv-schedule-${s.id}`}
+                  data-canceling={isCanceling ? "1" : "0"}
                 >
-                  <span className="tabular-nums">
-                    {new Date(s.scheduledFor).toLocaleString("pt-BR")}
-                  </span>
-                  <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
-                    {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
-                  </Badge>
-                  {!isRunning && (
-                    <span
-                      className="text-[10px] text-muted-foreground font-mono"
-                      data-testid="bg-csv-schedule-countdown"
-                    >
-                      {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="tabular-nums">
+                      {new Date(s.scheduledFor).toLocaleString("pt-BR")}
                     </span>
-                  )}
-                  <span className="text-muted-foreground">
-                    {s.targets.length} alvo(s)
-                  </span>
+                    <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
+                      {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
+                    </Badge>
+                    {isCanceling && (
+                      <Badge variant="secondary" className="text-[10px] px-1 py-0 animate-pulse" data-testid="bg-csv-schedule-canceling">
+                        cancelando…
+                      </Badge>
+                    )}
+                    {!isRunning && !isCanceling && (
+                      <span
+                        className="text-[10px] text-muted-foreground font-mono"
+                        data-testid="bg-csv-schedule-countdown"
+                      >
+                        {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                      </span>
+                    )}
+                    <span className="text-muted-foreground text-[11px]">
+                      {s.targets.length} alvo(s)
+                    </span>
+                    {(s.history?.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduleHistoryOpen((v) => v === s.id ? null : s.id)}
+                        className="text-[10px] underline text-muted-foreground"
+                        data-testid="bg-csv-schedule-history-toggle"
+                      >
+                        histórico ({s.history!.length})
+                      </button>
+                    )}
 
-                  <div className="flex-1" />
-                  {!isRunning && (
+                    <div className="flex-1" />
+                    {!isRunning && !isCanceling && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => openEditSchedule(s)}
+                        data-testid="bg-csv-schedule-edit"
+                        title="Editar data/hora ou destinatários"
+                      >
+                        <Pencil className="h-3 w-3 mr-1" />
+                        Editar
+                      </Button>
+                    )}
+                    {!isRunning && !isCanceling && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => requestCancelSchedule(s.id)}
+                        data-testid="bg-csv-schedule-cancel"
+                      >
+                        <XCircle className="h-3 w-3 mr-1" />
+                        Cancelar
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-6 px-2 text-[10px]"
-                      onClick={() => cancelSchedule(s.id)}
-                      data-testid="bg-csv-schedule-cancel"
+                      onClick={() => removeSchedule(s.id)}
+                      data-testid="bg-csv-schedule-remove"
+                      disabled={isCanceling}
                     >
-                      <XCircle className="h-3 w-3 mr-1" />
-                      Cancelar
+                      <Trash2 className="h-3 w-3" />
                     </Button>
+                  </div>
+                  {historyOpen && (s.history?.length ?? 0) > 0 && (
+                    <ol className="mt-1 pl-3 border-l text-[10px] space-y-0.5" data-testid="bg-csv-schedule-history">
+                      {(s.history ?? []).map((h, i) => (
+                        <li key={i} className="flex flex-wrap gap-1 items-center">
+                          <span className="tabular-nums text-muted-foreground">
+                            {new Date(h.at).toLocaleTimeString("pt-BR")}
+                          </span>
+                          <Badge variant="outline" className="text-[9px] px-1 py-0">{h.action}</Badge>
+                          {h.changes?.map((c, j) => (
+                            <span key={j} className="text-muted-foreground">
+                              · {c.field}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ol>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[10px]"
-                    onClick={() => removeSchedule(s.id)}
-                    data-testid="bg-csv-schedule-remove"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
                 </li>
               );
             })}
@@ -2332,6 +2712,91 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Confirmação de cancelamento de agendamento */}
+      <AlertDialog open={!!pendingScheduleCancel} onOpenChange={(o) => { if (!o) setPendingScheduleCancel(null); }}>
+        <AlertDialogContent data-testid="bg-csv-schedule-cancel-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancelar reenvio agendado?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O agendamento será marcado como cancelado imediatamente e não executará
+              no horário previsto. Você pode agendar novamente a qualquer momento.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmCancelSchedule}
+              data-testid="bg-csv-schedule-cancel-apply"
+            >
+              Cancelar agendamento
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Dialog: editar data/hora e destinatários de um agendamento pendente */}
+      <Dialog open={!!editingSchedule} onOpenChange={(o) => { if (!o) setEditingSchedule(null); }}>
+        <DialogContent data-testid="bg-csv-schedule-edit-dialog" className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Editar agendamento</DialogTitle>
+            <DialogDescription>
+              Ajuste o horário ou remova destinatários antes da execução. Mudanças ficam registradas no histórico do agendamento.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-sm">
+            <label className="text-xs flex flex-col gap-1">
+              <span className="text-muted-foreground">Nova data/hora</span>
+              <input
+                type="datetime-local"
+                value={editScheduleWhen}
+                onChange={(e) => setEditScheduleWhen(e.target.value)}
+                min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)}
+                className="h-8 rounded border bg-background px-2 text-sm"
+                data-testid="bg-csv-schedule-edit-when"
+              />
+            </label>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">
+                Destinatários ({editScheduleTargets.length})
+              </div>
+              <ul className="max-h-56 overflow-auto space-y-1 pr-1 rounded border p-1 bg-muted/20"
+                  data-testid="bg-csv-schedule-edit-targets">
+                {editScheduleTargets.length === 0 && (
+                  <li className="text-[11px] text-muted-foreground italic p-2">
+                    Nenhum destinatário — restaure algum ou cancele.
+                  </li>
+                )}
+                {editScheduleTargets.map((t, i) => (
+                  <li
+                    key={`${t.jobId}:${t.notifIdx}:${i}`}
+                    className="flex items-center gap-2 text-[11px] px-2 py-1 rounded bg-background border"
+                  >
+                    <span className="font-mono truncate flex-1" title={t.jobId}>{t.jobId}</span>
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">#{t.notifIdx}</Badge>
+                    <Button
+                      size="sm" variant="ghost" className="h-6 w-6 p-0"
+                      onClick={() => setEditScheduleTargets((prev) => prev.filter((_, idx) => idx !== i))}
+                      title="Remover destinatário"
+                      data-testid="bg-csv-schedule-edit-target-remove"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setEditingSchedule(null)}>Cancelar</Button>
+            <Button onClick={saveEditSchedule} data-testid="bg-csv-schedule-edit-save">
+              Salvar mudanças
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+
 
       {/* Dialog: preview do reset de backoff (mostra diff antes de aplicar) */}
       <AlertDialog

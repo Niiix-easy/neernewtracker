@@ -499,17 +499,27 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           )}
 
           {rows.length > 0 && (
-            <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-              <Checkbox
-                checked={selectableIds.length > 0 && selectableIds.every((id) => selected.has(id))}
-                onCheckedChange={(v) => {
-                  if (v) setSelected(new Set(selectableIds));
-                  else setSelected(new Set());
-                }}
-              />
-              <span>Selecionar meus jobs visíveis</span>
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelected(new Set(selectableIds))}
+                disabled={selectableIds.length === 0 || selectableIds.every((id) => selected.has(id))}
+              >
+                Selecionar tudo ({selectableIds.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelected(new Set())}
+                disabled={selected.size === 0}
+              >
+                Limpar seleção
+              </Button>
+              <span className="ml-1">apenas jobs próprios são elegíveis para ações em lote</span>
             </div>
           )}
+
 
           <ul className="divide-y">
             {rows.map((r) => {

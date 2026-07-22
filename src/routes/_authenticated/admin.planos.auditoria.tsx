@@ -850,21 +850,80 @@ function AuditoriaPage() {
         </div>
       </div>
       {liveEnabled && (
-        <div className="mb-3 rounded-md border bg-muted/20 px-3 py-2 text-[10px] text-muted-foreground" data-testid="auditoria-live-telemetry">
-          <div>
-            Atualização automática ativa · última sincronização {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono">
-            <span>polls={liveTelemetry.polls}</span>
-            <span>latência={liveTelemetry.lastLatencyMs}ms</span>
-            <span>atraso={liveTelemetry.lastLagMs}ms</span>
-            <span>novos={liveTelemetry.lastNew}</span>
-            <span>duplicados_suprimidos={liveTelemetry.duplicatesSuppressed}</span>
+        <Card className="mb-4" data-testid="auditoria-live-telemetry">
+          <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
+            <span className="text-[11px] text-muted-foreground">
+              última sync {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Polls</div>
+                <div className="text-lg font-semibold" data-testid="live-polls">{liveTelemetry.polls}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Latência (última)</div>
+                <div className="text-lg font-semibold" data-testid="live-latency">{liveTelemetry.lastLatencyMs}ms</div>
+                <div className="text-[10px] text-muted-foreground">média {liveTelemetry.avgLatencyMs}ms · pico {liveTelemetry.maxLatencyMs}ms</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Atraso</div>
+                <div className="text-lg font-semibold">{liveTelemetry.lastLagMs}ms</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Novos</div>
+                <div className="text-lg font-semibold">{liveTelemetry.lastNew}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Duplicados suprimidos</div>
+                <div className={`text-lg font-semibold ${liveTelemetry.duplicatesSuppressed > 0 ? "text-amber-600" : ""}`} data-testid="live-duplicates">
+                  {liveTelemetry.duplicatesSuppressed}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase text-muted-foreground">Request ID</div>
+                <div className="truncate font-mono text-[11px]" title={liveTelemetry.lastRequestId} data-testid="live-request-id">
+                  {liveTelemetry.lastRequestId || "—"}
+                </div>
+              </div>
+            </div>
             {liveTelemetry.lastCorrelationIds.length > 0 && (
-              <span>correlation={liveTelemetry.lastCorrelationIds.join(", ")}</span>
+              <div className="text-[11px] text-muted-foreground">
+                Correlation IDs recentes: <span className="font-mono">{liveTelemetry.lastCorrelationIds.join(", ")}</span>
+              </div>
             )}
-          </div>
-        </div>
+            {liveTelemetry.history.length > 0 && (
+              <div className="overflow-hidden rounded-md border">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-muted/40 text-muted-foreground">
+                    <tr>
+                      <th className="px-2 py-1 text-left">Hora</th>
+                      <th className="px-2 py-1 text-left">Request ID</th>
+                      <th className="px-2 py-1 text-right">Latência</th>
+                      <th className="px-2 py-1 text-right">Atraso</th>
+                      <th className="px-2 py-1 text-right">Novos</th>
+                      <th className="px-2 py-1 text-right">Duplicados</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {liveTelemetry.history.map((h) => (
+                      <tr key={h.requestId} className="border-t">
+                        <td className="px-2 py-1">{new Date(h.at).toLocaleTimeString("pt-BR")}</td>
+                        <td className="px-2 py-1 font-mono truncate max-w-[220px]" title={h.requestId}>{h.requestId}</td>
+                        <td className="px-2 py-1 text-right">{h.latencyMs}ms</td>
+                        <td className="px-2 py-1 text-right">{h.lagMs}ms</td>
+                        <td className="px-2 py-1 text-right">{h.newEvents}</td>
+                        <td className={`px-2 py-1 text-right ${h.duplicates > 0 ? "text-amber-600 font-semibold" : ""}`}>{h.duplicates}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* Métricas agregadas */}

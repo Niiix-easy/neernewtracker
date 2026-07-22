@@ -22,7 +22,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useRequireRole } from "@/lib/require-role";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import { rerunFailedModules } from "@/lib/e2e-runs.functions";
 import { listE2ERuns } from "@/lib/e2e-runs.functions";
 import { classifyFailure, labelForCategory } from "@/lib/e2e-failure-classifier";
 
@@ -59,8 +60,9 @@ const statusMeta: Record<Row["status"], { icon: any; cls: string; label: string 
 };
 
 function E2ERunsPage() {
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading } = useRequireRole("admin", { mode: "deny" });
   const list = useServerFn(listE2ERuns);
+  const rerun = useServerFn(rerunFailedModules);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Row | null>(null);
@@ -155,11 +157,35 @@ function E2ERunsPage() {
 
   const lastRun = rows[0];
 
-  if (loading || !allowed) {
+  async function handleRerunFailed() {
+    setBusy(true);
+    try {
+      const r = await rerun();
+      if (!r.modules || r.modules.length === 0) {
+        toast.info("Nenhum módulo com falha na última execução.");
+      } else {
+        toast.success(
+          `Reexecução enfileirada para ${r.modules.length} módulo(s): ${r.modules.join(", ")}. As mesmas seeds serão reaproveitadas.`,
+        );
+        await reload();
+      }
+    } catch (e: any) {
+      toast.error(`Falha ao reexecutar: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
+    );
+  }
+  if (!allowed) {
+    return (
+      <AccessDeniedCard description="A área de Execuções E2E é restrita a administradores. As checagens de RLS e authorization permanecem ativas no servidor — nenhuma execução pode ser lida ou registrada sem o papel adequado." />
     );
   }
 

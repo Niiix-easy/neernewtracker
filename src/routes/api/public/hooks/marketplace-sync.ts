@@ -285,6 +285,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
                 parent_run_id: null,
               },
               c.credentials as Record<string, string>,
+              baseUrl,
             ),
           );
         }

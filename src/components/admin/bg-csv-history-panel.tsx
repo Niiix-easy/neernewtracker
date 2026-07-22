@@ -108,12 +108,19 @@ export function safeFilename(name: string, maxLen = 200): string {
     .trim();
   const safe = cleaned.length > 0 ? cleaned : "download";
   if (safe.length <= maxLen) return safe;
+  // Hash curto determinístico do nome original (djb2) para evitar colisões
+  // quando o truncamento cortaria a parte que diferencia dois filenames.
+  let h = 5381;
+  for (let i = 0; i < safe.length; i++) h = ((h << 5) + h + safe.charCodeAt(i)) | 0;
+  const hash = (h >>> 0).toString(36).padStart(7, "0").slice(0, 7);
   const dot = safe.lastIndexOf(".");
   if (dot > 0 && safe.length - dot <= 10) {
     const ext = safe.slice(dot);
-    return safe.slice(0, Math.max(1, maxLen - ext.length)) + ext;
+    const suffix = `~${hash}${ext}`;
+    return safe.slice(0, Math.max(1, maxLen - suffix.length)) + suffix;
   }
-  return safe.slice(0, maxLen);
+  const suffix = `~${hash}`;
+  return safe.slice(0, Math.max(1, maxLen - suffix.length)) + suffix;
 }
 
 

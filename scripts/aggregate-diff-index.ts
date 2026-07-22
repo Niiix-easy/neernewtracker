@@ -218,7 +218,22 @@ function renderIndexHtml(
   .toolbar label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;user-select:none;}
   .toolbar button{padding:6px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:13px;}
   .toolbar button:hover{background:#f2f2f2;}
+  .toolbar button[aria-busy=true]{opacity:.6;cursor:progress;}
   .toolbar .count{color:#555;font-size:12px;margin-left:auto;}
+  th.sortable{cursor:pointer;user-select:none;}
+  th.sortable:hover{background:#f2f2f2;}
+  th.sortable::after{content:' ⇅';color:#aaa;font-size:11px;}
+  th.sortable[aria-sort=ascending]::after{content:' ▲';color:#111;}
+  th.sortable[aria-sort=descending]::after{content:' ▼';color:#111;}
+  .zip-overlay{position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;}
+  .zip-overlay.show{display:flex;}
+  .zip-dialog{background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:480px;box-shadow:0 12px 40px rgba(0,0,0,.25);}
+  .zip-dialog h3{margin:0 0 6px;font-size:16px;}
+  .zip-dialog p{margin:4px 0;color:#444;font-size:13px;}
+  .zip-progress-bar{height:8px;background:#eee;border-radius:4px;overflow:hidden;margin:12px 0 6px;}
+  .zip-progress-fill{height:100%;background:#2f6feb;transition:width .2s ease;width:0%;}
+  .zip-steps{margin:8px 0 0;padding:0;list-style:none;font-size:12px;color:#555;max-height:120px;overflow:auto;}
+  .zip-steps li{padding:2px 0;} .zip-steps li.done::before{content:'✓ ';color:#2ba24c;} .zip-steps li.active::before{content:'▸ ';color:#2f6feb;}
   table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;}
   th{background:#f6f8fa;} tr.status-out{background:#fff1f0;} tr.status-within{background:#fffbe6;}

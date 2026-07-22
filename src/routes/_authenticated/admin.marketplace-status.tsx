@@ -89,6 +89,13 @@ type RetryParams = {
   batchSize: number;
   seed: string;
   reason: string;
+  simulate: boolean;
+};
+
+type SimulationResult = {
+  ok: boolean;
+  validations: { field: string; ok: boolean; message: string }[];
+  params: Record<string, unknown>;
 };
 
 function Page() {
@@ -97,17 +104,23 @@ function Page() {
   const statsFn = useServerFn(listMarketplaceFailureStats);
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
   const retryFn = useServerFn(retryMarketplaceIntegration);
+  const pauseFn = useServerFn(setMarketplaceAutoSyncPaused);
   const [q, setQ] = useState("");
   const [live, setLive] = useState(true);
   const [sseStatus, setSseStatus] = useState<"connecting" | "open" | "polling">("connecting");
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [pausingId, setPausingId] = useState<string | null>(null);
+  const [pauseTarget, setPauseTarget] = useState<null | { connectionId: string; platform: string; label: string; paused: boolean }>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [retryTarget, setRetryTarget] = useState<null | { connectionId: string; platform: string; label: string }>(null);
   const [retryParams, setRetryParams] = useState<RetryParams>({
     scope: "incremental",
     batchSize: 100,
     seed: "",
     reason: "",
+    simulate: false,
   });
+  const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-status"],
     queryFn: () => listFn(),

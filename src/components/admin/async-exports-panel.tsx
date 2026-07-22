@@ -1074,15 +1074,45 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               </div>
               <p className="text-[10px] text-muted-foreground">Sem seleção = todos os tipos.</p>
             </div>
+            {(auditValidation.errors.length > 0 || auditValidation.warnings.length > 0) && (
+              <div className="space-y-1">
+                {auditValidation.errors.map((msg, i) => (
+                  <div
+                    key={`e-${i}`}
+                    className="rounded-md border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"
+                  >
+                    {msg}
+                  </div>
+                ))}
+                {auditValidation.warnings.map((msg, i) => (
+                  <div
+                    key={`w-${i}`}
+                    className="rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300"
+                  >
+                    {msg}
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[10px] text-muted-foreground">
+              Limite do servidor: ~{AUDIT_ROW_LIMIT_HINT} linhas por export. Se ultrapassar, reduza o intervalo ou aplique filtros de status/tipo/ator.
+            </p>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setAuditDialogOpen(false)} disabled={auditBusy}>
               Voltar
             </Button>
-            <Button variant="outline" onClick={() => submitAuditExport("csv")} disabled={auditBusy}>
+            <Button
+              variant="outline"
+              onClick={() => submitAuditExport("csv")}
+              disabled={auditBusy || !auditValidation.ok}
+            >
               <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV
             </Button>
-            <Button onClick={() => submitAuditExport("json")} disabled={auditBusy}>
+            <Button
+              onClick={() => submitAuditExport("json")}
+              disabled={auditBusy || !auditValidation.ok}
+            >
               <FileJson className="mr-2 h-4 w-4" /> JSON
             </Button>
           </DialogFooter>

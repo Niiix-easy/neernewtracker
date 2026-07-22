@@ -70,9 +70,8 @@ const users = [
 
 function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
-  const { allowed, loading } = useRequireRole("admin");
-
   const { allowed, loading, currentRole, requiredRole, redirectTo } = useRequireRole("admin");
+
 
   if (loading) {
     return (

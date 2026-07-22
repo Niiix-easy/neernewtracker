@@ -917,6 +917,64 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 onChange={(e) => setAuditActorId(e.target.value)}
               />
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Status do job (opcional)</Label>
+              <div className="flex flex-wrap gap-2">
+                {(["queued", "running", "completed", "failed", "canceled"] as const).map((s) => {
+                  const on = auditStatuses.has(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => {
+                        setAuditStatuses((prev) => {
+                          const n = new Set(prev);
+                          if (n.has(s)) n.delete(s);
+                          else n.add(s);
+                          return n;
+                        });
+                      }}
+                      className={
+                        "rounded border px-2 py-0.5 text-[11px] " +
+                        (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                      }
+                    >
+                      {s}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Sem seleção = todos os status.</p>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Tipo de export (opcional)</Label>
+              <div className="flex flex-wrap gap-2">
+                {(["timeline", "audit", "suppressed", "exports_audit"] as const).map((k) => {
+                  const on = auditKinds.has(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setAuditKinds((prev) => {
+                          const n = new Set(prev);
+                          if (n.has(k)) n.delete(k);
+                          else n.add(k);
+                          return n;
+                        });
+                      }}
+                      className={
+                        "rounded border px-2 py-0.5 text-[11px] " +
+                        (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                      }
+                    >
+                      {k}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Sem seleção = todos os tipos.</p>
+            </div>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setAuditDialogOpen(false)} disabled={auditBusy}>

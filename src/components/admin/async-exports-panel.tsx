@@ -459,7 +459,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
@@ -468,7 +468,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   function cancelBulkDownload() {
     if (!bulkDownloadBusy) return;
     bulkCancelRef.current = true;
-    const done = bulkProgress?.done ?? 0;
+    const done = terminalBatchProgress?.done ?? 0;
     toast.message("Cancelando download em lote…", {
       description: `${done} job(s) concluídos até o momento.`,
     });
@@ -481,14 +481,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     if (items.length === 0 || bulkDownloadBusy) return;
     bulkCancelRef.current = false;
     setBulkDownloadBusy(true);
-    setBulkProgress({ done: 0, total: items.length });
+    setTerminalBatchProgress({ done: 0, total: items.length });
     const succeeded: string[] = [];
     const failed: { id: string; reason: string }[] = [];
     const canceled: string[] = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (bulkCancelRef.current) {
-        // Todos os restantes contam como cancelados.
         for (let j = i; j < items.length; j++) canceled.push(items[j].id);
         break;
       }
@@ -504,7 +503,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           description: e instanceof Error ? e.message : String(e),
         });
       }
-      setBulkProgress({ done: i + 1, total: items.length });
+      setTerminalBatchProgress({ done: i + 1, total: items.length });
     }
     setBulkDownloadBusy(false);
     bulkCancelRef.current = false;
@@ -520,8 +519,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         duration: 10000,
       },
     );
-    // Mantém a barra visível brevemente para feedback antes de sumir.
-    setTimeout(() => setBulkProgress(null), 1200);
+    setTimeout(() => setTerminalBatchProgress(null), 1200);
   }
 
 

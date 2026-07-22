@@ -1533,6 +1533,37 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </div>
         </CardHeader>
         <CardContent>
+          {/* Métricas agregadas dos últimos jobs (tempo real). */}
+          <div
+            data-testid="exports-metrics"
+            className="mb-4 grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-3 text-xs sm:grid-cols-4"
+          >
+            <div>
+              <div className="text-muted-foreground">Últimos jobs</div>
+              <div className="font-semibold" data-testid="exports-metrics-total">{metrics.total}</div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Taxa de sucesso</div>
+              <div className="font-semibold text-emerald-600" data-testid="exports-metrics-success">
+                {metrics.successRate.toFixed(1)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Taxa de falha</div>
+              <div className="font-semibold text-red-600" data-testid="exports-metrics-failure">
+                {metrics.failureRate.toFixed(1)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Tempo médio</div>
+              <div className="font-semibold" data-testid="exports-metrics-avg" title={
+                Object.entries(metrics.avgPerStatus).map(([k, v]) => `${k}: ${fmtDur(v as number)}`).join(" · ") || "sem dados"
+              }>
+                {fmtDur(metrics.avgMs)}
+              </div>
+            </div>
+          </div>
+
           {terminalOpen && terminalUnread.length > 0 && (() => {
             const cutoff = Date.now() - terminalWindowMin * 60_000;
             const searchTerm = terminalSearch.trim().toLowerCase();

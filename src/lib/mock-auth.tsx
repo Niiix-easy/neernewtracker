@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const requestPasswordReset: AuthState["requestPasswordReset"] = async (email) => {
     const redirectTo =
       typeof window !== "undefined"
-        ? `${window.location.origin}/auth/reset`
+        ? `${window.location.origin}/reset-password`
         : undefined;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) return { error: error.message };
@@ -151,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resetPassword: AuthState["resetPassword"] = async (_token, newPassword) => {
     // Fluxo Supabase: o link do e-mail cria uma sessão de recovery
-    // (evento PASSWORD_RECOVERY na página /auth/reset). Basta chamar
+    // (evento PASSWORD_RECOVERY na página /reset-password). Basta chamar
     // updateUser com a nova senha.
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) return { error: error.message };

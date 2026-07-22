@@ -876,3 +876,196 @@ export const listManualSyncAudits = createServerFn({ method: "POST" })
     return { rows: list };
   });
 
+const manualAuditExportSchema = z.object({
+  filters: z.object({
+    env: z.enum(["sandbox", "live", "all"]).default("all"),
+    slug: z.string().trim().max(128).default(""),
+    reasonQuery: z.string().trim().max(256).default(""),
+    marketplace: z.string().trim().max(80).default(""),
+    adapter: z.string().trim().max(80).default(""),
+    from: z.string().default(""),
+    to: z.string().default(""),
+    q: z.string().trim().max(256).default(""),
+  }),
+  sort: z.object({
+    by: z.enum(["created_at", "action", "duration_ms", "reason"]).default("created_at"),
+    dir: z.enum(["asc", "desc"]).default("desc"),
+  }),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(10).max(200).default(25),
+  columns: z
+    .array(
+      z.enum([
+        "created_at",
+        "action",
+        "actor_user_id",
+        "actor_email",
+        "slug",
+        "env",
+        "marketplace",
+        "adapter",
+        "reason",
+        "correlation_id",
+        "duration_ms",
+        "id",
+      ]),
+    )
+    .min(1)
+    .default([
+      "created_at",
+      "action",
+      "actor_user_id",
+      "actor_email",
+      "slug",
+      "env",
+      "marketplace",
+      "adapter",
+      "reason",
+      "correlation_id",
+      "duration_ms",
+      "id",
+    ]),
+});
+
+const manualAuditColumnMap: Record<string, { header: string; value: (row: any) => string | number }> = {
+  created_at: { header: "Timestamp", value: (r) => r.created_at ?? "" },
+  action: { header: "Ação", value: (r) => r.action ?? "" },
+  actor_user_id: { header: "Ator (id)", value: (r) => r.actor_user_id ?? "" },
+  actor_email: { header: "Ator (email)", value: (r) => (r.details ?? {})?.actor_email ?? "" },
+  slug: { header: "Plano (slug)", value: (r) => (r.details ?? {})?.slug ?? r.target_id ?? "" },
+  env: { header: "Env", value: (r) => (r.details ?? {})?.env ?? "" },
+  marketplace: { header: "Marketplace", value: (r) => (r.details ?? {})?.marketplace ?? (r.details ?? {})?.marketplace_slug ?? "" },
+  adapter: { header: "Adapter", value: (r) => (r.details ?? {})?.adapter ?? (r.details ?? {})?.adapter_name ?? "" },
+  reason: { header: "Motivo", value: (r) => (r.details ?? {})?.reason ?? "" },
+  correlation_id: { header: "Correlation ID", value: (r) => (r.details ?? {})?.correlation_id ?? "" },
+  duration_ms: { header: "Duração (ms)", value: (r) => (r.details ?? {})?.duration_ms ?? "" },
+  id: { header: "Audit ID", value: (r) => r.id ?? "" },
+};
+
+function escapeCsvCell(cell: string | number | null | undefined): string {
+  if (cell === null || cell === undefined) return "";
+  let s = String(cell);
+  if (s.length > 0 && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function canonicalizeManualAudit(input: z.infer<typeof manualAuditExportSchema>, rows: any[]) {
+  const f = input.filters;
+  const q = f.q.toLowerCase();
+  const mk = f.marketplace.toLowerCase();
+  const ad = f.adapter.toLowerCase();
+  const filtered = rows.filter((r) => {
+    const d = r.details ?? {};
+    if (f.env !== "all" && d.env !== f.env) return false;
+    if (f.slug && String(d.slug ?? "").toLowerCase() !== f.slug.toLowerCase()) return false;
+    if (f.reasonQuery && !String(d.reason ?? "").toLowerCase().includes(f.reasonQuery.toLowerCase())) return false;
+    if (mk && !String(d.marketplace ?? d.marketplace_slug ?? "").toLowerCase().includes(mk)) return false;
+    if (ad && !String(d.adapter ?? d.adapter_name ?? "").toLowerCase().includes(ad)) return false;
+    if (!q) return true;
+    const hay = [
+      r.actor_user_id ?? "",
+      r.id ?? "",
+      r.target_id ?? "",
+      d.actor_email ?? "",
+      d.slug ?? "",
+      d.reason ?? "",
+      d.correlation_id ?? "",
+      d.marketplace ?? "",
+      d.adapter ?? "",
+    ].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+
+  const dir = input.sort.dir === "asc" ? 1 : -1;
+  const sorted = [...filtered].sort((a, b) => {
+    const da = a.details ?? {};
+    const db = b.details ?? {};
+    let va: any;
+    let vb: any;
+    if (input.sort.by === "created_at") {
+      va = new Date(a.created_at).getTime();
+      vb = new Date(b.created_at).getTime();
+    } else if (input.sort.by === "action") {
+      va = a.action ?? "";
+      vb = b.action ?? "";
+    } else if (input.sort.by === "duration_ms") {
+      va = Number(da.duration_ms ?? 0);
+      vb = Number(db.duration_ms ?? 0);
+    } else {
+      va = String(da.reason ?? "").toLowerCase();
+      vb = String(db.reason ?? "").toLowerCase();
+    }
+    if (va < vb) return -1 * dir;
+    if (va > vb) return 1 * dir;
+    return String(a.id ?? "").localeCompare(String(b.id ?? ""));
+  });
+
+  const total = sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / input.pageSize));
+  const currentPage = Math.min(input.page, totalPages);
+  const pageRows = sorted.slice((currentPage - 1) * input.pageSize, currentPage * input.pageSize);
+  const blocked = filtered.filter((r) => r.action === "plan_manual_single_sync_blocked").length;
+  const durations = filtered
+    .map((r) => Number((r.details ?? {})?.duration_ms))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return {
+    rows: pageRows,
+    metrics: {
+      total: filtered.length,
+      blocked,
+      ok: filtered.length - blocked,
+      successRate: filtered.length ? ((filtered.length - blocked) / filtered.length) * 100 : 0,
+      avgDuration: durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : 0,
+    },
+    pagination: { page: currentPage, pageSize: input.pageSize, total, totalPages },
+  };
+}
+
+export const exportManualSyncAudits = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: unknown) => manualAuditExportSchema.parse(raw))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context, "exportManualSyncAudits");
+    let q = (context.supabase as any)
+      .from("admin_sensitive_audit")
+      .select("id, actor_user_id, action, target_type, target_id, details, created_at")
+      .in("action", ["plan_manual_single_sync", "plan_manual_single_sync_blocked"])
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (data.filters.from) q = q.gte("created_at", new Date(`${data.filters.from}T00:00:00`).toISOString());
+    if (data.filters.to) q = q.lte("created_at", new Date(`${data.filters.to}T23:59:59.999`).toISOString());
+
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    const canonical = canonicalizeManualAudit(data, rows ?? []);
+    const columns = data.columns.map((key) => ({ key, header: manualAuditColumnMap[key].header }));
+    const matrix = canonical.rows.map((row) =>
+      data.columns.map((key) => ({ key, value: manualAuditColumnMap[key].value(row) })),
+    );
+    const csv = [
+      data.columns.map((key) => escapeCsvCell(manualAuditColumnMap[key].header)).join(","),
+      ...canonical.rows.map((row) => data.columns.map((key) => escapeCsvCell(manualAuditColumnMap[key].value(row))).join(",")),
+    ].join("\n") + "\n";
+    return {
+      exported_at: new Date().toISOString(),
+      contract: {
+        filters: data.filters,
+        sort: data.sort,
+        pagination: canonical.pagination,
+        columns,
+      },
+      metrics: canonical.metrics,
+      rows: canonical.rows,
+      matrix,
+      csv,
+      checksum: JSON.stringify({
+        filters: data.filters,
+        sort: data.sort,
+        pagination: canonical.pagination,
+        columns: data.columns,
+        ids: canonical.rows.map((r) => r.id),
+      }),
+    };
+  });
+

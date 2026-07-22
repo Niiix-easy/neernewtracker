@@ -785,3 +785,79 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     </>
   );
 }
+
+/**
+ * Controle de concorrência: define quantos exports em background podem rodar
+ * simultaneamente. Persistido em localStorage via `bg-csv-concurrency`.
+ * Mostra também estatísticas de slots (em execução / na fila / máximo).
+ */
+function ConcurrencyControl({ stats }: { stats: BgCsvSlotStats }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<number>(() => getMaxConcurrent());
+
+  useEffect(() => {
+    if (open) setValue(getMaxConcurrent());
+  }, [open]);
+
+  const apply = (n: number) => {
+    const clamped = Math.max(BG_CSV_MIN_CONCURRENT, Math.min(BG_CSV_MAX_CONCURRENT, Math.round(n)));
+    setMaxConcurrent(clamped);
+    setValue(clamped);
+    toast.success(`Limite ajustado para ${clamped} export(s) simultâneo(s).`);
+  };
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen((v) => !v)}
+        data-testid="bg-csv-concurrency-btn"
+        title={`Slots · em execução ${stats.running} · na fila ${stats.waiting} · máx ${stats.max}`}
+        className="h-7 px-2 text-[11px]"
+      >
+        <Settings2 className="h-3 w-3 mr-1" />
+        {stats.running}/{stats.max}
+        {stats.waiting > 0 && (
+          <span className="ml-1 text-amber-500">+{stats.waiting}</span>
+        )}
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 mt-1 z-20 w-64 rounded-md border bg-popover p-3 shadow-md"
+          data-testid="bg-csv-concurrency-popover"
+        >
+          <div className="text-xs font-medium mb-1">Exports simultâneos</div>
+          <div className="text-[11px] text-muted-foreground mb-2">
+            Jobs além do limite entram na fila e iniciam automaticamente quando um slot liberar.
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={BG_CSV_MIN_CONCURRENT}
+              max={BG_CSV_MAX_CONCURRENT}
+              value={value}
+              onChange={(e) => setValue(Number(e.target.value))}
+              className="h-8 w-16 rounded border bg-background px-2 text-sm"
+              data-testid="bg-csv-concurrency-input"
+            />
+            <Button
+              size="sm"
+              className="h-8"
+              onClick={() => { apply(value); setOpen(false); }}
+              data-testid="bg-csv-concurrency-apply"
+            >
+              Aplicar
+            </Button>
+          </div>
+          <div className="mt-2 text-[11px] text-muted-foreground">
+            Faixa permitida: {BG_CSV_MIN_CONCURRENT}–{BG_CSV_MAX_CONCURRENT}.
+            {" "}Atual: em execução <strong>{stats.running}</strong>,
+            {" "}na fila <strong>{stats.waiting}</strong>,
+            {" "}máx <strong>{stats.max}</strong>.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -260,8 +260,9 @@ function renderIndexHtml(
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
     <button id="clear" type="button">Limpar</button>
-    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ Exportar CSV</button>
-    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ Comparação (JSON)</button>
+    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
+    <button id="export-cmp-csv" type="button" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
+    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
     <button id="share" type="button" title="Copiar URL com o estado atual">🔗 Copiar link</button>
     <button id="toggle-cmp" type="button" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count"></span>

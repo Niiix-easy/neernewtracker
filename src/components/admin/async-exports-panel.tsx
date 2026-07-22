@@ -1590,6 +1590,31 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Informe um motivo por job (opcional). Cada ação é registrada na auditoria.
             </DialogDescription>
           </DialogHeader>
+          {/* Resumo antes de confirmar: Job ID, tipo, expiração */}
+          <div className="rounded-md border bg-muted/40 p-2 text-[11px]">
+            <div className="mb-1 font-medium">
+              Resumo — {bulkDialog?.ids.length ?? 0} job(s) para{" "}
+              {bulkDialog?.action === "cancel" ? "cancelar" : "re-tentar"}
+            </div>
+            <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+              {bulkDialog?.ids.map((id) => {
+                const r = rows.find((x) => x.id === id);
+                const exp = r ? expiryLabel(r.finished_at) : null;
+                return (
+                  <li key={`sum-${id}`} className="flex flex-wrap items-center gap-2">
+                    <Hash className="h-2.5 w-2.5 text-muted-foreground" />
+                    <span className="font-mono">{id.slice(0, 8)}…</span>
+                    <span className="text-muted-foreground">{r?.kind}/{r?.format}</span>
+                    {exp && r?.status === "completed" && (
+                      <span className={exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground"}>
+                        {exp.text}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
           <div className="max-h-72 space-y-2 overflow-y-auto">
             {bulkDialog?.ids.map((id) => {
               const r = rows.find((x) => x.id === id);
@@ -1616,7 +1641,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               Voltar
             </Button>
             <Button onClick={submitBulk} disabled={bulkBusy}>
-              {bulkBusy ? "Processando…" : "Confirmar"}
+              {bulkBusy
+                ? "Processando…"
+                : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
             </Button>
           </DialogFooter>
         </DialogContent>

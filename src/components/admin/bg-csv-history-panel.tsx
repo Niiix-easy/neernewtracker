@@ -643,9 +643,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ────────────────────────────────────────────────────────────────
   const toggleReportCol = useCallback((c: FailureReportColumn) => {
     setReportColsState((prev) => {
-      const set = new Set(prev);
-      if (set.has(c)) set.delete(c); else set.add(c);
-      const next = FAILURE_REPORT_COLUMNS.filter((x) => set.has(x));
+      // preserva ordem de inserção: append ao ativar, remove ao desativar
+      const idx = prev.indexOf(c);
+      const next = idx >= 0 ? prev.filter((x) => x !== c) : [...prev, c];
       saveReportCols(next);
       return next;
     });
@@ -654,6 +654,56 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setReportColsState([...FAILURE_REPORT_COLUMNS]);
     saveReportCols([...FAILURE_REPORT_COLUMNS]);
   }, []);
+  const moveReportCol = useCallback((c: FailureReportColumn, dir: -1 | 1) => {
+    setReportColsState((prev) => {
+      const i = prev.indexOf(c);
+      if (i < 0) return prev;
+      const j = i + dir;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = prev.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      saveReportCols(next);
+      return next;
+    });
+  }, []);
+  const persistPresets = useCallback((updater: (prev: FailureReportPreset[]) => FailureReportPreset[]) => {
+    setReportPresetsState((prev) => {
+      const next = updater(prev);
+      saveReportPresets(next);
+      return next;
+    });
+  }, []);
+  const saveCurrentAsPreset = useCallback(() => {
+    const name = newPresetName.trim();
+    if (!name) { toast.error("Informe um nome para o preset."); return; }
+    if (reportCols.length === 0) { toast.error("Selecione ao menos uma coluna."); return; }
+    persistPresets((prev) => {
+      const existing = prev.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+      const preset: FailureReportPreset = {
+        id: existing >= 0 ? prev[existing].id : (crypto.randomUUID?.() ?? `p_${Date.now()}`),
+        name,
+        cols: [...reportCols],
+        createdAt: Date.now(),
+      };
+      const next = prev.slice();
+      if (existing >= 0) next[existing] = preset; else next.push(preset);
+      return next;
+    });
+    setNewPresetName("");
+    toast.success(`Preset "${name}" salvo (${reportCols.length} coluna(s)).`);
+  }, [newPresetName, reportCols, persistPresets]);
+  const applyPreset = useCallback((id: string) => {
+    const p = reportPresets.find((x) => x.id === id);
+    if (!p) return;
+    setReportColsState([...p.cols]);
+    saveReportCols([...p.cols]);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  }, [reportPresets]);
+  const deletePreset = useCallback((id: string) => {
+    persistPresets((prev) => prev.filter((p) => p.id !== id));
+    toast.info("Preset removido.");
+  }, [persistPresets]);
+
 
   // ────────────────────────────────────────────────────────────────
   // Agendamentos: persistência + poller

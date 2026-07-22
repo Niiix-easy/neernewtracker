@@ -340,13 +340,13 @@ export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
       }
     }
     if (cfg.email_to) {
-      const { error: mailErr } = await context.supabase.from("webhook_notifications_sent").insert({
+      const { error: mailErr } = await (context.supabase.from("webhook_notifications_sent") as any).insert({
         channel: "email",
-        recipient: cfg.email_to,
-        subject,
-        body,
+        kind: "marketplace_alert_test",
+        status: "queued",
         severity: cfg.min_severity,
-        metadata: { test: true, config_id: cfg.id, platform: cfg.platform, category: cfg.category },
+        provider: cfg.platform,
+        message: `${subject}\n\n${body}\n\nTo: ${cfg.email_to}`,
       });
       results.push({
         channel: "email",

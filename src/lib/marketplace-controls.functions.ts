@@ -330,6 +330,67 @@ export const deleteMarketplaceAlertConfig = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// ----- Preview do payload de alerta (sem enviar) -------------------------
+
+function buildAlertPreview(cfg: any, note?: string) {
+  const stamp = new Date().toISOString();
+  const subject = `[TESTE] Alerta ${cfg.platform}/${cfg.category}`;
+  const body =
+    `🧪 *Teste de alerta* — ${cfg.platform} / ${cfg.category}\n` +
+    `Severidade mín.: ${cfg.min_severity} · Threshold 24h: ${cfg.threshold_24h}\n` +
+    `Disparado por admin em ${stamp}${note ? `\nNota: ${note}` : ""}`;
+  return { subject, body, stamp };
+}
+
+export const previewTestMarketplaceAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ configId: z.string().uuid(), note: z.string().max(300).optional() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: cfg, error } = await context.supabase
+      .from("marketplace_sync_alert_configs")
+      .select("*")
+      .eq("id", data.configId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!cfg) throw new Error("config_not_found");
+    const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
+    const targets: { channel: "slack" | "email"; target: string; payload: unknown }[] = [];
+    if (cfg.slack_webhook_url) {
+      const masked = (() => {
+        try {
+          const u = new URL(cfg.slack_webhook_url);
+          return `${u.origin}${u.pathname.replace(/(services\/)T[^/]+\/B[^/]+\/.+/, "$1***/***/***")}`;
+        } catch {
+          return "[url inválida]";
+        }
+      })();
+      targets.push({ channel: "slack", target: masked, payload: { text: body } });
+    }
+    if (cfg.email_to) {
+      targets.push({
+        channel: "email",
+        target: cfg.email_to,
+        payload: { subject, body, to: cfg.email_to, provider: cfg.platform, severity: cfg.min_severity },
+      });
+    }
+    return {
+      config: {
+        id: cfg.id,
+        platform: cfg.platform,
+        category: cfg.category,
+        min_severity: cfg.min_severity,
+        threshold_24h: cfg.threshold_24h,
+      },
+      subject,
+      body,
+      stamp,
+      targets,
+    };
+  });
+
 // ----- Teste manual de envio de alerta -----------------------------------
 
 export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
@@ -348,12 +409,8 @@ export const sendTestMarketplaceAlert = createServerFn({ method: "POST" })
     if (!cfg) throw new Error("config_not_found");
 
     const results: { channel: "slack" | "email"; ok: boolean; message: string }[] = [];
-    const stamp = new Date().toISOString();
-    const subject = `[TESTE] Alerta ${cfg.platform}/${cfg.category}`;
-    const body =
-      `🧪 *Teste de alerta* — ${cfg.platform} / ${cfg.category}\n` +
-      `Severidade mín.: ${cfg.min_severity} · Threshold 24h: ${cfg.threshold_24h}\n` +
-      `Disparado por admin em ${stamp}${data.note ? `\nNota: ${data.note}` : ""}`;
+    const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
+
 
     if (cfg.slack_webhook_url) {
       try {

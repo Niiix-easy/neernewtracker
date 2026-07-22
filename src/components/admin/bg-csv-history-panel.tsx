@@ -110,27 +110,44 @@ export type ParsedSearch = {
   jobIds: string[];
   reasons: string[];
   lastErrors: string[];
+  /** Limite inferior de `attemptedAt` (epoch ms) parseado do token `attemptedFrom:`. */
+  attemptedFromMs: number | null;
+  /** Limite superior de `attemptedAt` (epoch ms) parseado do token `attemptedTo:`. */
+  attemptedToMs: number | null;
   free: string[];
   raw: string;
 };
-const TOKEN_RE = /(jobId|reason|lastError):("([^"]*)"|(\S+))/gi;
+const TOKEN_RE = /(jobId|reason|lastError|attemptedFrom|attemptedTo):("([^"]*)"|(\S+))/gi;
+/** Converte um valor livre em epoch ms (aceita ISO, `YYYY-MM-DDTHH:mm`, `YYYY-MM-DD` ou epoch ms). */
+function parseTimeToken(v: string): number | null {
+  if (!v) return null;
+  if (/^\d{10,}$/.test(v)) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
 export function parseSearchTokens(input: string): ParsedSearch {
   const raw = input ?? "";
   const jobIds: string[] = [];
   const reasons: string[] = [];
   const lastErrors: string[] = [];
+  let attemptedFromMs: number | null = null;
+  let attemptedToMs: number | null = null;
   let stripped = raw;
   for (const m of raw.matchAll(TOKEN_RE)) {
     const key = m[1].toLowerCase();
-    const val = (m[3] ?? m[4] ?? "").toLowerCase();
+    // Preserva case original para tokens de tempo (ISO é case-sensitive na parte 'T').
+    const rawVal = (m[3] ?? m[4] ?? "");
+    const val = rawVal.toLowerCase();
     if (!val) continue;
     if (key === "jobid") jobIds.push(val);
     else if (key === "reason") reasons.push(val);
     else if (key === "lasterror") lastErrors.push(val);
+    else if (key === "attemptedfrom") attemptedFromMs = parseTimeToken(rawVal);
+    else if (key === "attemptedto") attemptedToMs = parseTimeToken(rawVal);
     stripped = stripped.replace(m[0], " ");
   }
   const free = stripped.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return { jobIds, reasons, lastErrors, free, raw };
+  return { jobIds, reasons, lastErrors, attemptedFromMs, attemptedToMs, free, raw };
 }
 
 /** Destaca ocorrências (case-insensitive) de `needles` em `text`. */

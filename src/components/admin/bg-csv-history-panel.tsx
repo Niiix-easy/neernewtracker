@@ -650,6 +650,43 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /** Filtros locais de intervalo temporal para as tentativas do jobAggDrawer. */
   const [attemptFromInput, setAttemptFromInput] = useState<string>("");
   const [attemptToInput, setAttemptToInput] = useState<string>("");
+  /**
+   * Filtro por REASON no drawer agregado. Quando não vazio, restringe as
+   * tentativas consideradas (e todos os exports: CSV/JSON/Falhas/Resumo/PDF)
+   * às tentativas cujo `reason` está no set. Interativo: chips na lista
+   * "Resumo de falhas por motivo" alternam a seleção.
+   */
+  const [selectedReasonFilters, setSelectedReasonFilters] = useState<Set<string>>(new Set());
+  /**
+   * Tamanho de página da lista de tentativas dentro do drawer. `0` = "todas".
+   * Persistido em localStorage (`bg-csv-attempts-page-size`) e no URL
+   * (`bgcsvps`) para manter consistente após reload / link compartilhado.
+   */
+  const [attemptsPageSize, setAttemptsPageSize] = useState<number>(() => {
+    if (typeof window === "undefined") return 50;
+    const raw = window.localStorage.getItem("bg-csv-attempts-page-size");
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= 0 ? n : 50;
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("bg-csv-attempts-page-size", String(attemptsPageSize));
+  }, [attemptsPageSize]);
+  /**
+   * Mensagem de erro exibida DENTRO do drawer quando um export é
+   * bloqueado (ex.: permissão negada). Sinalizada por
+   * `localStorage['bg-csv-export-forbidden']` — permite testar
+   * o fluxo em E2E e integrar com um gate de permissões real depois.
+   */
+  const [drawerExportError, setDrawerExportError] = useState<string | null>(null);
+  const isExportForbidden = useCallback((): string | null => {
+    if (typeof window === "undefined") return null;
+    const flag = window.localStorage.getItem("bg-csv-export-forbidden");
+    if (!flag) return null;
+    return flag === "1" || flag.toLowerCase() === "true"
+      ? "Você não tem permissão para exportar dados agregados deste job."
+      : flag;
+  }, []);
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 
@@ -1825,6 +1862,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ────────────────────────────────────────────────────────────────
   const URL_QUERY_PARAM = "bgcsvq";
   const URL_JOB_PARAM = "bgcsvjob";
+  const URL_FROM_PARAM = "bgcsvfrom";
+  const URL_TO_PARAM = "bgcsvto";
+  const URL_REASON_PARAM = "bgcsvreason";
+  const URL_PAGESIZE_PARAM = "bgcsvps";
   const urlHydratedRef = useRef(false);
   useEffect(() => {
     if (typeof window === "undefined" || urlHydratedRef.current) return;
@@ -1832,7 +1873,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     const params = new URLSearchParams(window.location.search);
     const q = params.get(URL_QUERY_PARAM);
     const jid = params.get(URL_JOB_PARAM);
+    const from = params.get(URL_FROM_PARAM);
+    const to = params.get(URL_TO_PARAM);
+    const reasons = params.get(URL_REASON_PARAM);
+    const ps = params.get(URL_PAGESIZE_PARAM);
     if (q && q.length > 0) setNotifDrawerQuery(q);
+    if (from && from.length > 0) setAttemptFromInput(from);
+    if (to && to.length > 0) setAttemptToInput(to);
+    if (reasons && reasons.length > 0) {
+      // valores separados por vírgula (URL-safe); ignora entradas vazias.
+      const list = reasons.split(",").map((s) => s.trim()).filter(Boolean);
+      if (list.length > 0) setSelectedReasonFilters(new Set(list));
+    }
+    if (ps !== null) {
+      const n = Number(ps);
+      if (Number.isFinite(n) && n >= 0) setAttemptsPageSize(n);
+    }
     if (jid && jid.length > 0) {
       // Delay curto para permitir que dados agregados carreguem antes de abrir.
       window.setTimeout(() => setJobAggDrawer(jid), 200);
@@ -1846,8 +1902,23 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     else url.searchParams.delete(URL_QUERY_PARAM);
     if (jobAggDrawer) url.searchParams.set(URL_JOB_PARAM, jobAggDrawer);
     else url.searchParams.delete(URL_JOB_PARAM);
+    // Só persistimos intervalo/reason enquanto o drawer está aberto —
+    // esses estados são "sub-estado" do drawer e não fazem sentido isolados.
+    if (jobAggDrawer && attemptFromInput) url.searchParams.set(URL_FROM_PARAM, attemptFromInput);
+    else url.searchParams.delete(URL_FROM_PARAM);
+    if (jobAggDrawer && attemptToInput) url.searchParams.set(URL_TO_PARAM, attemptToInput);
+    else url.searchParams.delete(URL_TO_PARAM);
+    if (jobAggDrawer && selectedReasonFilters.size > 0) {
+      url.searchParams.set(URL_REASON_PARAM, Array.from(selectedReasonFilters).join(","));
+    } else {
+      url.searchParams.delete(URL_REASON_PARAM);
+    }
+    // page size é preferência persistente do usuário — sempre reflete no URL
+    // (default 50 é omitido para manter URLs curtos).
+    if (attemptsPageSize !== 50) url.searchParams.set(URL_PAGESIZE_PARAM, String(attemptsPageSize));
+    else url.searchParams.delete(URL_PAGESIZE_PARAM);
     window.history.replaceState({}, "", url.toString());
-  }, [notifDrawerQuery, jobAggDrawer]);
+  }, [notifDrawerQuery, jobAggDrawer, attemptFromInput, attemptToInput, selectedReasonFilters, attemptsPageSize]);
 
   /**
    * Atalhos de teclado para a busca avançada do drawer de log:
@@ -4150,7 +4221,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       </Sheet>
 
       {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
-      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setAttemptFromInput(""); setAttemptToInput(""); } }}>
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setAttemptFromInput(""); setAttemptToInput(""); setSelectedReasonFilters(new Set()); setDrawerExportError(null); } }}>
         <SheetContent
           side="right"
           className="w-full sm:max-w-lg overflow-y-auto"
@@ -4185,15 +4256,30 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               .filter((v): v is number => v !== null)
               .reduce<number | null>((acc, v) => acc === null ? v : Math.min(acc, v), null);
             const hasRange = effFromMs !== null || effToMs !== null;
-            const attempts = !hasRange
+            const rangeFiltered = !hasRange
               ? allAttempts
               : allAttempts.filter((a) =>
                   (effFromMs === null || a.at >= effFromMs) &&
                   (effToMs === null || a.at <= effToMs),
                 );
+            // Após o range, aplicamos o filtro por REASON (chips clicáveis).
+            // O universo do range é preservado em `rangeFiltered` para que a
+            // lista de motivos permaneça completa mesmo com filtro ativo —
+            // caso contrário desmarcar o único reason selecionado esconderia
+            // as opções restantes.
+            const hasReasonFilter = selectedReasonFilters.size > 0;
+            const attempts = !hasReasonFilter
+              ? rangeFiltered
+              : rangeFiltered.filter((a) => {
+                  const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+                  return selectedReasonFilters.has(key);
+                });
             type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
             const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
             const failsByReason = new Map<string, number>();
+            // Contagens de status/failsByReason refletem o subconjunto EXPORTADO
+            // (respeita reason filter). Isso mantém a coerência entre a UI e o
+            // que sai no CSV/JSON/PDF.
             for (const a of attempts) {
               summary[a.status] = (summary[a.status] ?? 0) + 1;
               summary.total += 1;
@@ -4202,7 +4288,104 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 failsByReason.set(key, (failsByReason.get(key) ?? 0) + 1);
               }
             }
+            // failRowsAll = pool de chips clicáveis (todas as reasons do range).
+            const failsByReasonAll = new Map<string, number>();
+            for (const a of rangeFiltered) {
+              if (a.status !== "failed") continue;
+              const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+              failsByReasonAll.set(key, (failsByReasonAll.get(key) ?? 0) + 1);
+            }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            const failRowsAll = Array.from(failsByReasonAll.entries()).sort((a, b) => b[1] - a[1]);
+            const toggleReason = (reason: string) => {
+              setSelectedReasonFilters((prev) => {
+                const next = new Set(prev);
+                if (next.has(reason)) next.delete(reason);
+                else next.add(reason);
+                return next;
+              });
+            };
+            /**
+             * Guard para todos os exports do drawer: se o usuário não tem
+             * permissão (sinalizado por `bg-csv-export-forbidden`),
+             * exibimos o erro dentro do drawer e devolvemos `true`
+             * para o chamador abortar antes de disparar o download.
+             */
+            const guardExport = (): boolean => {
+              const msg = isExportForbidden();
+              if (msg) {
+                setDrawerExportError(msg);
+                toast.error("Exportação bloqueada", { description: msg });
+                return true;
+              }
+              setDrawerExportError(null);
+              return false;
+            };
+            /**
+             * Exporta o resumo agregado em PDF (jsPDF + autoTable) — respeita
+             * intervalo temporal, reason filter e mostra range/counts/reasons.
+             */
+            const exportSummaryPdf = async () => {
+              if (guardExport()) return;
+              try {
+                const [{ default: jsPDF }, autoTableMod] = await Promise.all([
+                  import("jspdf"),
+                  import("jspdf-autotable"),
+                ]);
+                const autoTable = (autoTableMod as { default: (doc: unknown, opts: unknown) => void }).default;
+                const doc = new jsPDF({ unit: "pt", format: "a4" });
+                const now = new Date();
+                doc.setFontSize(14);
+                doc.text("Resumo agregado — job de reenvio em lote", 40, 40);
+                doc.setFontSize(9);
+                doc.setTextColor(90);
+                doc.text(`Exportado em ${now.toLocaleString("pt-BR")}`, 40, 56);
+                doc.setTextColor(0);
+                doc.setFontSize(10);
+                doc.text(`Job: ${job?.filename ?? "—"}  (${jobId})`, 40, 76);
+                const rangeLine =
+                  `Intervalo: ${effFromMs !== null ? new Date(effFromMs).toLocaleString("pt-BR") : "—"}` +
+                  ` → ${effToMs !== null ? new Date(effToMs).toLocaleString("pt-BR") : "—"}`;
+                doc.text(rangeLine, 40, 92);
+                doc.text(
+                  `Tentativas consideradas: ${attempts.length} de ${allAttempts.length}` +
+                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : ""),
+                  40,
+                  108,
+                );
+                autoTable(doc, {
+                  startY: 130,
+                  head: [["Status", "Contagem"]],
+                  body: (["total", "running", "sent", "skipped", "failed", "missing"] as const).map(
+                    (k) => [k, String(summary[k] ?? 0)],
+                  ),
+                  styles: { fontSize: 9 },
+                  headStyles: { fillColor: [30, 41, 59] },
+                });
+                type WithLast = { lastAutoTable?: { finalY?: number } };
+                const afterStatus = (doc as unknown as WithLast).lastAutoTable?.finalY ?? 200;
+                if (failRows.length > 0) {
+                  autoTable(doc, {
+                    startY: afterStatus + 20,
+                    head: [["Motivo (reason)", "Falhas"]],
+                    body: failRows.map(([r, n]) => [r, String(n)]),
+                    styles: { fontSize: 9 },
+                    headStyles: { fillColor: [127, 29, 29] },
+                  });
+                }
+                const stamp = now.toISOString().replace(/[:.]/g, "-");
+                doc.save(`bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}.pdf`);
+                toast.success("Resumo agregado exportado em PDF.", {
+                  description: hasReasonFilter
+                    ? `Filtro por reason aplicado (${selectedReasonFilters.size}).`
+                    : `${attempts.length} tentativa(s) consideradas.`,
+                });
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                setDrawerExportError(`Falha ao gerar PDF: ${msg}`);
+                toast.error("Falha ao gerar PDF do resumo", { description: msg });
+              }
+            };
             /**
              * Exporta o RESUMO AGREGADO (contagens por status + falhas por
              * reason) do job atual em CSV ou JSON. Respeita o intervalo
@@ -4210,6 +4393,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
              * subconjunto e inclui os metadados do range no cabeçalho.
              */
             const exportSummary = (format: "csv" | "json") => {
+              if (guardExport()) return;
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
               const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
               const rangeMeta = {
@@ -4283,6 +4467,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
+              if (guardExport()) return;
               const onlyFailed = opts?.onlyFailed === true;
               const source = onlyFailed
                 ? attempts.filter((a) => a.status === "failed")
@@ -4469,6 +4654,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <FileJson className="h-3 w-3 mr-1" />
                     Resumo JSON
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => void exportSummaryPdf()}
+                    disabled={summary.total === 0}
+                    title="Exportar resumo agregado (contagens por status e por reason) em PDF"
+                    data-testid="bg-csv-job-agg-export-summary-pdf"
+                  >
+                    <FileText className="h-3 w-3 mr-1" />
+                    Resumo PDF
+                  </Button>
                   <div className="flex-1" />
                   <Button
                     size="sm"
@@ -4495,6 +4692,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
                   </Button>
                 </div>
+                {drawerExportError && (
+                  <div
+                    className="rounded border border-destructive/40 bg-destructive/5 p-2 text-[11px] flex items-start gap-2"
+                    role="alert"
+                    aria-live="assertive"
+                    data-testid="bg-csv-job-agg-export-error"
+                  >
+                    <XCircle className="h-3 w-3 text-destructive shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0 text-destructive">{drawerExportError}</div>
+                    <button
+                      type="button"
+                      onClick={() => setDrawerExportError(null)}
+                      className="text-[10px] px-1 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+                      data-testid="bg-csv-job-agg-export-error-dismiss"
+                      aria-label="Fechar mensagem de erro"
+                    >
+                      fechar
+                    </button>
+                  </div>
+                )}
                 {originalMissingJobId && originalMissingJobId !== jobId && (
                   <div
                     className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] flex items-start gap-2"
@@ -4538,18 +4755,59 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </div>
                 </div>
 
-                {failRows.length > 0 && (
-                  <div className="rounded border p-2" data-testid="bg-csv-job-agg-fail-summary">
-                    <div className="text-[11px] font-medium mb-1">Resumo de falhas por motivo</div>
-                    <ul className="space-y-0.5 font-mono text-[10px]">
-                      {failRows.map(([reason, n]) => (
-                        <li key={reason} className="flex items-center gap-2">
-                          <span className="truncate flex-1" title={reason}>{reason}</span>
-                          <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
-                            {n}
+                {failRowsAll.length > 0 && (
+                  <div className="rounded border p-2 space-y-1" data-testid="bg-csv-job-agg-fail-summary">
+                    <div className="flex items-center gap-2">
+                      <div className="text-[11px] font-medium">Resumo de falhas por motivo</div>
+                      {selectedReasonFilters.size > 0 && (
+                        <>
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] px-1 py-0 border-primary/40 text-primary"
+                            data-testid="bg-csv-job-agg-reason-filter-count"
+                          >
+                            filtrando {selectedReasonFilters.size} motivo(s)
                           </Badge>
-                        </li>
-                      ))}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReasonFilters(new Set())}
+                            className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                            data-testid="bg-csv-job-agg-reason-filter-clear"
+                          >
+                            limpar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">
+                      Clique num motivo para restringir as tentativas exportadas (CSV/JSON/PDF).
+                    </div>
+                    <ul className="space-y-0.5 font-mono text-[10px]">
+                      {failRowsAll.map(([reason, n]) => {
+                        const active = selectedReasonFilters.has(reason);
+                        return (
+                          <li key={reason} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleReason(reason)}
+                              className={
+                                "truncate flex-1 text-left rounded px-1 py-0.5 hover:bg-muted transition-colors " +
+                                (active ? "bg-primary/10 text-primary" : "")
+                              }
+                              title={active ? `Remover filtro: ${reason}` : `Filtrar por: ${reason}`}
+                              aria-pressed={active}
+                              data-testid="bg-csv-job-agg-reason-chip"
+                              data-reason={reason}
+                              data-active={active ? "true" : "false"}
+                            >
+                              {active ? "☑ " : "☐ "}{reason}
+                            </button>
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
+                              {n}
+                            </Badge>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}
@@ -4606,49 +4864,94 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-medium mb-1">
-                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length}{hasRange ? ` / ${allAttempts.length}` : ""})</span>
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <div className="text-[11px] font-medium">
+                      Tentativas cronológicas{" "}
+                      <span className="text-muted-foreground">
+                        ({attempts.length}{hasRange || hasReasonFilter ? ` / ${allAttempts.length}` : ""})
+                      </span>
+                    </div>
+                    <div className="flex-1" />
+                    <label className="text-[10px] text-muted-foreground flex items-center gap-1">
+                      <span>Por página:</span>
+                      <select
+                        value={String(attemptsPageSize)}
+                        onChange={(e) => setAttemptsPageSize(Number(e.target.value))}
+                        className="h-6 rounded border bg-background px-1 text-[10px]"
+                        title="Tamanho de página da lista de tentativas (0 = todas)"
+                        data-testid="bg-csv-job-agg-page-size"
+                      >
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="0">todas</option>
+                      </select>
+                    </label>
                   </div>
                   {attempts.length === 0 ? (
                     <div className="text-muted-foreground italic">
                       {allAttempts.length > 0
-                        ? "Nenhuma tentativa dentro do intervalo aplicado."
+                        ? hasReasonFilter
+                          ? "Nenhuma tentativa corresponde aos motivos selecionados."
+                          : "Nenhuma tentativa dentro do intervalo aplicado."
                         : "Nenhuma tentativa registrada para este job na sessão atual do reenvio."}
                     </div>
-                  ) : (
-                    <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">
-                      {attempts.map((a, i) => {
-                        const badgeColor =
-                          a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
-                          : a.status === "failed" ? "text-destructive border-destructive/40"
-                          : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
-                          : a.status === "running" ? "text-primary border-primary/40"
-                          : "text-muted-foreground";
-                        return (
-                          <li key={`${a.at}_${i}`} className="rounded border p-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
-                              <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
-                              <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
-                              <span className="text-muted-foreground tabular-nums">
-                                {new Date(a.at).toLocaleTimeString("pt-BR")}
-                              </span>
-                            </div>
-                            {a.recipient && (
-                              <div className="mt-0.5 text-muted-foreground break-all">
-                                <span>→ </span>{a.recipient}
-                              </div>
-                            )}
-                            {a.reason && (
-                              <div className="mt-0.5 break-all">
-                                <span className="text-muted-foreground">motivo:</span> {a.reason}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
+                  ) : (() => {
+                    const visible = attemptsPageSize > 0
+                      ? attempts.slice(0, attemptsPageSize)
+                      : attempts;
+                    const hiddenCount = attempts.length - visible.length;
+                    return (
+                      <>
+                        <ol
+                          className="space-y-1 max-h-[50vh] overflow-auto"
+                          data-testid="bg-csv-job-agg-attempts"
+                          data-total={attempts.length}
+                          data-visible={visible.length}
+                          data-page-size={attemptsPageSize}
+                        >
+                          {visible.map((a, i) => {
+                            const badgeColor =
+                              a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
+                              : a.status === "failed" ? "text-destructive border-destructive/40"
+                              : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
+                              : a.status === "running" ? "text-primary border-primary/40"
+                              : "text-muted-foreground";
+                            return (
+                              <li key={`${a.at}_${i}`} className="rounded border p-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
+                                  <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
+                                  <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
+                                  <span className="text-muted-foreground tabular-nums">
+                                    {new Date(a.at).toLocaleTimeString("pt-BR")}
+                                  </span>
+                                </div>
+                                {a.recipient && (
+                                  <div className="mt-0.5 text-muted-foreground break-all">
+                                    <span>→ </span>{a.recipient}
+                                  </div>
+                                )}
+                                {a.reason && (
+                                  <div className="mt-0.5 break-all">
+                                    <span className="text-muted-foreground">motivo:</span> {a.reason}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        {hiddenCount > 0 && (
+                          <div
+                            className="text-[10px] text-muted-foreground italic pt-1"
+                            data-testid="bg-csv-job-agg-attempts-hidden"
+                          >
+                            +{hiddenCount} tentativa(s) ocultas. Ajuste "Por página" para exibir mais.
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             );

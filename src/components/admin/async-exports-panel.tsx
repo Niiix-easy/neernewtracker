@@ -1380,7 +1380,29 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <SelectItem value="filename">Por arquivo</SelectItem>
                     </SelectContent>
                   </Select>
-                  <div className="ml-auto flex gap-1">
+                  <Input
+                    value={terminalSearch}
+                    onChange={(e) => setTerminalSearch(e.target.value)}
+                    placeholder="Buscar Job ID / arquivo"
+                    className="h-7 w-44 text-[11px]"
+                    data-testid="exports-terminal-search"
+                  />
+                  <div className="ml-auto flex flex-wrap items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      disabled={terminalSelected.size === 0}
+                      data-testid="exports-terminal-retry-bulk"
+                      onClick={() => {
+                        const items = filtered.filter((t) => terminalSelected.has(`${t.id}:${t.at}`));
+                        if (items.length > 0) setRetryConfirm(items);
+                      }}
+                      title="Reexecutar itens selecionados"
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Reexecutar selecionados ({terminalSelected.size})
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1401,8 +1423,26 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   </div>
                 </div>
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
-                  {filtered.map((t) => (
-                    <li key={`${t.id}:${t.at}`} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                  {filtered.map((t) => {
+                    const key = `${t.id}:${t.at}`;
+                    const selected = terminalSelected.has(key);
+                    return (
+                    <li key={key} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(e) => {
+                          setTerminalSelected((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(key);
+                            else next.delete(key);
+                            return next;
+                          });
+                        }}
+                        className="h-3.5 w-3.5"
+                        aria-label="Selecionar terminação"
+                        data-testid="exports-terminal-select"
+                      />
                       <Badge
                         variant={t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"}
                         className="text-[10px]"

@@ -72,6 +72,7 @@ import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
 import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
+import { Route as AuthenticatedAdminMarketplaceAlertConfigsRouteImport } from './routes/_authenticated/admin.marketplace-alert-configs'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
@@ -102,6 +103,7 @@ import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/publi
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
 import { Route as AuthenticatedAdminPlanosAuditoriaRouteImport } from './routes/_authenticated/admin.planos.auditoria'
+import { Route as AuthenticatedAdminMarketplaceTimelineConnectionIdRouteImport } from './routes/_authenticated/admin.marketplace-timeline.$connectionId'
 import { Route as AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport } from './routes/_authenticated/admin.marketplace-sync-run.$runId'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
@@ -456,6 +458,12 @@ const AuthenticatedAdminMarketplaceCredentialAuditRoute =
     path: '/marketplace-credential-audit',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminMarketplaceAlertConfigsRoute =
+  AuthenticatedAdminMarketplaceAlertConfigsRouteImport.update({
+    id: '/marketplace-alert-configs',
+    path: '/marketplace-alert-configs',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
@@ -634,6 +642,12 @@ const AuthenticatedAdminPlanosAuditoriaRoute =
     path: '/auditoria',
     getParentRoute: () => AuthenticatedAdminPlanosRoute,
   } as any)
+const AuthenticatedAdminMarketplaceTimelineConnectionIdRoute =
+  AuthenticatedAdminMarketplaceTimelineConnectionIdRouteImport.update({
+    id: '/marketplace-timeline/$connectionId',
+    path: '/marketplace-timeline/$connectionId',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminMarketplaceSyncRunRunIdRoute =
   AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport.update({
     id: '/marketplace-sync-run/$runId',
@@ -697,6 +711,7 @@ export interface FileRoutesByFullPath {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -734,6 +749,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
+  '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -794,6 +810,7 @@ export interface FileRoutesByTo {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -831,6 +848,7 @@ export interface FileRoutesByTo {
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
+  '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -893,6 +911,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/_authenticated/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -930,6 +949,7 @@ export interface FileRoutesById {
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/_authenticated/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
+  '/_authenticated/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/_authenticated/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
@@ -992,6 +1012,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
@@ -1029,6 +1050,7 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
     | '/admin/marketplace-sync-run/$runId'
+    | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1089,6 +1111,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
@@ -1126,6 +1149,7 @@ export interface FileRouteTypes {
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
     | '/admin/marketplace-sync-run/$runId'
+    | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1187,6 +1211,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
+    | '/_authenticated/admin/marketplace-alert-configs'
     | '/_authenticated/admin/marketplace-credential-audit'
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
@@ -1224,6 +1249,7 @@ export interface FileRouteTypes {
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
     | '/_authenticated/admin/marketplace-sync-run/$runId'
+    | '/_authenticated/admin/marketplace-timeline/$connectionId'
     | '/_authenticated/admin/planos/auditoria'
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/public/hooks/evaluate-sales-alerts'
@@ -1716,6 +1742,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/marketplace-alert-configs': {
+      id: '/_authenticated/admin/marketplace-alert-configs'
+      path: '/marketplace-alert-configs'
+      fullPath: '/admin/marketplace-alert-configs'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/lgpd-cleanup': {
       id: '/_authenticated/admin/lgpd-cleanup'
       path: '/lgpd-cleanup'
@@ -1926,6 +1959,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPlanosAuditoriaRouteImport
       parentRoute: typeof AuthenticatedAdminPlanosRoute
     }
+    '/_authenticated/admin/marketplace-timeline/$connectionId': {
+      id: '/_authenticated/admin/marketplace-timeline/$connectionId'
+      path: '/marketplace-timeline/$connectionId'
+      fullPath: '/admin/marketplace-timeline/$connectionId'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/marketplace-sync-run/$runId': {
       id: '/_authenticated/admin/marketplace-sync-run/$runId'
       path: '/marketplace-sync-run/$runId'
@@ -1997,6 +2037,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
+  AuthenticatedAdminMarketplaceAlertConfigsRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
@@ -2020,6 +2061,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
   AuthenticatedAdminWebhookTrendsRoute: typeof AuthenticatedAdminWebhookTrendsRoute
   AuthenticatedAdminMarketplaceSyncRunRunIdRoute: typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
+  AuthenticatedAdminMarketplaceTimelineConnectionIdRoute: typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
@@ -2042,6 +2084,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
+  AuthenticatedAdminMarketplaceAlertConfigsRoute:
+    AuthenticatedAdminMarketplaceAlertConfigsRoute,
   AuthenticatedAdminMarketplaceCredentialAuditRoute:
     AuthenticatedAdminMarketplaceCredentialAuditRoute,
   AuthenticatedAdminMarketplaceStatusRoute:
@@ -2077,6 +2121,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminWebhookTrendsRoute: AuthenticatedAdminWebhookTrendsRoute,
   AuthenticatedAdminMarketplaceSyncRunRunIdRoute:
     AuthenticatedAdminMarketplaceSyncRunRunIdRoute,
+  AuthenticatedAdminMarketplaceTimelineConnectionIdRoute:
+    AuthenticatedAdminMarketplaceTimelineConnectionIdRoute,
 }
 
 const AuthenticatedAdminRouteWithChildren =

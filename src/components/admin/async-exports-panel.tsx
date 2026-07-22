@@ -1555,6 +1555,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     </Button>
                   </div>
                 </div>
+                {terminalBatchProgress && terminalBatchProgress.total > 0 && (
+                  <div className="mb-2 space-y-1" data-testid="exports-terminal-progress">
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                      <span>
+                        Baixando {terminalBatchProgress.done}/{terminalBatchProgress.total}
+                      </span>
+                      <span>
+                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.total) * 100)}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={(terminalBatchProgress.done / terminalBatchProgress.total) * 100}
+                      className="h-1.5"
+                    />
+                  </div>
+                )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
                   {filtered.map((t) => {
                     const key = `${t.id}:${t.at}`;

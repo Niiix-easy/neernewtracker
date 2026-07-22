@@ -96,6 +96,60 @@ function useTick(intervalMs: number): number {
   return t;
 }
 
+// ────────────────────────────────────────────────────────────────────
+// COLUNAS do relatório de falhas (persistente)
+// ────────────────────────────────────────────────────────────────────
+export const FAILURE_REPORT_COLUMNS = [
+  "jobId","filename","status","startedAt","finishedAt","kind","code","label",
+  "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
+] as const;
+export type FailureReportColumn = (typeof FAILURE_REPORT_COLUMNS)[number];
+const REPORT_COLS_LS = "nertracker.bg-csv.failureReport.cols.v1";
+function loadReportCols(): FailureReportColumn[] {
+  if (typeof window === "undefined") return [...FAILURE_REPORT_COLUMNS];
+  try {
+    const raw = window.localStorage.getItem(REPORT_COLS_LS);
+    if (!raw) return [...FAILURE_REPORT_COLUMNS];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [...FAILURE_REPORT_COLUMNS];
+    const set = new Set<string>(arr.filter((x) => typeof x === "string"));
+    const out = FAILURE_REPORT_COLUMNS.filter((c) => set.has(c));
+    return out.length > 0 ? (out as FailureReportColumn[]) : [...FAILURE_REPORT_COLUMNS];
+  } catch { return [...FAILURE_REPORT_COLUMNS]; }
+}
+function saveReportCols(cols: FailureReportColumn[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(REPORT_COLS_LS, JSON.stringify(cols)); } catch { /* ignore */ }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// AGENDAMENTOS de reenvio em lote (persistente)
+// ────────────────────────────────────────────────────────────────────
+export type ScheduledBulkResend = {
+  id: string;                                      // uuid
+  scheduledFor: number;                            // epoch ms
+  createdAt: number;                               // epoch ms
+  createdLabel: string;                            // p/ auditoria/UI
+  targets: Array<{ jobId: string; notifIdx: number }>;
+  status: "pending" | "running" | "done" | "canceled" | "expired";
+  lastRunAt?: number | null;
+  result?: { sent: number; skipped: number; failed: number; missing: number } | null;
+};
+const SCHED_LS = "nertracker.bg-csv.schedResends.v1";
+function loadSchedules(): ScheduledBulkResend[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SCHED_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as ScheduledBulkResend[]) : [];
+  } catch { return []; }
+}
+function saveSchedules(list: ScheduledBulkResend[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(SCHED_LS, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
 
 export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const [jobs, setJobs] = useState<BgCsvJob[]>([]);

@@ -1,0 +1,90 @@
+name: RLS Coverage
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "src/**"
+      - ".github/workflows/rls-coverage.yml"
+  push:
+    branches: [main]
+
+jobs:
+  rls-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Verify RLS coverage on public schema
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          if [ -z "$PGHOST" ]; then
+            echo "::warning::SUPABASE_DB_* secrets missing; skipping live RLS check."
+            exit 0
+          fi
+          set -euo pipefail
+          echo "▶ Verificando tabelas em 'public' sem RLS habilitado…"
+          NO_RLS=$(psql -tA -c "SELECT tablename FROM pg_tables WHERE schemaname='public' AND NOT rowsecurity;")
+          if [ -n "$NO_RLS" ]; then
+            echo "::error::As seguintes tabelas em 'public' NÃO têm RLS habilitado:"
+            echo "$NO_RLS" | sed 's/^/  - /'
+            exit 1
+          fi
+          echo "✓ Todas as tabelas em 'public' têm RLS habilitado."
+
+          echo "▶ Verificando tabelas com RLS habilitado mas SEM policies…"
+          NO_POLICY=$(psql -tA -c "
+            SELECT t.tablename FROM pg_tables t
+            LEFT JOIN pg_policies p
+              ON p.schemaname = t.schemaname AND p.tablename = t.tablename
+            WHERE t.schemaname = 'public' AND t.rowsecurity
+            GROUP BY t.tablename
+            HAVING COUNT(p.policyname) = 0;
+          ")
+          if [ -n "$NO_POLICY" ]; then
+            echo "::error::Tabelas com RLS habilitado mas sem policies (acesso bloqueado):"
+            echo "$NO_POLICY" | sed 's/^/  - /'
+            exit 1
+          fi
+          echo "✓ Todas as tabelas com RLS têm ao menos uma policy."
+
+      - name: Verify service_role usage is confined to approved paths
+        run: |
+          set -euo pipefail
+          echo "▶ Buscando referências a supabaseAdmin fora dos caminhos aprovados…"
+          # Approved: *.server.ts, *.server.tsx, src/routes/api/**, src/lib/**.functions.ts (inside handlers only)
+          BAD=$(grep -RlnE "supabaseAdmin|SERVICE_ROLE_KEY" src \
+            --include="*.ts" --include="*.tsx" 2>/dev/null \
+            | grep -vE "\.server\.(ts|tsx)$" \
+            | grep -vE "^src/routes/api/" \
+            | grep -vE "^src/integrations/supabase/" \
+            | grep -vE "^src/lib/.*\.functions\.(ts|tsx)$" \
+            || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::supabaseAdmin/SERVICE_ROLE_KEY referenciado fora dos caminhos aprovados:"
+            echo "$BAD" | sed 's/^/  - /'
+            echo ""
+            echo "Caminhos aprovados: *.server.ts(x), src/routes/api/**, src/integrations/supabase/**, src/lib/**.functions.ts(x)"
+            exit 1
+          fi
+          echo "✓ Uso de service_role restrito aos caminhos aprovados."
+
+          echo "▶ Verificando que *.functions.ts carrega supabaseAdmin apenas dentro de handlers (dynamic import)…"
+          # In *.functions.ts, static top-level imports of client.server leak into client bundle.
+          STATIC=$(grep -RlnE "^import[^\n]*client\.server" src/lib --include="*.functions.ts" 2>/dev/null || true)
+          if [ -n "$STATIC" ]; then
+            echo "::error::Import estático de client.server encontrado em *.functions.ts (deve ser dynamic import dentro do handler):"
+            echo "$STATIC" | sed 's/^/  - /'
+            exit 1
+          fi
+          echo "✓ Nenhum leak de client.server em *.functions.ts."

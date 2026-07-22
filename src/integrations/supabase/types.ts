@@ -1371,6 +1371,54 @@ export type Database = {
         }
         Relationships: []
       }
+      security_findings_log: {
+        Row: {
+          commit_sha: string | null
+          created_at: string
+          evidence_url: string | null
+          finding_name: string | null
+          handled_at: string
+          handled_by: string | null
+          id: string
+          internal_id: string
+          rationale: string | null
+          scanner_name: string
+          severity: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          commit_sha?: string | null
+          created_at?: string
+          evidence_url?: string | null
+          finding_name?: string | null
+          handled_at?: string
+          handled_by?: string | null
+          id?: string
+          internal_id: string
+          rationale?: string | null
+          scanner_name: string
+          severity?: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          commit_sha?: string | null
+          created_at?: string
+          evidence_url?: string | null
+          finding_name?: string | null
+          handled_at?: string
+          handled_by?: string | null
+          id?: string
+          internal_id?: string
+          rationale?: string | null
+          scanner_name?: string
+          severity?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       stripe_batch_reprocess_jobs: {
         Row: {
           actor_id: string

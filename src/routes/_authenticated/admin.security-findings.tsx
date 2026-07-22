@@ -1,0 +1,304 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Loader2, Download, FileText } from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useRequireRole } from "@/lib/require-role";
+import {
+  listSecurityFindings,
+  recordSecurityFinding,
+} from "@/lib/security-findings.functions";
+import { toCsv, downloadCsv } from "@/lib/csv";
+
+export const Route = createFileRoute("/_authenticated/admin/security-findings")({
+  head: () => ({
+    meta: [
+      { title: "Segurança — Findings — NerTracker" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: SecurityFindingsPage,
+});
+
+type Row = {
+  id: string;
+  scanner_name: string;
+  internal_id: string;
+  finding_name: string | null;
+  severity: string;
+  status: "open" | "fixed" | "ignored";
+  rationale: string | null;
+  evidence_url: string | null;
+  commit_sha: string | null;
+  handled_at: string;
+};
+
+const severityColor: Record<string, string> = {
+  info: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  warn: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-300",
+  error: "bg-orange-500/10 text-orange-700 dark:text-orange-300",
+  critical: "bg-red-500/10 text-red-700 dark:text-red-300",
+};
+
+const statusColor: Record<string, string> = {
+  open: "bg-red-500/10 text-red-700 dark:text-red-300",
+  fixed: "bg-green-500/10 text-green-700 dark:text-green-300",
+  ignored: "bg-muted text-muted-foreground",
+};
+
+function SecurityFindingsPage() {
+  const { allowed, loading } = useRequireRole("admin");
+  const list = useServerFn(listSecurityFindings);
+  const record = useServerFn(recordSecurityFinding);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [q, setQ] = useState("");
+
+  async function reload() {
+    setBusy(true);
+    try {
+      const res = await list();
+      setRows(res.rows as Row[]);
+    } catch (e: any) {
+      toast.error(`Falha ao carregar: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (allowed) void reload();
+  }, [allowed]);
+
+  const filtered = useMemo(() => {
+    return rows.filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (q) {
+        const t = q.toLowerCase();
+        if (
+          !r.internal_id.toLowerCase().includes(t) &&
+          !r.scanner_name.toLowerCase().includes(t) &&
+          !(r.finding_name ?? "").toLowerCase().includes(t)
+        )
+          return false;
+      }
+      return true;
+    });
+  }, [rows, statusFilter, q]);
+
+  const counts = useMemo(() => {
+    return rows.reduce(
+      (acc, r) => {
+        acc.total++;
+        acc[r.status] = (acc[r.status] ?? 0) + 1;
+        return acc;
+      },
+      { total: 0, open: 0, fixed: 0, ignored: 0 } as Record<string, number>,
+    );
+  }, [rows]);
+
+  function exportCsv() {
+    const csv = toCsv(filtered, [
+      { key: "scanner_name", header: "Scanner", value: (r) => r.scanner_name },
+      { key: "internal_id", header: "Internal ID", value: (r) => r.internal_id },
+      { key: "finding_name", header: "Nome", value: (r) => r.finding_name ?? "" },
+      { key: "severity", header: "Severidade", value: (r) => r.severity },
+      { key: "status", header: "Status", value: (r) => r.status },
+      { key: "rationale", header: "Justificativa", value: (r) => r.rationale ?? "" },
+      { key: "commit_sha", header: "Commit", value: (r) => r.commit_sha ?? "" },
+      { key: "handled_at", header: "Tratado em", value: (r) => r.handled_at },
+    ]);
+    downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
+  }
+
+  async function exportPdf() {
+    const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ]);
+    const autoTable = (autoTableModule as any).default ?? autoTableModule;
+    const doc = new jsPDF({ orientation: "landscape" });
+    doc.setFontSize(16);
+    doc.text("NerTracker — Relatório de Findings de Segurança", 14, 16);
+    doc.setFontSize(10);
+    doc.text(
+      `Gerado em: ${new Date().toLocaleString("pt-BR")}   •   Total: ${counts.total}  •  Abertos: ${counts.open ?? 0}  •  Corrigidos: ${counts.fixed ?? 0}  •  Ignorados: ${counts.ignored ?? 0}`,
+      14,
+      24,
+    );
+    autoTable(doc, {
+      startY: 30,
+      head: [[
+        "Scanner",
+        "Internal ID",
+        "Severidade",
+        "Status",
+        "Justificativa / Evidência",
+        "Commit",
+        "Tratado em",
+      ]],
+      body: filtered.map((r) => [
+        r.scanner_name,
+        r.internal_id,
+        r.severity,
+        r.status,
+        [r.rationale ?? "", r.evidence_url ?? ""].filter(Boolean).join("\n"),
+        r.commit_sha ?? "",
+        new Date(r.handled_at).toLocaleString("pt-BR"),
+      ]),
+      styles: { fontSize: 8, cellPadding: 2, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 41, 59] },
+      columnStyles: { 4: { cellWidth: 90 } },
+    });
+    doc.save(`security-findings-${new Date().toISOString()}.pdf`);
+  }
+
+  async function markAsFixed(row: Row) {
+    setBusy(true);
+    try {
+      await record({
+        data: {
+          scanner_name: row.scanner_name,
+          internal_id: row.internal_id,
+          finding_name: row.finding_name ?? undefined,
+          severity: row.severity as any,
+          status: "fixed",
+          rationale: `Marcado como corrigido via dashboard em ${new Date().toISOString()}`,
+        },
+      });
+      toast.success("Finding marcado como corrigido");
+      await reload();
+    } catch (e: any) {
+      toast.error(`Erro: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading || !allowed) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Findings de Segurança"
+        description="Histórico auditável de descobertas de segurança tratadas (corrigidas ou ignoradas)."
+      />
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <Card><CardHeader><CardTitle className="text-sm">Total</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{counts.total}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-sm">Abertos</CardTitle></CardHeader><CardContent className="text-2xl font-semibold text-red-500">{counts.open ?? 0}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-sm">Corrigidos</CardTitle></CardHeader><CardContent className="text-2xl font-semibold text-green-600">{counts.fixed ?? 0}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-sm">Ignorados</CardTitle></CardHeader><CardContent className="text-2xl font-semibold text-muted-foreground">{counts.ignored ?? 0}</CardContent></Card>
+      </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 flex-wrap">
+          <CardTitle>Descobertas</CardTitle>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Input placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="open">Abertos</SelectItem>
+                <SelectItem value="fixed">Corrigidos</SelectItem>
+                <SelectItem value="ignored">Ignorados</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="sm" onClick={exportCsv}>
+              <Download className="h-4 w-4 mr-1" /> CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={exportPdf}>
+              <FileText className="h-4 w-4 mr-1" /> PDF
+            </Button>
+            <Button variant="outline" size="sm" onClick={reload} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Recarregar"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Internal ID</TableHead>
+                <TableHead>Scanner</TableHead>
+                <TableHead>Severidade</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Justificativa</TableHead>
+                <TableHead>Commit</TableHead>
+                <TableHead>Tratado em</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="font-mono text-xs">{r.internal_id}</TableCell>
+                  <TableCell className="text-xs">{r.scanner_name}</TableCell>
+                  <TableCell>
+                    <Badge className={severityColor[r.severity] ?? ""} variant="outline">
+                      {r.severity}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge className={statusColor[r.status] ?? ""} variant="outline">
+                      {r.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="max-w-xs text-xs text-muted-foreground truncate">
+                    {r.rationale}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{r.commit_sha?.slice(0, 8) ?? "—"}</TableCell>
+                  <TableCell className="text-xs">
+                    {new Date(r.handled_at).toLocaleString("pt-BR")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {r.status === "open" && (
+                      <Button size="sm" variant="outline" onClick={() => markAsFixed(r)} disabled={busy}>
+                        Marcar corrigido
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {filtered.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">
+                    Nenhuma descoberta registrada.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

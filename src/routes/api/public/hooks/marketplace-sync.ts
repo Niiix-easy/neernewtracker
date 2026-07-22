@@ -243,18 +243,20 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
         for (const p of pending ?? []) {
           const { data: conn } = await supabaseAdmin
             .from("marketplace_connections")
-            .select("credentials, status")
+            .select("credentials, status, auto_sync_paused")
             .eq("id", p.connection_id)
             .maybeSingle();
           if (!conn) continue;
+          if (conn.auto_sync_paused) continue; // pausado: não processa retry
           results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
         // 2) Ciclo normal de sincronização (attempt=1) por conexão connected
         const { data: conns } = await supabaseAdmin
           .from("marketplace_connections")
-          .select("id, user_id, platform, credentials")
-          .eq("status", "connected");
+          .select("id, user_id, platform, credentials, auto_sync_paused")
+          .eq("status", "connected")
+          .eq("auto_sync_paused", false);
 
         for (const c of conns ?? []) {
           const runIns = await supabaseAdmin

@@ -1133,6 +1133,7 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   const shareBtn = document.getElementById('share');
   const exportBtn = document.getElementById('export-csv');
   const params = new URLSearchParams(location.search);
+  let reasonSort = (params.get('rsort') === 'asc' || params.get('rsort') === 'desc') ? params.get('rsort') : '';
 
   function esc(v){ return String(v==null?'':v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 

@@ -1548,6 +1548,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                             </SelectItem>
                           </SelectContent>
                         </Select>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={copyPresetLink}
+                          title="Compartilhar link que restaura filtros/ordenação e limite da prévia"
+                        >
+                          <Link2 className="mr-1 h-3 w-3" /> Compartilhar preset
+                        </Button>
                         {/* Download filtrado */}
                         <Button
                           size="sm"

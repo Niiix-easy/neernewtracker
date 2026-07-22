@@ -6,6 +6,7 @@ import { NotificationsBell } from "@/components/notifications-bell";
 import { useAuth } from "@/lib/mock-auth";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { AiToggleButton } from "@/components/ai-toggle-button";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -48,6 +49,7 @@ function AuthenticatedLayout() {
             <div className="flex items-center gap-3 text-sm">
               <PwaInstallButton />
               <ThemeToggle />
+              <AiToggleButton />
               <NotificationsBell />
               <div className="text-right leading-tight">
                 <div className="font-medium">{user.name}</div>

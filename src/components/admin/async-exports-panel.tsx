@@ -442,13 +442,52 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     `${persistBase}:terminalSearch`,
     "",
   );
-  // Seleção múltipla de terminações para reexecução em lote.
-  const [terminalSelected, setTerminalSelected] = useState<Set<string>>(new Set());
+  // Seleção múltipla de terminações para reexecução em lote (persistida).
+  const [terminalSelectedArr, setTerminalSelectedArr] = usePersistedState<string[]>(
+    `${persistBase}:terminalSelected`,
+    [],
+  );
+  const terminalSelected = useMemo(() => new Set(terminalSelectedArr), [terminalSelectedArr]);
+  const setTerminalSelected: React.Dispatch<React.SetStateAction<Set<string>>> = (updater) => {
+    setTerminalSelectedArr((prevArr) => {
+      const prev = new Set(prevArr);
+      const next = typeof updater === "function" ? (updater as (p: Set<string>) => Set<string>)(prev) : updater;
+      return Array.from(next);
+    });
+  };
   // Confirmação de reexecução: aceita 1 ou N itens (bulk quando length > 1).
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
+  // Progresso do download em lote (sequencial).
+  const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
+
+  // Baixa sequencialmente o export completo de uma lista de terminações,
+  // emitindo toasts com jobId e status por item.
+  async function downloadTerminalBatch(items: TerminalEvent[]) {
+    if (items.length === 0 || bulkDownloadBusy) return;
+    setBulkDownloadBusy(true);
+    let ok = 0;
+    let fail = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const label = `#${it.id.slice(0, 8)} (${i + 1}/${items.length})`;
+      try {
+        toast.message(`Baixando ${label}…`, { description: it.filename });
+        await downloadFromRow(dlFn, it.id, it.filename);
+        ok++;
+        toast.success(`Baixado ${label}`, { description: it.filename });
+      } catch (e) {
+        fail++;
+        toast.error(`Falha ao baixar ${label}`, {
+          description: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    setBulkDownloadBusy(false);
+    toast.success(`Batch concluído: ${ok} sucesso(s), ${fail} falha(s).`);
+  }
 
 
   // Seleção múltipla + drawer + diálogos de auditoria e ações em lote
@@ -1395,6 +1434,34 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       size="sm"
                       variant="outline"
                       className="h-7 px-2 text-[11px]"
+                      disabled={filtered.length === 0}
+                      data-testid="exports-terminal-select-all"
+                      onClick={() => {
+                        setTerminalSelected((prev) => {
+                          const next = new Set(prev);
+                          for (const f of filtered) next.add(`${f.id}:${f.at}`);
+                          return next;
+                        });
+                      }}
+                      title="Selecionar todos os itens visíveis"
+                    >
+                      Selecionar visíveis
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[11px]"
+                      disabled={terminalSelected.size === 0}
+                      data-testid="exports-terminal-clear-selection"
+                      onClick={() => setTerminalSelected(new Set())}
+                      title="Limpar seleção"
+                    >
+                      Limpar seleção
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
                       disabled={terminalSelected.size === 0}
                       data-testid="exports-terminal-retry-bulk"
                       onClick={() => {
@@ -1405,6 +1472,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     >
                       <RotateCcw className="mr-1 h-3 w-3" />
                       Reexecutar selecionados ({terminalSelected.size})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      disabled={terminalSelected.size === 0 || bulkDownloadBusy}
+                      data-testid="exports-terminal-download-bulk"
+                      onClick={() => {
+                        const items = filtered.filter(
+                          (t) => terminalSelected.has(`${t.id}:${t.at}`) && t.status === "completed",
+                        );
+                        void downloadTerminalBatch(items);
+                      }}
+                      title="Baixar exports completos dos jobs selecionados (sequencial)"
+                    >
+                      <Download className="mr-1 h-3 w-3" />
+                      {bulkDownloadBusy ? "Baixando…" : `Baixar completo (${terminalSelected.size})`}
                     </Button>
                     <Button
                       size="sm"

@@ -497,6 +497,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     `${persistBase}:bulkFailures`,
     [],
   );
+  // Histórico auditável de rodadas do batch (cada "Tentar novamente falhas"
+  // ou download em lote gera 1 entrada). Persistido para revisão entre
+  // sessões — útil para saber quais jobs já foram reprocessados e o
+  // resultado por jobId em cada rodada.
+  type BulkRunEntry = {
+    at: number;
+    kind: "batch" | "retry-failed";
+    totalOriginal: number;
+    succeeded: string[];
+    failed: { id: string; reason: string }[];
+    canceled: string[];
+  };
+  const [bulkRunHistory, setBulkRunHistory] = usePersistedState<BulkRunEntry[]>(
+    `${persistBase}:bulkRunHistory`,
+    [],
+  );
+  const [bulkHistoryOpen, setBulkHistoryOpen] = useState(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());

@@ -190,6 +190,56 @@ function AuditoriaPage() {
     maxLatencyMs: 0,
     history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number }>,
   });
+  const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
+  const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
+    if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };
+    try {
+      const raw = window.localStorage.getItem(LIVE_THRESHOLDS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          duplicates: Number.isFinite(parsed?.duplicates) ? Number(parsed.duplicates) : 5,
+          latencyMs: Number.isFinite(parsed?.latencyMs) ? Number(parsed.latencyMs) : 2000,
+        };
+      }
+    } catch { /* ignore */ }
+    return { duplicates: 5, latencyMs: 2000 };
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(LIVE_THRESHOLDS_KEY, JSON.stringify(liveThresholds)); } catch { /* ignore */ }
+  }, [liveThresholds]);
+  const duplicatesAlert = liveTelemetry.duplicatesSuppressed >= liveThresholds.duplicates && liveThresholds.duplicates > 0;
+  const latencyAlert = liveTelemetry.lastLatencyMs >= liveThresholds.latencyMs && liveThresholds.latencyMs > 0;
+
+  function exportLiveTelemetryCsv() {
+    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados"];
+    const lines = [header.join(",")];
+    for (const h of liveTelemetry.history) {
+      lines.push([
+        new Date(h.at).toISOString(),
+        h.requestId,
+        String(h.latencyMs),
+        String(h.lagMs),
+        String(h.newEvents),
+        String(h.duplicates),
+      ].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(","));
+    }
+    const meta = [
+      `# exported_at,${new Date().toISOString()}`,
+      `# polls,${liveTelemetry.polls}`,
+      `# duplicados_suprimidos_total,${liveTelemetry.duplicatesSuppressed}`,
+      `# latencia_media_ms,${liveTelemetry.avgLatencyMs}`,
+      `# latencia_pico_ms,${liveTelemetry.maxLatencyMs}`,
+      `# threshold_duplicados,${liveThresholds.duplicates}`,
+      `# threshold_latencia_ms,${liveThresholds.latencyMs}`,
+      "",
+    ].join("\n");
+    downloadText(
+      `auditoria-live-dedup-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`,
+      meta + lines.join("\n"),
+      "text/csv;charset=utf-8",
+    );
+  }
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);

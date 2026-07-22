@@ -1069,7 +1069,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
               {(() => {
                 const txAll = (details.transitions ?? []) as any[];
-                const txFiltered = txSearch.trim()
+                const knownStatuses = Array.from(
+                  new Set(txAll.map((t: any) => String(t.status ?? "")).filter(Boolean)),
+                );
+                let txFiltered = txSearch.trim()
                   ? txAll.filter((t) => {
                       const q2 = txSearch.trim().toLowerCase();
                       return (
@@ -1079,6 +1082,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       );
                     })
                   : txAll;
+                if (txStatusFilter.size > 0) {
+                  txFiltered = txFiltered.filter((t) => txStatusFilter.has(String(t.status ?? "")));
+                }
+                txFiltered = [...txFiltered].sort((a, b) => {
+                  const at = new Date(a.at).getTime();
+                  const bt = new Date(b.at).getTime();
+                  return txSort === "asc" ? at - bt : bt - at;
+                });
                 const txPages = Math.max(1, Math.ceil(txFiltered.length / PAGE_SIZE));
                 const txSlice = txFiltered.slice(txPage * PAGE_SIZE, txPage * PAGE_SIZE + PAGE_SIZE);
                 return (
@@ -1087,16 +1098,65 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <div className="text-xs uppercase text-muted-foreground">
                         Transições ({txFiltered.length}/{txAll.length})
                       </div>
-                      <Input
-                        placeholder="Buscar em transições…"
-                        value={txSearch}
-                        onChange={(e) => {
-                          setTxSearch(e.target.value);
-                          setTxPage(0);
-                        }}
-                        className="h-7 max-w-[220px] text-xs"
-                      />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Input
+                          placeholder="Buscar em transições…"
+                          value={txSearch}
+                          onChange={(e) => {
+                            setTxSearch(e.target.value);
+                            setTxPage(0);
+                          }}
+                          className="h-7 max-w-[180px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setTxSort(txSort === "asc" ? "desc" : "asc")}
+                          title="Alternar ordenação por timestamp"
+                        >
+                          <ArrowUpDown className="mr-1 h-3 w-3" />
+                          {txSort === "asc" ? "Mais antigos" : "Mais recentes"}
+                        </Button>
+                      </div>
                     </div>
+                    {knownStatuses.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {knownStatuses.map((s) => {
+                          const on = txStatusFilter.has(s);
+                          return (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => {
+                                setTxStatusArr((prev) => {
+                                  const set = new Set(prev);
+                                  if (set.has(s)) set.delete(s);
+                                  else set.add(s);
+                                  return Array.from(set);
+                                });
+                                setTxPage(0);
+                              }}
+                              className={
+                                "rounded border px-2 py-0.5 text-[10px] " +
+                                (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                              }
+                            >
+                              {s}
+                            </button>
+                          );
+                        })}
+                        {txStatusFilter.size > 0 && (
+                          <button
+                            type="button"
+                            className="rounded border px-2 py-0.5 text-[10px] text-muted-foreground"
+                            onClick={() => setTxStatusArr([])}
+                          >
+                            limpar
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <ol className="space-y-1">
                       {txSlice.map((t: any, i: number) => (
                         <li key={i} className="flex flex-wrap gap-2 rounded border p-2 text-xs">

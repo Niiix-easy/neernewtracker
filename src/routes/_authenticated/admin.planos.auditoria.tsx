@@ -8,6 +8,8 @@ import {
   listManualSyncAudits,
   syncSinglePlanWithStripe,
 } from "@/lib/subscription-plans.functions";
+import { getLiveThresholds, setLiveThresholds as setLiveThresholdsFn } from "@/lib/audit-live-settings.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -188,8 +190,10 @@ function AuditoriaPage() {
     lastRequestId: "" as string,
     avgLatencyMs: 0,
     maxLatencyMs: 0,
-    history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number }>,
+    history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number; source?: "poll" | "stream" }>,
+    suppressedDuplicates: [] as Array<{ id: string; requestId: string; at: number; source: "poll" | "stream"; correlationId?: string }>,
   });
+  const [streamConnected, setStreamConnected] = useState(false);
   const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
   const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
     if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };
@@ -205,14 +209,47 @@ function AuditoriaPage() {
     } catch { /* ignore */ }
     return { duplicates: 5, latencyMs: 2000 };
   });
+  const [thresholdsSyncState, setThresholdsSyncState] = useState<"idle" | "loading" | "saving" | "saved" | "error">("idle");
+  const getThresholdsFn = useServerFn(getLiveThresholds);
+  const setThresholdsFn = useServerFn(setLiveThresholdsFn);
+  // Carregar thresholds do servidor ao montar (fallback = localStorage)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setThresholdsSyncState("loading");
+      try {
+        const r = (await getThresholdsFn()) as { duplicates: number; latencyMs: number };
+        if (!cancelled && r) {
+          setLiveThresholds({ duplicates: r.duplicates, latencyMs: r.latencyMs });
+          setThresholdsSyncState("saved");
+        }
+      } catch {
+        if (!cancelled) setThresholdsSyncState("error");
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Persistência: localStorage (cache) + servidor (debounce 500ms)
   useEffect(() => {
     try { window.localStorage.setItem(LIVE_THRESHOLDS_KEY, JSON.stringify(liveThresholds)); } catch { /* ignore */ }
-  }, [liveThresholds]);
+    const t = setTimeout(async () => {
+      setThresholdsSyncState("saving");
+      try {
+        await setThresholdsFn({ data: { duplicates: liveThresholds.duplicates, latencyMs: liveThresholds.latencyMs } });
+        setThresholdsSyncState("saved");
+      } catch {
+        setThresholdsSyncState("error");
+      }
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveThresholds.duplicates, liveThresholds.latencyMs]);
   const duplicatesAlert = liveTelemetry.duplicatesSuppressed >= liveThresholds.duplicates && liveThresholds.duplicates > 0;
   const latencyAlert = liveTelemetry.lastLatencyMs >= liveThresholds.latencyMs && liveThresholds.latencyMs > 0;
 
   function exportLiveTelemetryCsv() {
-    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados"];
+    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados", "origem"];
     const lines = [header.join(",")];
     for (const h of liveTelemetry.history) {
       lines.push([
@@ -222,6 +259,7 @@ function AuditoriaPage() {
         String(h.lagMs),
         String(h.newEvents),
         String(h.duplicates),
+        h.source ?? "poll",
       ].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(","));
     }
     const meta = [
@@ -232,6 +270,7 @@ function AuditoriaPage() {
       `# latencia_pico_ms,${liveTelemetry.maxLatencyMs}`,
       `# threshold_duplicados,${liveThresholds.duplicates}`,
       `# threshold_latencia_ms,${liveThresholds.latencyMs}`,
+      `# stream_connected,${streamConnected}`,
       "",
     ].join("\n");
     downloadText(
@@ -240,6 +279,47 @@ function AuditoriaPage() {
       "text/csv;charset=utf-8",
     );
   }
+
+  function exportLiveTelemetryJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      stream_connected: streamConnected,
+      thresholds: liveThresholds,
+      metrics: {
+        polls: liveTelemetry.polls,
+        duplicates_suppressed_total: liveTelemetry.duplicatesSuppressed,
+        latency_avg_ms: liveTelemetry.avgLatencyMs,
+        latency_max_ms: liveTelemetry.maxLatencyMs,
+        last_latency_ms: liveTelemetry.lastLatencyMs,
+        last_lag_ms: liveTelemetry.lastLagMs,
+        last_new_events: liveTelemetry.lastNew,
+        last_request_id: liveTelemetry.lastRequestId,
+        last_correlation_ids: liveTelemetry.lastCorrelationIds,
+      },
+      history: liveTelemetry.history.map((h) => ({
+        request_id: h.requestId,
+        at: new Date(h.at).toISOString(),
+        latency_ms: h.latencyMs,
+        lag_ms: h.lagMs,
+        new_events: h.newEvents,
+        duplicates: h.duplicates,
+        source: h.source ?? "poll",
+      })),
+      suppressed_duplicates: liveTelemetry.suppressedDuplicates.map((d) => ({
+        event_id: d.id,
+        request_id: d.requestId,
+        at: new Date(d.at).toISOString(),
+        source: d.source,
+        correlation_id: d.correlationId ?? null,
+      })),
+    };
+    downloadText(
+      `auditoria-live-dedup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+      JSON.stringify(payload, null, 2),
+      "application/json",
+    );
+  }
+
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);
@@ -332,9 +412,21 @@ function AuditoriaPage() {
               const avgLatencyMs = Math.round((cur.avgLatencyMs * cur.polls + latencyMs) / nextPolls);
               const maxLatencyMs = Math.max(cur.maxLatencyMs, latencyMs);
               const history = [
-                { requestId, at: Date.now(), latencyMs, lagMs, newEvents: count, duplicates: duplicateIds.length },
+                { requestId, at: Date.now(), latencyMs, lagMs, newEvents: count, duplicates: duplicateIds.length, source: "poll" as const },
                 ...cur.history,
               ].slice(0, 20);
+              const now = Date.now();
+              const newSuppressed = duplicateIds.map((id) => {
+                const row = nextRows.find((r) => r.id === id);
+                return {
+                  id,
+                  requestId,
+                  at: now,
+                  source: "poll" as const,
+                  correlationId: row ? String((row.details as any)?.correlation_id ?? "") || undefined : undefined,
+                };
+              });
+              const suppressedDuplicates = [...newSuppressed, ...cur.suppressedDuplicates].slice(0, 100);
               return {
                 polls: nextPolls,
                 lastLatencyMs: latencyMs,
@@ -346,6 +438,7 @@ function AuditoriaPage() {
                 avgLatencyMs,
                 maxLatencyMs,
                 history,
+                suppressedDuplicates,
               };
             });
             const payload = {
@@ -368,10 +461,84 @@ function AuditoriaPage() {
           /* silencioso — polling não deve poluir UI */
         }
       })();
-    }, 5000);
+    }, streamConnected ? 30000 : 5000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, liveEnabled, bulkRunning, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+  }, [allowed, liveEnabled, bulkRunning, streamConnected, search.env, search.slug, search.reasonQuery, search.from, search.to]);
+
+  // Streaming via Supabase Realtime — INSERT em admin_sensitive_audit.
+  // Fallback: se a subscrição falhar, o polling continua em 5s (acima).
+  useEffect(() => {
+    if (!allowed || !liveEnabled) return;
+    const channel = supabase
+      .channel("admin-audit-live")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "admin_sensitive_audit" },
+        (payload) => {
+          const row = payload.new as AuditRow;
+          if (!row || !["plan_manual_single_sync", "plan_manual_single_sync_blocked"].includes(row.action)) return;
+          const requestId = (typeof crypto !== "undefined" && "randomUUID" in crypto)
+            ? crypto.randomUUID()
+            : `stream-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const receivedAt = Date.now();
+          const createdAt = row.created_at ? new Date(row.created_at).getTime() : receivedAt;
+          const lagMs = Math.max(0, receivedAt - createdAt);
+          setRows((prev) => {
+            if (prev.some((r) => r.id === row.id)) {
+              // Duplicado (já veio via poll ou stream)
+              setLiveTelemetry((cur) => ({
+                ...cur,
+                duplicatesSuppressed: cur.duplicatesSuppressed + 1,
+                suppressedDuplicates: [
+                  {
+                    id: row.id,
+                    requestId,
+                    at: receivedAt,
+                    source: "stream" as const,
+                    correlationId: String((row.details as any)?.correlation_id ?? "") || undefined,
+                  },
+                  ...cur.suppressedDuplicates,
+                ].slice(0, 100),
+              }));
+              console.warn("[audit-live-dedup] duplicate stream event suppressed", { id: row.id, requestId });
+              return prev;
+            }
+            setLiveTelemetry((cur) => {
+              const history = [
+                { requestId, at: receivedAt, latencyMs: 0, lagMs, newEvents: 1, duplicates: 0, source: "stream" as const },
+                ...cur.history,
+              ].slice(0, 20);
+              return {
+                ...cur,
+                lastLagMs: lagMs,
+                lastNew: 1,
+                lastRequestId: requestId,
+                history,
+              };
+            });
+            console.info("[audit-live-stream] new event", { id: row.id, requestId, lagMs });
+            toast.info("Novo evento recebido (stream)");
+            setLastRefresh(receivedAt);
+            return [row, ...prev];
+          });
+        },
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setStreamConnected(true);
+          console.info("[audit-live-stream] connected");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setStreamConnected(false);
+          console.warn("[audit-live-stream] disconnected", status);
+        }
+      });
+    return () => {
+      setStreamConnected(false);
+      supabase.removeChannel(channel);
+    };
+  }, [allowed, liveEnabled]);
+
 
   // Filtro client-side (busca livre + marketplace/adapter)
   const filteredAll = useMemo(() => {
@@ -902,7 +1069,13 @@ function AuditoriaPage() {
       {liveEnabled && (
         <Card className="mb-4" data-testid="auditoria-live-telemetry">
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-sm">Painel Ao vivo · deduplicação e latência</CardTitle>
+              <Badge variant={streamConnected ? "default" : "outline"} className="text-[10px]" data-testid="live-stream-status">
+                <Radio className={`mr-1 h-3 w-3 ${streamConnected ? "text-emerald-500 animate-pulse" : "text-muted-foreground"}`} />
+                {streamConnected ? "streaming" : "polling"}
+              </Badge>
+            </div>
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-muted-foreground">
                 última sync {new Date(lastRefresh).toLocaleTimeString("pt-BR")}
@@ -911,10 +1084,19 @@ function AuditoriaPage() {
                 size="sm"
                 variant="outline"
                 onClick={exportLiveTelemetryCsv}
-                disabled={liveTelemetry.history.length === 0}
+                disabled={liveTelemetry.history.length === 0 && liveTelemetry.suppressedDuplicates.length === 0}
                 data-testid="live-export-csv"
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={exportLiveTelemetryJson}
+                disabled={liveTelemetry.history.length === 0 && liveTelemetry.suppressedDuplicates.length === 0}
+                data-testid="live-export-json"
+              >
+                <FileDown className="mr-1.5 h-3.5 w-3.5" /> JSON
               </Button>
             </div>
           </CardHeader>
@@ -966,7 +1148,13 @@ function AuditoriaPage() {
                   data-testid="live-threshold-latency"
                 />
               </div>
-              <span className="text-[10px] text-muted-foreground">valores salvos neste navegador · 0 desativa o alerta</span>
+              <span className="text-[10px] text-muted-foreground" data-testid="live-thresholds-sync-state">
+                salvos no servidor{thresholdsSyncState === "saving" ? " · salvando…" : thresholdsSyncState === "saved" ? " · sincronizado" : thresholdsSyncState === "error" ? " · falha (cache local)" : thresholdsSyncState === "loading" ? " · carregando…" : ""} · 0 desativa o alerta
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">Origem:</span>
+                <span className="text-[10px] font-medium">{streamConnected ? "Realtime (fallback poll 30s)" : "Poll 5s"}</span>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
               <div>
@@ -1030,6 +1218,47 @@ function AuditoriaPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {liveTelemetry.suppressedDuplicates.length > 0 && (
+              <div className="space-y-1" data-testid="live-suppressed-duplicates">
+                <div className="flex items-center justify-between">
+                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    Duplicados suprimidos ({liveTelemetry.suppressedDuplicates.length})
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">últimos 100 · origem: poll ou stream</div>
+                </div>
+                <div className="overflow-hidden rounded-md border border-amber-500/30">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-amber-500/10 text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Hora</th>
+                        <th className="px-2 py-1 text-left">Event ID</th>
+                        <th className="px-2 py-1 text-left">Request ID</th>
+                        <th className="px-2 py-1 text-left">Correlation ID</th>
+                        <th className="px-2 py-1 text-left">Origem</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {liveTelemetry.suppressedDuplicates.slice(0, 20).map((d, i) => (
+                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t">
+                          <td className="px-2 py-1">{new Date(d.at).toLocaleTimeString("pt-BR")}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[160px]" title={d.id}>{d.id}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.requestId}>{d.requestId}</td>
+                          <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.correlationId ?? ""}>{d.correlationId ?? "—"}</td>
+                          <td className="px-2 py-1">
+                            <Badge variant="outline" className="text-[10px]">{d.source}</Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {liveTelemetry.suppressedDuplicates.length > 20 && (
+                  <div className="text-[10px] text-muted-foreground">
+                    Exibindo 20 de {liveTelemetry.suppressedDuplicates.length}. Exporte JSON/CSV para ver todos.
+                  </div>
+                )}
               </div>
             )}
           </CardContent>

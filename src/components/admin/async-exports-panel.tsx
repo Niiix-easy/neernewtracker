@@ -61,16 +61,60 @@ type Props = {
 };
 
 const DOWNLOAD_TTL_HOURS = 24;
+const MAX_AUDIT_DAYS = 365;
+const AUDIT_ROW_LIMIT_HINT = 5000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function expiryLabel(finishedAt: string | null): { text: string; expired: boolean } {
-  if (!finishedAt) return { text: "—", expired: false };
+function expiryLabel(
+  finishedAt: string | null,
+  now: number = Date.now(),
+): { text: string; expired: boolean; warning: boolean; remainingMs: number } {
+  if (!finishedAt) return { text: "—", expired: false, warning: false, remainingMs: 0 };
   const finished = new Date(finishedAt).getTime();
   const expiresAt = finished + DOWNLOAD_TTL_HOURS * 3600 * 1000;
-  const remainingMs = expiresAt - Date.now();
-  if (remainingMs <= 0) return { text: "link expirado", expired: true };
+  const remainingMs = expiresAt - now;
+  if (remainingMs <= 0) return { text: "link expirado", expired: true, warning: false, remainingMs: 0 };
   const hours = Math.floor(remainingMs / 3_600_000);
   const minutes = Math.floor((remainingMs % 3_600_000) / 60_000);
-  return { text: `expira em ${hours}h${minutes.toString().padStart(2, "0")}m`, expired: false };
+  const seconds = Math.floor((remainingMs % 60_000) / 1000);
+  const warning = remainingMs < 60 * 60 * 1000; // < 1h
+  const text =
+    hours > 0
+      ? `expira em ${hours}h${minutes.toString().padStart(2, "0")}m`
+      : minutes > 0
+        ? `expira em ${minutes}m${seconds.toString().padStart(2, "0")}s`
+        : `expira em ${seconds}s`;
+  return { text, expired: false, warning, remainingMs };
+}
+
+function useNow(intervalMs: number = 30_000): number {
+  const [now, setNow] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+function usePersistedState<T>(key: string, initial: T, parse?: (raw: string) => T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw === null) return initial;
+      return parse ? parse(raw) : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* quota / privacy mode */
+    }
+  }, [key, value]);
+  return [value, setValue];
 }
 
 async function downloadFromRow(dlFn: any, id: string, filename: string) {

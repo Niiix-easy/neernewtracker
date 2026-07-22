@@ -271,7 +271,12 @@ function renderIndexHtml(
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
 
   <section id="chart-panel" aria-live="polite" style="margin:12px 0;padding:12px;border:1px solid #e0e0e0;border-radius:6px;background:#fff;display:none;">
-    <h2 style="margin:0 0 8px;font-size:15px;">Distribuição de motivos (comparação)</h2>
+    <h2 style="margin:0 0 8px;font-size:15px;">Distribuição de motivos (comparação)
+      <span class="chart-actions">
+        <button id="export-chart-svg" type="button" title="Exportar gráfico como SVG">SVG</button>
+        <button id="export-chart-png" type="button" title="Exportar gráfico como PNG">PNG</button>
+      </span>
+    </h2>
     <div id="chart-body" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
     <p id="chart-hint" style="margin:8px 0 0;color:#666;font-size:11px;">Sincronizado com os toggles Fora / Toleradas.</p>
   </section>

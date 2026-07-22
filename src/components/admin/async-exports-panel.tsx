@@ -464,6 +464,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
+  // Busca client-side dentro da amostra da prévia (rowsData filtrada por texto).
+  const [previewSearch, setPreviewSearch] = useState<string>("");
+  // Busca client-side dentro da amostra do diálogo de "prévia do download".
+  const [selectedPreviewSearch, setSelectedPreviewSearch] = useState<string>("");
 
   // Presets nomeados para filtros/ordenação do drawer + limite da prévia
   type DrawerPreset = {

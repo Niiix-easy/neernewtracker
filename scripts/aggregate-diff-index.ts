@@ -588,13 +588,50 @@ function renderIndexHtml(
     if (m){ sortState = { key: m[1], dir: m[2] }; applySort(); }
   })();
 
-  // Keyboard shortcuts: "/" foca busca, Esc limpa busca ativa.
+  // Atalhos: "/" foca busca; Esc limpa busca ou fecha QR; O/I/K alternam Fora/Toleradas/OK; S foca 1º cabeçalho de ordenação.
   document.addEventListener('keydown', (e) => {
     const t = e.target;
     const isEditable = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-    if (e.key === '/' && !isEditable){ e.preventDefault(); q.focus(); q.select(); }
-    else if (e.key === 'Escape' && t === q && q.value){ q.value=''; currentPage=1; apply(); }
+    if (e.key === '/' && !isEditable){ e.preventDefault(); q.focus(); q.select(); return; }
+    if (e.key === 'Escape'){
+      if (qrOverlay && qrOverlay.classList.contains('show')){ closeQr(); return; }
+      if (t === q && q.value){ q.value=''; currentPage=1; apply(); return; }
+    }
+    if (isEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'o'){ e.preventDefault(); cbOut.checked = !cbOut.checked; currentPage=1; apply(); flash('Fora da tolerância: ' + (cbOut.checked?'on':'off')); }
+    else if (k === 'i'){ e.preventDefault(); cbWithin.checked = !cbWithin.checked; currentPage=1; apply(); flash('Toleradas (dentro): ' + (cbWithin.checked?'on':'off')); }
+    else if (k === 'k'){ e.preventDefault(); cbOk.checked = !cbOk.checked; currentPage=1; apply(); flash('OK: ' + (cbOk.checked?'on':'off')); }
+    else if (k === 's'){
+      const firstTh = document.querySelector('th.sortable');
+      if (firstTh){ e.preventDefault(); firstTh.focus(); flash('Foco em cabeçalho de ordenação'); }
+    }
   });
+
+  // QR code overlay ---------------------------------------------------
+  function openQr(){
+    if (!qrOverlay) return;
+    const url = serializeState(currentState()).toString();
+    const src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=' + encodeURIComponent(url);
+    if (qrImg) qrImg.setAttribute('src', src);
+    if (qrUrlEl) qrUrlEl.textContent = url;
+    qrOverlay.classList.add('show'); qrOverlay.setAttribute('aria-hidden','false');
+    if (qrCloseBtn) qrCloseBtn.focus();
+  }
+  function closeQr(){
+    if (!qrOverlay) return;
+    qrOverlay.classList.remove('show'); qrOverlay.setAttribute('aria-hidden','true');
+    if (shareQrBtn) shareQrBtn.focus();
+  }
+  if (shareQrBtn) shareQrBtn.addEventListener('click', openQr);
+  if (qrCloseBtn) qrCloseBtn.addEventListener('click', closeQr);
+  if (qrOverlay) qrOverlay.addEventListener('click', (e) => { if (e.target === qrOverlay) closeQr(); });
+  if (qrCopyBtn) qrCopyBtn.addEventListener('click', async () => {
+    const url = qrUrlEl ? qrUrlEl.textContent : location.href;
+    try { await navigator.clipboard.writeText(url); flash('Link copiado'); }
+    catch { window.prompt('Copie o link:', url); }
+  });
+
 
   q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
   [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));

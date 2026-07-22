@@ -622,8 +622,13 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <span
                         className={
                           "flex items-center gap-1 text-xs " +
-                          (exp.expired ? "text-red-600" : "text-muted-foreground")
+                          (exp.expired
+                            ? "text-red-600"
+                            : exp.warning
+                              ? "text-amber-600"
+                              : "text-muted-foreground")
                         }
+                        title={exp.expired ? "Link expirado" : "Tempo restante para expirar"}
                       >
                         <Clock className="h-3 w-3" /> {exp.text}
                       </span>

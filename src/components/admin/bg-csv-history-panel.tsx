@@ -2128,8 +2128,12 @@ function BackoffConfigControl({
                     <button
                       type="button"
                       onClick={() => {
-                        resetBackoffPolicy(code);
-                        toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                        if (onRequestReset) {
+                          onRequestReset({ kind: "step", step: code });
+                        } else {
+                          resetBackoffPolicy(code);
+                          toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                        }
                       }}
                       className="text-[10px] underline text-muted-foreground"
                       data-testid={`bg-csv-backoff-reset-${code}`}

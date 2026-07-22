@@ -1318,12 +1318,53 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   {filteredJobs.length} job(s) filtrado(s)
                 </span>
                 <div className="flex-1" />
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="bg-csv-failures-report-cols"
+                      className="h-7 px-2 text-[11px]"
+                      title="Escolher quais colunas incluir no relatório de falhas"
+                    >
+                      <Columns3 className="h-3 w-3 mr-1" />
+                      Colunas ({reportCols.length}/{FAILURE_REPORT_COLUMNS.length})
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3 space-y-2" data-testid="bg-csv-failures-report-cols-popover">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Colunas do relatório</span>
+                      <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={resetReportCols}>
+                        Restaurar tudo
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto pr-1">
+                      {FAILURE_REPORT_COLUMNS.map((c) => {
+                        const checked = reportCols.includes(c);
+                        return (
+                          <label key={c} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleReportCol(c)}
+                              data-testid={`bg-csv-failures-report-col-${c}`}
+                            />
+                            <span className="truncate" title={c}>{c}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      A seleção é aplicada aos próximos downloads CSV/JSON e persiste no navegador.
+                    </p>
+                  </PopoverContent>
+                </Popover>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => downloadFilteredFailuresReport("csv")}
                   data-testid="bg-csv-failures-report-csv"
                   className="h-7 px-2 text-[11px]"
+                  disabled={reportCols.length === 0}
                   title="Baixar relatório das falhas filtradas em CSV (anexar em chamado)"
                 >
                   <FileText className="h-3 w-3 mr-1" />
@@ -1335,6 +1376,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   onClick={() => downloadFilteredFailuresReport("json")}
                   data-testid="bg-csv-failures-report-json"
                   className="h-7 px-2 text-[11px]"
+                  disabled={reportCols.length === 0}
                   title="Baixar relatório das falhas filtradas em JSON"
                 >
                   <FileJson className="h-3 w-3 mr-1" />

@@ -1,0 +1,99 @@
+name: E2E Admin Suite (Mock Auth)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/components/admin/**"
+      - "e2e/bg-csv-*.spec.ts"
+      - "e2e/admin-*.spec.ts"
+      - "e2e/support/mock-auth.ts"
+      - "scripts/run-e2e-admin*.sh"
+      - ".github/workflows/e2e-admin-mock.yml"
+  pull_request:
+    paths:
+      - "src/components/admin/**"
+      - "e2e/bg-csv-*.spec.ts"
+      - "e2e/admin-*.spec.ts"
+      - "e2e/support/mock-auth.ts"
+      - "scripts/run-e2e-admin*.sh"
+      - ".github/workflows/e2e-admin-mock.yml"
+
+# Sem exigência de secrets: roda com E2E_MOCK_AUTH=1
+jobs:
+  e2e-admin-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      E2E_MOCK_AUTH: "1"
+      E2E_BASE_URL: http://localhost:8080
+      WEBHOOK_STORE_MODE: memory
+      WEBHOOK_SECRET: ci-mock-secret
+      WEBHOOK_SECRET_STRIPE: ci-mock-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Playwright browsers
+        run: bunx playwright install --with-deps chromium
+
+      - name: Dev server
+        run: |
+          mkdir -p .lovable/logs
+          nohup bun run dev > .lovable/logs/dev-server.log 2>&1 &
+        env:
+          PORT: 8080
+
+      - name: Wait for dev server
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sSf http://localhost:8080 > /dev/null; then
+              echo "dev server up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::dev server failed to start"
+          tail -n 200 .lovable/logs/dev-server.log || true
+          exit 1
+
+      - name: Run admin E2E suite (mock)
+        run: bash scripts/run-e2e-admin-mock.sh --reporter=github,html
+
+      - name: Upload Playwright report + traces
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-mock-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-mock-screenshots
+          path: |
+            test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload dev-server & test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-mock-logs
+          path: |
+            .lovable/logs/**
+            *.log
+          if-no-files-found: ignore
+          retention-days: 7

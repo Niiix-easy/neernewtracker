@@ -1456,33 +1456,145 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       Colunas ({reportCols.length}/{FAILURE_REPORT_COLUMNS.length})
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent align="end" className="w-72 p-3 space-y-2" data-testid="bg-csv-failures-report-cols-popover">
+                  <PopoverContent align="end" className="w-96 p-3 space-y-3" data-testid="bg-csv-failures-report-cols-popover">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium">Colunas do relatório</span>
                       <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={resetReportCols}>
                         Restaurar tudo
                       </Button>
                     </div>
-                    <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto pr-1">
-                      {FAILURE_REPORT_COLUMNS.map((c) => {
-                        const checked = reportCols.includes(c);
-                        return (
+
+                    {/* Presets salvos */}
+                    <div className="space-y-1.5 rounded border p-2 bg-muted/30" data-testid="bg-csv-report-presets">
+                      <div className="text-[11px] font-medium">Presets salvos</div>
+                      {reportPresets.length === 0 && (
+                        <div className="text-[10px] text-muted-foreground italic">
+                          Nenhum preset — configure colunas/ordem e salve abaixo.
+                        </div>
+                      )}
+                      {reportPresets.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center gap-1 text-[11px]"
+                          data-testid={`bg-csv-report-preset-${p.id}`}
+                        >
+                          <button
+                            type="button"
+                            className="flex-1 min-w-0 truncate text-left hover:underline"
+                            onClick={() => applyPreset(p.id)}
+                            title={`Aplicar preset (${p.cols.length} coluna(s))`}
+                            data-testid="bg-csv-report-preset-apply"
+                          >
+                            {p.name}{" "}
+                            <span className="text-muted-foreground">({p.cols.length})</span>
+                          </button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 w-5 p-0"
+                            onClick={() => deletePreset(p.id)}
+                            data-testid="bg-csv-report-preset-delete"
+                            title="Remover preset"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-1 pt-1">
+                        <input
+                          type="text"
+                          value={newPresetName}
+                          onChange={(e) => setNewPresetName(e.target.value)}
+                          placeholder="Nome do preset…"
+                          className="h-6 flex-1 rounded border bg-background px-2 text-[11px]"
+                          data-testid="bg-csv-report-preset-name"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={saveCurrentAsPreset}
+                          disabled={!newPresetName.trim() || reportCols.length === 0}
+                          data-testid="bg-csv-report-preset-save"
+                        >
+                          Salvar
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Colunas ativas (ordem = ordem de saída no CSV/JSON) */}
+                    <div>
+                      <div className="text-[11px] font-medium mb-1">
+                        Ativas ({reportCols.length}) — arraste com ↑/↓ para reordenar
+                      </div>
+                      <ul className="space-y-1 max-h-40 overflow-auto pr-1" data-testid="bg-csv-report-cols-active">
+                        {reportCols.map((c, i) => (
+                          <li
+                            key={c}
+                            className="flex items-center gap-1 text-[11px] rounded border bg-background px-2 py-1"
+                            data-testid={`bg-csv-report-col-active-${c}`}
+                          >
+                            <span className="text-muted-foreground tabular-nums w-4">{i + 1}.</span>
+                            <span className="flex-1 truncate" title={c}>{c}</span>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => moveReportCol(c, -1)}
+                              disabled={i === 0}
+                              data-testid="bg-csv-report-col-up"
+                              title="Mover para cima"
+                            >
+                              <ChevronUp className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => moveReportCol(c, 1)}
+                              disabled={i === reportCols.length - 1}
+                              data-testid="bg-csv-report-col-down"
+                              title="Mover para baixo"
+                            >
+                              <ChevronDown className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm" variant="ghost" className="h-5 w-5 p-0"
+                              onClick={() => toggleReportCol(c)}
+                              data-testid={`bg-csv-failures-report-col-${c}`}
+                              title="Remover coluna"
+                            >
+                              <XCircle className="h-3 w-3" />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Colunas disponíveis (não ativas) */}
+                    <div>
+                      <div className="text-[11px] font-medium mb-1">Disponíveis</div>
+                      <div className="grid grid-cols-2 gap-1 max-h-40 overflow-auto pr-1">
+                        {FAILURE_REPORT_COLUMNS.filter((c) => !reportCols.includes(c)).map((c) => (
                           <label key={c} className="flex items-center gap-2 text-[11px] cursor-pointer">
                             <Checkbox
-                              checked={checked}
+                              checked={false}
                               onCheckedChange={() => toggleReportCol(c)}
                               data-testid={`bg-csv-failures-report-col-${c}`}
                             />
                             <span className="truncate" title={c}>{c}</span>
                           </label>
-                        );
-                      })}
+                        ))}
+                        {FAILURE_REPORT_COLUMNS.every((c) => reportCols.includes(c)) && (
+                          <span className="text-[10px] text-muted-foreground italic col-span-2">
+                            Todas as colunas estão ativas.
+                          </span>
+                        )}
+                      </div>
                     </div>
+
                     <p className="text-[10px] text-muted-foreground">
-                      A seleção é aplicada aos próximos downloads CSV/JSON e persiste no navegador.
+                      Ordem e visibilidade se aplicam aos próximos downloads CSV/JSON e persistem no navegador.
                     </p>
                   </PopoverContent>
                 </Popover>
+
                 <Button
                   size="sm"
                   variant="outline"

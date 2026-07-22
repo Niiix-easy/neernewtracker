@@ -82,7 +82,7 @@ function Page() {
               <TableBody>
                 {rows.map((c: any) => {
                   const platform = MARKETPLACE_PLATFORMS.find((p) => p.id === c.platform);
-                  const exp = expirationInfo((c as any).credentials);
+                  const exp = expirationInfo((c as any).expires_at ?? null);
                   const needsReauth = c.status === "error" || exp.expired;
                   return (
                     <TableRow key={c.id}>

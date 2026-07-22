@@ -810,9 +810,29 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         <Info className="h-3 w-3" />
                       </Button>
                       {completed && !exp.expired && (
-                        <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
-                          <Download className="mr-1 h-3 w-3" /> Baixar
-                        </Button>
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
+                            <Download className="mr-1 h-3 w-3" /> Baixar
+                          </Button>
+                          {r.kind === "audit" || r.kind === "exports_audit" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openPreview(r.id, r.filename)}
+                              title="Prévia das primeiras linhas"
+                            >
+                              <Eye className="mr-1 h-3 w-3" /> Prévia
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => copyShareLink(r.id, { finishedAt: r.finished_at })}
+                            title="Copiar link expirável do download"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                        </>
                       )}
                       {isRunning && (
                         <Button

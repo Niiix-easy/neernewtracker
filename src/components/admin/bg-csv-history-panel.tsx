@@ -4554,7 +4554,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   };
                   download(
                     new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
-                    `${base}.json`,
+                    safeFilename(`${base}.json`),
                   );
                 } else {
                   const esc = (v: unknown) => {

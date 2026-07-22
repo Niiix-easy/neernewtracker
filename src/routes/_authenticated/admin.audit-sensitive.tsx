@@ -696,7 +696,7 @@ function Page() {
         </CardContent>
       </Card>
 
-      <div className="mt-3 flex items-center justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button
           size="sm" variant="outline"
           disabled={currentPage <= 1}
@@ -715,6 +715,17 @@ function Page() {
           data-testid="audit-page-next"
         >
           Próxima
+        </Button>
+        {/* Cursor keyset: carrega mais registros antigos sem OFFSET. */}
+        <Button
+          size="sm" variant="outline"
+          disabled={!nextCursor || loadingMore}
+          onClick={() => void loadMore()}
+          data-testid="audit-cursor-load-more"
+          title={nextCursor ? "Buscar mais registros antigos via cursor (keyset)" : "Sem mais registros"}
+        >
+          {loadingMore ? <RefreshCw className="mr-1 h-3 w-3 animate-spin" /> : null}
+          {nextCursor ? "Carregar mais antigas (cursor)" : "Fim do histórico"}
         </Button>
       </div>
 

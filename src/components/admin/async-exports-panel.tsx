@@ -497,6 +497,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     `${persistBase}:bulkFailures`,
     [],
   );
+  // Histórico auditável de rodadas do batch (cada "Tentar novamente falhas"
+  // ou download em lote gera 1 entrada). Persistido para revisão entre
+  // sessões — útil para saber quais jobs já foram reprocessados e o
+  // resultado por jobId em cada rodada.
+  type BulkRunEntry = {
+    at: number;
+    kind: "batch" | "retry-failed";
+    totalOriginal: number;
+    succeeded: string[];
+    failed: { id: string; reason: string }[];
+    canceled: string[];
+  };
+  const [bulkRunHistory, setBulkRunHistory] = usePersistedState<BulkRunEntry[]>(
+    `${persistBase}:bulkRunHistory`,
+    [],
+  );
+  const [bulkHistoryOpen, setBulkHistoryOpen] = useState(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
@@ -514,15 +531,16 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   // consumindo a fila persistida item a item. Falhas param a fila e ficam
   // registradas em `bulkFailures` para retry seletivo. Cancelamento e
   // recarregamento preservam os itens pendentes.
-  async function downloadTerminalBatch(seed: TerminalEvent[] | null) {
+  async function downloadTerminalBatch(seed: TerminalEvent[] | null, opts?: { kind?: "batch" | "retry-failed" }) {
     if (bulkDownloadBusy) return;
+    const kind: "batch" | "retry-failed" = opts?.kind ?? "batch";
     // Se veio `seed`, inicia nova fila; caso contrário, retoma a fila existente.
     let queue: QueueItem[];
     if (seed && seed.length > 0) {
       queue = seed.map((s) => ({ id: s.id, filename: s.filename, at: s.at }));
       setBulkQueue(queue);
-      // Limpa falhas antigas ao começar batch novo.
-      setBulkFailures([]);
+      // Limpa falhas antigas ao começar batch novo (não em retry-failed).
+      if (kind === "batch") setBulkFailures([]);
     } else {
       queue = bulkQueue;
     }
@@ -560,6 +578,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       setBulkFailures((prev) => [...prev, ...failedNow]);
     }
     const canceledCount = queue.length; // itens restantes = cancelados
+    const canceledIds = queue.map((q) => q.id);
+    // Registra rodada no histórico auditável (últimas 50).
+    setBulkRunHistory((prev) => [
+      {
+        at: Date.now(),
+        kind,
+        totalOriginal,
+        succeeded,
+        failed: failedNow.map((f) => ({ id: f.id, reason: f.reason })),
+        canceled: canceledIds,
+      },
+      ...prev,
+    ].slice(0, 50));
     const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
     toast.success(
       `Batch: ${succeeded.length} sucesso, ${failedNow.length} falha, ${canceledCount} pendente(s).`,
@@ -579,7 +610,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     const seed: TerminalEvent[] = bulkFailures.map((f) => ({
       id: f.id, filename: f.filename, at: f.at, status: "completed" as const,
     })) as unknown as TerminalEvent[];
-    void downloadTerminalBatch(seed);
+    // Limpa falhas antes do retry para que a próxima rodada acumule só as novas.
+    setBulkFailures([]);
+    void downloadTerminalBatch(seed, { kind: "retry-failed" });
   }
 
   function clearBulkFailures() {
@@ -1717,6 +1750,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         </li>
                       ))}
                     </ul>
+                  </div>
+                )}
+                {bulkRunHistory.length > 0 && (
+                  <div className="mb-2 flex items-center justify-between rounded border bg-muted/40 p-1.5 text-[11px]">
+                    <span className="opacity-80">
+                      {bulkRunHistory.length} rodada(s) de batch/retry registradas
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => setBulkHistoryOpen(true)}
+                      data-testid="exports-bulk-history-open"
+                    >
+                      Ver histórico
+                    </Button>
                   </div>
                 )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
@@ -3743,6 +3792,55 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 ? `Confirmar reexecução (${retryConfirm.length})`
                 : "Confirmar reexecução"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Histórico auditável de rodadas de batch/retry — persistido. */}
+      <Dialog open={bulkHistoryOpen} onOpenChange={setBulkHistoryOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Histórico de rodadas de batch</DialogTitle>
+            <DialogDescription>
+              Cada rodada de download em lote ou "Tentar novamente falhas" registra sucesso, falha e cancelamento por jobId.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto text-xs">
+            {bulkRunHistory.length === 0 ? (
+              <p className="text-muted-foreground">Nenhuma rodada registrada.</p>
+            ) : (
+              bulkRunHistory.map((r, i) => (
+                <div key={i} className="rounded border p-2" data-testid="bulk-run-entry">
+                  <div className="mb-1 flex flex-wrap items-baseline gap-2">
+                    <span className="font-medium">
+                      {r.kind === "retry-failed" ? "Retry falhas" : "Batch"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {new Date(r.at).toLocaleString("pt-BR")}
+                    </span>
+                    <span className="ml-auto text-[11px] opacity-80">
+                      total {r.totalOriginal} · ✔ {r.succeeded.length} · ✘ {r.failed.length} · ⏸ {r.canceled.length}
+                    </span>
+                  </div>
+                  {r.failed.length > 0 && (
+                    <ul className="space-y-0.5 text-[11px]">
+                      {r.failed.map((f, j) => (
+                        <li key={j} className="flex gap-2">
+                          <code className="font-mono">#{f.id.slice(0, 8)}</code>
+                          <span className="text-destructive/90">{f.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setBulkRunHistory([])}>
+              Limpar histórico
+            </Button>
+            <Button onClick={() => setBulkHistoryOpen(false)}>Fechar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -30,8 +30,8 @@ import {
 } from "@/components/ui/dialog";
 import { useRequireRole } from "@/lib/require-role";
 import {
-  loadSensitiveAudit, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
-  type SensitiveAuditEntry,
+  loadSensitiveAuditPage, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
+  type SensitiveAuditEntry, type AuditCursor,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";
 import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
@@ -86,6 +86,10 @@ function Page() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
+  // Cursor keyset — evita OFFSET caro em coleções grandes. `nextCursor`
+  // aponta para a próxima página de registros mais antigos.
+  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Live update state
   type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";
@@ -100,17 +104,54 @@ function Page() {
 
   const reload = useCallback(async () => {
     try {
-      const next = await loadSensitiveAudit(1000);
-      setEntries((prev) => {
-        if (prev.length > 0 && next.length > prev.length) {
-          toast.info(`Novo registro de auditoria (${next.length - prev.length}).`);
-        }
-        return next;
+      // Primeira página via cursor (keyset) — filtros de coluna aplicados server-side.
+      const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+        limit: 100,
+        cursor: null,
+        target: integration.trim() || undefined,
+        actorEmail: userQ.trim() || undefined,
+        from: from || undefined,
+        to: to || undefined,
       });
+      setEntries((prev) => {
+        if (prev.length > 0 && items.length > prev.length) {
+          toast.info(`Novo registro de auditoria (${items.length - prev.length}).`);
+        }
+        return items;
+      });
+      setNextCursor(nc);
     } catch {
       /* silencioso: RLS ou offline */
     }
-  }, []);
+  }, [integration, userQ, from, to]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { items, nextCursor: nc } = await loadSensitiveAuditPage({
+        limit: 100,
+        cursor: nextCursor,
+        target: integration.trim() || undefined,
+        actorEmail: userQ.trim() || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      });
+      // Dedup por id — Realtime pode ter adicionado durante a navegação.
+      setEntries((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        const merged = [...prev];
+        for (const it of items) if (!seen.has(it.id)) merged.push(it);
+        return merged;
+      });
+      setNextCursor(nc);
+      toast.success(`+${items.length} registro(s) carregado(s).`);
+    } catch (e) {
+      toast.error("Falha ao carregar mais", { description: (e as Error).message });
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore, integration, userQ, from, to]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -300,6 +341,26 @@ function Page() {
   }
 
   const handleExportCsv = useCallback(() => {
+    // Preamble com filtros/paginação — paridade com PDF.
+    const filterSummary =
+      [
+        integration && `integração=${integration}`,
+        incident && `incidente=${incident}`,
+        userQ && `usuário=${userQ}`,
+        q && `busca=${q}`,
+        from && `de=${from}`,
+        to && `até=${to}`,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "nenhum";
+    const preamble = [
+      `# NerTracker — Auditoria sensível`,
+      `# Gerado em: ${new Date().toISOString()}`,
+      `# Filtros: ${filterSummary}`,
+      `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
+    ]
+      .map((l) => esc(l))
+      .join("\n");
     const header = [
       "timestamp", "integracao", "incidente", "usuario",
       "alvo", "detalhes", "acao", "rota", "audit_link",
@@ -315,10 +376,10 @@ function Page() {
       esc(e.route),
       esc(auditLink(e)),
     ].join(","));
-    const csv = [header, ...lines].join("\n") + "\n";
+    const csv = [preamble, header, ...lines].join("\n") + "\n";
     downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
     toast.success(`CSV exportado (${sorted.length} registro(s)).`);
-  }, [sorted]);
+  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
   const handleExportJson = useCallback(() => {
     const payload = {
@@ -635,7 +696,7 @@ function Page() {
         </CardContent>
       </Card>
 
-      <div className="mt-3 flex items-center justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button
           size="sm" variant="outline"
           disabled={currentPage <= 1}
@@ -654,6 +715,17 @@ function Page() {
           data-testid="audit-page-next"
         >
           Próxima
+        </Button>
+        {/* Cursor keyset: carrega mais registros antigos sem OFFSET. */}
+        <Button
+          size="sm" variant="outline"
+          disabled={!nextCursor || loadingMore}
+          onClick={() => void loadMore()}
+          data-testid="audit-cursor-load-more"
+          title={nextCursor ? "Buscar mais registros antigos via cursor (keyset)" : "Sem mais registros"}
+        >
+          {loadingMore ? <RefreshCw className="mr-1 h-3 w-3 animate-spin" /> : null}
+          {nextCursor ? "Carregar mais antigas (cursor)" : "Fim do histórico"}
         </Button>
       </div>
 

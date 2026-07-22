@@ -1252,6 +1252,43 @@ function AuditoriaPage() {
                 <span className="text-[10px] font-medium">{streamConnected ? "Realtime (fallback poll 30s)" : "Poll 5s"}</span>
               </div>
             </div>
+            {/* Saúde do streaming */}
+            <div className="rounded-md border bg-muted/30 p-2" data-testid="stream-health-panel">
+              <div className="mb-1 flex items-center justify-between">
+                <div className="text-[11px] font-semibold">Saúde do streaming</div>
+                <Badge
+                  variant={streamConnected ? "default" : "outline"}
+                  className={`text-[10px] ${streamConnected ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : ""}`}
+                  data-testid="stream-health-status"
+                >
+                  {streamConnected ? "conectado" : "desconectado"}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Status</div>
+                  <div className="text-[11px] font-medium" data-testid="stream-health-last-status">{streamHealth.lastStatus}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Reconexões</div>
+                  <div className="text-[11px] font-semibold" data-testid="stream-health-reconnects">{streamHealth.reconnects}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Atraso atual (lag)</div>
+                  <div className="text-[11px] font-semibold">{liveTelemetry.lastLagMs}ms</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {streamConnected ? "Conectado desde" : "Desconectado desde"}
+                  </div>
+                  <div className="text-[11px] font-medium">
+                    {streamConnected
+                      ? (streamHealth.lastConnectedAt ? new Date(streamHealth.lastConnectedAt).toLocaleTimeString("pt-BR") : "—")
+                      : (streamHealth.lastDisconnectAt ? new Date(streamHealth.lastDisconnectAt).toLocaleTimeString("pt-BR") : "—")}
+                  </div>
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
               <div>
                 <div className="text-[10px] uppercase text-muted-foreground">Polls</div>

@@ -17,7 +17,17 @@ import {
   Copy,
   Eye,
   Link2,
+  Hash,
+  CalendarClock,
+  ArrowUpDown,
 } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -250,9 +260,12 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     setAuditKindsArr(Array.from(fn(new Set(auditKindsArr))));
   const [auditBusy, setAuditBusy] = useState(false);
 
-  // Drawer: paginação/busca de transições e auditoria (persistidas)
+  // Drawer: paginação/busca/ordenação/filtros de transições e auditoria (persistidos)
   const [txSearch, setTxSearch] = usePersistedState<string>(`${persistBase}:txSearch`, "");
   const [txPage, setTxPage] = usePersistedState<number>(`${persistBase}:txPage`, 0);
+  const [txSort, setTxSort] = usePersistedState<"asc" | "desc">(`${persistBase}:txSort`, "desc");
+  const [txStatusArr, setTxStatusArr] = usePersistedState<string[]>(`${persistBase}:txStatuses`, []);
+  const txStatusFilter = useMemo(() => new Set(txStatusArr), [txStatusArr]);
   const [auditSearch, setAuditSearch] = usePersistedState<string>(`${persistBase}:auditSearch`, "");
   const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
@@ -261,6 +274,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewFor, setPreviewFor] = useState<{ id: string; filename: string } | null>(null);
   const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
 
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;
@@ -271,24 +285,30 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       details: detailsId ?? "",
       tx: txSearch,
       txp: txPage,
+      txs: txSort,
+      txst: txStatusArr,
       au: auditSearch,
       aup: auditPage,
       d: auditSinceDays,
       actor: auditActorId,
       st: auditStatusesArr,
       kd: auditKindsArr,
+      pl: previewLimit,
     },
     (p) => {
       if (p.mine !== undefined) setMineOnly(p.mine === "1");
       if (p.details) setDetailsId(p.details);
       if (p.tx !== undefined) setTxSearch(p.tx);
       if (p.txp !== undefined) setTxPage(Math.max(0, Number(p.txp) || 0));
+      if (p.txs !== undefined) setTxSort(p.txs === "asc" ? "asc" : "desc");
+      if (p.txst !== undefined) setTxStatusArr(p.txst ? p.txst.split(",").filter(Boolean) : []);
       if (p.au !== undefined) setAuditSearch(p.au);
       if (p.aup !== undefined) setAuditPage(Math.max(0, Number(p.aup) || 0));
       if (p.d !== undefined) setAuditSinceDays(Math.max(1, Number(p.d) || 30));
       if (p.actor !== undefined) setAuditActorId(p.actor);
       if (p.st !== undefined) setAuditStatusesArr(p.st ? p.st.split(",").filter(Boolean) : []);
       if (p.kd !== undefined) setAuditKindsArr(p.kd ? p.kd.split(",").filter(Boolean) : []);
+      if (p.pl !== undefined) setPreviewLimit(Math.max(1, Number(p.pl) || 20));
     },
   );
 
@@ -499,6 +519,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     } catch {
       toast.error("Falha ao copiar link.");
     }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado.`);
+    } catch {
+      toast.error(`Falha ao copiar ${label.toLowerCase()}.`);
+    }
+  };
+  const expiresAtIso = (finishedAt: string | null): string | null => {
+    if (!finishedAt) return null;
+    return new Date(new Date(finishedAt).getTime() + DOWNLOAD_TTL_HOURS * 3600 * 1000).toISOString();
   };
 
   const openPreview = async (id: string, filename: string) => {
@@ -817,6 +850,27 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <Button size="sm" variant="ghost" onClick={() => setDetailsId(r.id)} title="Detalhes">
                         <Info className="h-3 w-3" />
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => copyText(r.id, "Job ID")}
+                        title="Copiar Job ID"
+                      >
+                        <Hash className="h-3 w-3" />
+                      </Button>
+                      {completed && r.finished_at && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            const iso = expiresAtIso(r.finished_at);
+                            if (iso) copyText(iso, "Horário de expiração");
+                          }}
+                          title={`Copiar expiração (ISO) — ${exp.text}`}
+                        >
+                          <CalendarClock className="h-3 w-3" />
+                        </Button>
+                      )}
                       {completed && !exp.expired && (
                         <>
                           <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
@@ -998,6 +1052,36 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => copyText(details.job.id, "Job ID")}
+                >
+                  <Hash className="mr-1 h-3 w-3" /> Copiar Job ID
+                </Button>
+                {details.job.finished_at && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const iso = expiresAtIso(details.job.finished_at);
+                      if (iso) copyText(iso, "Horário de expiração");
+                    }}
+                    title="Copiar timestamp ISO de expiração do link"
+                  >
+                    <CalendarClock className="mr-1 h-3 w-3" /> Copiar expiração
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => copyShareLink(details.job.id, { finishedAt: details.job.finished_at })}
+                >
+                  <Link2 className="mr-1 h-3 w-3" /> Copiar link
+                </Button>
+              </div>
+
 
               {details.job.error_message && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
@@ -1015,7 +1099,10 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
 
               {(() => {
                 const txAll = (details.transitions ?? []) as any[];
-                const txFiltered = txSearch.trim()
+                const knownStatuses = Array.from(
+                  new Set(txAll.map((t: any) => String(t.status ?? "")).filter(Boolean)),
+                );
+                let txFiltered = txSearch.trim()
                   ? txAll.filter((t) => {
                       const q2 = txSearch.trim().toLowerCase();
                       return (
@@ -1025,6 +1112,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       );
                     })
                   : txAll;
+                if (txStatusFilter.size > 0) {
+                  txFiltered = txFiltered.filter((t) => txStatusFilter.has(String(t.status ?? "")));
+                }
+                txFiltered = [...txFiltered].sort((a, b) => {
+                  const at = new Date(a.at).getTime();
+                  const bt = new Date(b.at).getTime();
+                  return txSort === "asc" ? at - bt : bt - at;
+                });
                 const txPages = Math.max(1, Math.ceil(txFiltered.length / PAGE_SIZE));
                 const txSlice = txFiltered.slice(txPage * PAGE_SIZE, txPage * PAGE_SIZE + PAGE_SIZE);
                 return (
@@ -1033,16 +1128,65 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <div className="text-xs uppercase text-muted-foreground">
                         Transições ({txFiltered.length}/{txAll.length})
                       </div>
-                      <Input
-                        placeholder="Buscar em transições…"
-                        value={txSearch}
-                        onChange={(e) => {
-                          setTxSearch(e.target.value);
-                          setTxPage(0);
-                        }}
-                        className="h-7 max-w-[220px] text-xs"
-                      />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Input
+                          placeholder="Buscar em transições…"
+                          value={txSearch}
+                          onChange={(e) => {
+                            setTxSearch(e.target.value);
+                            setTxPage(0);
+                          }}
+                          className="h-7 max-w-[180px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setTxSort(txSort === "asc" ? "desc" : "asc")}
+                          title="Alternar ordenação por timestamp"
+                        >
+                          <ArrowUpDown className="mr-1 h-3 w-3" />
+                          {txSort === "asc" ? "Mais antigos" : "Mais recentes"}
+                        </Button>
+                      </div>
                     </div>
+                    {knownStatuses.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {knownStatuses.map((s) => {
+                          const on = txStatusFilter.has(s);
+                          return (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => {
+                                setTxStatusArr((prev) => {
+                                  const set = new Set(prev);
+                                  if (set.has(s)) set.delete(s);
+                                  else set.add(s);
+                                  return Array.from(set);
+                                });
+                                setTxPage(0);
+                              }}
+                              className={
+                                "rounded border px-2 py-0.5 text-[10px] " +
+                                (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                              }
+                            >
+                              {s}
+                            </button>
+                          );
+                        })}
+                        {txStatusFilter.size > 0 && (
+                          <button
+                            type="button"
+                            className="rounded border px-2 py-0.5 text-[10px] text-muted-foreground"
+                            onClick={() => setTxStatusArr([])}
+                          >
+                            limpar
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <ol className="space-y-1">
                       {txSlice.map((t: any, i: number) => (
                         <li key={i} className="flex flex-wrap gap-2 rounded border p-2 text-xs">
@@ -1329,12 +1473,23 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
             </DialogDescription>
           </DialogHeader>
+          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+            <span>Linhas na prévia:</span>
+            <Select value={String(previewLimit)} onValueChange={(v) => setPreviewLimit(Number(v))}>
+              <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[20, 100, 500].map((n) => (
+                  <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
             const { text, format } = previewCache[previewFor.id];
             if (format === "csv") {
               const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-              const preview = lines.slice(0, 21); // header + 20 linhas
+              const preview = lines.slice(0, previewLimit + 1); // header + N linhas
               const headerRow = preview[0]?.split(",") ?? [];
               return (
                 <div className="max-h-[60vh] overflow-auto rounded border">
@@ -1369,7 +1524,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               const parsed = JSON.parse(text);
               if (Array.isArray(parsed)) {
                 count = parsed.length;
-                pretty = JSON.stringify(parsed.slice(0, 20), null, 2);
+                pretty = JSON.stringify(parsed.slice(0, previewLimit), null, 2);
               } else {
                 pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
               }
@@ -1380,7 +1535,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               <div>
                 <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
                 <div className="mt-1 text-[11px] text-muted-foreground">
-                  {count !== null ? `Mostrando 20 de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
+                  {count !== null ? `Mostrando ${Math.min(previewLimit, count)} de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
                 </div>
               </div>
             );

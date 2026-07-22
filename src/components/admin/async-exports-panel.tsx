@@ -1810,72 +1810,147 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
           {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
             const { text, format } = previewCache[previewFor.id];
+            const jobId = previewFor.id;
+            let allCols: string[] = [];
+            let rowsData: any[] = [];
+            let totalCount = 0;
             if (format === "csv") {
               const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-              const preview = lines.slice(0, previewLimit + 1); // header + N linhas
-              const headerRow = preview[0]?.split(",") ?? [];
-              return (
-                <div className="max-h-[60vh] overflow-auto rounded border">
-                  <table className="w-full text-xs">
-                    <thead className="sticky top-0 bg-muted">
-                      <tr>
-                        {headerRow.map((h, i) => (
-                          <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.slice(1).map((row, i) => (
-                        <tr key={i} className="odd:bg-muted/30">
-                          {row.split(",").map((c, j) => (
-                            <td key={j} className="border-b p-1 font-mono">{c}</td>
+              allCols = lines[0]?.split(",") ?? [];
+              rowsData = lines.slice(1, previewLimit + 1).map((line) => {
+                const cells = line.split(",");
+                return Object.fromEntries(allCols.map((h, i) => [h, cells[i] ?? ""]));
+              });
+              totalCount = Math.max(0, lines.length - 1);
+            } else {
+              try {
+                const parsed = JSON.parse(text);
+                if (Array.isArray(parsed)) {
+                  totalCount = parsed.length;
+                  rowsData = parsed.slice(0, previewLimit);
+                  const set = new Set<string>();
+                  rowsData.forEach((r) => Object.keys(r ?? {}).forEach((k) => set.add(k)));
+                  allCols = Array.from(set);
+                } else {
+                  rowsData = [parsed];
+                  allCols = Object.keys(parsed ?? {});
+                  totalCount = 1;
+                }
+              } catch {
+                allCols = [];
+                rowsData = [];
+              }
+            }
+            const selCols = previewCols[jobId];
+            const activeCols = selCols && selCols.length > 0 ? allCols.filter((c) => selCols.includes(c)) : allCols;
+            return (
+              <div className="space-y-2">
+                {allCols.length > 0 && (
+                  <details className="rounded border p-2 text-[11px]">
+                    <summary className="cursor-pointer font-medium flex items-center gap-1">
+                      <Columns3 className="h-3 w-3" /> Colunas ({activeCols.length}/{allCols.length})
+                    </summary>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {allCols.map((c) => {
+                        const on = activeCols.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => togglePreviewCol(jobId, c)}
+                            className={
+                              "rounded border px-2 py-0.5 " +
+                              (on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")
+                            }
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                      {selCols && selCols.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCols((p) => ({ ...p, [jobId]: [] }))}
+                          className="rounded border px-2 py-0.5 text-muted-foreground"
+                        >
+                          restaurar todas
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                )}
+                {format === "csv" ? (
+                  <div className="max-h-[60vh] overflow-auto rounded border">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-muted">
+                        <tr>
+                          {activeCols.map((h, i) => (
+                            <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="p-2 text-[11px] text-muted-foreground">
-                    Mostrando {Math.max(0, preview.length - 1)} de {Math.max(0, lines.length - 1)} linhas.
+                      </thead>
+                      <tbody>
+                        {rowsData.map((row, i) => (
+                          <tr key={i} className="odd:bg-muted/30">
+                            {activeCols.map((c, j) => (
+                              <td key={j} className="border-b p-1 font-mono">{row[c] ?? ""}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="p-2 text-[11px] text-muted-foreground">
+                      Mostrando {rowsData.length} de {totalCount} linhas ·{" "}
+                      {activeCols.length}/{allCols.length} colunas.
+                    </div>
                   </div>
-                </div>
-              );
-            }
-            // JSON
-            let pretty = text;
-            let count: number | null = null;
-            try {
-              const parsed = JSON.parse(text);
-              if (Array.isArray(parsed)) {
-                count = parsed.length;
-                pretty = JSON.stringify(parsed.slice(0, previewLimit), null, 2);
-              } else {
-                pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
-              }
-            } catch {
-              pretty = text.slice(0, 4000);
-            }
-            return (
-              <div>
-                <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
-                <div className="mt-1 text-[11px] text-muted-foreground">
-                  {count !== null ? `Mostrando ${Math.min(previewLimit, count)} de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
-                </div>
+                ) : (
+                  <div>
+                    <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">
+                      {JSON.stringify(
+                        rowsData.map((r) => Object.fromEntries(activeCols.map((c) => [c, r?.[c]]))),
+                        null,
+                        2,
+                      )}
+                    </pre>
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      Mostrando {rowsData.length} de {totalCount} itens ·{" "}
+                      {activeCols.length}/{allCols.length} campos.
+                    </div>
+                  </div>
+                )}
+                <DialogFooter className="gap-2 pt-2">
+                  <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
+                  <Button
+                    variant="outline"
+                    disabled={rowsData.length === 0}
+                    onClick={() => {
+                      const projected = rowsData.map((r) =>
+                        Object.fromEntries(activeCols.map((c) => [c, r?.[c]])),
+                      );
+                      downloadClientSide(
+                        projected,
+                        `${previewFor.filename.replace(/\.(csv|json)$/i, "")}-preview.${format}`,
+                        format,
+                        activeCols,
+                      );
+                    }}
+                    title="Baixar apenas as linhas e colunas visíveis"
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Baixar prévia ({activeCols.length} col.)
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      const p = previewFor;
+                      if (p) download(p.id, p.filename);
+                    }}
+                  >
+                    <Download className="mr-2 h-4 w-4" /> Baixar completo
+                  </Button>
+                </DialogFooter>
               </div>
             );
           })()}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
-            {previewFor && (
-              <Button
-                onClick={() => {
-                  const p = previewFor;
-                  if (p) download(p.id, p.filename);
-                }}
-              >
-                <Download className="mr-2 h-4 w-4" /> Baixar completo
-              </Button>
-            )}
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

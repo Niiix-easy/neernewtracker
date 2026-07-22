@@ -658,6 +658,22 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
    */
   const [selectedReasonFilters, setSelectedReasonFilters] = useState<Set<string>>(new Set());
   /**
+   * Preserva o último jobId aberto no drawer para diferenciar
+   * "fechar & reabrir o MESMO job" (mantém filtros) de "abrir OUTRO job"
+   * (reseta filtros). Sem isso, reabrir sem recarregar herda filtros
+   * de um job anterior sem relação.
+   */
+  const lastOpenedJobIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jobAggDrawer) return;
+    if (lastOpenedJobIdRef.current && lastOpenedJobIdRef.current !== jobAggDrawer) {
+      setAttemptFromInput("");
+      setAttemptToInput("");
+      setSelectedReasonFilters(new Set());
+    }
+    lastOpenedJobIdRef.current = jobAggDrawer;
+  }, [jobAggDrawer]);
+  /**
    * Tamanho de página da lista de tentativas dentro do drawer. `0` = "todas".
    * Persistido em localStorage (`bg-csv-attempts-page-size`) e no URL
    * (`bgcsvps`) para manter consistente após reload / link compartilhado.
@@ -4286,7 +4302,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       </Sheet>
 
       {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
-      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setAttemptFromInput(""); setAttemptToInput(""); setSelectedReasonFilters(new Set()); setDrawerExportError(null); } }}>
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) { setJobAggDrawer(null); setOriginalMissingJobId(null); setDrawerExportError(null); /* preserva intervalo/reasons: reabrir o MESMO jobId sem recarregar deve manter filtros e contadores */ } }}>
         <SheetContent
           side="right"
           className="w-full sm:max-w-lg overflow-y-auto"
@@ -4441,7 +4457,12 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   });
                 }
                 const stamp = now.toISOString().replace(/[:.]/g, "-");
-                doc.save(`bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}.pdf`);
+                const compact = (ms: number | null) =>
+                  ms === null ? "" : new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+                const fromTag = effFromMs !== null ? `-from${compact(effFromMs)}` : "";
+                const toTag = effToMs !== null ? `-to${compact(effToMs)}` : "";
+                const reasonTag = selectedReasonFilters.size > 0 ? `-r${selectedReasonFilters.size}` : "";
+                doc.save(`bg-csv-job${jobId.slice(0, 8)}-summary${fromTag}${toTag}${reasonTag}-${stamp}.pdf`);
                 toast.success("Resumo agregado exportado em PDF.", {
                   description: hasReasonFilter
                     ? `Filtro por reason aplicado (${selectedReasonFilters.size}).`
@@ -4465,7 +4486,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               if (guardExport() || isExporting) return;
               setExportingKind(format === "csv" ? "summary-csv" : "summary-json");
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-              const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
+              const compact = (ms: number | null) =>
+                ms === null ? "" : new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+              const fromTag = effFromMs !== null ? `-from${compact(effFromMs)}` : "";
+              const toTag = effToMs !== null ? `-to${compact(effToMs)}` : "";
+              const reasonTag = selectedReasonFilters.size > 0 ? `-r${selectedReasonFilters.size}` : "";
+              const jobTag = `job${jobId.slice(0, 8)}`;
+              const base = `bg-csv-${jobTag}-summary${fromTag}${toTag}${reasonTag}-${stamp}`;
               const rangeMeta = {
                 attemptedFrom: effFromMs !== null ? new Date(effFromMs).toISOString() : null,
                 attemptedTo: effToMs !== null ? new Date(effToMs).toISOString() : null,
@@ -4752,6 +4779,20 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <FileText className="h-3 w-3 mr-1" />
                     {exportingKind === "summary-pdf" ? "gerando…" : "Resumo PDF"}
                   </Button>
+                  {/*
+                   * Região aria-live para leitores de tela: durante a geração
+                   * de CSV/JSON/PDF (attempts, failed ou summary) anunciamos
+                   * "Gerando <tipo>…"; após concluir, o texto é removido do DOM.
+                   */}
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="sr-only"
+                    data-testid="bg-csv-job-agg-export-status"
+                  >
+                    {isExporting ? `Gerando ${exportingKind}…` : ""}
+                  </span>
                   <div className="flex-1" />
                   <Button
                     size="sm"

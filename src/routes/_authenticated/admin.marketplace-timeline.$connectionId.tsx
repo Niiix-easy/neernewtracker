@@ -38,6 +38,29 @@ const WINDOWS = [
   { label: "30d", value: 24 * 30 },
 ];
 
+function usePersistentState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [state, setState] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw !== null ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: T) => {
+    setState(v);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  return [state, set];
+}
+
 function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const { connectionId } = Route.useParams();
@@ -47,9 +70,17 @@ function Page() {
   const [search, setSearch] = useState("");
   const [sinceHours, setSinceHours] = useState(24 * 7);
   const [limit] = useState(200);
-  // Filtros dedicados ao drawer de eventos suprimidos em janelas de manutenção.
-  const [suppressedCategory, setSuppressedCategory] = useState<(typeof CATEGORIES)[number]>("any");
-  const [suppressedSearch, setSuppressedSearch] = useState("");
+  // Filtros dedicados ao drawer de eventos suprimidos em janelas de manutenção —
+  // persistidos por conexão para sobreviver a navegação/reload.
+  const ns = `admin-timeline:suppressed:${connectionId}`;
+  const [suppressedCategory, setSuppressedCategory] = usePersistentState<(typeof CATEGORIES)[number]>(
+    `${ns}:category`,
+    "any",
+  );
+  const [suppressedSearch, setSuppressedSearch] = usePersistentState<string>(`${ns}:search`, "");
+  const [suppressedPageSize, setSuppressedPageSize] = usePersistentState<number>(`${ns}:pageSize`, 20);
+  const [suppressedPageByWindow, setSuppressedPageByWindow] = useState<Record<string, number>>({});
+
 
   const query = useQuery({
     queryKey: ["admin", "marketplace-timeline", connectionId, category, status, search, sinceHours],

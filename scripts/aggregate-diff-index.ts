@@ -339,16 +339,30 @@ function renderIndexHtml(
   const clearBtn = document.getElementById('clear');
   const exportBtn = document.getElementById('export-csv');
   const exportCmpBtn = document.getElementById('export-cmp-json');
+  const exportCmpCsvBtn = document.getElementById('export-cmp-csv');
+  const exportChartSvgBtn = document.getElementById('export-chart-svg');
+  const exportChartPngBtn = document.getElementById('export-chart-png');
   const shareBtn = document.getElementById('share');
   const cmpBtn = document.getElementById('toggle-cmp');
   const cmpPanel = document.getElementById('comparison-panel');
   const cmpBody = document.getElementById('comparison-body');
+  const emptyCmp = document.getElementById('empty-cmp');
   const chartPanel = document.getElementById('chart-panel');
   const chartBody = document.getElementById('chart-body');
   const countEl = document.getElementById('count');
   const flashEl = document.getElementById('flash');
   const errBox = document.getElementById('load-errors');
+  const emptyState = document.getElementById('empty-state');
+  const emptyShareBtn = document.getElementById('empty-share');
+  const pgFirst = document.getElementById('pg-first');
+  const pgPrev = document.getElementById('pg-prev');
+  const pgNext = document.getElementById('pg-next');
+  const pgLast = document.getElementById('pg-last');
+  const pgInfo = document.getElementById('pg-info');
+  const pgSize = document.getElementById('pg-size');
   const rows = Array.from(document.querySelectorAll('tr.row'));
+  let currentPage = 1;
+  function pageSize(){ const v = parseInt(pgSize.value,10); return isNaN(v)?50:v; }
 
   function safeParse(id){
     const el = document.getElementById(id);

@@ -4467,6 +4467,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
+              if (guardExport()) return;
               const onlyFailed = opts?.onlyFailed === true;
               const source = onlyFailed
                 ? attempts.filter((a) => a.status === "failed")

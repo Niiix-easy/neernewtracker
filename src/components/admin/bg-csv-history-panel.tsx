@@ -1025,7 +1025,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const importPresetsFile = useCallback(async (file: File) => {
     try {
       const raw = await file.text();
-      const incoming = parseReportPresetsFile(raw);
+      const { presets: incoming, errors, warnings } = validateReportPresetsFile(raw);
+      if (errors.length > 0) {
+        toast.error("Não foi possível importar presets.", {
+          description: errors.slice(0, 3).join(" · ") + (errors.length > 3 ? ` (+${errors.length - 3} erro(s))` : ""),
+        });
+        return;
+      }
       if (incoming.length === 0) { toast.error("Arquivo não contém presets válidos."); return; }
       persistPresets((prev) => {
         const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
@@ -1040,9 +1046,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           merged.push({ ...p, id: crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`, name });
           existingNames.add(name.toLowerCase());
         }
-        toast.success(
+        const descBits: string[] = [];
+        if (renamed > 0) descBits.push(`${renamed} renomeado(s) por conflito.`);
+        if (warnings.length > 0) {
+          descBits.push(
+            warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? ` (+${warnings.length - 3} aviso(s))` : ""),
+          );
+        }
+        toast[warnings.length > 0 ? "warning" : "success"](
           `${incoming.length} preset(s) importado(s).`,
-          renamed > 0 ? { description: `${renamed} renomeado(s) por conflito de nome.` } : undefined,
+          descBits.length > 0 ? { description: descBits.join(" ") } : undefined,
         );
         return merged;
       });

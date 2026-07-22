@@ -1274,25 +1274,132 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   /retry|regenerate|re[-_]tent/i.test(String(a.action ?? "")),
                 );
                 if (attempts.length === 0) return null;
+
+                // Busca client-side + paginação
+                const q2 = attemptsSearch.trim().toLowerCase();
+                const filtered = q2
+                  ? attempts.filter(
+                      (a) =>
+                        String(a.n).includes(q2) ||
+                        a.status.toLowerCase().includes(q2) ||
+                        (a.errorMessage ?? "").toLowerCase().includes(q2) ||
+                        (a.triggeredBy ?? "").toLowerCase().includes(q2),
+                    )
+                  : attempts;
+                const pages = Math.max(1, Math.ceil(filtered.length / ATTEMPTS_PAGE_SIZE));
+                const page = Math.min(attemptsPage, pages - 1);
+                const slice = filtered.slice(page * ATTEMPTS_PAGE_SIZE, page * ATTEMPTS_PAGE_SIZE + ATTEMPTS_PAGE_SIZE);
+                const selectedRows = attempts.filter((a) => selectedAttempts.has(a.n));
+
                 return (
                   <div>
-                    <div className="mb-1 flex items-center gap-2">
-                      <ListTree className="h-3 w-3 text-muted-foreground" />
-                      <div className="text-xs uppercase text-muted-foreground">
-                        Histórico de tentativas ({attempts.length}{retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""})
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ListTree className="h-3 w-3 text-muted-foreground" />
+                        <div className="text-xs uppercase text-muted-foreground">
+                          Histórico de tentativas ({filtered.length}/{attempts.length}
+                          {retryEvents.length > 0 ? ` · ${retryEvents.length} re-tentativas registradas` : ""}
+                          {selectedRows.length > 0 ? ` · ${selectedRows.length} selecionada(s)` : ""})
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Input
+                          placeholder="Buscar tentativa…"
+                          value={attemptsSearch}
+                          onChange={(e) => {
+                            setAttemptsSearch(e.target.value);
+                            setAttemptsPage(0);
+                          }}
+                          className="h-7 max-w-[180px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={selectedRows.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              selectedRows.map((a) => ({
+                                attempt: a.n,
+                                status: a.status,
+                                started_at: a.startedAt,
+                                ended_at: a.endedAt,
+                                triggered_by: a.triggeredBy,
+                                error_message: a.errorMessage,
+                              })),
+                              `job-${details.job.id}-attempts.csv`,
+                              "csv",
+                            )
+                          }
+                          title="Baixar tentativas selecionadas (CSV)"
+                        >
+                          <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={selectedRows.length === 0}
+                          onClick={() =>
+                            downloadClientSide(
+                              selectedRows.map((a) => ({
+                                attempt: a.n,
+                                status: a.status,
+                                started_at: a.startedAt,
+                                ended_at: a.endedAt,
+                                triggered_by: a.triggeredBy,
+                                error_message: a.errorMessage,
+                              })),
+                              `job-${details.job.id}-attempts.json`,
+                              "json",
+                            )
+                          }
+                          title="Baixar tentativas selecionadas (JSON)"
+                        >
+                          <FileJson className="mr-1 h-3 w-3" /> JSON
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() =>
+                            setSelectedAttempts(
+                              selectedAttempts.size === filtered.length
+                                ? new Set()
+                                : new Set(filtered.map((a) => a.n)),
+                            )
+                          }
+                        >
+                          {selectedAttempts.size === filtered.length && filtered.length > 0
+                            ? "Limpar"
+                            : "Selecionar todos"}
+                        </Button>
                       </div>
                     </div>
                     <ol className="space-y-1">
-                      {attempts.map((a) => {
+                      {slice.map((a) => {
                         const durMs = a.endedAt ? new Date(a.endedAt).getTime() - new Date(a.startedAt).getTime() : null;
                         const dur = durMs !== null
                           ? durMs >= 60_000
                             ? `${Math.floor(durMs / 60_000)}m${Math.floor((durMs % 60_000) / 1000)}s`
                             : `${Math.floor(durMs / 1000)}s`
                           : "em andamento";
+                        const checked = selectedAttempts.has(a.n);
                         return (
                           <li key={a.n} className="rounded border p-2 text-xs">
                             <div className="flex flex-wrap items-center gap-2">
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(v) => {
+                                  setSelectedAttempts((prev) => {
+                                    const n = new Set(prev);
+                                    if (v) n.add(a.n);
+                                    else n.delete(a.n);
+                                    return n;
+                                  });
+                                }}
+                                aria-label={`Selecionar tentativa ${a.n}`}
+                              />
                               <Badge variant="outline">Tentativa #{a.n}</Badge>
                               <Badge
                                 variant={
@@ -1323,7 +1430,21 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                           </li>
                         );
                       })}
+                      {filtered.length === 0 && (
+                        <li className="text-xs text-muted-foreground">Nenhuma tentativa corresponde à busca.</li>
+                      )}
                     </ol>
+                    {pages > 1 && (
+                      <div className="mt-2 flex items-center justify-between text-xs">
+                        <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setAttemptsPage(Math.max(0, page - 1))}>
+                          Anterior
+                        </Button>
+                        <span className="text-muted-foreground">Página {page + 1} de {pages}</span>
+                        <Button size="sm" variant="ghost" disabled={page >= pages - 1} onClick={() => setAttemptsPage(Math.min(pages - 1, page + 1))}>
+                          Próxima
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

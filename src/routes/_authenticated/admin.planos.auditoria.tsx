@@ -194,6 +194,18 @@ function AuditoriaPage() {
     suppressedDuplicates: [] as Array<{ id: string; requestId: string; at: number; source: "poll" | "stream"; correlationId?: string }>,
   });
   const [streamConnected, setStreamConnected] = useState(false);
+  const [streamHealth, setStreamHealth] = useState<{
+    reconnects: number;
+    lastConnectedAt: number | null;
+    lastDisconnectAt: number | null;
+    lastStatus: string;
+  }>({ reconnects: 0, lastConnectedAt: null, lastDisconnectAt: null, lastStatus: "idle" });
+  // Filtros e paginação dos duplicados suprimidos
+  const [dupFilters, setDupFilters] = useState<{ q: string; requestId: string; correlationId: string; from: string; to: string }>(
+    { q: "", requestId: "", correlationId: "", from: "", to: "" },
+  );
+  const [dupPage, setDupPage] = useState(1);
+  const [dupPageSize, setDupPageSize] = useState<20 | 50 | 100>(20);
   const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
   const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
     if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };
@@ -319,6 +331,81 @@ function AuditoriaPage() {
       "application/json",
     );
   }
+
+  // Duplicados suprimidos — filtro + paginação
+  const filteredSuppressedDuplicates = useMemo(() => {
+    const q = dupFilters.q.trim().toLowerCase();
+    const rid = dupFilters.requestId.trim().toLowerCase();
+    const cid = dupFilters.correlationId.trim().toLowerCase();
+    const fromTs = dupFilters.from ? new Date(dupFilters.from).getTime() : null;
+    const toTs = dupFilters.to ? new Date(dupFilters.to).getTime() : null;
+    return liveTelemetry.suppressedDuplicates.filter((d) => {
+      if (fromTs !== null && d.at < fromTs) return false;
+      if (toTs !== null && d.at > toTs) return false;
+      if (rid && !d.requestId.toLowerCase().includes(rid)) return false;
+      if (cid && !(d.correlationId ?? "").toLowerCase().includes(cid)) return false;
+      if (q) {
+        const hay = `${d.id} ${d.requestId} ${d.correlationId ?? ""} ${d.source}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [liveTelemetry.suppressedDuplicates, dupFilters]);
+
+  const dupTotalPages = Math.max(1, Math.ceil(filteredSuppressedDuplicates.length / dupPageSize));
+  const dupCurrentPage = Math.min(dupPage, dupTotalPages);
+  const dupPageRows = useMemo(
+    () => filteredSuppressedDuplicates.slice((dupCurrentPage - 1) * dupPageSize, dupCurrentPage * dupPageSize),
+    [filteredSuppressedDuplicates, dupCurrentPage, dupPageSize],
+  );
+  // Se filtros mudarem, volta para a página 1
+  useEffect(() => { setDupPage(1); }, [dupFilters.q, dupFilters.requestId, dupFilters.correlationId, dupFilters.from, dupFilters.to, dupPageSize]);
+
+  function exportSuppressedDupesCsv() {
+    const header = ["hora_iso", "event_id", "request_id", "correlation_id", "origem"];
+    const lines = [header.join(",")];
+    for (const d of filteredSuppressedDuplicates) {
+      const cells = [
+        new Date(d.at).toISOString(),
+        d.id,
+        d.requestId,
+        d.correlationId ?? "",
+        d.source,
+      ].map((v) => {
+        const s = String(v ?? "");
+        // Neutraliza fórmulas (CWE-1236) e escapa RFC 4180
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+      });
+      lines.push(cells.join(","));
+    }
+    downloadText(
+      `auditoria-duplicados-suprimidos-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`,
+      "\ufeff" + lines.join("\n") + "\n",
+      "text/csv;charset=utf-8;",
+    );
+  }
+
+  function exportSuppressedDupesJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      filters: dupFilters,
+      total: filteredSuppressedDuplicates.length,
+      entries: filteredSuppressedDuplicates.map((d) => ({
+        event_id: d.id,
+        request_id: d.requestId,
+        correlation_id: d.correlationId ?? null,
+        at: new Date(d.at).toISOString(),
+        source: d.source,
+      })),
+    };
+    downloadText(
+      `auditoria-duplicados-suprimidos-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+      JSON.stringify(payload, null, 2),
+      "application/json",
+    );
+  }
+
 
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
@@ -526,10 +613,19 @@ function AuditoriaPage() {
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          setStreamConnected(true);
+          setStreamConnected((was) => {
+            setStreamHealth((h) => ({
+              reconnects: was ? h.reconnects : (h.lastConnectedAt ? h.reconnects + 1 : h.reconnects),
+              lastConnectedAt: Date.now(),
+              lastDisconnectAt: h.lastDisconnectAt,
+              lastStatus: status,
+            }));
+            return true;
+          });
           console.info("[audit-live-stream] connected");
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setStreamConnected(false);
+          setStreamHealth((h) => ({ ...h, lastDisconnectAt: Date.now(), lastStatus: status }));
           console.warn("[audit-live-stream] disconnected", status);
         }
       });
@@ -1156,6 +1252,43 @@ function AuditoriaPage() {
                 <span className="text-[10px] font-medium">{streamConnected ? "Realtime (fallback poll 30s)" : "Poll 5s"}</span>
               </div>
             </div>
+            {/* Saúde do streaming */}
+            <div className="rounded-md border bg-muted/30 p-2" data-testid="stream-health-panel">
+              <div className="mb-1 flex items-center justify-between">
+                <div className="text-[11px] font-semibold">Saúde do streaming</div>
+                <Badge
+                  variant={streamConnected ? "default" : "outline"}
+                  className={`text-[10px] ${streamConnected ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : ""}`}
+                  data-testid="stream-health-status"
+                >
+                  {streamConnected ? "conectado" : "desconectado"}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Status</div>
+                  <div className="text-[11px] font-medium" data-testid="stream-health-last-status">{streamHealth.lastStatus}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Reconexões</div>
+                  <div className="text-[11px] font-semibold" data-testid="stream-health-reconnects">{streamHealth.reconnects}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Atraso atual (lag)</div>
+                  <div className="text-[11px] font-semibold">{liveTelemetry.lastLagMs}ms</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {streamConnected ? "Conectado desde" : "Desconectado desde"}
+                  </div>
+                  <div className="text-[11px] font-medium">
+                    {streamConnected
+                      ? (streamHealth.lastConnectedAt ? new Date(streamHealth.lastConnectedAt).toLocaleTimeString("pt-BR") : "—")
+                      : (streamHealth.lastDisconnectAt ? new Date(streamHealth.lastDisconnectAt).toLocaleTimeString("pt-BR") : "—")}
+                  </div>
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
               <div>
                 <div className="text-[10px] uppercase text-muted-foreground">Polls</div>
@@ -1221,12 +1354,71 @@ function AuditoriaPage() {
               </div>
             )}
             {liveTelemetry.suppressedDuplicates.length > 0 && (
-              <div className="space-y-1" data-testid="live-suppressed-duplicates">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2" data-testid="live-suppressed-duplicates">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                    Duplicados suprimidos ({liveTelemetry.suppressedDuplicates.length})
+                    Duplicados suprimidos ({filteredSuppressedDuplicates.length} / {liveTelemetry.suppressedDuplicates.length})
                   </div>
-                  <div className="text-[10px] text-muted-foreground">últimos 100 · origem: poll ou stream</div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={exportSuppressedDupesCsv}
+                      disabled={filteredSuppressedDuplicates.length === 0}
+                      data-testid="dup-export-csv"
+                    >
+                      Exportar CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={exportSuppressedDupesJson}
+                      disabled={filteredSuppressedDuplicates.length === 0}
+                      data-testid="dup-export-json"
+                    >
+                      Exportar JSON
+                    </Button>
+                  </div>
+                </div>
+                {/* Filtros */}
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                  <Input
+                    placeholder="Buscar (event/req/corr)"
+                    value={dupFilters.q}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, q: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-q"
+                  />
+                  <Input
+                    placeholder="Request ID"
+                    value={dupFilters.requestId}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, requestId: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-request-id"
+                  />
+                  <Input
+                    placeholder="Correlation ID"
+                    value={dupFilters.correlationId}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, correlationId: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-correlation-id"
+                  />
+                  <Input
+                    type="datetime-local"
+                    value={dupFilters.from}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, from: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-from"
+                  />
+                  <Input
+                    type="datetime-local"
+                    value={dupFilters.to}
+                    onChange={(e) => setDupFilters((f) => ({ ...f, to: e.target.value }))}
+                    className="h-7 text-[11px]"
+                    data-testid="dup-filter-to"
+                  />
                 </div>
                 <div className="overflow-hidden rounded-md border border-amber-500/30">
                   <table className="w-full text-[11px]">
@@ -1239,9 +1431,9 @@ function AuditoriaPage() {
                         <th className="px-2 py-1 text-left">Origem</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {liveTelemetry.suppressedDuplicates.slice(0, 20).map((d, i) => (
-                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t">
+                    <tbody data-testid="dup-tbody">
+                      {dupPageRows.map((d, i) => (
+                        <tr key={`${d.id}-${d.requestId}-${i}`} className="border-t" data-testid="dup-row">
                           <td className="px-2 py-1">{new Date(d.at).toLocaleTimeString("pt-BR")}</td>
                           <td className="px-2 py-1 font-mono truncate max-w-[160px]" title={d.id}>{d.id}</td>
                           <td className="px-2 py-1 font-mono truncate max-w-[180px]" title={d.requestId}>{d.requestId}</td>
@@ -1251,14 +1443,57 @@ function AuditoriaPage() {
                           </td>
                         </tr>
                       ))}
+                      {dupPageRows.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-2 py-3 text-center text-[11px] text-muted-foreground">
+                            Nenhum duplicado corresponde aos filtros
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
-                {liveTelemetry.suppressedDuplicates.length > 20 && (
-                  <div className="text-[10px] text-muted-foreground">
-                    Exibindo 20 de {liveTelemetry.suppressedDuplicates.length}. Exporte JSON/CSV para ver todos.
+                {/* Paginação */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Itens por página:</span>
+                    <select
+                      value={dupPageSize}
+                      onChange={(e) => setDupPageSize(Number(e.target.value) as 20 | 50 | 100)}
+                      className="h-6 rounded border bg-background px-1 text-[11px]"
+                      data-testid="dup-page-size"
+                    >
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setDupPage((p) => Math.max(1, p - 1))}
+                      disabled={dupCurrentPage <= 1}
+                      data-testid="dup-page-prev"
+                    >
+                      Anterior
+                    </Button>
+                    <span className="text-muted-foreground" data-testid="dup-page-indicator">
+                      {dupCurrentPage} / {dupTotalPages}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setDupPage((p) => Math.min(dupTotalPages, p + 1))}
+                      disabled={dupCurrentPage >= dupTotalPages}
+                      data-testid="dup-page-next"
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </CardContent>

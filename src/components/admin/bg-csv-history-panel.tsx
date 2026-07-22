@@ -4692,6 +4692,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
                   </Button>
                 </div>
+                {drawerExportError && (
+                  <div
+                    className="rounded border border-destructive/40 bg-destructive/5 p-2 text-[11px] flex items-start gap-2"
+                    role="alert"
+                    aria-live="assertive"
+                    data-testid="bg-csv-job-agg-export-error"
+                  >
+                    <XCircle className="h-3 w-3 text-destructive shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0 text-destructive">{drawerExportError}</div>
+                    <button
+                      type="button"
+                      onClick={() => setDrawerExportError(null)}
+                      className="text-[10px] px-1 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+                      data-testid="bg-csv-job-agg-export-error-dismiss"
+                      aria-label="Fechar mensagem de erro"
+                    >
+                      fechar
+                    </button>
+                  </div>
+                )}
                 {originalMissingJobId && originalMissingJobId !== jobId && (
                   <div
                     className="rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] flex items-start gap-2"

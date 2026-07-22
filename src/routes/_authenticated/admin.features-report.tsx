@@ -229,7 +229,7 @@ function FeaturesReport() {
 
   const setSearch = (patch: { q?: string; status?: StatusFilter }) => {
     navigate({
-      search: (prev) => ({
+      search: (prev: { q: string; status: string }) => ({
         q: patch.q ?? prev.q,
         status: patch.status ?? prev.status,
       }),

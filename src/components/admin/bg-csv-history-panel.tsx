@@ -282,6 +282,71 @@ function saveFilterPresets(list: BgCsvFilterPreset[]): void {
   try { window.localStorage.setItem(FILTER_PRESETS_LS, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
+/** Serializa presets de filtros p/ arquivo JSON portável entre ambientes. */
+export function serializeFilterPresetsFile(presets: BgCsvFilterPreset[]): string {
+  return JSON.stringify(
+    { kind: "bg-csv.filter.presets", version: 1, exportedAt: new Date().toISOString(), presets },
+    null, 2,
+  );
+}
+
+export type FilterPresetsValidation = {
+  presets: BgCsvFilterPreset[];
+  errors: string[];
+  warnings: string[];
+};
+const _ALL_STATUS_SET = new Set<BgCsvStatus>(["queued","running","completed","canceled","failed"]);
+const _ALL_SORT_SET = new Set<BgCsvFilterSortKey>([
+  "recent","oldest","rows_desc","size_desc","status","attempts_desc","reason",
+]);
+export function validateFilterPresetsFile(raw: string): FilterPresetsValidation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let obj: unknown;
+  try { obj = JSON.parse(raw); }
+  catch (e) {
+    return { presets: [], errors: [`Arquivo não é JSON válido: ${(e as Error).message}`], warnings };
+  }
+  const list: unknown = Array.isArray(obj) ? obj : (obj as { presets?: unknown })?.presets;
+  if (!Array.isArray(list)) {
+    errors.push('Formato desconhecido — esperado um array de presets ou { presets: [...] }.');
+    return { presets: [], errors, warnings };
+  }
+  const presets: BgCsvFilterPreset[] = [];
+  list.forEach((r, i) => {
+    const p = r as Partial<BgCsvFilterPreset> | null;
+    const label = p && typeof p.name === "string" && p.name ? `"${p.name}"` : `#${i + 1}`;
+    if (!p || typeof p !== "object") { warnings.push(`Perfil ${label}: entrada inválida, ignorada.`); return; }
+    if (typeof p.name !== "string" || !p.name.trim()) { warnings.push(`Perfil ${label}: nome ausente, ignorado.`); return; }
+    const statuses = Array.isArray(p.statuses)
+      ? (p.statuses.filter((s): s is BgCsvStatus => typeof s === "string" && _ALL_STATUS_SET.has(s as BgCsvStatus)))
+      : [];
+    const unknownStatuses = Array.isArray(p.statuses)
+      ? p.statuses.filter((s) => typeof s === "string" && !_ALL_STATUS_SET.has(s as BgCsvStatus))
+      : [];
+    if (unknownStatuses.length > 0) warnings.push(`Perfil ${label}: status desconhecido descartado: ${unknownStatuses.join(", ")}.`);
+    const sort: BgCsvFilterSortKey = typeof p.sort === "string" && _ALL_SORT_SET.has(p.sort as BgCsvFilterSortKey)
+      ? (p.sort as BgCsvFilterSortKey) : "recent";
+    presets.push({
+      id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`),
+      name: p.name.trim(),
+      createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+      statuses,
+      jobId: typeof p.jobId === "string" ? p.jobId : "",
+      errorContains: typeof p.errorContains === "string" ? p.errorContains : "",
+      from: typeof p.from === "string" ? p.from : "",
+      to: typeof p.to === "string" ? p.to : "",
+      sort,
+      reasons: Array.isArray(p.reasons) ? p.reasons.filter((x): x is string => typeof x === "string") : [],
+      lastErrors: Array.isArray(p.lastErrors) ? p.lastErrors.filter((x): x is string => typeof x === "string") : [],
+    });
+  });
+  if (presets.length === 0 && errors.length === 0) {
+    errors.push("Nenhum perfil válido encontrado no arquivo.");
+  }
+  return { presets, errors, warnings };
+}
+
 /**
  * Uma tentativa dentro de um reenvio em lote (para telemetria ao vivo).
  * `status="running"` indica que a chamada está em andamento; os demais

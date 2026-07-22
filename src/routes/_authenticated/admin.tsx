@@ -296,8 +296,38 @@ function AdminNavCard({
   title: string;
   desc: string;
 }) {
+  const navigate = useNavigate();
+  const handleClick = (e: React.MouseEvent) => {
+    // Telemetria de clique — permite identificar rapidamente rotas quebradas.
+    try {
+      console.info("[admin-nav] click", { to, title, ts: new Date().toISOString() });
+    } catch {}
+    // Fallback: se por algum motivo o <Link> não responder (ex.: erro de
+    // hydratação), forçamos navegação programática e mostramos toast.
+    if (e.defaultPrevented) return;
+    // watchdog: se após 800ms a URL não mudou, tentar navegação manual.
+    const before = typeof window !== "undefined" ? window.location.pathname : "";
+    window.setTimeout(() => {
+      if (typeof window === "undefined") return;
+      if (window.location.pathname === before) {
+        console.warn("[admin-nav] Link não navegou, tentando fallback", { to });
+        try {
+          navigate({ to });
+        } catch (err) {
+          toast.error("Não foi possível abrir o módulo", {
+            description: `${title} (${to}): ${(err as Error).message}`,
+          });
+        }
+      }
+    }, 800);
+  };
   return (
-    <Link to={to} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+    <Link
+      to={to}
+      onClick={handleClick}
+      data-testid={`admin-nav-${to.replace(/^\/+/, "").replace(/\//g, "-")}`}
+      className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
       <Card className="h-full cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/30">
         <CardContent className="flex items-start justify-between gap-3 p-4">
           <div className="flex items-start gap-3">

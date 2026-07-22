@@ -136,8 +136,11 @@ function Page() {
   }, [integration, incident, userQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
 
   // Background CSV state
-  const [bgCsv, setBgCsv] = useState<{ done: number; total: number | null } | null>(null);
+  const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);
   const bgCancelRef = useRef(false);
+  const [bgHistoryKey, setBgHistoryKey] = useState(0);
+  const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
+  const [resumable, setResumable] = useState<BgCsvJob | null>(null);
 
 
   // Live update state

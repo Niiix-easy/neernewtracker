@@ -954,9 +954,49 @@ function Page() {
         </Button>
       </div>
 
+      {resumable && !bgCsv && (
+        <div
+          data-testid="bg-csv-resume-banner"
+          className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center gap-3"
+        >
+          <PlayCircle className="h-4 w-4 text-amber-600" />
+          <div className="text-sm flex-1 min-w-0">
+            Exportação em background interrompida: <strong>{resumable.rows.toLocaleString("pt-BR")}</strong> registros já processados.
+            Continuar do cursor salvo?
+          </div>
+          <Button
+            size="sm"
+            onClick={async () => {
+              const j = resumable;
+              setResumable(null);
+              await runBgCsv({ resumeFrom: j });
+            }}
+          >
+            Retomar
+          </Button>
+          <Button
+            size="sm" variant="ghost"
+            onClick={async () => {
+              const { deleteBgCsvJob } = await import("@/lib/bg-csv-history");
+              await deleteBgCsvJob(resumable.id);
+              setResumable(null);
+              setBgHistoryKey((k) => k + 1);
+            }}
+          >
+            Descartar
+          </Button>
+        </div>
+      )}
+
+      <BgCsvHistoryPanel
+        refreshKey={bgHistoryKey}
+        onResume={async (j) => { await runBgCsv({ resumeFrom: j }); }}
+      />
+
       <BackfillHistorySection />
 
       <DetailsDialog entry={selected} onClose={() => setSelected(null)} />
+
     </div>
   );
 }

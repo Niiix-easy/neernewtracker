@@ -1273,6 +1273,97 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           </div>
         </CardHeader>
         <CardContent>
+          {terminalOpen && terminalUnread.length > 0 && (() => {
+            const cutoff = Date.now() - terminalWindowMin * 60_000;
+            const filtered = terminalUnread.filter(
+              (t) =>
+                t.at >= cutoff &&
+                (terminalStatusFilter === "all" || t.status === terminalStatusFilter),
+            );
+            return (
+              <div
+                className="mb-3 space-y-2 rounded-md border bg-muted/30 p-2 text-xs"
+                data-testid="exports-terminal-panel"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">Terminações recentes ({filtered.length}/{terminalUnread.length})</span>
+                  <Select value={terminalStatusFilter} onValueChange={(v) => setTerminalStatusFilter(v as any)}>
+                    <SelectTrigger className="h-7 w-32 text-[11px]" data-testid="exports-terminal-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos</SelectItem>
+                      <SelectItem value="completed">Concluídos</SelectItem>
+                      <SelectItem value="failed">Falha</SelectItem>
+                      <SelectItem value="canceled">Cancelado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(terminalWindowMin)} onValueChange={(v) => setTerminalWindowMin(Number(v))}>
+                    <SelectTrigger className="h-7 w-32 text-[11px]" data-testid="exports-terminal-window">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="15">Últimos 15 min</SelectItem>
+                      <SelectItem value="60">Última hora</SelectItem>
+                      <SelectItem value="360">Últimas 6 horas</SelectItem>
+                      <SelectItem value="1440">Últimas 24 horas</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div className="ml-auto flex gap-1">
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalUnread([])}>
+                      Limpar
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTerminalOpen(false)}>
+                      Fechar
+                    </Button>
+                  </div>
+                </div>
+                <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
+                  {filtered.map((t) => (
+                    <li key={`${t.id}:${t.at}`} className="flex flex-wrap items-center gap-2 p-1.5" data-testid="exports-terminal-item">
+                      <Badge
+                        variant={t.status === "completed" ? "default" : t.status === "failed" ? "destructive" : "outline"}
+                        className="text-[10px]"
+                      >
+                        {t.status}
+                      </Badge>
+                      <span className="font-mono text-[10px] text-muted-foreground">#{t.id.slice(0, 8)}</span>
+                      <span className="truncate text-[11px]">{t.filename}</span>
+                      <span className="ml-auto text-[10px] text-muted-foreground">
+                        {new Date(t.at).toLocaleTimeString("pt-BR")}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        title="Copiar Job ID"
+                        onClick={() => copyText(t.id, "Job ID")}
+                      >
+                        <Hash className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[10px]"
+                        disabled={retrying === t.id}
+                        onClick={() => retry(t.id)}
+                        data-testid="exports-terminal-retry"
+                      >
+                        <RotateCcw className={"mr-1 h-3 w-3 " + (retrying === t.id ? "animate-spin" : "")} />
+                        Reexecutar
+                      </Button>
+                    </li>
+                  ))}
+                  {filtered.length === 0 && (
+                    <li className="p-2 text-[11px] text-muted-foreground">
+                      Nenhuma terminação no filtro atual.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            );
+          })()}
+
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2 text-xs">
               <span>

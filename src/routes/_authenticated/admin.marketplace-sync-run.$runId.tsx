@@ -38,17 +38,110 @@ function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const { runId } = Route.useParams();
   const getDetail = useServerFn(getMarketplaceSyncRunDetail);
-  const { data, refetch, isFetching } = useQuery({
+  const [live, setLive] = useState(true);
+  const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-sync-run", runId],
     queryFn: () => getDetail({ data: { runId } }),
     enabled: role.allowed,
-    refetchInterval: 15_000,
+    refetchInterval: live ? 5_000 : false,
   });
 
   if (!role.allowed) return <AccessDeniedCard />;
   if (!data) return <div className="p-6 text-sm text-muted-foreground">Carregando…</div>;
 
   const { root, attempts, stats, errors, connection } = data as any;
+
+  const exportCsv = () => {
+    const header = [
+      "attempt",
+      "max_attempts",
+      "status",
+      "kind",
+      "started_at",
+      "finished_at",
+      "duration_ms",
+      "orders_new",
+      "orders_updated",
+      "next_retry_at",
+      "error_message",
+    ];
+    const rows = attempts.map((a: any) =>
+      header.map((h) => {
+        const v = a[h];
+        if (v == null) return "";
+        const s = String(v).replace(/"/g, '""');
+        return /[,"\n]/.test(s) ? `"${s}"` : s;
+      }).join(","),
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `marketplace-sync-run-${runId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportPdf = () => {
+    const doc = new jsPDF();
+    doc.setFontSize(14);
+    doc.text(`Auto-sync ${root.platform} — ${connection?.account_label ?? ""}`, 14, 16);
+    doc.setFontSize(9);
+    doc.text(`Run ${runId}`, 14, 22);
+    doc.text(
+      `Início: ${root.started_at ? new Date(root.started_at).toLocaleString("pt-BR") : "—"}`,
+      14,
+      28,
+    );
+    doc.text(
+      `Fim: ${root.finished_at ? new Date(root.finished_at).toLocaleString("pt-BR") : "—"}`,
+      14,
+      33,
+    );
+    doc.text(
+      `Tentativas: ${stats.total_attempts} • Sucessos: ${stats.succeeded} • Falhas: ${stats.failed} • Pending: ${stats.pending}`,
+      14,
+      39,
+    );
+    doc.text(
+      `Pedidos novos: ${stats.orders_new} • Atualizados: ${stats.orders_updated} • Duração total: ${(stats.total_duration_ms / 1000).toFixed(1)}s`,
+      14,
+      44,
+    );
+    autoTable(doc, {
+      startY: 50,
+      head: [["#", "Status", "Kind", "Início", "Fim", "Dur.", "N/U", "Erro"]],
+      body: attempts.map((a: any) => [
+        `${a.attempt}/${a.max_attempts}`,
+        a.status,
+        a.kind,
+        a.started_at ? new Date(a.started_at).toLocaleString("pt-BR") : "—",
+        a.finished_at ? new Date(a.finished_at).toLocaleString("pt-BR") : "—",
+        a.duration_ms ? `${a.duration_ms}ms` : "—",
+        `${a.orders_new ?? 0}/${a.orders_updated ?? 0}`,
+        (a.error_message ?? "").slice(0, 60),
+      ]),
+      styles: { fontSize: 7 },
+    });
+    if (errors.length > 0) {
+      const y = (doc as any).lastAutoTable.finalY + 8;
+      doc.setFontSize(11);
+      doc.text("Últimos erros", 14, y);
+      autoTable(doc, {
+        startY: y + 3,
+        head: [["#", "Status", "Início", "Mensagem"]],
+        body: errors.map((e: any) => [
+          e.attempt,
+          e.status,
+          e.started_at ? new Date(e.started_at).toLocaleString("pt-BR") : "—",
+          (e.error_message ?? "").slice(0, 120),
+        ]),
+        styles: { fontSize: 7 },
+      });
+    }
+    doc.save(`marketplace-sync-run-${runId}.pdf`);
+  };
 
   return (
     <div className="space-y-4 p-4 md:p-6">
@@ -58,10 +151,33 @@ function Page() {
             <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
           </Link>
         </Button>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-          <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} /> Atualizar
-        </Button>
+        <div className="flex items-center gap-2">
+          {live && (
+            <Badge variant="outline" className="gap-1 text-emerald-600">
+              <Radio className="h-3 w-3 animate-pulse" /> Ao vivo
+            </Badge>
+          )}
+          {dataUpdatedAt ? (
+            <span className="text-xs text-muted-foreground">
+              atualizado {new Date(dataUpdatedAt).toLocaleTimeString("pt-BR")}
+            </span>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={() => setLive((v) => !v)}>
+            <Radio className={"mr-2 h-4 w-4 " + (live ? "text-emerald-600" : "")} />
+            {live ? "Pausar" : "Ao vivo"}
+          </Button>
+          <Button variant="outline" size="sm" onClick={exportCsv}>
+            <Download className="mr-2 h-4 w-4" /> CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={exportPdf}>
+            <FileText className="mr-2 h-4 w-4" /> PDF
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} /> Atualizar
+          </Button>
+        </div>
       </div>
+
 
       <PageHeader
         title={`Execução ${root.platform} — ${connection?.account_label ?? ""}`}

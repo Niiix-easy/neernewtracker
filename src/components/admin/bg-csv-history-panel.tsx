@@ -2004,85 +2004,129 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                           : <AlertCircle className="h-3 w-3 text-red-600" />
                       )}
                     </button>
-                    {showNotif && (
-                      <ul className="mt-1 space-y-1 border-l pl-3" data-testid="bg-csv-notif-list">
-                        {notifs.map((n, i) => ({ n, originalIdx: i }))
-                          .slice()
-                          .reverse()
-                          .map(({ n, originalIdx }) => {
-                            const resendKey = `${job.id}:${originalIdx}`;
-                            const isSelected = selectedFails[job.id]?.has(originalIdx) ?? false;
-                            const statusLabel = n.skipped ? "pulado" : (n.ok ? "enviado" : "falhou");
-                            const statusVariant: "default" | "destructive" | "secondary" =
-                              n.skipped ? "secondary" : (n.ok ? "default" : "destructive");
-                            return (
-                              <li
-                                key={`${n.at}-${originalIdx}`}
-                                className="text-[11px] flex flex-wrap items-center gap-2"
-                                data-testid="bg-csv-notif-row"
-                                data-ok={n.ok ? "1" : "0"}
-                                data-skipped={n.skipped ? "1" : "0"}
-                              >
-                                {!n.ok && !n.skipped && (
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleFailSelection(job.id, originalIdx)}
-                                    className="h-3 w-3"
-                                    data-testid="bg-csv-notif-select"
-                                    title="Selecionar para reenvio em lote"
-                                  />
-                                )}
-                                <span className="text-muted-foreground shrink-0 tabular-nums">
-                                  {new Date(n.at).toLocaleString("pt-BR")}
-                                </span>
-                                <Badge variant={statusVariant} className="text-[10px] px-1 py-0">
-                                  {statusLabel}
-                                </Badge>
-                                <span className="font-mono">{n.recipient ?? "—"}</span>
-                                {n.reason && (
-                                  <span
-                                    className="text-[10px] text-muted-foreground italic"
-                                    data-testid="bg-csv-notif-reason"
-                                  >
-                                    · {n.reason}
+                    {showNotif && (() => {
+                      const notifPage = notifPageByJob[job.id] ?? 1;
+                      const totalShown = Math.min(notifs.length, notifPage * NOTIF_PAGE_SIZE);
+                      const ordered = notifs.map((n, i) => ({ n, originalIdx: i })).slice().reverse();
+                      const visible = ordered.slice(0, totalShown);
+                      const remaining = notifs.length - visible.length;
+                      return (
+                        <>
+                          <ul className="mt-1 space-y-1 border-l pl-3" data-testid="bg-csv-notif-list">
+                            {visible.map(({ n, originalIdx }) => {
+                              const resendKey = `${job.id}:${originalIdx}`;
+                              const isSelected = selectedFails[job.id]?.has(originalIdx) ?? false;
+                              const statusLabel = n.skipped ? "pulado" : (n.ok ? "enviado" : "falhou");
+                              const statusVariant: "default" | "destructive" | "secondary" =
+                                n.skipped ? "secondary" : (n.ok ? "default" : "destructive");
+                              return (
+                                <li
+                                  key={`${n.at}-${originalIdx}`}
+                                  className="text-[11px] flex flex-wrap items-center gap-2"
+                                  data-testid="bg-csv-notif-row"
+                                  data-ok={n.ok ? "1" : "0"}
+                                  data-skipped={n.skipped ? "1" : "0"}
+                                >
+                                  {!n.ok && !n.skipped && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => toggleFailSelection(job.id, originalIdx)}
+                                      className="h-3 w-3"
+                                      data-testid="bg-csv-notif-select"
+                                      title="Selecionar para reenvio em lote"
+                                    />
+                                  )}
+                                  <span className="text-muted-foreground shrink-0 tabular-nums">
+                                    {new Date(n.at).toLocaleString("pt-BR")}
                                   </span>
-                                )}
-                                {!n.ok && n.error && (
-                                  <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
-                                )}
-                                {!n.ok && !n.skipped && (
-                                  <>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="ml-auto h-6 px-2 text-[10px]"
-                                      data-testid="bg-csv-notif-log"
-                                      onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
-                                      title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                  <Badge variant={statusVariant} className="text-[10px] px-1 py-0">
+                                    {statusLabel}
+                                  </Badge>
+                                  <span className="font-mono">{n.recipient ?? "—"}</span>
+                                  {n.reason && (
+                                    <span
+                                      className="text-[10px] text-muted-foreground italic"
+                                      data-testid="bg-csv-notif-reason"
                                     >
-                                      <ListTree className="h-3 w-3 mr-1" />
-                                      Ver log
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-6 px-2 text-[10px]"
-                                      data-testid="bg-csv-notif-resend"
-                                      disabled={resendingKey === resendKey || bulkRunning}
-                                      onClick={() => void resendFailedNotification(job, originalIdx)}
-                                      title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
-                                    >
-                                      <Send className="h-3 w-3 mr-1" />
-                                      {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
-                                    </Button>
-                                  </>
-                                )}
-                              </li>
-                            );
-                          })}
-                      </ul>
-                    )}
+                                      · {n.reason}
+                                    </span>
+                                  )}
+                                  {!n.ok && n.error && (
+                                    <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
+                                  )}
+                                  {!n.ok && !n.skipped && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="ml-auto h-6 px-2 text-[10px]"
+                                        data-testid="bg-csv-notif-log"
+                                        onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
+                                        title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                      >
+                                        <ListTree className="h-3 w-3 mr-1" />
+                                        Ver log
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 px-2 text-[10px]"
+                                        data-testid="bg-csv-notif-resend"
+                                        disabled={resendingKey === resendKey || bulkRunning}
+                                        onClick={() => void resendFailedNotification(job, originalIdx)}
+                                        title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
+                                      >
+                                        <Send className="h-3 w-3 mr-1" />
+                                        {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
+                                      </Button>
+                                    </>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {remaining > 0 && (
+                            <div
+                              className="flex items-center justify-between gap-2 mt-1 pl-3 text-[10px]"
+                              data-testid="bg-csv-notif-loadmore-bar"
+                            >
+                              <span className="text-muted-foreground tabular-nums">
+                                {visible.length}/{notifs.length} notificações
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                                  onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: (s[job.id] ?? 1) + 1 }))}
+                                  data-testid="bg-csv-notif-loadmore"
+                                >
+                                  Carregar +{Math.min(NOTIF_PAGE_SIZE, remaining)}
+                                </Button>
+                                <Button
+                                  size="sm" variant="ghost" className="h-6 px-2 text-[10px]"
+                                  onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: Math.ceil(notifs.length / NOTIF_PAGE_SIZE) }))}
+                                  data-testid="bg-csv-notif-loadall"
+                                >
+                                  Ver todas
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {notifPage > 1 && (
+                            <div className="flex justify-end mt-1 pl-3">
+                              <Button
+                                size="sm" variant="ghost" className="h-5 px-2 text-[10px]"
+                                onClick={() => setNotifPageByJob((s) => ({ ...s, [job.id]: 1 }))}
+                                data-testid="bg-csv-notif-collapse"
+                              >
+                                Recolher
+                              </Button>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+
                   </div>
                 )}
               </div>

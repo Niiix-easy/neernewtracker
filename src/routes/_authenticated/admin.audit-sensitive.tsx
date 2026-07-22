@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { useRequireRole } from "@/lib/require-role";
 import {
-  loadSensitiveAudit, loadSensitiveAuditPage, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
+  loadSensitiveAuditPage, clearSensitiveAudit, backfillSensitiveAuditFromLocal,
   type SensitiveAuditEntry, type AuditCursor,
 } from "@/lib/admin-audit";
 import { downloadCsv } from "@/lib/csv";

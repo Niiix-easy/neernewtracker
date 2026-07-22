@@ -716,6 +716,7 @@ async function main() {
     `Encontrados ${diffs.length} diffs (${failed} fora da tolerância, ${summary.totals.withinTolerance} toleradas).`,
   );
   console.log(`  ${indexPath}`);
+  console.log(`  ${detailsPath}`);
   console.log(`  ${resumoPath}`);
   console.log(`  ${runSummaryPath}`);
 

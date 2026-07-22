@@ -280,6 +280,59 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewLimit, setPreviewLimit] = usePersistedState<number>(`${persistBase}:previewLimit`, 20);
 
+  // Presets nomeados para filtros/ordenação do drawer + limite da prévia
+  type DrawerPreset = {
+    name: string;
+    txSearch: string;
+    txSort: "asc" | "desc";
+    txStatusArr: string[];
+    auditSearch: string;
+    previewLimit: number;
+  };
+  const [presets, setPresets] = usePersistedState<DrawerPreset[]>(`${persistBase}:presets`, []);
+  const applyPreset = (p: DrawerPreset) => {
+    setTxSearch(p.txSearch);
+    setTxSort(p.txSort);
+    setTxStatusArr(p.txStatusArr);
+    setAuditSearch(p.auditSearch);
+    setPreviewLimit(p.previewLimit);
+    setTxPage(0);
+    setAuditPage(0);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  };
+  const saveCurrentPreset = () => {
+    const name = window.prompt("Nome do preset:");
+    if (!name?.trim()) return;
+    const snapshot: DrawerPreset = {
+      name: name.trim(),
+      txSearch,
+      txSort,
+      txStatusArr: [...txStatusArr],
+      auditSearch,
+      previewLimit,
+    };
+    setPresets((prev) => {
+      const filtered = prev.filter((p) => p.name !== snapshot.name);
+      return [...filtered, snapshot];
+    });
+    toast.success(`Preset "${snapshot.name}" salvo.`);
+  };
+  const deletePreset = (name: string) => {
+    if (!confirm(`Remover preset "${name}"?`)) return;
+    setPresets((prev) => prev.filter((p) => p.name !== name));
+  };
+
+  // Seleção de colunas na prévia (chaves derivadas do arquivo, persistidas por job)
+  const [previewCols, setPreviewCols] = useState<Record<string, string[]>>({});
+  const togglePreviewCol = (jobId: string, col: string) => {
+    setPreviewCols((prev) => {
+      const cur = new Set(prev[jobId] ?? []);
+      if (cur.has(col)) cur.delete(col);
+      else cur.add(col);
+      return { ...prev, [jobId]: Array.from(cur) };
+    });
+  };
+
   // Sincroniza estado persistido com a URL para deep-link compartilhável
   const urlNs = `ae_${kind}`;
   useUrlSync(

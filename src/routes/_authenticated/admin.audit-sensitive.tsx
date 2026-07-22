@@ -107,8 +107,8 @@ function Page() {
   const [to, setTo] = useState(search.to);
   const [sortKey, setSortKey] = useState<SortKey>((search.sort as SortKey) || "createdAt");
   const [sortDir, setSortDir] = useState<SortDir>((search.dir as SortDir) || "desc");
-  const [page, setPage] = useState(search.page || 1);
-  const [pageSize, setPageSize] = useState(search.size || 25);
+  const [page, setPage] = useState<number>(search.page || 1);
+  const [pageSize, setPageSize] = useState<number>(search.size || 25);
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);

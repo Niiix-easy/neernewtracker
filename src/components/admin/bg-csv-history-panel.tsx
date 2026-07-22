@@ -1345,6 +1345,54 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFLastErrors(new Set());
   }, [ALL_STATUS]);
 
+  // ── Filter presets (perfis salvos)
+  const persistFilterPresets = useCallback((updater: (prev: BgCsvFilterPreset[]) => BgCsvFilterPreset[]) => {
+    setFilterPresetsState((prev) => {
+      const next = updater(prev);
+      saveFilterPresets(next);
+      return next;
+    });
+  }, []);
+  const saveCurrentAsFilterPreset = useCallback(() => {
+    const name = newFilterPresetName.trim();
+    if (!name) return;
+    const preset: BgCsvFilterPreset = {
+      id: crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`,
+      name,
+      createdAt: Date.now(),
+      statuses: [...fStatus] as BgCsvStatus[],
+      jobId: fJobId,
+      errorContains: fError,
+      from: fFrom,
+      to: fTo,
+      sort: fSort,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+    };
+    persistFilterPresets((prev) => {
+      const filtered = prev.filter((p) => p.name.toLowerCase() !== name.toLowerCase());
+      return [preset, ...filtered];
+    });
+    setNewFilterPresetName("");
+    toast.success(`Preset de filtro "${name}" salvo.`);
+  }, [newFilterPresetName, fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, persistFilterPresets]);
+  const applyFilterPreset = useCallback((id: string) => {
+    const p = filterPresets.find((x) => x.id === id);
+    if (!p) return;
+    setFStatus(new Set(p.statuses.length > 0 ? p.statuses : ALL_STATUS));
+    setFJobId(p.jobId ?? "");
+    setFError(p.errorContains ?? "");
+    setFFrom(p.from ?? "");
+    setFTo(p.to ?? "");
+    setFSort(p.sort ?? "recent");
+    setFReasons(new Set(p.reasons ?? []));
+    setFLastErrors(new Set(p.lastErrors ?? []));
+    toast.info(`Perfil "${p.name}" aplicado.`);
+  }, [filterPresets, ALL_STATUS]);
+  const deleteFilterPreset = useCallback((id: string) => {
+    persistFilterPresets((prev) => prev.filter((p) => p.id !== id));
+  }, [persistFilterPresets]);
+
   const activeFiltersCount =
     (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
     (fJobId ? 1 : 0) +

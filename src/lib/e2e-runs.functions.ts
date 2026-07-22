@@ -105,5 +105,24 @@ export const rerunFailedModules = createServerFn({ method: "POST" })
       .insert(inserts);
     if (insErr) throw new Error(insErr.message);
 
+    // Audit trail — quem executou a reexecução, com quais módulos e batch.
+    try {
+      await context.supabase.from("admin_sensitive_audit").insert({
+        action: "e2e_rerun",
+        actor_id: context.userId,
+        actor_email: (context.claims as any)?.email ?? null,
+        route: "/admin/e2e-runs",
+        target: batchId,
+        details: `Reexecução dos módulos: ${failedModules.join(", ")}. Seeds: e2e-seed.`,
+        payload: {
+          batch_id: batchId,
+          modules: failedModules,
+          seed: "e2e-seed",
+        },
+      });
+    } catch {
+      /* audit best-effort */
+    }
+
     return { modules: failedModules, batch_id: batchId };
   });

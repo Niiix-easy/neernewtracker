@@ -1465,6 +1465,60 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     persistFilterPresets((prev) => prev.filter((p) => p.id !== id));
   }, [persistFilterPresets]);
 
+  // ── Import/Export de PRESETS DE FILTROS (arquivo JSON portável)
+  const exportFilterPresetsFile = useCallback(() => {
+    if (filterPresets.length === 0) { toast.info("Nenhum perfil de filtro para exportar."); return; }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const blob = new Blob([serializeFilterPresetsFile(filterPresets)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `bg-csv-filter-presets-${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`${filterPresets.length} perfil(is) de filtro exportado(s).`);
+  }, [filterPresets]);
+
+  const importFilterPresetsFile = useCallback(async (file: File) => {
+    try {
+      const raw = await file.text();
+      const { presets: incoming, errors, warnings } = validateFilterPresetsFile(raw);
+      if (errors.length > 0) {
+        toast.error("Não foi possível importar perfis.", {
+          description: errors.slice(0, 3).join(" · ") + (errors.length > 3 ? ` (+${errors.length - 3} erro(s))` : ""),
+        });
+        return;
+      }
+      if (incoming.length === 0) { toast.error("Arquivo não contém perfis válidos."); return; }
+      persistFilterPresets((prev) => {
+        const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
+        const merged = [...prev];
+        let renamed = 0;
+        for (const p of incoming) {
+          let name = p.name;
+          if (existingNames.has(name.toLowerCase())) {
+            name = `${p.name} (importado ${new Date().toLocaleString("pt-BR")})`;
+            renamed++;
+          }
+          merged.unshift({ ...p, id: crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`, name });
+          existingNames.add(name.toLowerCase());
+        }
+        const descBits: string[] = [];
+        if (renamed > 0) descBits.push(`${renamed} renomeado(s) por conflito.`);
+        if (warnings.length > 0) {
+          descBits.push(warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? ` (+${warnings.length - 3} aviso(s))` : ""));
+        }
+        toast[warnings.length > 0 ? "warning" : "success"](
+          `${incoming.length} perfil(is) de filtro importado(s).`,
+          descBits.length > 0 ? { description: descBits.join(" ") } : undefined,
+        );
+        return merged;
+      });
+    } catch (e) {
+      toast.error("Falha ao importar perfis.", { description: (e as Error).message });
+    }
+  }, [persistFilterPresets]);
+
+
   const activeFiltersCount =
     (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
     (fJobId ? 1 : 0) +

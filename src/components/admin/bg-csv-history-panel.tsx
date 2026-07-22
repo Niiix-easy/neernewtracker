@@ -282,6 +282,71 @@ function saveFilterPresets(list: BgCsvFilterPreset[]): void {
   try { window.localStorage.setItem(FILTER_PRESETS_LS, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
+/** Serializa presets de filtros p/ arquivo JSON portável entre ambientes. */
+export function serializeFilterPresetsFile(presets: BgCsvFilterPreset[]): string {
+  return JSON.stringify(
+    { kind: "bg-csv.filter.presets", version: 1, exportedAt: new Date().toISOString(), presets },
+    null, 2,
+  );
+}
+
+export type FilterPresetsValidation = {
+  presets: BgCsvFilterPreset[];
+  errors: string[];
+  warnings: string[];
+};
+const _ALL_STATUS_SET = new Set<BgCsvStatus>(["queued","running","completed","canceled","failed"]);
+const _ALL_SORT_SET = new Set<BgCsvFilterSortKey>([
+  "recent","oldest","rows_desc","size_desc","status","attempts_desc","reason",
+]);
+export function validateFilterPresetsFile(raw: string): FilterPresetsValidation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let obj: unknown;
+  try { obj = JSON.parse(raw); }
+  catch (e) {
+    return { presets: [], errors: [`Arquivo não é JSON válido: ${(e as Error).message}`], warnings };
+  }
+  const list: unknown = Array.isArray(obj) ? obj : (obj as { presets?: unknown })?.presets;
+  if (!Array.isArray(list)) {
+    errors.push('Formato desconhecido — esperado um array de presets ou { presets: [...] }.');
+    return { presets: [], errors, warnings };
+  }
+  const presets: BgCsvFilterPreset[] = [];
+  list.forEach((r, i) => {
+    const p = r as Partial<BgCsvFilterPreset> | null;
+    const label = p && typeof p.name === "string" && p.name ? `"${p.name}"` : `#${i + 1}`;
+    if (!p || typeof p !== "object") { warnings.push(`Perfil ${label}: entrada inválida, ignorada.`); return; }
+    if (typeof p.name !== "string" || !p.name.trim()) { warnings.push(`Perfil ${label}: nome ausente, ignorado.`); return; }
+    const statuses = Array.isArray(p.statuses)
+      ? (p.statuses.filter((s): s is BgCsvStatus => typeof s === "string" && _ALL_STATUS_SET.has(s as BgCsvStatus)))
+      : [];
+    const unknownStatuses = Array.isArray(p.statuses)
+      ? p.statuses.filter((s) => typeof s === "string" && !_ALL_STATUS_SET.has(s as BgCsvStatus))
+      : [];
+    if (unknownStatuses.length > 0) warnings.push(`Perfil ${label}: status desconhecido descartado: ${unknownStatuses.join(", ")}.`);
+    const sort: BgCsvFilterSortKey = typeof p.sort === "string" && _ALL_SORT_SET.has(p.sort as BgCsvFilterSortKey)
+      ? (p.sort as BgCsvFilterSortKey) : "recent";
+    presets.push({
+      id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`),
+      name: p.name.trim(),
+      createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+      statuses,
+      jobId: typeof p.jobId === "string" ? p.jobId : "",
+      errorContains: typeof p.errorContains === "string" ? p.errorContains : "",
+      from: typeof p.from === "string" ? p.from : "",
+      to: typeof p.to === "string" ? p.to : "",
+      sort,
+      reasons: Array.isArray(p.reasons) ? p.reasons.filter((x): x is string => typeof x === "string") : [],
+      lastErrors: Array.isArray(p.lastErrors) ? p.lastErrors.filter((x): x is string => typeof x === "string") : [],
+    });
+  });
+  if (presets.length === 0 && errors.length === 0) {
+    errors.push("Nenhum perfil válido encontrado no arquivo.");
+  }
+  return { presets, errors, warnings };
+}
+
 /**
  * Uma tentativa dentro de um reenvio em lote (para telemetria ao vivo).
  * `status="running"` indica que a chamada está em andamento; os demais
@@ -442,6 +507,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   // ── Import de presets (input file oculto)
   const presetsImportInputRef = useRef<HTMLInputElement | null>(null);
+  const filterPresetsImportInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ── Revisão pré-execução do reenvio em lote
+  const [reviewMode, setReviewMode] = useState<null | "run" | "schedule">(null);
+
+  // ── Busca dentro do drawer de log completo
+  const [notifDrawerQuery, setNotifDrawerQuery] = useState<string>("");
 
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
@@ -1393,6 +1465,60 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     persistFilterPresets((prev) => prev.filter((p) => p.id !== id));
   }, [persistFilterPresets]);
 
+  // ── Import/Export de PRESETS DE FILTROS (arquivo JSON portável)
+  const exportFilterPresetsFile = useCallback(() => {
+    if (filterPresets.length === 0) { toast.info("Nenhum perfil de filtro para exportar."); return; }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const blob = new Blob([serializeFilterPresetsFile(filterPresets)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `bg-csv-filter-presets-${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`${filterPresets.length} perfil(is) de filtro exportado(s).`);
+  }, [filterPresets]);
+
+  const importFilterPresetsFile = useCallback(async (file: File) => {
+    try {
+      const raw = await file.text();
+      const { presets: incoming, errors, warnings } = validateFilterPresetsFile(raw);
+      if (errors.length > 0) {
+        toast.error("Não foi possível importar perfis.", {
+          description: errors.slice(0, 3).join(" · ") + (errors.length > 3 ? ` (+${errors.length - 3} erro(s))` : ""),
+        });
+        return;
+      }
+      if (incoming.length === 0) { toast.error("Arquivo não contém perfis válidos."); return; }
+      persistFilterPresets((prev) => {
+        const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
+        const merged = [...prev];
+        let renamed = 0;
+        for (const p of incoming) {
+          let name = p.name;
+          if (existingNames.has(name.toLowerCase())) {
+            name = `${p.name} (importado ${new Date().toLocaleString("pt-BR")})`;
+            renamed++;
+          }
+          merged.unshift({ ...p, id: crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`, name });
+          existingNames.add(name.toLowerCase());
+        }
+        const descBits: string[] = [];
+        if (renamed > 0) descBits.push(`${renamed} renomeado(s) por conflito.`);
+        if (warnings.length > 0) {
+          descBits.push(warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? ` (+${warnings.length - 3} aviso(s))` : ""));
+        }
+        toast[warnings.length > 0 ? "warning" : "success"](
+          `${incoming.length} perfil(is) de filtro importado(s).`,
+          descBits.length > 0 ? { description: descBits.join(" ") } : undefined,
+        );
+        return merged;
+      });
+    } catch (e) {
+      toast.error("Falha ao importar perfis.", { description: (e as Error).message });
+    }
+  }, [persistFilterPresets]);
+
+
   const activeFiltersCount =
     (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
     (fJobId ? 1 : 0) +
@@ -1763,6 +1889,41 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 >
                   Salvar perfil
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={exportFilterPresetsFile}
+                  disabled={filterPresets.length === 0}
+                  data-testid="bg-csv-filter-preset-export"
+                  title="Exportar todos os perfis em um arquivo JSON"
+                >
+                  <Download className="h-3 w-3 mr-1" />
+                  Exportar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() => filterPresetsImportInputRef.current?.click()}
+                  data-testid="bg-csv-filter-preset-import"
+                  title="Importar perfis a partir de um arquivo JSON"
+                >
+                  <Upload className="h-3 w-3 mr-1" />
+                  Importar
+                </Button>
+                <input
+                  ref={filterPresetsImportInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  data-testid="bg-csv-filter-preset-import-input"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void importFilterPresetsFile(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-muted-foreground mr-1">Status:</span>
@@ -2231,10 +2392,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     size="sm"
                     data-testid="bg-csv-bulk-resend"
                     disabled={selectedFailsCount === 0}
-                    onClick={() => void bulkResendSelectedFailedNotifications()}
+                    onClick={() => setReviewMode("run")}
                   >
                     <SendHorizonal className="h-3 w-3 mr-1" />
-                    Reenviar em lote
+                    Revisar e reenviar
                   </Button>
                 )}
                 {!bulkRunning && selectedFailsCount > 0 && (
@@ -2242,18 +2403,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     size="sm"
                     variant="outline"
                     data-testid="bg-csv-bulk-resend-schedule"
-                    onClick={() => {
-                      // Default: agora + 15 min, formato datetime-local.
-                      const d = new Date(Date.now() + 15 * 60_000);
-                      const pad = (n: number) => String(n).padStart(2, "0");
-                      setScheduleWhen(
-                        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
-                      );
-                      setScheduleDialogOpen(true);
-                    }}
+                    onClick={() => setReviewMode("schedule")}
                   >
                     <CalendarClock className="h-3 w-3 mr-1" />
-                    Agendar…
+                    Revisar e agendar…
                   </Button>
                 )}
               </div>
@@ -2320,6 +2473,52 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       </table>
                     </div>
                   )}
+                  {/* Painel agregado por jobId — útil para acompanhar reenvios longos/agendados. */}
+                  {bulkProgress.attempts.length > 0 && (() => {
+                    type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
+                    const byJob = new Map<string, Agg>();
+                    for (const a of bulkProgress.attempts) {
+                      const cur = byJob.get(a.jobId) ?? { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
+                      cur[a.status] = (cur[a.status] ?? 0) + 1;
+                      cur.total += 1;
+                      byJob.set(a.jobId, cur);
+                    }
+                    const rows = Array.from(byJob.entries())
+                      .sort((a, b) => b[1].total - a[1].total);
+                    return (
+                      <div
+                        className="mt-1 max-h-40 overflow-auto rounded border bg-background/50 text-[10px] font-mono"
+                        data-testid="bg-csv-bulk-by-job"
+                      >
+                        <table className="w-full">
+                          <thead className="sticky top-0 bg-muted/60 text-muted-foreground">
+                            <tr>
+                              <th className="text-left px-2 py-0.5 font-normal">jobId</th>
+                              <th className="text-right px-2 py-0.5 font-normal">total</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-primary">em&nbsp;curso</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-emerald-500">enviados</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-amber-500">pulados</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-destructive">falhas</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-muted-foreground">ausentes</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map(([jobId, a]) => (
+                              <tr key={jobId} className="border-t" data-testid={`bg-csv-bulk-by-job-row-${jobId}`}>
+                                <td className="px-2 py-0.5 truncate max-w-[140px]" title={jobId}>{jobId.slice(0, 10)}…</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums">{a.total}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-primary">{a.running}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-emerald-500">{a.sent}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-amber-500">{a.skipped}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-destructive">{a.failed}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-muted-foreground">{a.missing}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -2949,6 +3148,158 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         </div>
       )}
 
+      {/* Dialog: REVISÃO pré-execução do reenvio em lote (falhas + colunas + backoff) */}
+      <Dialog open={!!reviewMode} onOpenChange={(o) => { if (!o) setReviewMode(null); }}>
+        <DialogContent className="max-w-2xl" data-testid="bg-csv-bulk-review-dialog">
+          <DialogHeader>
+            <DialogTitle>
+              {reviewMode === "schedule" ? "Revisar antes de agendar" : "Revisar antes de reenviar"}
+            </DialogTitle>
+            <DialogDescription>
+              Confira o conjunto final de falhas, as colunas do relatório e a política de
+              backoff. Idempotência ativa (janela 2 min) evita reenvios duplicados.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1 text-xs max-h-[60vh] overflow-auto">
+            {/* Conjunto final */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-targets">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <SendHorizonal className="h-3 w-3 text-primary" />
+                Conjunto final ({selectedFailsCount} notificação(ões) em {Object.keys(selectedFails).length} job(s))
+              </div>
+              {selectedFailsCount === 0 ? (
+                <div className="text-muted-foreground italic">
+                  Nenhuma notificação selecionada. Feche este diálogo e selecione ao menos uma falha.
+                </div>
+              ) : (
+                <ul className="max-h-40 overflow-auto space-y-0.5 font-mono text-[10px]">
+                  {Object.entries(selectedFails).map(([jobId, set]) => {
+                    const job = jobs.find((j) => j.id === jobId);
+                    return (
+                      <li key={jobId} className="flex items-center gap-2 border-b py-0.5 last:border-b-0">
+                        <span className="truncate max-w-[220px]" title={jobId}>
+                          {job?.filename ?? jobId.slice(0, 12) + "…"}
+                        </span>
+                        <span className="text-muted-foreground">({jobId.slice(0, 8)}…)</span>
+                        <div className="flex-1" />
+                        <Badge variant="outline" className="text-[9px] px-1 py-0">
+                          {set.size} falha(s)
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {/* Colunas do relatório */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-columns">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <Columns3 className="h-3 w-3" />
+                Colunas do relatório de falhas ({reportCols.length})
+              </div>
+              {reportCols.length === 0 ? (
+                <div className="text-destructive">
+                  Nenhuma coluna selecionada — o botão "Relatório" ficará desabilitado.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1">
+                  {reportCols.map((c) => (
+                    <Badge key={c} variant="secondary" className="text-[10px] px-1 py-0 font-mono">
+                      {c}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Política de backoff por etapa */}
+            <div className="rounded border p-2" data-testid="bg-csv-bulk-review-backoff">
+              <div className="font-medium mb-1 flex items-center gap-2">
+                <RotateCw className="h-3 w-3" />
+                Política de backoff por etapa
+              </div>
+              <div className="overflow-auto">
+                <table className="w-full text-[10px] font-mono">
+                  <thead className="text-muted-foreground">
+                    <tr>
+                      <th className="text-left px-1 font-normal">etapa</th>
+                      <th className="text-right px-1 font-normal">tentativas</th>
+                      <th className="text-right px-1 font-normal">base ms</th>
+                      <th className="text-right px-1 font-normal">máx ms</th>
+                      <th className="text-right px-1 font-normal">fator</th>
+                      <th className="text-right px-1 font-normal">jitter</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {STEP_CODES.map((sc) => {
+                      const pol = backoffPolicies[sc];
+                      const def = DEFAULT_POLICY_BY_STEP[sc];
+                      const changed = pol && def && (
+                        pol.maxAttempts !== def.maxAttempts ||
+                        pol.baseDelayMs !== def.baseDelayMs ||
+                        pol.maxDelayMs !== def.maxDelayMs ||
+                        pol.factor !== def.factor ||
+                        pol.jitterMs !== def.jitterMs
+                      );
+                      return (
+                        <tr key={sc} className={`border-t ${changed ? "" : "opacity-70"}`}>
+                          <td className="px-1">{sc}{changed && <span className="text-amber-500"> *</span>}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.maxAttempts ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.baseDelayMs ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.maxDelayMs ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.factor ?? "—"}</td>
+                          <td className="px-1 text-right tabular-nums">{pol?.jitterMs ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="text-[10px] text-muted-foreground mt-1">
+                  * personalizada em relação ao padrão.
+                </div>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setReviewMode(null)} data-testid="bg-csv-bulk-review-cancel">
+              Voltar
+            </Button>
+            <Button
+              size="sm"
+              disabled={selectedFailsCount === 0}
+              data-testid="bg-csv-bulk-review-confirm"
+              onClick={() => {
+                const mode = reviewMode;
+                setReviewMode(null);
+                if (mode === "run") {
+                  void bulkResendSelectedFailedNotifications();
+                } else if (mode === "schedule") {
+                  const d = new Date(Date.now() + 15 * 60_000);
+                  const pad = (n: number) => String(n).padStart(2, "0");
+                  setScheduleWhen(
+                    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+                  );
+                  setScheduleDialogOpen(true);
+                }
+              }}
+            >
+              {reviewMode === "schedule" ? (
+                <>
+                  <CalendarClock className="h-3 w-3 mr-1" />
+                  Continuar para agendamento
+                </>
+              ) : (
+                <>
+                  <SendHorizonal className="h-3 w-3 mr-1" />
+                  Confirmar e reenviar
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Dialog: agendar reenvio em lote */}
       <AlertDialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
         <AlertDialogContent data-testid="bg-csv-schedule-dialog">
@@ -3198,13 +3549,39 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   )}
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium mb-1">
-                    Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="text-[11px] font-medium">
+                      Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                    </div>
+                    <div className="flex-1" />
+                    <input
+                      type="search"
+                      value={notifDrawerQuery}
+                      onChange={(e) => setNotifDrawerQuery(e.target.value)}
+                      placeholder="Buscar por jobId, reason, lastError ou texto…"
+                      className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
+                      data-testid="bg-csv-notif-log-search"
+                    />
+                    {notifDrawerQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setNotifDrawerQuery("")}
+                        className="text-[10px] text-muted-foreground hover:text-foreground"
+                        title="Limpar busca"
+                      >
+                        ×
+                      </button>
+                    )}
                   </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
                   ) : (
-                    <DrawerStepsList steps={steps} />
+                    <DrawerStepsList
+                      steps={steps}
+                      query={notifDrawerQuery}
+                      jobId={job.id}
+                      notifReason={notif?.reason ?? null}
+                    />
                   )}
                 </div>
                 <div className="pt-1">
@@ -3239,30 +3616,60 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
  * sentinela entra na viewport — evita travamento quando `stepsLog`
  * tem centenas de eventos.
  */
-function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
+function DrawerStepsList({
+  steps,
+  query = "",
+  jobId,
+  notifReason,
+}: {
+  steps: BgCsvStep[];
+  query?: string;
+  jobId?: string;
+  notifReason?: string | null;
+}) {
   const STEP_PAGE = 40;
   const [visible, setVisible] = useState(STEP_PAGE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset quando a lista muda (drawer trocou de job/notif).
-  useEffect(() => { setVisible(STEP_PAGE); }, [steps]);
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!q) return steps;
+    // Se o termo bate com jobId/reason do contexto, mantém tudo — busca é
+    // um filtro "no drawer" (jobId já é fixo por sessão do drawer).
+    const contextMatch =
+      (jobId && jobId.toLowerCase().includes(q)) ||
+      (notifReason && notifReason.toLowerCase().includes(q));
+    if (contextMatch) return steps;
+    return steps.filter((s) =>
+      (s.code && s.code.toLowerCase().includes(q)) ||
+      (s.lastError && s.lastError.toLowerCase().includes(q))
+    );
+  }, [steps, q, jobId, notifReason]);
+
+  // Reset quando a lista/filtro muda.
+  useEffect(() => { setVisible(STEP_PAGE); }, [filtered]);
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || visible >= steps.length) return;
+    if (!el || visible >= filtered.length) return;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
-        setVisible((v) => Math.min(steps.length, v + STEP_PAGE));
+        setVisible((v) => Math.min(filtered.length, v + STEP_PAGE));
       }
     }, { rootMargin: "80px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [visible, steps.length]);
+  }, [visible, filtered.length]);
 
-  const shown = steps.slice(0, visible);
+  const shown = filtered.slice(0, visible);
 
   return (
     <>
+      {q && (
+        <div className="text-[10px] text-muted-foreground mb-1" data-testid="bg-csv-drawer-steps-count">
+          {filtered.length} de {steps.length} evento(s) correspondem à busca.
+        </div>
+      )}
       <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
         {shown.map((s, i) => {
           const dur = typeof s.durationMs === "number" ? s.durationMs : null;
@@ -3288,15 +3695,20 @@ function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
           );
         })}
       </ol>
-      {visible < steps.length && (
+      {filtered.length === 0 && (
+        <div className="text-muted-foreground text-[11px] italic py-2" data-testid="bg-csv-drawer-steps-empty">
+          Nenhum evento corresponde à busca.
+        </div>
+      )}
+      {visible < filtered.length && (
         <div ref={sentinelRef} className="flex justify-center py-2" data-testid="bg-csv-drawer-steps-sentinel">
           <Button
             size="sm"
             variant="ghost"
             className="h-6 text-[10px]"
-            onClick={() => setVisible((v) => Math.min(steps.length, v + STEP_PAGE))}
+            onClick={() => setVisible((v) => Math.min(filtered.length, v + STEP_PAGE))}
           >
-            Carregar mais ({steps.length - visible} restantes)
+            Carregar mais ({filtered.length - visible} restantes)
           </Button>
         </div>
       )}

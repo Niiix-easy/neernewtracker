@@ -332,6 +332,81 @@ function AuditoriaPage() {
     );
   }
 
+  // Duplicados suprimidos — filtro + paginação
+  const filteredSuppressedDuplicates = useMemo(() => {
+    const q = dupFilters.q.trim().toLowerCase();
+    const rid = dupFilters.requestId.trim().toLowerCase();
+    const cid = dupFilters.correlationId.trim().toLowerCase();
+    const fromTs = dupFilters.from ? new Date(dupFilters.from).getTime() : null;
+    const toTs = dupFilters.to ? new Date(dupFilters.to).getTime() : null;
+    return liveTelemetry.suppressedDuplicates.filter((d) => {
+      if (fromTs !== null && d.at < fromTs) return false;
+      if (toTs !== null && d.at > toTs) return false;
+      if (rid && !d.requestId.toLowerCase().includes(rid)) return false;
+      if (cid && !(d.correlationId ?? "").toLowerCase().includes(cid)) return false;
+      if (q) {
+        const hay = `${d.id} ${d.requestId} ${d.correlationId ?? ""} ${d.source}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [liveTelemetry.suppressedDuplicates, dupFilters]);
+
+  const dupTotalPages = Math.max(1, Math.ceil(filteredSuppressedDuplicates.length / dupPageSize));
+  const dupCurrentPage = Math.min(dupPage, dupTotalPages);
+  const dupPageRows = useMemo(
+    () => filteredSuppressedDuplicates.slice((dupCurrentPage - 1) * dupPageSize, dupCurrentPage * dupPageSize),
+    [filteredSuppressedDuplicates, dupCurrentPage, dupPageSize],
+  );
+  // Se filtros mudarem, volta para a página 1
+  useEffect(() => { setDupPage(1); }, [dupFilters.q, dupFilters.requestId, dupFilters.correlationId, dupFilters.from, dupFilters.to, dupPageSize]);
+
+  function exportSuppressedDupesCsv() {
+    const header = ["hora_iso", "event_id", "request_id", "correlation_id", "origem"];
+    const lines = [header.join(",")];
+    for (const d of filteredSuppressedDuplicates) {
+      const cells = [
+        new Date(d.at).toISOString(),
+        d.id,
+        d.requestId,
+        d.correlationId ?? "",
+        d.source,
+      ].map((v) => {
+        const s = String(v ?? "");
+        // Neutraliza fórmulas (CWE-1236) e escapa RFC 4180
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+      });
+      lines.push(cells.join(","));
+    }
+    downloadText(
+      `auditoria-duplicados-suprimidos-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`,
+      "\ufeff" + lines.join("\n") + "\n",
+      "text/csv;charset=utf-8;",
+    );
+  }
+
+  function exportSuppressedDupesJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      filters: dupFilters,
+      total: filteredSuppressedDuplicates.length,
+      entries: filteredSuppressedDuplicates.map((d) => ({
+        event_id: d.id,
+        request_id: d.requestId,
+        correlation_id: d.correlationId ?? null,
+        at: new Date(d.at).toISOString(),
+        source: d.source,
+      })),
+    };
+    downloadText(
+      `auditoria-duplicados-suprimidos-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+      JSON.stringify(payload, null, 2),
+      "application/json",
+    );
+  }
+
+
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);

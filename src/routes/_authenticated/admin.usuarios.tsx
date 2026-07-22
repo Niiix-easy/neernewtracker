@@ -94,8 +94,27 @@ function AdminUsersPage() {
     setPending(u.id);
     try {
       await setUserBanned({ data: { userId: u.id, banned } });
-      toast.success(banned ? `${u.name} bloqueado.` : `${u.name} desbloqueado.`);
       refreshUsers();
+      if (banned) {
+        // Toast com opção de desfazer (curto período).
+        toast.success(`${u.name} bloqueado.`, {
+          duration: 8000,
+          action: {
+            label: "Desfazer",
+            onClick: async () => {
+              try {
+                await setUserBanned({ data: { userId: u.id, banned: false } });
+                toast.success(`Bloqueio de ${u.name} desfeito.`);
+                refreshUsers();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Falha ao desfazer.");
+              }
+            },
+          },
+        });
+      } else {
+        toast.success(`${u.name} desbloqueado.`);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao alterar bloqueio.");
     } finally {
@@ -103,20 +122,38 @@ function AdminUsersPage() {
     }
   }
 
+  // Exclusão com janela de "Desfazer" (7s). O `deleteUserById` é chamado
+  // apenas depois do timeout — se o usuário clicar em Desfazer antes,
+  // o timer é cancelado e nenhuma chamada ao servidor é feita.
   async function confirmDeleteUser() {
     const u = confirmDelete;
     if (!u) return;
-    setPending(u.id);
-    try {
-      await deleteUserById({ data: { userId: u.id } });
-      toast.success(`${u.name} excluído.`);
-      refreshUsers();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao excluir usuário.");
-    } finally {
-      setPending(null);
-      setConfirmDelete(null);
-    }
+    setConfirmDelete(null);
+    let canceled = false;
+    const timer = setTimeout(async () => {
+      if (canceled) return;
+      setPending(u.id);
+      try {
+        await deleteUserById({ data: { userId: u.id } });
+        toast.success(`${u.name} excluído.`);
+        refreshUsers();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Falha ao excluir usuário.");
+      } finally {
+        setPending(null);
+      }
+    }, 7000);
+    toast.warning(`Excluindo ${u.name} em 7s…`, {
+      duration: 7000,
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          canceled = true;
+          clearTimeout(timer);
+          toast.success(`Exclusão de ${u.name} cancelada.`);
+        },
+      },
+    });
   }
 
   return (

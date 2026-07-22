@@ -55,6 +55,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -455,38 +456,94 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       return Array.from(next);
     });
   };
+  // Prune de seleções persistidas: remove chaves cujos jobs não estão mais
+  // no feed atual (expiraram/foram limpos). Notifica quantos foram descartados.
+  const pruneNotifiedRef = useRef(false);
+  useEffect(() => {
+    if (terminalSelectedArr.length === 0) {
+      pruneNotifiedRef.current = false;
+      return;
+    }
+    const validKeys = new Set(terminalUnread.map((t) => `${t.id}:${t.at}`));
+    const stillValid = terminalSelectedArr.filter((k) => validKeys.has(k));
+    const removed = terminalSelectedArr.length - stillValid.length;
+    if (removed > 0) {
+      setTerminalSelectedArr(stillValid);
+      if (!pruneNotifiedRef.current) {
+        pruneNotifiedRef.current = true;
+        toast.message(
+          `${removed} seleção(ões) descartada(s)`,
+          { description: "Jobs expirados ou não encontrados no feed atual." },
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terminalUnread]);
   // Confirmação de reexecução: aceita 1 ou N itens (bulk quando length > 1).
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
+  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const bulkCancelRef = useRef<boolean>(false);
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
 
+  function cancelBulkDownload() {
+    if (!bulkDownloadBusy) return;
+    bulkCancelRef.current = true;
+    const done = terminalBatchProgress?.done ?? 0;
+    toast.message("Cancelando download em lote…", {
+      description: `${done} job(s) concluídos até o momento.`,
+    });
+  }
+
   // Baixa sequencialmente o export completo de uma lista de terminações,
-  // emitindo toasts com jobId e status por item.
+  // emitindo toasts com jobId e status por item, com suporte a cancelamento
+  // e barra de progresso 0–100%.
   async function downloadTerminalBatch(items: TerminalEvent[]) {
     if (items.length === 0 || bulkDownloadBusy) return;
+    bulkCancelRef.current = false;
     setBulkDownloadBusy(true);
-    let ok = 0;
-    let fail = 0;
+    setTerminalBatchProgress({ done: 0, total: items.length });
+    const succeeded: string[] = [];
+    const failed: { id: string; reason: string }[] = [];
+    const canceled: string[] = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      if (bulkCancelRef.current) {
+        for (let j = i; j < items.length; j++) canceled.push(items[j].id);
+        break;
+      }
       const label = `#${it.id.slice(0, 8)} (${i + 1}/${items.length})`;
       try {
         toast.message(`Baixando ${label}…`, { description: it.filename });
         await downloadFromRow(dlFn, it.id, it.filename);
-        ok++;
+        succeeded.push(it.id);
         toast.success(`Baixado ${label}`, { description: it.filename });
       } catch (e) {
-        fail++;
+        failed.push({ id: it.id, reason: e instanceof Error ? e.message : String(e) });
         toast.error(`Falha ao baixar ${label}`, {
           description: e instanceof Error ? e.message : String(e),
         });
       }
+      setTerminalBatchProgress({ done: i + 1, total: items.length });
     }
     setBulkDownloadBusy(false);
-    toast.success(`Batch concluído: ${ok} sucesso(s), ${fail} falha(s).`);
+    bulkCancelRef.current = false;
+    const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
+    const total = succeeded.length + failed.length + canceled.length;
+    toast.success(
+      `Batch concluído (${total}): ${succeeded.length} sucesso, ${failed.length} falha, ${canceled.length} cancelado(s).`,
+      {
+        description:
+          `Sucesso: ${fmt(succeeded)}\n` +
+          `Falha: ${fmt(failed.map((f) => f.id))}\n` +
+          `Cancelado: ${fmt(canceled)}`,
+        duration: 10000,
+      },
+    );
+    setTimeout(() => setTerminalBatchProgress(null), 1200);
   }
 
 
@@ -1490,6 +1547,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <Download className="mr-1 h-3 w-3" />
                       {bulkDownloadBusy ? "Baixando…" : `Baixar completo (${terminalSelected.size})`}
                     </Button>
+                    {bulkDownloadBusy && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={cancelBulkDownload}
+                        data-testid="exports-terminal-download-cancel"
+                        title="Cancelar download em lote"
+                      >
+                        <X className="mr-1 h-3 w-3" />
+                        Cancelar
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1509,6 +1579,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                     </Button>
                   </div>
                 </div>
+                {terminalBatchProgress && terminalBatchProgress.total > 0 && (
+                  <div className="mb-2 space-y-1" data-testid="exports-terminal-progress">
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                      <span>
+                        Baixando {terminalBatchProgress.done}/{terminalBatchProgress.total}
+                      </span>
+                      <span>
+                        {Math.round((terminalBatchProgress.done / terminalBatchProgress.total) * 100)}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={(terminalBatchProgress.done / terminalBatchProgress.total) * 100}
+                      className="h-1.5"
+                    />
+                  </div>
+                )}
                 <ul className="max-h-56 divide-y overflow-y-auto rounded border bg-background">
                   {filtered.map((t) => {
                     const key = `${t.id}:${t.at}`;

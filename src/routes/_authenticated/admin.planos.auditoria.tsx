@@ -190,8 +190,10 @@ function AuditoriaPage() {
     lastRequestId: "" as string,
     avgLatencyMs: 0,
     maxLatencyMs: 0,
-    history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number }>,
+    history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number; source?: "poll" | "stream" }>,
+    suppressedDuplicates: [] as Array<{ id: string; requestId: string; at: number; source: "poll" | "stream"; correlationId?: string }>,
   });
+  const [streamConnected, setStreamConnected] = useState(false);
   const LIVE_THRESHOLDS_KEY = "neertracker.auditoria.live.thresholds";
   const [liveThresholds, setLiveThresholds] = useState<{ duplicates: number; latencyMs: number }>(() => {
     if (typeof window === "undefined") return { duplicates: 5, latencyMs: 2000 };
@@ -207,14 +209,47 @@ function AuditoriaPage() {
     } catch { /* ignore */ }
     return { duplicates: 5, latencyMs: 2000 };
   });
+  const [thresholdsSyncState, setThresholdsSyncState] = useState<"idle" | "loading" | "saving" | "saved" | "error">("idle");
+  const getThresholdsFn = useServerFn(getLiveThresholds);
+  const setThresholdsFn = useServerFn(setLiveThresholdsFn);
+  // Carregar thresholds do servidor ao montar (fallback = localStorage)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setThresholdsSyncState("loading");
+      try {
+        const r = (await getThresholdsFn()) as { duplicates: number; latencyMs: number };
+        if (!cancelled && r) {
+          setLiveThresholds({ duplicates: r.duplicates, latencyMs: r.latencyMs });
+          setThresholdsSyncState("saved");
+        }
+      } catch {
+        if (!cancelled) setThresholdsSyncState("error");
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Persistência: localStorage (cache) + servidor (debounce 500ms)
   useEffect(() => {
     try { window.localStorage.setItem(LIVE_THRESHOLDS_KEY, JSON.stringify(liveThresholds)); } catch { /* ignore */ }
-  }, [liveThresholds]);
+    const t = setTimeout(async () => {
+      setThresholdsSyncState("saving");
+      try {
+        await setThresholdsFn({ data: { duplicates: liveThresholds.duplicates, latencyMs: liveThresholds.latencyMs } });
+        setThresholdsSyncState("saved");
+      } catch {
+        setThresholdsSyncState("error");
+      }
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveThresholds.duplicates, liveThresholds.latencyMs]);
   const duplicatesAlert = liveTelemetry.duplicatesSuppressed >= liveThresholds.duplicates && liveThresholds.duplicates > 0;
   const latencyAlert = liveTelemetry.lastLatencyMs >= liveThresholds.latencyMs && liveThresholds.latencyMs > 0;
 
   function exportLiveTelemetryCsv() {
-    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados"];
+    const header = ["hora_iso", "request_id", "latency_ms", "lag_ms", "novos", "duplicados", "origem"];
     const lines = [header.join(",")];
     for (const h of liveTelemetry.history) {
       lines.push([
@@ -224,6 +259,7 @@ function AuditoriaPage() {
         String(h.lagMs),
         String(h.newEvents),
         String(h.duplicates),
+        h.source ?? "poll",
       ].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(","));
     }
     const meta = [
@@ -234,6 +270,7 @@ function AuditoriaPage() {
       `# latencia_pico_ms,${liveTelemetry.maxLatencyMs}`,
       `# threshold_duplicados,${liveThresholds.duplicates}`,
       `# threshold_latencia_ms,${liveThresholds.latencyMs}`,
+      `# stream_connected,${streamConnected}`,
       "",
     ].join("\n");
     downloadText(
@@ -242,6 +279,47 @@ function AuditoriaPage() {
       "text/csv;charset=utf-8",
     );
   }
+
+  function exportLiveTelemetryJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      stream_connected: streamConnected,
+      thresholds: liveThresholds,
+      metrics: {
+        polls: liveTelemetry.polls,
+        duplicates_suppressed_total: liveTelemetry.duplicatesSuppressed,
+        latency_avg_ms: liveTelemetry.avgLatencyMs,
+        latency_max_ms: liveTelemetry.maxLatencyMs,
+        last_latency_ms: liveTelemetry.lastLatencyMs,
+        last_lag_ms: liveTelemetry.lastLagMs,
+        last_new_events: liveTelemetry.lastNew,
+        last_request_id: liveTelemetry.lastRequestId,
+        last_correlation_ids: liveTelemetry.lastCorrelationIds,
+      },
+      history: liveTelemetry.history.map((h) => ({
+        request_id: h.requestId,
+        at: new Date(h.at).toISOString(),
+        latency_ms: h.latencyMs,
+        lag_ms: h.lagMs,
+        new_events: h.newEvents,
+        duplicates: h.duplicates,
+        source: h.source ?? "poll",
+      })),
+      suppressed_duplicates: liveTelemetry.suppressedDuplicates.map((d) => ({
+        event_id: d.id,
+        request_id: d.requestId,
+        at: new Date(d.at).toISOString(),
+        source: d.source,
+        correlation_id: d.correlationId ?? null,
+      })),
+    };
+    downloadText(
+      `auditoria-live-dedup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+      JSON.stringify(payload, null, 2),
+      "application/json",
+    );
+  }
+
 
   // Filtros "draft" (edição livre antes de aplicar → URL)
   const [draft, setDraft] = useState<Filters>(f);

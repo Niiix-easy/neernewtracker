@@ -357,7 +357,7 @@ export const previewTestMarketplaceAlert = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (!cfg) throw new Error("config_not_found");
     const { subject, body, stamp } = buildAlertPreview(cfg, data.note);
-    const targets: { channel: "slack" | "email"; target: string; payload: unknown }[] = [];
+    const targets: { channel: "slack" | "email"; target: string; payload: Record<string, unknown> }[] = [];
     if (cfg.slack_webhook_url) {
       const masked = (() => {
         try {

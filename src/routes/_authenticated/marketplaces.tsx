@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers } from "lucide-react";
+import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers, Link2 } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { useNotifications } from "@/lib/notifications";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

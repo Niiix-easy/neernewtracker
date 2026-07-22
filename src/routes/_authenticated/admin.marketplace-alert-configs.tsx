@@ -30,6 +30,7 @@ import {
   listMarketplaceAlertConfigs,
   upsertMarketplaceAlertConfig,
   deleteMarketplaceAlertConfig,
+  sendTestMarketplaceAlert,
 } from "@/lib/marketplace-controls.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/marketplace-alert-configs")({

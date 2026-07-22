@@ -2102,8 +2102,12 @@ function BackoffConfigControl({
               variant="ghost"
               className="h-7 text-[11px]"
               onClick={() => {
-                resetAllBackoffPolicies();
-                toast.success("Backoff restaurado aos padrões.");
+                if (onRequestReset) {
+                  onRequestReset({ kind: "all" });
+                } else {
+                  resetAllBackoffPolicies();
+                  toast.success("Backoff restaurado aos padrões.");
+                }
               }}
               data-testid="bg-csv-backoff-reset-all"
             >

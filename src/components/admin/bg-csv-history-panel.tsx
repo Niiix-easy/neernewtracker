@@ -166,6 +166,8 @@ export type ShareableFilterState = {
   reasons: string[];
   lastErrors: string[];
   preset?: BgCsvFilterPreset | null;
+  /** Se presente, ao abrir o link foca o painel agregado neste jobId e abre o drawer. */
+  focusJobId?: string | null;
 };
 function b64urlEncode(s: string): string {
   const b64 = typeof btoa === "function"
@@ -196,6 +198,7 @@ export function decodeShareState(token: string): ShareableFilterState | null {
       reasons: Array.isArray(obj.reasons) ? obj.reasons : [],
       lastErrors: Array.isArray(obj.lastErrors) ? obj.lastErrors : [],
       preset: obj.preset && typeof obj.preset === "object" ? obj.preset : null,
+      focusJobId: typeof obj.focusJobId === "string" && obj.focusJobId.length > 0 ? obj.focusJobId : null,
     };
   } catch { return null; }
 }
@@ -1586,11 +1589,26 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [filterPresets]);
 
   /**
+   * Estado do feedback visual do botão "Compartilhar filtros":
+   *  - "idle": estado normal (ícone Share2)
+   *  - "ok":   copiado com sucesso (ícone Check verde) — auto-reseta em 1.8s
+   *  - "err":  falhou ao copiar (ícone XCircle vermelho) — auto-reseta em 2.5s
+   */
+  const [shareCopyState, setShareCopyState] = useState<"idle" | "ok" | "err">("idle");
+  const shareCopyResetRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (shareCopyResetRef.current) window.clearTimeout(shareCopyResetRef.current);
+  }, []);
+
+  /**
    * Gera um LINK COMPARTILHÁVEL contendo os critérios atuais + o preset ativo
    * (payload completo) codificados em `?bgcsv=<base64url>`. Copia para o
-   * clipboard. Ao abrir a URL em outro ambiente, os filtros são reidratados.
+   * clipboard. Opcionalmente inclui `focusJobId`: ao abrir o link em outro
+   * ambiente, o drawer agregado desse job é aberto automaticamente.
+   *
+   * Aciona feedback visual no botão (Check/XCircle) além do toast.
    */
-  const copyShareableFilterLink = useCallback(async () => {
+  const copyShareableFilterLink = useCallback(async (opts?: { focusJobId?: string | null }) => {
     const preset =
       activeFilterPresetName
         ? (filterPresets.find((p) => p.name === activeFilterPresetName) ?? null)
@@ -1605,21 +1623,57 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       reasons: [...fReasons],
       lastErrors: [...fLastErrors],
       preset,
+      focusJobId: opts?.focusJobId ?? null,
     };
     const token = encodeShareState(state);
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.set(BG_CSV_SHARE_PARAM, token);
     const link = url.toString();
-    try {
-      await navigator.clipboard?.writeText(link);
-      toast.success("Link compartilhável copiado.", {
-        description: preset
-          ? `Inclui perfil "${preset.name}" + critérios atuais.`
-          : "Inclui critérios atuais (nenhum perfil ativo).",
+
+    const flash = (kind: "ok" | "err", ms: number) => {
+      setShareCopyState(kind);
+      if (shareCopyResetRef.current) window.clearTimeout(shareCopyResetRef.current);
+      shareCopyResetRef.current = window.setTimeout(() => setShareCopyState("idle"), ms);
+    };
+
+    // Copia com fallback (document.execCommand) para ambientes sem Clipboard API.
+    const tryCopy = async (text: string): Promise<boolean> => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch { /* segue p/ fallback */ }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch { return false; }
+    };
+
+    const ok = await tryCopy(link);
+    if (ok) {
+      flash("ok", 1800);
+      toast.success("Link copiado para a área de transferência.", {
+        description: [
+          preset ? `Perfil "${preset.name}"` : "Sem perfil",
+          opts?.focusJobId ? `Foco: job ${opts.focusJobId.slice(0, 8)}…` : "Critérios atuais",
+        ].join(" · "),
       });
-    } catch {
-      // Fallback: mostra o link em um prompt (para ambientes sem clipboard).
+    } else {
+      flash("err", 2500);
+      toast.error("Não foi possível copiar automaticamente.", {
+        description: "Abrimos um prompt com o link para você copiar manualmente.",
+      });
+      // Fallback final: prompt nativo (o usuário pode copiar Ctrl/Cmd+C).
       window.prompt("Copie o link:", link);
     }
   }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, activeFilterPresetName, filterPresets]);
@@ -1627,7 +1681,9 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /**
    * Reidrata filtros a partir do parâmetro `?bgcsv=` na URL (uma vez, no mount).
    * Se o link inclui `preset` e ele ainda não existir no ambiente atual,
-   * salva automaticamente para reutilização.
+   * salva automaticamente para reutilização. Se `focusJobId` foi enviado,
+   * abre o drawer agregado desse job após um pequeno delay para permitir
+   * que os dados agregados carreguem.
    */
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1655,8 +1711,28 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       });
       setActiveFilterPresetName(decoded.preset.name);
     }
+    if (decoded.focusJobId) {
+      // Abre o drawer agregado. O painel agregado ancora na linha via
+      // `data-testid="bg-csv-bulk-by-job-row-<jobId>"`; tentamos rolar até ela
+      // após o render.
+      const target = decoded.focusJobId;
+      setJobAggDrawer(target);
+      window.setTimeout(() => {
+        try {
+          const row = document.querySelector(
+            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+          ) as HTMLElement | null;
+          row?.scrollIntoView({ behavior: "smooth", block: "center" });
+          row?.classList.add("ring-2", "ring-primary");
+          window.setTimeout(() => row?.classList.remove("ring-2", "ring-primary"), 1800);
+        } catch { /* ignore */ }
+      }, 350);
+    }
     toast.info("Filtros aplicados a partir do link compartilhado.", {
-      description: decoded.preset ? `Perfil "${decoded.preset.name}" também importado.` : undefined,
+      description: [
+        decoded.preset ? `Perfil "${decoded.preset.name}" importado` : null,
+        decoded.focusJobId ? `Foco no job ${decoded.focusJobId.slice(0, 8)}…` : null,
+      ].filter(Boolean).join(" · ") || undefined,
     });
     // Limpa o parâmetro da URL sem recarregar a página.
     params.delete(BG_CSV_SHARE_PARAM);
@@ -1664,6 +1740,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     window.history.replaceState({}, "", clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
 
 
   const importFilterPresetsFile = useCallback(async (file: File) => {
@@ -2037,14 +2114,34 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
             <BackoffConfigControl policies={backoffPolicies} onRequestReset={handleRequestBackoffReset} />
             <ConcurrencyControl stats={slotStats} />
             <Button
-              size="sm" variant="ghost"
+              size="sm"
+              variant="ghost"
               onClick={() => void copyShareableFilterLink()}
               title="Copiar link compartilhável com os filtros atuais + preset"
               data-testid="bg-csv-share-filters-link"
-              className="h-7 px-2 text-[11px]"
+              data-copy-state={shareCopyState}
+              aria-live="polite"
+              className={
+                "h-7 px-2 text-[11px] transition-colors " +
+                (shareCopyState === "ok"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : shareCopyState === "err"
+                  ? "text-destructive"
+                  : "")
+              }
             >
-              <Share2 className="h-3 w-3 mr-1" />
-              Compartilhar filtros
+              {shareCopyState === "ok" ? (
+                <CheckCircle2 className="h-3 w-3 mr-1" />
+              ) : shareCopyState === "err" ? (
+                <XCircle className="h-3 w-3 mr-1" />
+              ) : (
+                <Share2 className="h-3 w-3 mr-1" />
+              )}
+              {shareCopyState === "ok"
+                ? "Link copiado!"
+                : shareCopyState === "err"
+                ? "Falha ao copiar"
+                : "Compartilhar filtros"}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => void reload()} title="Atualizar">
               <RefreshCw className="h-3 w-3" />
@@ -3779,20 +3876,61 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       type="search"
                       value={notifDrawerQuery}
                       onChange={(e) => setNotifDrawerQuery(e.target.value)}
-                      placeholder="Buscar por jobId, reason, lastError ou texto…"
+                      placeholder="Buscar por jobId:, reason:, lastError: ou texto…"
                       className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
                       data-testid="bg-csv-notif-log-search"
                     />
-                    {notifDrawerQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setNotifDrawerQuery("")}
-                        className="text-[10px] text-muted-foreground hover:text-foreground"
-                        title="Limpar busca"
-                      >
-                        ×
-                      </button>
-                    )}
+                    {(() => {
+                      // Ações rápidas: contam tokens e texto livre para permitir
+                      // limpezas parciais sem apagar toda a busca.
+                      const p = parseSearchTokens(notifDrawerQuery);
+                      const hasTokens =
+                        p.jobIds.length + p.reasons.length + p.lastErrors.length > 0;
+                      const hasFree = p.free.length > 0;
+                      return (
+                        <>
+                          {hasTokens && (
+                            <button
+                              type="button"
+                              onClick={() => setNotifDrawerQuery(p.free.join(" "))}
+                              className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                              title="Remover tokens jobId:/reason:/lastError: (mantém texto livre)"
+                              data-testid="bg-csv-notif-log-clear-tokens"
+                            >
+                              limpar tokens
+                            </button>
+                          )}
+                          {(hasTokens || hasFree) && (
+                            <button
+                              type="button"
+                              onClick={() => setNotifDrawerQuery("")}
+                              className="text-[10px] text-muted-foreground hover:text-foreground"
+                              title="Limpar toda a busca"
+                              data-testid="bg-csv-notif-log-clear-all"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetFilters();
+                        toast.success("Filtros redefinidos para o padrão.", {
+                          description: activeFilterPresetName
+                            ? `Perfil "${activeFilterPresetName}" desativado.`
+                            : "Nenhum perfil estava ativo.",
+                        });
+                      }}
+                      className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                      title="Redefinir perfil de filtros e critérios para o estado padrão (sem recarregar)"
+                      data-testid="bg-csv-notif-log-reset-preset"
+                    >
+                      <Undo2 className="h-3 w-3 inline-block mr-0.5" />
+                      redefinir preset
+                    </button>
                   </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
@@ -3856,8 +3994,122 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            const exportAttempts = (format: "csv" | "json") => {
+              const rows = attempts.map((a, i) => ({
+                order: i + 1,
+                at: new Date(a.at).toISOString(),
+                jobId: a.jobId,
+                notifIdx: a.notifIdx,
+                status: a.status,
+                recipient: a.recipient ?? "",
+                // Semanticamente: `lastError` só faz sentido para tentativas que
+                // falharam; para as demais fica vazio.
+                lastError: a.status === "failed" ? (a.reason ?? "") : "",
+                reason: a.reason ?? "",
+              }));
+              const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-attempts-${stamp}`;
+              const download = (blob: Blob, filename: string) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              };
+              try {
+                if (format === "json") {
+                  const payload = {
+                    exportedAt: new Date().toISOString(),
+                    jobId,
+                    filename: job?.filename ?? null,
+                    summary,
+                    failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
+                    attempts: rows,
+                    order: "chronological_asc",
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                  download(blob, `${base}.json`);
+                } else {
+                  const header = ["order", "at", "jobId", "notifIdx", "status", "recipient", "lastError", "reason"];
+                  const esc = (v: unknown) => {
+                    const s = v == null ? "" : String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                  };
+                  const csv = [
+                    header.join(","),
+                    ...rows.map((r) => header.map((h) => esc((r as Record<string, unknown>)[h])).join(",")),
+                  ].join("\n");
+                  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+                  download(blob, `${base}.csv`);
+                }
+                toast.success(`Exportado ${rows.length} tentativa(s) em ${format.toUpperCase()}.`, {
+                  description: "Ordenação cronológica preservada.",
+                });
+              } catch (e) {
+                toast.error("Falha ao exportar tentativas.", {
+                  description: e instanceof Error ? e.message : String(e),
+                });
+              }
+            };
             return (
               <div className="mt-4 space-y-3 text-[11px]">
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  data-testid="bg-csv-job-agg-toolbar"
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportAttempts("csv")}
+                    disabled={attempts.length === 0}
+                    title="Exportar tentativas em CSV (ordem cronológica)"
+                    data-testid="bg-csv-job-agg-export-csv"
+                  >
+                    <FileText className="h-3 w-3 mr-1" />
+                    CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportAttempts("json")}
+                    disabled={attempts.length === 0}
+                    title="Exportar tentativas em JSON (com resumo)"
+                    data-testid="bg-csv-job-agg-export-json"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    JSON
+                  </Button>
+                  <div className="flex-1" />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={
+                      "h-6 px-2 text-[10px] " +
+                      (shareCopyState === "ok"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : shareCopyState === "err"
+                        ? "text-destructive"
+                        : "")
+                    }
+                    onClick={() => void copyShareableFilterLink({ focusJobId: jobId })}
+                    title="Copiar link com os filtros atuais + foco neste job (abre o drawer automaticamente)"
+                    data-testid="bg-csv-job-agg-share"
+                  >
+                    {shareCopyState === "ok" ? (
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                    ) : shareCopyState === "err" ? (
+                      <XCircle className="h-3 w-3 mr-1" />
+                    ) : (
+                      <Share2 className="h-3 w-3 mr-1" />
+                    )}
+                    {shareCopyState === "ok" ? "Copiado!" : "Compartilhar este job"}
+                  </Button>
+                </div>
                 <div className="rounded border p-2 space-y-1">
                   <div>
                     <span className="text-muted-foreground">Job:</span>{" "}

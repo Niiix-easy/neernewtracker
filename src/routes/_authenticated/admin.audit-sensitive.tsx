@@ -15,7 +15,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy, Zap } from "lucide-react";
+import { Trash2, Search, X, FileDown, FileJson, FileText, Radio, WifiOff, RefreshCw, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Copy, Zap, PlayCircle } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { toast } from "sonner";

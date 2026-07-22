@@ -456,6 +456,29 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       return Array.from(next);
     });
   };
+  // Prune de seleções persistidas: remove chaves cujos jobs não estão mais
+  // no feed atual (expiraram/foram limpos). Notifica quantos foram descartados.
+  const pruneNotifiedRef = useRef(false);
+  useEffect(() => {
+    if (terminalSelectedArr.length === 0) {
+      pruneNotifiedRef.current = false;
+      return;
+    }
+    const validKeys = new Set(terminalUnread.map((t) => `${t.id}:${t.at}`));
+    const stillValid = terminalSelectedArr.filter((k) => validKeys.has(k));
+    const removed = terminalSelectedArr.length - stillValid.length;
+    if (removed > 0) {
+      setTerminalSelectedArr(stillValid);
+      if (!pruneNotifiedRef.current) {
+        pruneNotifiedRef.current = true;
+        toast.message(
+          `${removed} seleção(ões) descartada(s)`,
+          { description: "Jobs expirados ou não encontrados no feed atual." },
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terminalUnread]);
   // Confirmação de reexecução: aceita 1 ou N itens (bulk quando length > 1).
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).

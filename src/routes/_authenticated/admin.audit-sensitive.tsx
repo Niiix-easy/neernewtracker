@@ -452,51 +452,158 @@ function Page() {
     toast.success(`JSON exportado (${sorted.length} registro(s)).`);
   }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
 
-  const handleExportCsvBackground = useCallback(async () => {
-    if (bgCsv) { bgCancelRef.current = true; toast.info("Cancelando exportação em segundo plano…"); return; }
+  const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
+    const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
+    const lines = all.map((e) => [
+      esc(e.createdAt), esc(e.target ?? ""), esc(e.details ?? ""),
+      esc(e.actorEmail ?? e.actorId ?? ""), esc(e.target ?? ""),
+      esc(e.details ?? ""), esc(e.action), esc(e.route), esc(auditLink(e)),
+    ].join(","));
+    const preamble = [
+      `# NerTracker — Auditoria sensível (BG)`,
+      `# Gerado em: ${new Date().toISOString()}`,
+      `# Total: ${all.length}`,
+    ].map((l) => esc(l)).join("\n");
+    return [preamble, header, ...lines].join("\n") + "\n";
+  }, []);
+
+  const finalizeBgCsv = useCallback(async (
+    job: BgCsvJob,
+    all: SensitiveAuditEntry[],
+  ) => {
+    const csv = buildCsv(all);
+    const sizeBytes = new Blob([csv]).size;
+    const finished: BgCsvJob = {
+      ...job,
+      status: "completed",
+      finishedAt: Date.now(),
+      rows: all.length,
+      sizeBytes,
+      cursor: null,
+    };
+    await saveBgCsvJob(finished);
+    await saveBgCsvText(job.id, csv);
+    // Toast persistente com copy link + download imediato.
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const doDownload = () => {
+      const a = document.createElement("a");
+      a.href = url; a.download = job.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    const doCopy = () => {
+      navigator.clipboard.writeText(`bg-csv-job:${job.id}`).then(
+        () => toast.success("ID do export copiado"),
+        () => toast.error("Falha ao copiar"),
+      );
+    };
+    toast.success(`CSV em background pronto (${all.length} linhas · ${fmtBytes(sizeBytes)})`, {
+      duration: Infinity,
+      action: { label: "Baixar", onClick: doDownload },
+      cancel: { label: "Copiar link", onClick: doCopy },
+      onDismiss: () => setTimeout(() => URL.revokeObjectURL(url), 500),
+      onAutoClose: () => setTimeout(() => URL.revokeObjectURL(url), 500),
+    });
+    setBgHistoryKey((k) => k + 1);
+  }, [buildCsv]);
+
+  const runBgCsv = useCallback(async (opts: {
+    resumeFrom?: BgCsvJob | null;
+    scope?: "all" | "filter";
+  }) => {
+    const scope = opts.scope ?? (bgScopeCurrent ? "filter" : "all");
+    // Escopo "filter": não faz fetch adicional — usa `sorted` (já em memória).
+    if (scope === "filter" && !opts.resumeFrom) {
+      const jobId = crypto.randomUUID();
+      const filename = `nertracker-audit-bg-filter-${Date.now()}.csv`;
+      const filters: BgCsvFilters = {
+        integration, incident, user: userQ, q, from, to, scope: "filter",
+      };
+      const job: BgCsvJob = {
+        id: jobId, startedAt: Date.now(), finishedAt: null,
+        status: "running", filters, cursor: null, rows: 0, sizeBytes: 0, filename,
+      };
+      await saveBgCsvJob(job);
+      setBgCsv({ id: jobId, done: sorted.length, total: sorted.length });
+      await finalizeBgCsv(job, sorted);
+      setBgCsv(null);
+      return;
+    }
+
+    // Escopo "all": itera todas as páginas via cursor, com persistência para retomada.
     bgCancelRef.current = false;
-    setBgCsv({ done: 0, total: null });
-    const all: SensitiveAuditEntry[] = [];
-    let cursor: AuditCursor | null = null;
+    const resume = opts.resumeFrom ?? null;
+    const jobId = resume?.id ?? crypto.randomUUID();
+    const filename = resume?.filename ?? `nertracker-audit-bg-${Date.now()}.csv`;
+    const filters: BgCsvFilters = resume?.filters ?? {
+      integration, incident, user: userQ, q, from, to, scope: "all",
+    };
+    let all: SensitiveAuditEntry[] = resume
+      ? ((await getBgCsvRows(jobId)) as SensitiveAuditEntry[])
+      : [];
+    let cursor: AuditCursor | null = (resume?.cursor as AuditCursor | null) ?? null;
+    const job: BgCsvJob = {
+      id: jobId, startedAt: resume?.startedAt ?? Date.now(), finishedAt: null,
+      status: "running", filters, cursor, rows: all.length, sizeBytes: 0, filename,
+    };
+    await saveBgCsvJob(job);
+    setBgCsv({ id: jobId, done: all.length, total: null });
+
     const PAGE = 500;
-    const MAX_PAGES = 200; // hard cap ~100k rows
+    const MAX_PAGES = 200;
     try {
       for (let i = 0; i < MAX_PAGES; i++) {
-        if (bgCancelRef.current) { toast.warning("Exportação em background cancelada."); setBgCsv(null); return; }
+        if (bgCancelRef.current) {
+          const canceled: BgCsvJob = { ...job, status: "canceled", finishedAt: Date.now(), rows: all.length, cursor };
+          await saveBgCsvJob(canceled);
+          toast.warning("Exportação em background cancelada.");
+          setBgCsv(null);
+          setBgHistoryKey((k) => k + 1);
+          return;
+        }
         const { items, nextCursor: nc } = await loadSensitiveAuditPage({
           limit: PAGE,
           cursor,
-          target: integration.trim() || undefined,
-          actorEmail: userQ.trim() || undefined,
-          from: from || undefined,
-          to: to || undefined,
+          target: (filters.integration || "").trim() || undefined,
+          actorEmail: (filters.user || "").trim() || undefined,
+          from: filters.from || undefined,
+          to: filters.to || undefined,
         });
-        all.push(...items);
-        setBgCsv({ done: all.length, total: nc ? null : all.length });
-        if (!nc) break;
+        all = all.concat(items);
         cursor = nc;
-        // yield to UI
+        // Checkpoint a cada página — permite retomar exatamente daqui.
+        await saveBgCsvRows(jobId, all);
+        await saveBgCsvJob({ ...job, rows: all.length, cursor });
+        setBgCsv({ id: jobId, done: all.length, total: nc ? null : all.length });
+        if (!nc) break;
         await new Promise((r) => setTimeout(r, 0));
       }
-      const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
-      const lines = all.map((e) => [
-        esc(e.createdAt), esc(e.target ?? ""), esc(e.details ?? ""),
-        esc(e.actorEmail ?? e.actorId ?? ""), esc(e.target ?? ""),
-        esc(e.details ?? ""), esc(e.action), esc(e.route), esc(auditLink(e)),
-      ].join(","));
-      const preamble = [
-        `# NerTracker — Auditoria sensível (BG)`,
-        `# Gerado em: ${new Date().toISOString()}`,
-        `# Total: ${all.length}`,
-      ].map((l) => esc(l)).join("\n");
-      downloadCsv(`nertracker-audit-bg-${Date.now()}.csv`, [preamble, header, ...lines].join("\n") + "\n");
-      toast.success(`CSV em background pronto (${all.length} registros).`);
+      await finalizeBgCsv(job, all);
     } catch (e) {
-      toast.error("Falha na exportação em background", { description: (e as Error).message });
+      const err = e as Error;
+      const failed: BgCsvJob = {
+        ...job, status: "failed", finishedAt: Date.now(),
+        rows: all.length, cursor, errorMessage: err.message,
+      };
+      await saveBgCsvJob(failed);
+      toast.error("Falha na exportação em background", { description: err.message });
+      setBgHistoryKey((k) => k + 1);
     } finally {
       setBgCsv(null);
     }
-  }, [bgCsv, integration, userQ, from, to]);
+  }, [bgScopeCurrent, integration, incident, userQ, q, from, to, sorted, finalizeBgCsv]);
+
+  const handleExportCsvBackground = useCallback(async () => {
+    if (bgCsv) { bgCancelRef.current = true; toast.info("Cancelando exportação em segundo plano…"); return; }
+    await runBgCsv({});
+  }, [bgCsv, runBgCsv]);
+
+  // Detecta job retomável ao montar.
+  useEffect(() => {
+    if (!allowed) return;
+    void findResumableJob().then((j) => { if (j) setResumable(j); });
+  }, [allowed]);
+
 
   const handleExportPdf = useCallback(() => {
     const doc = new jsPDF({ unit: "pt", format: "a4" });

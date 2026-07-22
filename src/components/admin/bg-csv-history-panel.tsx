@@ -999,11 +999,20 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       toast.info("Nenhuma falha nos filtros atuais para relatar.");
       return;
     }
+    const cols: FailureReportColumn[] = reportCols.length > 0
+      ? reportCols
+      : [...FAILURE_REPORT_COLUMNS];
     const filename = `bg-csv-failures-${stamp}.${format}`;
     let blob: Blob;
     if (format === "json") {
+      const projected = rows.map((r) => {
+        const o: Record<string, unknown> = {};
+        for (const c of cols) o[c] = (r as Record<string, unknown>)[c];
+        return o;
+      });
       const payload = {
         generatedAt: new Date().toISOString(),
+        columnsIncluded: cols,
         filtersApplied: {
           status: [...fStatus],
           jobId: fJobId || null,
@@ -1015,26 +1024,17 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           sort: fSort,
         },
         totalJobs: filteredJobs.length,
-        totalFailureRows: rows.length,
-        rows,
+        totalFailureRows: projected.length,
+        rows: projected,
       };
       blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
     } else {
-      const header = [
-        "jobId","filename","status","startedAt","finishedAt","kind","code","label",
-        "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
-      ];
-      const lines = [header.join(",")];
+      const lines = [cols.map(csvCell).join(",")];
       for (const r of rows) {
-        lines.push([
-          csvCell(r.jobId), csvCell(r.filename), csvCell(r.status),
-          csvCell(r.startedAt), csvCell(r.finishedAt ?? ""),
-          csvCell(r.kind), csvCell(r.code), csvCell(r.label),
-          csvCell(r.reason), csvCell(r.error), csvCell(r.attempts),
-          csvCell(r.durationMs ?? ""), csvCell(r.recipient ?? ""),
-          csvCell(r.sourceIdx ?? ""), csvCell(r.dedupeKey ?? ""),
-          csvCell(r.page ?? ""),
-        ].join(","));
+        lines.push(cols.map((c) => {
+          const v = (r as Record<string, unknown>)[c];
+          return csvCell(v ?? "");
+        }).join(","));
       }
       blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     }
@@ -1043,8 +1043,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s).`);
-  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort]);
+    toast.success(
+      `Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s), ${cols.length}/${FAILURE_REPORT_COLUMNS.length} coluna(s).`,
+    );
+  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort, reportCols]);
 
   if (jobs.length === 0) {
     return (

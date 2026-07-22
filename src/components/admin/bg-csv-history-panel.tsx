@@ -507,6 +507,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   // ── Import de presets (input file oculto)
   const presetsImportInputRef = useRef<HTMLInputElement | null>(null);
+  const filterPresetsImportInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ── Revisão pré-execução do reenvio em lote
+  const [reviewMode, setReviewMode] = useState<null | "run" | "schedule">(null);
+
+  // ── Busca dentro do drawer de log completo
+  const [notifDrawerQuery, setNotifDrawerQuery] = useState<string>("");
 
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);

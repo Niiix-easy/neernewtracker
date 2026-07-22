@@ -4779,6 +4779,20 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     <FileText className="h-3 w-3 mr-1" />
                     {exportingKind === "summary-pdf" ? "gerando…" : "Resumo PDF"}
                   </Button>
+                  {/*
+                   * Região aria-live para leitores de tela: durante a geração
+                   * de CSV/JSON/PDF (attempts, failed ou summary) anunciamos
+                   * "Gerando <tipo>…"; após concluir, o texto é removido do DOM.
+                   */}
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="sr-only"
+                    data-testid="bg-csv-job-agg-export-status"
+                  >
+                    {isExporting ? `Gerando ${exportingKind}…` : ""}
+                  </span>
                   <div className="flex-1" />
                   <Button
                     size="sm"

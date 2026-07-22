@@ -11,9 +11,41 @@
  *   • assertAttachmentFilename — checa Content-Disposition (quando presente,
  *     ex. downloads via HTTP) e o suggestedFilename() do browser (blobs).
  */
-import { expect, type Download } from "@playwright/test";
+import {
+  expect,
+  type Download,
+  type TestInfo,
+  type Response as PWResponse,
+  type APIResponse,
+} from "@playwright/test";
 import { readFile, stat } from "node:fs/promises";
 import { SUMMARY_REPORT } from "./summary-report-labels";
+import { attachEnvelopeArtifacts } from "./artifact-attach";
+
+/**
+ * Wrapper de `assertDownloadEnvelope` que, em caso de falha, anexa o
+ * arquivo baixado + `envelope-<kind>.json` (Content-Type, Content-Disposition,
+ * MD5, SHA-256) ao TestInfo antes de relançar o erro. Preferido em specs
+ * que precisam de diagnóstico rico cross-browser.
+ */
+export async function assertEnvelopeWithArtifacts(
+  testInfo: TestInfo,
+  dl: Download,
+  opts: DownloadCheckOptions,
+  response?: PWResponse | APIResponse | null,
+): Promise<{ path: string; buffer: Buffer; name: string }> {
+  try {
+    return await assertDownloadEnvelope(dl, opts);
+  } catch (error) {
+    await attachEnvelopeArtifacts(testInfo, {
+      dl,
+      kind: opts.kind,
+      response: response ?? null,
+      error,
+    });
+    throw error;
+  }
+}
 
 /** Assinaturas mínimas por tipo. */
 const MAGIC = {

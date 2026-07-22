@@ -1339,6 +1339,116 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     );
   }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort, reportCols]);
 
+  /**
+   * Exporta o CONJUNTO FILTRADO ATUAL: metadados dos jobs (uma seção) e
+   * notificações falhadas (outra seção). Reaproveita `reportCols` como
+   * projeção para as notificações. Ideal para snapshots compartilháveis
+   * do estado do painel — não é apenas relatório de falhas.
+   */
+  const downloadFilteredSet = useCallback((format: "json" | "csv") => {
+    const cols: FailureReportColumn[] = reportCols.length > 0 ? reportCols : [...FAILURE_REPORT_COLUMNS];
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const jobsRows = filteredJobs.map((j) => ({
+      id: j.id, filename: j.filename, status: j.status,
+      startedAt: new Date(j.startedAt).toISOString(),
+      finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+      rows: j.rows, sizeBytes: j.sizeBytes,
+      errorMessage: j.errorMessage ?? null, failedAtPage: j.failedAtPage ?? null,
+      failedNotifications: (j.notifications ?? []).filter((n) => !n.ok).length,
+      totalNotifications: (j.notifications ?? []).length,
+    }));
+    const notifRows: Array<Record<string, unknown>> = [];
+    for (const j of filteredJobs) {
+      for (let i = 0; i < (j.notifications ?? []).length; i++) {
+        const n = j.notifications![i];
+        if (n.ok) continue;
+        notifRows.push({
+          jobId: j.id, filename: j.filename, status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "notification",
+          code: n.skipped ? "notification.skipped" : "notification.failed",
+          label: `Tentativa em ${new Date(n.at).toLocaleString("pt-BR")}`,
+          reason: n.reason ?? "", error: n.error ?? "",
+          attempts: 1, durationMs: null,
+          recipient: n.recipient ?? null,
+          sourceIdx: n.sourceIdx ?? null,
+          dedupeKey: n.dedupeKey ?? null,
+          page: null,
+        });
+      }
+    }
+    if (jobsRows.length === 0 && notifRows.length === 0) {
+      toast.info("Nada no conjunto filtrado atual.");
+      return;
+    }
+    if (format === "json") {
+      const projectedNotifs = notifRows.map((r) => {
+        const o: Record<string, unknown> = {};
+        for (const c of cols) o[c] = r[c];
+        return o;
+      });
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        kind: "filteredSet",
+        columnsIncluded: cols,
+        totalJobs: jobsRows.length,
+        totalFailedNotifications: projectedNotifs.length,
+        jobs: jobsRows,
+        failedNotifications: projectedNotifs,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `bg-csv-set-${stamp}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else {
+      const lines: string[] = [];
+      lines.push("# section=jobs");
+      const jobCols = ["id","filename","status","startedAt","finishedAt","rows","sizeBytes","errorMessage","failedAtPage","failedNotifications","totalNotifications"];
+      lines.push(jobCols.map(csvCell).join(","));
+      for (const j of jobsRows) {
+        lines.push(jobCols.map((c) => csvCell((j as Record<string, unknown>)[c] ?? "")).join(","));
+      }
+      lines.push("");
+      lines.push("# section=failed_notifications");
+      lines.push(cols.map(csvCell).join(","));
+      for (const r of notifRows) {
+        lines.push(cols.map((c) => csvCell(r[c] ?? "")).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `bg-csv-set-${stamp}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    toast.success(
+      `Conjunto filtrado (${format.toUpperCase()}) baixado — ${jobsRows.length} job(s), ${notifRows.length} falha(s).`,
+    );
+  }, [filteredJobs, reportCols]);
+
+  // ────────────────────────────────────────────────────────────────
+  // "Virtualização" leve: auto-carrega mais itens quando o sentinel
+  // fica visível, evitando renderizar milhares de rows de uma vez.
+  // Mantém compatibilidade com o botão manual "Carregar mais".
+  // ────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const el = jobsSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) {
+          setVisibleJobs((n) => Math.min(n + 20, jobs.length));
+        }
+      }
+    }, { rootMargin: "200px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [jobs.length, visibleJobs]);
+
+
   if (jobs.length === 0) {
     return (
       <Card className="mt-4" data-testid="bg-csv-history-panel">

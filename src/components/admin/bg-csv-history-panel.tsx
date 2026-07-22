@@ -3822,6 +3822,122 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           })()}
         </SheetContent>
       </Sheet>
+
+      {/* Drawer: tentativas cronológicas por jobId (agregado do reenvio em lote) */}
+      <Sheet open={!!jobAggDrawer} onOpenChange={(o) => { if (!o) setJobAggDrawer(null); }}>
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-lg overflow-y-auto"
+          data-testid="bg-csv-job-agg-drawer"
+        >
+          <SheetHeader>
+            <SheetTitle>Tentativas do job (agregado)</SheetTitle>
+            <SheetDescription>
+              Sequência cronológica de tentativas deste job durante o reenvio em lote,
+              com resumo por status. Atualiza em tempo real enquanto o lote roda.
+            </SheetDescription>
+          </SheetHeader>
+          {jobAggDrawer && (() => {
+            const jobId = jobAggDrawer;
+            const job = jobs.find((j) => j.id === jobId);
+            const attempts = (bulkProgress?.attempts ?? [])
+              .filter((a) => a.jobId === jobId)
+              .slice()
+              .sort((a, b) => a.at - b.at);
+            type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
+            const summary: Agg = { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
+            const failsByReason = new Map<string, number>();
+            for (const a of attempts) {
+              summary[a.status] = (summary[a.status] ?? 0) + 1;
+              summary.total += 1;
+              if (a.status === "failed") {
+                const key = (a.reason ?? "(sem motivo)").trim() || "(sem motivo)";
+                failsByReason.set(key, (failsByReason.get(key) ?? 0) + 1);
+              }
+            }
+            const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
+            return (
+              <div className="mt-4 space-y-3 text-[11px]">
+                <div className="rounded border p-2 space-y-1">
+                  <div>
+                    <span className="text-muted-foreground">Job:</span>{" "}
+                    <span className="font-mono">{job?.filename ?? "—"}</span>
+                    <span className="text-muted-foreground"> ({jobId.slice(0, 8)}…)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[10px]">
+                    <Badge variant="outline">total {summary.total}</Badge>
+                    <Badge variant="outline" className="border-primary/40 text-primary">em curso {summary.running}</Badge>
+                    <Badge variant="outline" className="border-emerald-500/40 text-emerald-500">enviados {summary.sent}</Badge>
+                    <Badge variant="outline" className="border-amber-500/40 text-amber-500">pulados {summary.skipped}</Badge>
+                    <Badge variant="outline" className="border-destructive/40 text-destructive">falhas {summary.failed}</Badge>
+                    <Badge variant="outline" className="text-muted-foreground">ausentes {summary.missing}</Badge>
+                  </div>
+                </div>
+
+                {failRows.length > 0 && (
+                  <div className="rounded border p-2" data-testid="bg-csv-job-agg-fail-summary">
+                    <div className="text-[11px] font-medium mb-1">Resumo de falhas por motivo</div>
+                    <ul className="space-y-0.5 font-mono text-[10px]">
+                      {failRows.map(([reason, n]) => (
+                        <li key={reason} className="flex items-center gap-2">
+                          <span className="truncate flex-1" title={reason}>{reason}</span>
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 text-destructive border-destructive/40">
+                            {n}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div>
+                  <div className="text-[11px] font-medium mb-1">
+                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length})</span>
+                  </div>
+                  {attempts.length === 0 ? (
+                    <div className="text-muted-foreground italic">
+                      Nenhuma tentativa registrada para este job na sessão atual do reenvio.
+                    </div>
+                  ) : (
+                    <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">
+                      {attempts.map((a, i) => {
+                        const badgeColor =
+                          a.status === "sent" ? "text-emerald-500 border-emerald-500/40"
+                          : a.status === "failed" ? "text-destructive border-destructive/40"
+                          : a.status === "skipped" ? "text-amber-500 border-amber-500/40"
+                          : a.status === "running" ? "text-primary border-primary/40"
+                          : "text-muted-foreground";
+                        return (
+                          <li key={`${a.at}_${i}`} className="rounded border p-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-muted-foreground tabular-nums w-6 text-right">#{i + 1}</span>
+                              <Badge variant="outline" className={`text-[10px] px-1 py-0 ${badgeColor}`}>{a.status}</Badge>
+                              <span className="font-mono text-muted-foreground">idx {a.notifIdx}</span>
+                              <span className="text-muted-foreground tabular-nums">
+                                {new Date(a.at).toLocaleTimeString("pt-BR")}
+                              </span>
+                            </div>
+                            {a.recipient && (
+                              <div className="mt-0.5 text-muted-foreground break-all">
+                                <span>→ </span>{a.recipient}
+                              </div>
+                            )}
+                            {a.reason && (
+                              <div className="mt-0.5 break-all">
+                                <span className="text-muted-foreground">motivo:</span> {a.reason}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

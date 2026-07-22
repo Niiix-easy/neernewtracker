@@ -326,6 +326,11 @@ function Page() {
                 <BellRing className="mr-2 h-4 w-4" /> Alertas
               </Link>
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-maintenance">
+                <Wrench className="mr-2 h-4 w-4" /> Manutenção
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar

@@ -23,10 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useRequireRole } from "@/lib/require-role";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   listSecurityFindings,
   recordSecurityFinding,
+  getSecurityFindingsDiff,
 } from "@/lib/security-findings.functions";
 import { toCsv, downloadCsv } from "@/lib/csv";
 
@@ -67,10 +68,12 @@ const statusColor: Record<string, string> = {
 };
 
 function SecurityFindingsPage() {
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading } = useRequireRole("admin", { mode: "deny" });
   const list = useServerFn(listSecurityFindings);
   const record = useServerFn(recordSecurityFinding);
+  const diffFn = useServerFn(getSecurityFindingsDiff);
   const [rows, setRows] = useState<Row[]>([]);
+  const [diff, setDiff] = useState<Awaited<ReturnType<typeof getSecurityFindingsDiff>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [q, setQ] = useState("");
@@ -78,8 +81,9 @@ function SecurityFindingsPage() {
   async function reload() {
     setBusy(true);
     try {
-      const res = await list();
+      const [res, d] = await Promise.all([list(), diffFn().catch(() => null)]);
       setRows(res.rows as Row[]);
+      setDiff(d);
     } catch (e: any) {
       toast.error(`Falha ao carregar: ${e?.message ?? e}`);
     } finally {
@@ -219,11 +223,16 @@ function SecurityFindingsPage() {
     }
   }
 
-  if (loading || !allowed) {
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
+    );
+  }
+  if (!allowed) {
+    return (
+      <AccessDeniedCard description="A área de findings de segurança é restrita a administradores. RLS e authorization no servidor bloqueiam qualquer leitura sem o papel adequado." />
     );
   }
 
@@ -240,6 +249,87 @@ function SecurityFindingsPage() {
         <Card><CardHeader><CardTitle className="text-sm">Corrigidos</CardTitle></CardHeader><CardContent className="text-2xl font-semibold text-green-600">{counts.fixed ?? 0}</CardContent></Card>
         <Card><CardHeader><CardTitle className="text-sm">Ignorados</CardTitle></CardHeader><CardContent className="text-2xl font-semibold text-muted-foreground">{counts.ignored ?? 0}</CardContent></Card>
       </div>
+
+      {diff && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Comparação com o report anterior
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="grid gap-3 md:grid-cols-4">
+              <div className="rounded-md border border-red-500/40 bg-red-500/5 p-3">
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">Adicionados</div>
+                <div className="text-2xl font-semibold text-red-500">{diff.added.length}</div>
+              </div>
+              <div className="rounded-md border border-green-500/40 bg-green-500/5 p-3">
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">Removidos</div>
+                <div className="text-2xl font-semibold text-green-600">{diff.removed.length}</div>
+              </div>
+              <div className="rounded-md border border-yellow-500/40 bg-yellow-500/5 p-3">
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">Alterados</div>
+                <div className="text-2xl font-semibold text-yellow-600">{diff.changed.length}</div>
+              </div>
+              <div className="rounded-md border p-3">
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">Inalterados</div>
+                <div className="text-2xl font-semibold">{diff.unchanged}</div>
+              </div>
+            </div>
+
+            {diff.added.length > 0 && (
+              <div>
+                <div className="font-medium text-red-500 mb-1">Novos ({diff.added.length})</div>
+                <ul className="list-disc pl-5 text-xs space-y-1">
+                  {diff.added.slice(0, 20).map((r: any) => (
+                    <li key={r.id}>
+                      <code>{r.internal_id}</code> — {r.severity} / {r.status}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {diff.removed.length > 0 && (
+              <div>
+                <div className="font-medium text-green-600 mb-1">Removidos ({diff.removed.length})</div>
+                <ul className="list-disc pl-5 text-xs space-y-1">
+                  {diff.removed.slice(0, 20).map((r: any) => (
+                    <li key={r.id}>
+                      <code>{r.internal_id}</code> — antes {r.severity} / {r.status}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {diff.changed.length > 0 && (
+              <div>
+                <div className="font-medium text-yellow-600 mb-1">Mudanças ({diff.changed.length})</div>
+                <ul className="list-disc pl-5 text-xs space-y-1">
+                  {diff.changed.slice(0, 20).map((c: any) => (
+                    <li key={c.current.id}>
+                      <code>{c.current.internal_id}</code> — campos: {c.fields.join(", ")}
+                      {c.fields.includes("status") && (
+                        <> · status <span className="line-through">{c.previous.status}</span> → <b>{c.current.status}</b></>
+                      )}
+                      {c.fields.includes("rationale") && (
+                        <div className="pl-4 text-muted-foreground">
+                          justificativa alterada
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0 && (
+              <div className="text-xs text-muted-foreground">
+                Nenhuma diferença desde o report anterior.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3 flex-wrap">

@@ -251,6 +251,48 @@ export type Database = {
         }
         Relationships: []
       }
+      e2e_test_runs: {
+        Row: {
+          created_at: string
+          duration_ms: number | null
+          error_message: string | null
+          id: string
+          logs: string | null
+          module: string
+          recorded_by: string | null
+          screenshot_url: string | null
+          status: string
+          suite: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          duration_ms?: number | null
+          error_message?: string | null
+          id?: string
+          logs?: string | null
+          module: string
+          recorded_by?: string | null
+          screenshot_url?: string | null
+          status: string
+          suite: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          duration_ms?: number | null
+          error_message?: string | null
+          id?: string
+          logs?: string | null
+          module?: string
+          recorded_by?: string | null
+          screenshot_url?: string | null
+          status?: string
+          suite?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       fiscal_config: {
         Row: {
           certificate_expires_at: string | null

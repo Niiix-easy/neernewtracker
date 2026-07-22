@@ -42,6 +42,7 @@ import { listBackfillHistory } from "@/lib/backfill-history.functions";
 import {
   saveBgCsvJob, saveBgCsvRows, getBgCsvRows, saveBgCsvText,
   findResumableJob, fmtBytes, getBgCsvJob, requestCancelBgCsvJob,
+  appendBgCsvStep, appendBgCsvNotification,
   type BgCsvJob, type BgCsvFilters,
 } from "@/lib/bg-csv-history";
 import { shareBgCsv } from "@/lib/bg-csv-share.functions";

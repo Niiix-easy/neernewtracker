@@ -1362,8 +1362,14 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     history.replaceState(null, '', url);
     // Wire the sortable Motivo header (rendered fresh each render())
     const th = document.getElementById('th-reason');
+    const liveEl = document.getElementById('a11y-live');
+    const announce = (msg) => { if (!liveEl) return; liveEl.textContent=''; setTimeout(()=>{ liveEl.textContent = msg; }, 30); };
     if (th){
-      const cycle = () => { reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : ''; render(); };
+      const cycle = () => {
+        reasonSort = reasonSort === '' ? 'asc' : reasonSort === 'asc' ? 'desc' : '';
+        render();
+        announce(reasonSort ? ('Motivos ordenados ' + (reasonSort==='asc'?'crescente':'decrescente')) : 'Ordenação de motivos removida');
+      };
       th.addEventListener('click', cycle);
       th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); } });
     }

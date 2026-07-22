@@ -133,15 +133,27 @@ function Page() {
                     <TableCell className="max-w-[280px] truncate text-xs text-red-600">
                       {r.error_message ?? ""}
                     </TableCell>
+                    <TableCell>
+                      {r.last_run ? (
+                        <Button asChild variant="ghost" size="sm">
+                          <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: r.last_run.id }}>
+                            <ExternalLink className="mr-1 h-3 w-3" /> Ver
+                          </Link>
+                        </Button>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground">
                       Sem integrações.
                     </TableCell>
                   </TableRow>
                 )}
+
               </TableBody>
             </Table>
           </div>

@@ -1815,6 +1815,40 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ────────────────────────────────────────────────────────────────
+  // PERSISTÊNCIA de tokens de busca + focusJobId direto na URL
+  // (?bgcsvq=<query>&bgcsvjob=<jobId>) — permite recarregar/compartilhar
+  // exatamente a mesma visualização sem depender do payload completo
+  // do `?bgcsv=`. Sincronização bidirecional:
+  //   1) Hidratamos uma vez no mount, antes do usuário interagir.
+  //   2) Atualizamos com `history.replaceState` a cada mudança relevante.
+  // ────────────────────────────────────────────────────────────────
+  const URL_QUERY_PARAM = "bgcsvq";
+  const URL_JOB_PARAM = "bgcsvjob";
+  const urlHydratedRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || urlHydratedRef.current) return;
+    urlHydratedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get(URL_QUERY_PARAM);
+    const jid = params.get(URL_JOB_PARAM);
+    if (q && q.length > 0) setNotifDrawerQuery(q);
+    if (jid && jid.length > 0) {
+      // Delay curto para permitir que dados agregados carreguem antes de abrir.
+      window.setTimeout(() => setJobAggDrawer(jid), 200);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (typeof window === "undefined" || !urlHydratedRef.current) return;
+    const url = new URL(window.location.href);
+    if (notifDrawerQuery.trim().length > 0) url.searchParams.set(URL_QUERY_PARAM, notifDrawerQuery);
+    else url.searchParams.delete(URL_QUERY_PARAM);
+    if (jobAggDrawer) url.searchParams.set(URL_JOB_PARAM, jobAggDrawer);
+    else url.searchParams.delete(URL_JOB_PARAM);
+    window.history.replaceState({}, "", url.toString());
+  }, [notifDrawerQuery, jobAggDrawer]);
+
   /**
    * Atalhos de teclado para a busca avançada do drawer de log:
    *  - Ctrl/Cmd+K  → foca (e seleciona) o input de busca. Se o drawer não

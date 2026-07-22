@@ -353,6 +353,16 @@ function renderIndexHtml(
 
   <div id="flash" class="flash" role="status"></div>
 
+  <div id="zip-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="zip-title" aria-describedby="zip-desc" aria-hidden="true">
+    <div class="zip-dialog">
+      <h3 id="zip-title">Montando ZIP…</h3>
+      <p id="zip-desc">Empacotando artefatos do filtro atual (JSON, CSVs, gráfico). Isso leva alguns segundos — não feche a página.</p>
+      <div class="zip-progress-bar" role="progressbar" aria-labelledby="zip-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="zip-bar-wrap"><div class="zip-progress-fill" id="zip-bar"></div></div>
+      <p id="zip-status" role="status" aria-live="polite">Iniciando…</p>
+      <ol id="zip-steps" class="zip-steps" aria-label="Etapas do empacotamento"></ol>
+    </div>
+  </div>
+
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
 <script>

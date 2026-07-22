@@ -1745,3 +1745,143 @@ function RetentionControl({
     </div>
   );
 }
+
+/**
+ * Configuração PERSISTENTE de backoff POR ETAPA do feed de exports em background.
+ * Salva `maxAttempts` e `jitterMs` para cada etapa em `localStorage`, sendo
+ * lidos por `runStepWithBackoff` nas próximas retentativas.
+ */
+function BackoffConfigControl({
+  policies,
+}: {
+  policies: Record<BgCsvStepCode, BackoffPolicy>;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const STEP_LABELS: Record<BgCsvStepCode, string> = {
+    scanning: "Varredura por cursor",
+    assembling: "Montando CSV",
+    finalizing: "Finalizando arquivo",
+    signing: "Assinando link seguro",
+    notifying: "Notificando por e-mail",
+    custom: "Eventos customizados",
+  };
+
+  // Marca "customizado" quando qualquer valor divergir do default_by_step.
+  const customCount = STEP_CODES.reduce((n, code) => {
+    // Se o usuário nunca escreveu overrides, `getAllBackoffPolicies` retorna
+    // defaults. Comparamos com o "shape" default para estimar customização.
+    const p = policies[code];
+    if (p.maxAttempts !== 2 && p.maxAttempts !== 3 && p.maxAttempts !== 4) return n + 1;
+    return n;
+  }, 0);
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen((v) => !v)}
+        data-testid="bg-csv-backoff-btn"
+        title="Configurar retentativas por etapa"
+        className="h-7 px-2 text-[11px]"
+      >
+        <RotateCw className="h-3 w-3 mr-1" />
+        Backoff{customCount > 0 ? ` · ${customCount}` : ""}
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 mt-1 z-20 w-[380px] rounded-md border bg-popover p-3 shadow-md"
+          data-testid="bg-csv-backoff-popover"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-xs font-medium">Backoff por etapa</div>
+              <div className="text-[11px] text-muted-foreground">
+                Tentativas máximas e jitter por etapa. Persistente no navegador.
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 text-[11px]"
+              onClick={() => {
+                resetAllBackoffPolicies();
+                toast.success("Backoff restaurado aos padrões.");
+              }}
+              data-testid="bg-csv-backoff-reset-all"
+            >
+              Restaurar tudo
+            </Button>
+          </div>
+          <div className="space-y-1 max-h-[280px] overflow-auto">
+            {STEP_CODES.map((code) => {
+              const p = policies[code];
+              return (
+                <div
+                  key={code}
+                  className="rounded border p-2"
+                  data-testid={`bg-csv-backoff-row-${code}`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="text-[11px] font-medium">{STEP_LABELS[code]}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetBackoffPolicy(code);
+                        toast.info(`Backoff da etapa "${STEP_LABELS[code]}" restaurado.`);
+                      }}
+                      className="text-[10px] underline text-muted-foreground"
+                      data-testid={`bg-csv-backoff-reset-${code}`}
+                    >
+                      restaurar
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[10px] flex flex-col gap-0.5">
+                      <span className="text-muted-foreground">
+                        Máx. tentativas ({BACKOFF_MIN_ATTEMPTS}–{BACKOFF_MAX_ATTEMPTS})
+                      </span>
+                      <input
+                        type="number"
+                        min={BACKOFF_MIN_ATTEMPTS}
+                        max={BACKOFF_MAX_ATTEMPTS}
+                        value={p.maxAttempts}
+                        onChange={(e) => {
+                          setBackoffPolicy(code, { maxAttempts: Number(e.target.value) });
+                        }}
+                        className="h-7 rounded border bg-background px-2 text-xs"
+                        data-testid={`bg-csv-backoff-attempts-${code}`}
+                      />
+                    </label>
+                    <label className="text-[10px] flex flex-col gap-0.5">
+                      <span className="text-muted-foreground">
+                        Jitter ms ({BACKOFF_MIN_JITTER}–{BACKOFF_MAX_JITTER})
+                      </span>
+                      <input
+                        type="number"
+                        min={BACKOFF_MIN_JITTER}
+                        max={BACKOFF_MAX_JITTER}
+                        step={50}
+                        value={p.jitterMs}
+                        onChange={(e) => {
+                          setBackoffPolicy(code, { jitterMs: Number(e.target.value) });
+                        }}
+                        className="h-7 rounded border bg-background px-2 text-xs"
+                        data-testid={`bg-csv-backoff-jitter-${code}`}
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Delay base <strong>{p.baseDelayMs}ms</strong> · teto{" "}
+                    <strong>{p.maxDelayMs}ms</strong> · fator <strong>{p.factor}×</strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

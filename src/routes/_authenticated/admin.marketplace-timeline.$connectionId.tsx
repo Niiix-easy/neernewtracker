@@ -248,10 +248,35 @@ function Page() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-base">
             Eventos ({items.length}) · Janelas de manutenção ({windows.length})
           </CardTitle>
+          {counts.suppressed > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">Filtro dos suprimidos:</span>
+              <Select
+                value={suppressedCategory}
+                onValueChange={(v) => setSuppressedCategory(v as (typeof CATEGORIES)[number])}
+              >
+                <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {CATEGORIES.map((c) => (
+                    <SelectItem key={c} value={c}>{c}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <div className="relative">
+                <Search className="absolute left-2 top-2 h-3 w-3 text-muted-foreground" />
+                <Input
+                  className="h-8 w-40 pl-7 text-xs"
+                  placeholder="erro/kind"
+                  value={suppressedSearch}
+                  onChange={(e) => setSuppressedSearch(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           <ol className="relative border-l pl-4 space-y-3">
@@ -259,6 +284,8 @@ function Page() {
               if (row.__type === "window-start" || row.__type === "window-end") {
                 const isStart = row.__type === "window-start";
                 const w = row.window;
+                const suppressed = isStart ? (suppressedByWindow.get(w.id) ?? []) : [];
+                const filtered = isStart ? filterSuppressed(suppressed) : [];
                 return (
                   <li key={row.id} className="relative">
                     <span className="absolute -left-[11px] top-1 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300">
@@ -277,9 +304,56 @@ function Page() {
                         {new Date(w.starts_at).toLocaleString("pt-BR")} →{" "}
                         {new Date(w.ends_at).toLocaleString("pt-BR")}
                       </span>
+                      {isStart && suppressed.length > 0 && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {suppressed.length} evento(s) suprimido(s)
+                        </Badge>
+                      )}
                     </div>
                     {w.reason && (
                       <div className="mt-1 text-xs text-muted-foreground">{w.reason}</div>
+                    )}
+                    {isStart && suppressed.length > 0 && (
+                      <details className="mt-2 rounded-md border border-blue-500/30 bg-blue-500/5 p-2">
+                        <summary className="cursor-pointer text-xs font-medium text-blue-700 dark:text-blue-300">
+                          Ver eventos suprimidos ({filtered.length}/{suppressed.length})
+                        </summary>
+                        <ul className="mt-2 divide-y divide-blue-500/20">
+                          {filtered.map((s) => (
+                            <li key={s.id} className="py-1.5">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-mono text-muted-foreground">
+                                  {new Date(s.started_at).toLocaleString("pt-BR")}
+                                </span>
+                                <Badge variant={s.status === "failed" ? "destructive" : "outline"} className="text-[10px]">
+                                  {s.status}
+                                </Badge>
+                                {s.category && (
+                                  <Badge variant="secondary" className="text-[10px]">{s.category}</Badge>
+                                )}
+                                <span className="text-muted-foreground">
+                                  {s.kind} · tentativa {s.attempt}/{s.max_attempts}
+                                </span>
+                                <Button asChild variant="ghost" size="sm" className="ml-auto h-6 text-[10px]">
+                                  <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: s.id }}>
+                                    Ver run
+                                  </Link>
+                                </Button>
+                              </div>
+                              {s.error_message && (
+                                <div className="mt-0.5 break-all text-[11px] text-red-600">
+                                  {s.error_message}
+                                </div>
+                              )}
+                            </li>
+                          ))}
+                          {filtered.length === 0 && (
+                            <li className="py-1.5 text-xs text-muted-foreground">
+                              Nenhum evento corresponde aos filtros atuais.
+                            </li>
+                          )}
+                        </ul>
+                      </details>
                     )}
                   </li>
                 );

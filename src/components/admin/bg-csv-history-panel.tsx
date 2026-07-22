@@ -1889,6 +1889,41 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 >
                   Salvar perfil
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={exportFilterPresetsFile}
+                  disabled={filterPresets.length === 0}
+                  data-testid="bg-csv-filter-preset-export"
+                  title="Exportar todos os perfis em um arquivo JSON"
+                >
+                  <Download className="h-3 w-3 mr-1" />
+                  Exportar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() => filterPresetsImportInputRef.current?.click()}
+                  data-testid="bg-csv-filter-preset-import"
+                  title="Importar perfis a partir de um arquivo JSON"
+                >
+                  <Upload className="h-3 w-3 mr-1" />
+                  Importar
+                </Button>
+                <input
+                  ref={filterPresetsImportInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  data-testid="bg-csv-filter-preset-import-input"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void importFilterPresetsFile(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-muted-foreground mr-1">Status:</span>

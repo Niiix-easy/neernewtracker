@@ -175,10 +175,12 @@ function renderIndexHtml(
       const tolReasons = d.tolerated.map((r) => reasonLink(r.reason)).join(", ") || "—";
       const search = `${d.slug} ${d.comparisonMode} ${allReasons}`.toLowerCase();
       const detailsHref = `diff-details.html?combo=${encodeURIComponent(d.slug)}`;
+      const firstReason = (d.divergent[0]?.reason || d.tolerated[0]?.reason || "").toLowerCase();
       return `<tr class="row status-${statusClass}"
         data-slug="${esc(d.slug)}"
         data-status="${statusClass}"
         data-search="${esc(search)}"
+        data-first-reason="${esc(firstReason)}"
         data-divergent="${d.divergent.length}"
         data-tolerated="${d.tolerated.length}">
         <td><strong><a href="${esc(detailsHref)}">${esc(d.slug)}</a></strong><br><small>${esc(d.generatedAt)}</small></td>

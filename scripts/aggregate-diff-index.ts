@@ -1266,9 +1266,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     <label>Combo: <select id="combo" aria-label="Selecionar combo"></select></label>
     <label>Motivo: <select id="reason" aria-label="Filtrar por motivo"></select></label>
     <button id="export-csv" type="button" aria-label="Exportar apenas a divergência do combo e motivo selecionados como CSV" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
+    <button id="export-csv-reasons" type="button" aria-label="Exportar motivos do combo selecionado em CSV respeitando ordenação e busca atuais, incluindo links dos artefatos" title="Exportar motivos (ordenação + busca atuais) em CSV com links dos artefatos">⬇︎ CSV motivos (ordenados)</button>
     <button id="share" type="button" aria-label="Copiar URL da visualização atual">🔗 Copiar link</button>
   </nav>
   <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
+  <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script>

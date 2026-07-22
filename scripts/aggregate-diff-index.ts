@@ -1092,6 +1092,11 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;}
   table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px;}
   th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;} th{background:#f6f8fa;}
+  th.sortable{cursor:pointer;user-select:none;}
+  th.sortable:hover{background:#eef1f5;}
+  th.sortable::after{content:' ⇅';color:#aaa;font-size:11px;}
+  th.sortable[aria-sort=ascending]::after{content:' ▲';color:#111;}
+  th.sortable[aria-sort=descending]::after{content:' ▼';color:#111;}
   .badge{padding:2px 6px;border-radius:4px;font-size:12px;}
   .ok{background:#e6ffed;color:#046c1a;} .warn{background:#fff8e1;color:#996500;} .fail{background:#ffe6e6;color:#a10000;}
   .empty{color:#666;font-style:italic;padding:12px;border:1px dashed #ccc;border-radius:6px;}

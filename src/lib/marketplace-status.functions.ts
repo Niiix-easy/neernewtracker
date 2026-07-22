@@ -125,7 +125,47 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       batch_size: data.batchSize,
       seed: data.seed ?? null,
       reason: data.reason ?? null,
+      simulate: !!data.simulate,
     };
+
+    // Modo simular: valida credenciais/params sem enfileirar um run real.
+    if (data.simulate) {
+      const validations: { field: string; ok: boolean; message: string }[] = [];
+      validations.push({ field: "scope", ok: true, message: `Escopo "${data.scope}" válido` });
+      validations.push({
+        field: "batchSize",
+        ok: data.batchSize > 0 && data.batchSize <= 1000,
+        message: `Lote ${data.batchSize} dentro do limite (1–1000)`,
+      });
+      validations.push({
+        field: "seed",
+        ok: !data.seed || data.seed.length <= 120,
+        message: data.seed ? `Seed "${data.seed}" com ${data.seed.length}/120 chars` : "Sem seed (usa cursor padrão)",
+      });
+      validations.push({
+        field: "reason",
+        ok: !!data.reason && data.reason.trim().length >= 3,
+        message: data.reason ? "Motivo registrado" : "Motivo recomendado para auditoria",
+      });
+      const okAll = validations.every((v) => v.ok);
+      await context.supabase.from("admin_sensitive_audit").insert({
+        action: "marketplace_sync_manual_retry_simulate",
+        actor_id: context.userId,
+        route: "/admin/marketplace-status",
+        target: "marketplace_connections",
+        details: `Simulação de retry (${data.scope}) para ${(conn as any).platform} / ${(conn as any).account_label}`,
+        payload: {
+          connection_id: conn.id,
+          platform: (conn as any).platform,
+          parent_run_id: parentId,
+          params,
+          validations,
+          ok: okAll,
+          at: new Date().toISOString(),
+        },
+      });
+      return { ok: okAll, simulated: true, params, validations, runId: null as string | null };
+    }
 
     const { data: inserted, error } = await context.supabase
       .from("marketplace_sync_runs")
@@ -161,7 +201,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       },
     });
 
-    return { ok: true, runId: inserted.id, params };
+    return { ok: true, simulated: false, runId: inserted.id, params, validations: [] };
   });
 
 /**

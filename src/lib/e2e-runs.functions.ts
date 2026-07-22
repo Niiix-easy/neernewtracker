@@ -9,6 +9,8 @@ const upsertRun = z.object({
   duration_ms: z.number().int().nonnegative().optional(),
   logs: z.string().optional(),
   screenshot_url: z.string().url().optional().or(z.literal("")),
+  har_url: z.string().url().optional().or(z.literal("")),
+  video_url: z.string().url().optional().or(z.literal("")),
   error_message: z.string().optional(),
 });
 
@@ -44,6 +46,8 @@ export const recordE2ERun = createServerFn({ method: "POST" })
       .insert({
         ...data,
         screenshot_url: data.screenshot_url || null,
+        har_url: data.har_url || null,
+        video_url: data.video_url || null,
         recorded_by: context.userId,
       })
       .select()

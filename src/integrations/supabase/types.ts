@@ -256,6 +256,7 @@ export type Database = {
           created_at: string
           duration_ms: number | null
           error_message: string | null
+          har_url: string | null
           id: string
           logs: string | null
           module: string
@@ -264,11 +265,13 @@ export type Database = {
           status: string
           suite: string
           updated_at: string
+          video_url: string | null
         }
         Insert: {
           created_at?: string
           duration_ms?: number | null
           error_message?: string | null
+          har_url?: string | null
           id?: string
           logs?: string | null
           module: string
@@ -277,11 +280,13 @@ export type Database = {
           status: string
           suite: string
           updated_at?: string
+          video_url?: string | null
         }
         Update: {
           created_at?: string
           duration_ms?: number | null
           error_message?: string | null
+          har_url?: string | null
           id?: string
           logs?: string | null
           module?: string
@@ -290,6 +295,7 @@ export type Database = {
           status?: string
           suite?: string
           updated_at?: string
+          video_url?: string | null
         }
         Relationships: []
       }

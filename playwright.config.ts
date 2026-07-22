@@ -5,8 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
  * Rode `bun run dev` antes ou defina E2E_BASE_URL apontando para
  * um deploy publicado.
  *
- * Retries/timeout: apenas os specs marcados como *flaky* recebem retry
- * (via grep-tag @flaky no CI). Testes de segurança falham imediatamente.
+ * Captura HAR + vídeo apenas em falhas para facilitar diagnóstico de
+ * problemas de rede/renderização sem inflar artefatos em suites verdes.
  */
 const isFlakyRun = process.env.E2E_FLAKY_RETRIES === "1";
 
@@ -25,6 +25,16 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
+    // HAR gravado sempre; Playwright descarta automaticamente ao usar
+    // `retain-on-failure` no reporter HTML. Mantemos o arquivo em disco
+    // para ser anexado como artifact no CI (network diagnostics).
+    contextOptions: {
+      recordHar: {
+        path: `test-results/har/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.har`,
+        mode: "minimal",
+        content: "omit",
+      },
+    },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

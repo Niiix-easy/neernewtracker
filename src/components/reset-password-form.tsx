@@ -50,32 +50,45 @@ export function ResetPasswordForm() {
   useEffect(() => {
     let mounted = true;
     const hasToken = hasRecoveryTokenInUrl();
+    // Timeout maior quando há token/código na URL — Supabase pode levar
+    // alguns segundos para trocar o `code` PKCE por uma sessão.
     const invalidTimer = window.setTimeout(() => {
       if (mounted) setState("invalid");
-    }, hasToken ? 3500 : 700);
-    const markReadyIfSessionExists = async () => {
-      const { data } = await Promise.race([
-        supabase.auth.getSession(),
-        new Promise<{ data: { session: null } }>((resolve) =>
-          window.setTimeout(() => resolve({ data: { session: null } }), 1200),
-        ),
-      ]);
-      if (!mounted) return false;
-      if (data.session?.user) {
-        window.clearTimeout(invalidTimer);
-        setState("ready");
-        return true;
-      }
-      return false;
+    }, hasToken ? 8000 : 700);
+
+    const markReady = () => {
+      if (!mounted) return;
+      window.clearTimeout(invalidTimer);
+      setState("ready");
     };
 
-    void markReadyIfSessionExists();
+    // Fluxo PKCE: quando o link do e-mail vem como `?code=...`, precisamos
+    // trocar o code por uma sessão explicitamente. Em fluxos hash-based o
+    // Supabase JS resolve sozinho via detectSessionInUrl.
+    const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const code = search?.get("code");
+    if (code) {
+      void supabase.auth.exchangeCodeForSession(window.location.href)
+        .then(({ data, error }) => {
+          if (!mounted) return;
+          if (!error && data.session?.user) markReady();
+        })
+        .catch(() => {});
+    }
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) markReady();
+    });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      if (event === "PASSWORD_RECOVERY" || session?.user) {
-        window.clearTimeout(invalidTimer);
-        setState("ready");
+      if (
+        event === "PASSWORD_RECOVERY" ||
+        event === "SIGNED_IN" ||
+        event === "TOKEN_REFRESHED" ||
+        session?.user
+      ) {
+        markReady();
       }
     });
     return () => {

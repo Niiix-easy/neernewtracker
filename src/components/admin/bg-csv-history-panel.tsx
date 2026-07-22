@@ -618,6 +618,11 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   // ── Drawer de log completo de uma notificação falhada selecionada
   const [notifDrawer, setNotifDrawer] = useState<{ jobId: string; notifIdx: number } | null>(null);
 
+  // ── Drawer com tentativas cronológicas de um job (agregado por jobId)
+  const [jobAggDrawer, setJobAggDrawer] = useState<string | null>(null);
+  // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
+  const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
+
   // ── Preview de "restaurar padrões" do backoff (mostra diff antes de aplicar)
   const [backoffResetPreview, setBackoffResetPreview] = useState<
     | { kind: "all"; diffs: BackoffDiff[] }

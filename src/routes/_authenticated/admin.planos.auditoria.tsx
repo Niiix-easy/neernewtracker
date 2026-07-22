@@ -274,14 +274,30 @@ function AuditoriaPage() {
               count = delta === -1 ? deduped.length : delta;
               if (count > 0) toast.info(`${count} novo(s) evento(s) recebido(s)`);
             }
-            setLiveTelemetry((cur) => ({
-              polls: cur.polls + 1,
-              lastLatencyMs: latencyMs,
-              lastLagMs: lagMs,
-              lastNew: count,
-              duplicatesSuppressed: cur.duplicatesSuppressed + duplicateIds.length,
-              lastCorrelationIds,
-            }));
+            const requestId = (typeof crypto !== "undefined" && "randomUUID" in crypto)
+              ? crypto.randomUUID()
+              : `poll-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            setLiveTelemetry((cur) => {
+              const nextPolls = cur.polls + 1;
+              const avgLatencyMs = Math.round((cur.avgLatencyMs * cur.polls + latencyMs) / nextPolls);
+              const maxLatencyMs = Math.max(cur.maxLatencyMs, latencyMs);
+              const history = [
+                { requestId, at: Date.now(), latencyMs, lagMs, newEvents: count, duplicates: duplicateIds.length },
+                ...cur.history,
+              ].slice(0, 20);
+              return {
+                polls: nextPolls,
+                lastLatencyMs: latencyMs,
+                lastLagMs: lagMs,
+                lastNew: count,
+                duplicatesSuppressed: cur.duplicatesSuppressed + duplicateIds.length,
+                lastCorrelationIds,
+                lastRequestId: requestId,
+                avgLatencyMs,
+                maxLatencyMs,
+                history,
+              };
+            });
             const payload = {
               source: "admin.planos.auditoria.live",
               latency_ms: latencyMs,

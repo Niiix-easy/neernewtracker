@@ -1585,6 +1585,87 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     toast.success(`${filterPresets.length} perfil(is) de filtro exportado(s).`);
   }, [filterPresets]);
 
+  /**
+   * Gera um LINK COMPARTILHÁVEL contendo os critérios atuais + o preset ativo
+   * (payload completo) codificados em `?bgcsv=<base64url>`. Copia para o
+   * clipboard. Ao abrir a URL em outro ambiente, os filtros são reidratados.
+   */
+  const copyShareableFilterLink = useCallback(async () => {
+    const preset =
+      activeFilterPresetName
+        ? (filterPresets.find((p) => p.name === activeFilterPresetName) ?? null)
+        : null;
+    const state: ShareableFilterState = {
+      statuses: [...fStatus] as BgCsvStatus[],
+      jobId: fJobId,
+      errorContains: fError,
+      from: fFrom,
+      to: fTo,
+      sort: fSort,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+      preset,
+    };
+    const token = encodeShareState(state);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set(BG_CSV_SHARE_PARAM, token);
+    const link = url.toString();
+    try {
+      await navigator.clipboard?.writeText(link);
+      toast.success("Link compartilhável copiado.", {
+        description: preset
+          ? `Inclui perfil "${preset.name}" + critérios atuais.`
+          : "Inclui critérios atuais (nenhum perfil ativo).",
+      });
+    } catch {
+      // Fallback: mostra o link em um prompt (para ambientes sem clipboard).
+      window.prompt("Copie o link:", link);
+    }
+  }, [fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, activeFilterPresetName, filterPresets]);
+
+  /**
+   * Reidrata filtros a partir do parâmetro `?bgcsv=` na URL (uma vez, no mount).
+   * Se o link inclui `preset` e ele ainda não existir no ambiente atual,
+   * salva automaticamente para reutilização.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get(BG_CSV_SHARE_PARAM);
+    if (!token) return;
+    const decoded = decodeShareState(token);
+    if (!decoded) {
+      toast.error("Link compartilhável inválido ou corrompido.");
+      return;
+    }
+    setFStatus(new Set((decoded.statuses.length > 0 ? decoded.statuses : ALL_STATUS) as BgCsvStatus[]));
+    setFJobId(decoded.jobId ?? "");
+    setFError(decoded.errorContains ?? "");
+    setFFrom(decoded.from ?? "");
+    setFTo(decoded.to ?? "");
+    setFSort((decoded.sort as typeof fSort) ?? "recent");
+    setFReasons(new Set(decoded.reasons ?? []));
+    setFLastErrors(new Set(decoded.lastErrors ?? []));
+    setShowFilters(true);
+    if (decoded.preset) {
+      persistFilterPresets((prev) => {
+        if (prev.some((p) => p.name.toLowerCase() === decoded.preset!.name.toLowerCase())) return prev;
+        return [{ ...decoded.preset!, id: crypto.randomUUID?.() ?? `fp_${Date.now()}` }, ...prev];
+      });
+      setActiveFilterPresetName(decoded.preset.name);
+    }
+    toast.info("Filtros aplicados a partir do link compartilhado.", {
+      description: decoded.preset ? `Perfil "${decoded.preset.name}" também importado.` : undefined,
+    });
+    // Limpa o parâmetro da URL sem recarregar a página.
+    params.delete(BG_CSV_SHARE_PARAM);
+    const clean = window.location.pathname + (params.toString() ? `?${params}` : "") + window.location.hash;
+    window.history.replaceState({}, "", clean);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+
   const importFilterPresetsFile = useCallback(async (file: File) => {
     try {
       const raw = await file.text();

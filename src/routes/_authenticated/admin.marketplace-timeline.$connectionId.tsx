@@ -64,6 +64,32 @@ function Page() {
     return c;
   }, [items]);
 
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify({ connection: conn, items, generatedAt: new Date().toISOString() }, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `timeline-${connectionId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const exportCsv = () => {
+    const headers = ["started_at", "status", "event", "category", "kind", "attempt", "max_attempts", "duration_ms", "error_message"];
+    const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [headers.join(",")].concat(
+      items.map((i: any) => headers.map((h) => esc(i[h])).join(",")),
+    );
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `timeline-${connectionId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!role.allowed) return <AccessDeniedCard />;
 
   return (
@@ -79,9 +105,26 @@ function Page() {
             <ArrowLeft className="mr-2 h-4 w-4" /> Voltar ao status
           </Link>
         </Button>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/admin/marketplace-audit-history/$connectionId" params={{ connectionId }}>
+            <History className="mr-2 h-4 w-4" /> Auditoria
+          </Link>
+        </Button>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/admin/marketplace-maintenance" search={{ connectionId } as any}>
+            <Wrench className="mr-2 h-4 w-4" /> Manutenção
+          </Link>
+        </Button>
         <Button variant="outline" size="sm" onClick={() => query.refetch()} disabled={query.isFetching}>
           <RefreshCw className={"mr-2 h-4 w-4 " + (query.isFetching ? "animate-spin" : "")} />
           Atualizar
+        </Button>
+        <div className="flex-1" />
+        <Button variant="outline" size="sm" onClick={exportCsv} disabled={items.length === 0}>
+          <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV
+        </Button>
+        <Button variant="outline" size="sm" onClick={exportJson} disabled={items.length === 0}>
+          <FileJson className="mr-2 h-4 w-4" /> JSON
         </Button>
       </div>
 

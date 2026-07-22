@@ -690,6 +690,33 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     [schedules],
   );
 
+  // ────────────────────────────────────────────────────────────────
+  // Reset preview de backoff
+  // ────────────────────────────────────────────────────────────────
+  const handleRequestBackoffReset = useCallback((target: { kind: "all" } | { kind: "step"; step: BgCsvStepCode }) => {
+    if (target.kind === "all") {
+      const diffs = STEP_CODES.map((code) =>
+        computeBackoffDiff(policies[code], DEFAULT_POLICY_BY_STEP[code], code),
+      );
+      setBackoffResetPreview({ kind: "all", diffs });
+    } else {
+      const d = computeBackoffDiff(policies[target.step], DEFAULT_POLICY_BY_STEP[target.step], target.step);
+      setBackoffResetPreview({ kind: "step", step: target.step, diffs: [d] });
+    }
+  }, [policies]);
+
+  const confirmBackoffReset = useCallback(() => {
+    if (!backoffResetPreview) return;
+    if (backoffResetPreview.kind === "all") {
+      resetAllBackoffPolicies();
+      toast.success("Backoff restaurado aos padrões em todas as etapas.");
+    } else {
+      resetBackoffPolicy(backoffResetPreview.step);
+      toast.info(`Backoff da etapa "${backoffResetPreview.step}" restaurado.`);
+    }
+    setBackoffResetPreview(null);
+  }, [backoffResetPreview]);
+
 
   /** Baixa relatório completo do job (etapas, erros, destinatários) em JSON ou CSV. */
   const downloadJobReport = useCallback(async (job: BgCsvJob, format: "json" | "csv") => {

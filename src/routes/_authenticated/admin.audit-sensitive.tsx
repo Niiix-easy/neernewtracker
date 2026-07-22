@@ -481,6 +481,11 @@ function Page() {
     job: BgCsvJob,
     all: SensitiveAuditEntry[],
   ) => {
+    await appendBgCsvStep(job.id, {
+      at: Date.now(), code: "finalizing",
+      label: `Finalizando arquivo (${all.length.toLocaleString("pt-BR")} linhas)`,
+      rows: all.length,
+    }, 90);
     const csv = buildCsv(all);
     const sizeBytes = new Blob([csv]).size;
     const finished: BgCsvJob = {
@@ -490,6 +495,9 @@ function Page() {
       rows: all.length,
       sizeBytes,
       cursor: null,
+      progressPct: notifyOnDone ? 95 : 100,
+      progressStep: notifyOnDone ? "signing" : "finalizing",
+      progressLabel: notifyOnDone ? "Assinando link e notificando…" : "Concluído",
     };
     await saveBgCsvJob(finished);
     await saveBgCsvText(job.id, csv);
@@ -518,6 +526,11 @@ function Page() {
 
     // Upload + notificação por e-mail (opt-in). Best-effort — não bloqueia o toast/local.
     if (notifyOnDone) {
+      await appendBgCsvStep(job.id, {
+        at: Date.now(), code: "signing",
+        label: "Enviando ao storage seguro e assinando link…",
+        rows: all.length,
+      }, 95);
       try {
         const b64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -541,15 +554,32 @@ function Page() {
             ...j2,
             sharedUrl: res.signedUrl,
             sharedUrlExpiresAt: new Date(res.expiresAt).getTime(),
-            notifiedAt: res.emailed ? Date.now() : null,
+            notifiedAt: res.emailed ? Date.now() : j2.notifiedAt ?? null,
+            progressStep: "notifying",
+            progressPct: 100,
+            progressLabel: res.emailed ? "Notificação enviada" : "Link gerado (e-mail falhou)",
           });
         }
+        await appendBgCsvNotification(job.id, {
+          at: Date.now(),
+          recipient: res.recipient ?? null,
+          ok: res.emailed,
+          error: res.emailed ? null : (res.emailReason ?? null),
+        });
         setBgHistoryKey((k) => k + 1);
         if (res.emailed) toast.success("Notificação enviada por e-mail.");
         else if (res.emailReason) toast.warning("Link seguro gerado, mas e-mail falhou.", { description: res.emailReason });
       } catch (e) {
-        toast.error("Falha ao gerar link/enviar e-mail", { description: (e as Error).message });
+        const msg = (e as Error).message;
+        await appendBgCsvNotification(job.id, {
+          at: Date.now(), recipient: null, ok: false, error: msg,
+        });
+        toast.error("Falha ao gerar link/enviar e-mail", { description: msg });
       }
+    } else {
+      // Sem notificação: marca 100% concluído.
+      const j2 = await getBgCsvJob(job.id);
+      if (j2) await saveBgCsvJob({ ...j2, progressPct: 100, progressLabel: "Concluído" });
     }
   }, [buildCsv, notifyOnDone, shareBgCsvFn]);
 

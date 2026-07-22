@@ -14,6 +14,9 @@ import {
   X,
   History,
   Info,
+  Copy,
+  Eye,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -117,6 +120,59 @@ function usePersistedState<T>(key: string, initial: T, parse?: (raw: string) => 
   return [value, setValue];
 }
 
+/**
+ * Sincroniza um valor persistido também com a query string, para deep-link
+ * compartilhável. Namespaced pelo `kind` para evitar colisão quando múltiplos
+ * painéis coexistem na mesma rota.
+ */
+function useUrlSync(
+  ns: string,
+  entries: Record<string, unknown>,
+  apply: (parsed: Record<string, string>) => void,
+) {
+  // Aplica valores da URL na montagem (uma vez)
+  const applied = useRef(false);
+  useEffect(() => {
+    if (applied.current || typeof window === "undefined") return;
+    applied.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const parsed: Record<string, string> = {};
+    let any = false;
+    sp.forEach((v, k) => {
+      if (k.startsWith(`${ns}.`)) {
+        parsed[k.slice(ns.length + 1)] = v;
+        any = true;
+      }
+    });
+    if (any) apply(parsed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Escreve estado atual na URL a cada mudança relevante (replaceState)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    // limpa chaves do namespace antes de reescrever
+    Array.from(sp.keys())
+      .filter((k) => k.startsWith(`${ns}.`))
+      .forEach((k) => sp.delete(k));
+    for (const [k, v] of Object.entries(entries)) {
+      if (v === undefined || v === null || v === "") continue;
+      if (Array.isArray(v)) {
+        if (v.length === 0) continue;
+        sp.set(`${ns}.${k}`, v.join(","));
+      } else if (typeof v === "boolean") {
+        sp.set(`${ns}.${k}`, v ? "1" : "0");
+      } else {
+        sp.set(`${ns}.${k}`, String(v));
+      }
+    }
+    const url = `${window.location.pathname}${sp.toString() ? "?" + sp.toString() : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(entries)]);
+}
+
 async function downloadFromRow(dlFn: any, id: string, filename: string) {
   const out = await dlFn({ data: { id } });
   if (!out.content) throw new Error("empty");
@@ -133,6 +189,19 @@ async function downloadFromRow(dlFn: any, id: string, filename: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+async function fetchExportText(dlFn: any, id: string): Promise<{ text: string; format: "csv" | "json" }> {
+  const out = await dlFn({ data: { id } });
+  if (!out.content) throw new Error("empty");
+  const bin = atob(out.content);
+  // decode as UTF-8 (compatível com BOM opcional)
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const text = new TextDecoder("utf-8").decode(bytes).replace(/^\ufeff/, "");
+  return { text, format: out.format };
+}
+
+
 
 export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount }: Props) {
   const enqueueFn = useServerFn(enqueueAdminExport);
@@ -187,6 +256,42 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [auditSearch, setAuditSearch] = usePersistedState<string>(`${persistBase}:auditSearch`, "");
   const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
+
+  // Preview do conteúdo (primeiras linhas) e cache por id
+  const [previewFor, setPreviewFor] = useState<{ id: string; filename: string } | null>(null);
+  const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  // Sincroniza estado persistido com a URL para deep-link compartilhável
+  const urlNs = `ae_${kind}`;
+  useUrlSync(
+    urlNs,
+    {
+      mine: mineOnly,
+      details: detailsId ?? "",
+      tx: txSearch,
+      txp: txPage,
+      au: auditSearch,
+      aup: auditPage,
+      d: auditSinceDays,
+      actor: auditActorId,
+      st: auditStatusesArr,
+      kd: auditKindsArr,
+    },
+    (p) => {
+      if (p.mine !== undefined) setMineOnly(p.mine === "1");
+      if (p.details) setDetailsId(p.details);
+      if (p.tx !== undefined) setTxSearch(p.tx);
+      if (p.txp !== undefined) setTxPage(Math.max(0, Number(p.txp) || 0));
+      if (p.au !== undefined) setAuditSearch(p.au);
+      if (p.aup !== undefined) setAuditPage(Math.max(0, Number(p.aup) || 0));
+      if (p.d !== undefined) setAuditSinceDays(Math.max(1, Number(p.d) || 30));
+      if (p.actor !== undefined) setAuditActorId(p.actor);
+      if (p.st !== undefined) setAuditStatusesArr(p.st ? p.st.split(",").filter(Boolean) : []);
+      if (p.kd !== undefined) setAuditKindsArr(p.kd ? p.kd.split(",").filter(Boolean) : []);
+    },
+  );
+
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
@@ -377,6 +482,41 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
+  /**
+   * Copia um link compartilhável do painel: quando `id` for informado, abre o
+   * drawer daquele job automaticamente no destino. A URL preserva o namespace
+   * `ae_<kind>` para não colidir com outros painéis na mesma rota.
+   */
+  const copyShareLink = async (id?: string, opts?: { finishedAt?: string | null }) => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (id) sp.set(`${urlNs}.details`, id);
+    const url = `${window.location.origin}${window.location.pathname}?${sp.toString()}${window.location.hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      const exp = opts?.finishedAt ? expiryLabel(opts.finishedAt).text : null;
+      toast.success("Link copiado.", { description: exp ? `Download ${exp}.` : "Link do painel copiado." });
+    } catch {
+      toast.error("Falha ao copiar link.");
+    }
+  };
+
+  const openPreview = async (id: string, filename: string) => {
+    setPreviewFor({ id, filename });
+    if (previewCache[id]) return;
+    setPreviewBusy(true);
+    try {
+      const out = await fetchExportText(dlFn, id);
+      setPreviewCache((p) => ({ ...p, [id]: out }));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Falha ao carregar prévia";
+      toast.error(msg === "download_expired" ? "Link expirado — clique em Re-gerar para produzir um novo export." : msg);
+      setPreviewFor(null);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const rows = (q.data ?? []) as Array<any>;
 
   // Selection helpers
@@ -537,6 +677,14 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             <Button variant="secondary" size="sm" onClick={() => setAuditDialogOpen(true)}>
               <History className="mr-2 h-4 w-4" /> Exportar auditoria
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => copyShareLink()}
+              title="Copiar link com filtros/paginação atuais"
+            >
+              <Link2 className="h-4 w-4" />
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => q.refetch()}>
               <RefreshCw className={"h-4 w-4 " + (q.isFetching ? "animate-spin" : "")} />
             </Button>
@@ -670,9 +818,29 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         <Info className="h-3 w-3" />
                       </Button>
                       {completed && !exp.expired && (
-                        <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
-                          <Download className="mr-1 h-3 w-3" /> Baixar
-                        </Button>
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => download(r.id, r.filename)}>
+                            <Download className="mr-1 h-3 w-3" /> Baixar
+                          </Button>
+                          {r.kind === "audit" || r.kind === "exports_audit" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openPreview(r.id, r.filename)}
+                              title="Prévia das primeiras linhas"
+                            >
+                              <Eye className="mr-1 h-3 w-3" /> Prévia
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => copyShareLink(r.id, { finishedAt: r.finished_at })}
+                            title="Copiar link expirável do download"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                        </>
                       )}
                       {isRunning && (
                         <Button
@@ -713,11 +881,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       <strong>Cancelamento:</strong> {r.error_message}
                     </div>
                   )}
-                  {isRunning && (
-                    <div className="mt-1 h-1 w-full overflow-hidden rounded bg-muted">
-                      <div className="h-full w-1/3 animate-pulse bg-primary" />
-                    </div>
-                  )}
+                  {isRunning && (() => {
+                    // Progresso ao vivo: se o backend anota params.expected_rows,
+                    // calculamos % contra row_count (atualizado via Realtime pelo
+                    // trigger de postgres_changes). Caso contrário, mostra apenas
+                    // linhas processadas + tempo decorrido com barra indeterminada.
+                    const expected =
+                      typeof r.params?.expected_rows === "number" && r.params.expected_rows > 0
+                        ? r.params.expected_rows
+                        : null;
+                    const processed = typeof r.row_count === "number" ? r.row_count : 0;
+                    const pct = expected ? Math.min(100, Math.round((processed / expected) * 100)) : null;
+                    const elapsedMs = Math.max(0, now - new Date(r.created_at).getTime());
+                    const elapsed =
+                      elapsedMs >= 60_000
+                        ? `${Math.floor(elapsedMs / 60_000)}m${Math.floor((elapsedMs % 60_000) / 1000)}s`
+                        : `${Math.floor(elapsedMs / 1000)}s`;
+                    return (
+                      <div className="mt-1 space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>
+                            {r.status === "queued" ? "aguardando fila" : "processando"} · {processed.toLocaleString("pt-BR")}
+                            {expected ? ` / ${expected.toLocaleString("pt-BR")}` : ""} linhas
+                          </span>
+                          <span>{pct !== null ? `${pct}%` : `decorrido ${elapsed}`}</span>
+                        </div>
+                        <div className="h-1 w-full overflow-hidden rounded bg-muted">
+                          {pct !== null ? (
+                            <div
+                              className="h-full bg-primary transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          ) : (
+                            <div className="h-full w-1/3 animate-pulse bg-primary" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </li>
               );
             })}
@@ -1115,6 +1316,87 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
             >
               <FileJson className="mr-2 h-4 w-4" /> JSON
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Diálogo de prévia do conteúdo do export */}
+      <Dialog open={!!previewFor} onOpenChange={(o) => !o && setPreviewFor(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Prévia do export</DialogTitle>
+            <DialogDescription>
+              {previewFor?.filename} — primeiras linhas do arquivo antes de baixar.
+            </DialogDescription>
+          </DialogHeader>
+          {previewBusy && <div className="text-sm text-muted-foreground">Carregando prévia…</div>}
+          {!previewBusy && previewFor && previewCache[previewFor.id] && (() => {
+            const { text, format } = previewCache[previewFor.id];
+            if (format === "csv") {
+              const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
+              const preview = lines.slice(0, 21); // header + 20 linhas
+              const headerRow = preview[0]?.split(",") ?? [];
+              return (
+                <div className="max-h-[60vh] overflow-auto rounded border">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 bg-muted">
+                      <tr>
+                        {headerRow.map((h, i) => (
+                          <th key={i} className="border-b p-1 text-left font-mono">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.slice(1).map((row, i) => (
+                        <tr key={i} className="odd:bg-muted/30">
+                          {row.split(",").map((c, j) => (
+                            <td key={j} className="border-b p-1 font-mono">{c}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="p-2 text-[11px] text-muted-foreground">
+                    Mostrando {Math.max(0, preview.length - 1)} de {Math.max(0, lines.length - 1)} linhas.
+                  </div>
+                </div>
+              );
+            }
+            // JSON
+            let pretty = text;
+            let count: number | null = null;
+            try {
+              const parsed = JSON.parse(text);
+              if (Array.isArray(parsed)) {
+                count = parsed.length;
+                pretty = JSON.stringify(parsed.slice(0, 20), null, 2);
+              } else {
+                pretty = JSON.stringify(parsed, null, 2).slice(0, 4000);
+              }
+            } catch {
+              pretty = text.slice(0, 4000);
+            }
+            return (
+              <div>
+                <pre className="max-h-[60vh] overflow-auto rounded border bg-muted p-2 text-[11px]">{pretty}</pre>
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  {count !== null ? `Mostrando 20 de ${count} itens.` : "Mostrando primeiros 4KB do payload."}
+                </div>
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPreviewFor(null)}>Fechar</Button>
+            {previewFor && (
+              <Button
+                onClick={() => {
+                  const p = previewFor;
+                  if (p) download(p.id, p.filename);
+                }}
+              >
+                <Download className="mr-2 h-4 w-4" /> Baixar completo
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

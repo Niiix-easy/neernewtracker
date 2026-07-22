@@ -295,6 +295,11 @@ function Page() {
                 <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
               </Link>
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-alert-configs">
+                <BellRing className="mr-2 h-4 w-4" /> Alertas
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar

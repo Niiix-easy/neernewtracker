@@ -4554,13 +4554,66 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   </div>
                 )}
 
+                <div
+                  className="rounded border p-2 space-y-1"
+                  data-testid="bg-csv-job-agg-time-filter"
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-muted-foreground text-[10px]">Intervalo attemptedAt:</span>
+                    <input
+                      type="datetime-local"
+                      value={attemptFromInput}
+                      onChange={(e) => setAttemptFromInput(e.target.value)}
+                      className="h-6 rounded border bg-background px-1 text-[10px]"
+                      title="Filtrar tentativas com attemptedAt ≥ este instante"
+                      data-testid="bg-csv-job-agg-from"
+                    />
+                    <span className="text-muted-foreground text-[10px]">até</span>
+                    <input
+                      type="datetime-local"
+                      value={attemptToInput}
+                      onChange={(e) => setAttemptToInput(e.target.value)}
+                      className="h-6 rounded border bg-background px-1 text-[10px]"
+                      title="Filtrar tentativas com attemptedAt ≤ este instante"
+                      data-testid="bg-csv-job-agg-to"
+                    />
+                    {(attemptFromInput || attemptToInput) && (
+                      <button
+                        type="button"
+                        onClick={() => { setAttemptFromInput(""); setAttemptToInput(""); }}
+                        className="text-[10px] px-1 rounded border bg-background text-muted-foreground hover:text-foreground"
+                        title="Limpar intervalo local"
+                        data-testid="bg-csv-job-agg-clear-range"
+                      >
+                        limpar intervalo
+                      </button>
+                    )}
+                    {(parsedTokens.attemptedFromMs !== null || parsedTokens.attemptedToMs !== null) && (
+                      <Badge variant="outline" className="text-[9px] px-1 py-0">
+                        via tokens attemptedFrom:/attemptedTo:
+                      </Badge>
+                    )}
+                  </div>
+                  {hasRange && (
+                    <div className="text-[10px] text-muted-foreground">
+                      Aplicado: {effFromMs !== null ? new Date(effFromMs).toLocaleString("pt-BR") : "—"}
+                      {" → "}
+                      {effToMs !== null ? new Date(effToMs).toLocaleString("pt-BR") : "—"}
+                      {" · "}
+                      {attempts.length}/{allAttempts.length} tentativa(s)
+                    </div>
+                  )}
+                </div>
+
                 <div>
                   <div className="text-[11px] font-medium mb-1">
-                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length})</span>
+                    Tentativas cronológicas <span className="text-muted-foreground">({attempts.length}{hasRange ? ` / ${allAttempts.length}` : ""})</span>
                   </div>
                   {attempts.length === 0 ? (
                     <div className="text-muted-foreground italic">
-                      Nenhuma tentativa registrada para este job na sessão atual do reenvio.
+                      {allAttempts.length > 0
+                        ? "Nenhuma tentativa dentro do intervalo aplicado."
+                        : "Nenhuma tentativa registrada para este job na sessão atual do reenvio."}
                     </div>
                   ) : (
                     <ol className="space-y-1 max-h-[50vh] overflow-auto" data-testid="bg-csv-job-agg-attempts">

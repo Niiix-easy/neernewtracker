@@ -589,6 +589,39 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const runningCount = useMemo(() => jobs.filter((j) => j.status === "running").length, [jobs]);
   const queuedCount = useMemo(() => jobs.filter((j) => j.status === "queued").length, [jobs]);
 
+  // Inventário de MOTIVOS estruturados presentes na base — para chips no filtro.
+  // Considera todos os jobs (não os filtrados) para os chips serem estáveis.
+  const availableReasons = useMemo(() => {
+    const s = new Map<string, number>();
+    for (const j of jobs) for (const n of (j.notifications ?? [])) {
+      if (n.reason) s.set(n.reason, (s.get(n.reason) ?? 0) + 1);
+    }
+    return [...s.entries()].sort((a, b) => b[1] - a[1]);
+  }, [jobs]);
+
+  const availableLastErrors = useMemo(() => {
+    const s = new Map<string, number>();
+    for (const j of jobs) for (const st of (j.stepsLog ?? [])) {
+      if (st.lastError) {
+        // Normaliza: primeira linha, até 80 chars, sem stack.
+        const key = String(st.lastError).split("\n")[0].slice(0, 80);
+        s.set(key, (s.get(key) ?? 0) + 1);
+      }
+    }
+    return [...s.entries()].sort((a, b) => b[1] - a[1]);
+  }, [jobs]);
+
+  const sumAttempts = useCallback((j: BgCsvJob): number => {
+    let total = 0;
+    for (const st of (j.stepsLog ?? [])) total += (st.attempts ?? 1);
+    return total;
+  }, []);
+
+  const primaryReason = useCallback((j: BgCsvJob): string => {
+    const failed = (j.notifications ?? []).find((n) => !n.ok && !n.skipped);
+    return (failed?.reason ?? j.errorMessage ?? "").toString();
+  }, []);
+
   // Aplicação de filtros/ordenação sobre a lista de jobs.
   const filteredJobs = useMemo(() => {
     const fromMs = fFrom ? new Date(fFrom).getTime() : null;
@@ -606,6 +639,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         ].join(" ").toLowerCase();
         if (!hay.includes(errQ)) return false;
       }
+      if (fReasons.size > 0) {
+        const has = (j.notifications ?? []).some((n) => n.reason && fReasons.has(n.reason));
+        if (!has) return false;
+      }
+      if (fLastErrors.size > 0) {
+        const has = (j.stepsLog ?? []).some((s) => {
+          if (!s.lastError) return false;
+          const key = String(s.lastError).split("\n")[0].slice(0, 80);
+          return fLastErrors.has(key);
+        });
+        if (!has) return false;
+      }
       const ref = j.finishedAt ?? j.startedAt;
       if (fromMs !== null && ref < fromMs) return false;
       if (toMs !== null && ref > toMs) return false;
@@ -616,11 +661,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       case "rows_desc": arr.sort((a, b) => b.rows - a.rows); break;
       case "size_desc": arr.sort((a, b) => b.sizeBytes - a.sizeBytes); break;
       case "status": arr.sort((a, b) => a.status.localeCompare(b.status)); break;
+      case "attempts_desc": arr.sort((a, b) => sumAttempts(b) - sumAttempts(a)); break;
+      case "reason": arr.sort((a, b) => primaryReason(a).localeCompare(primaryReason(b))); break;
       case "recent":
       default: arr.sort((a, b) => b.startedAt - a.startedAt); break;
     }
     return arr;
-  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort]);
+  }, [jobs, fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, sumAttempts, primaryReason]);
 
   const selectedFailsCount = useMemo(
     () => Object.values(selectedFails).reduce((acc, s) => acc + s.size, 0),
@@ -646,6 +693,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFFrom("");
     setFTo("");
     setFSort("recent");
+    setFReasons(new Set());
+    setFLastErrors(new Set());
   }, [ALL_STATUS]);
 
   const activeFiltersCount =
@@ -654,7 +703,131 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     (fError ? 1 : 0) +
     (fFrom ? 1 : 0) +
     (fTo ? 1 : 0) +
-    (fSort !== "recent" ? 1 : 0);
+    (fSort !== "recent" ? 1 : 0) +
+    (fReasons.size > 0 ? 1 : 0) +
+    (fLastErrors.size > 0 ? 1 : 0);
+
+  /**
+   * Gera relatório (CSV ou JSON) das FALHAS filtradas. Inclui:
+   *   - notifications !ok (com reason, error, sourceIdx, dedupeKey, recipient)
+   *   - stepsLog com lastError e attempts>1 (falhas intermitentes)
+   * Ideal para anexar em chamado/atendimento.
+   */
+  const downloadFilteredFailuresReport = useCallback((format: "json" | "csv") => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const rows: Array<{
+      jobId: string;
+      filename: string;
+      status: BgCsvStatus;
+      startedAt: string;
+      finishedAt: string | null;
+      kind: "notification" | "step";
+      code: string;
+      label: string;
+      reason: string;
+      error: string;
+      attempts: number;
+      durationMs: number | null;
+      recipient: string | null;
+      sourceIdx: number | null;
+      dedupeKey: string | null;
+      page: number | null;
+    }> = [];
+    for (const j of filteredJobs) {
+      for (let i = 0; i < (j.notifications ?? []).length; i++) {
+        const n = j.notifications![i];
+        if (n.ok) continue; // relatório é só de falhas (inclui skipped p/ auditoria)
+        rows.push({
+          jobId: j.id,
+          filename: j.filename,
+          status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "notification",
+          code: n.skipped ? "notification.skipped" : "notification.failed",
+          label: `Tentativa em ${new Date(n.at).toLocaleString("pt-BR")}`,
+          reason: n.reason ?? "",
+          error: n.error ?? "",
+          attempts: 1,
+          durationMs: null,
+          recipient: n.recipient ?? null,
+          sourceIdx: n.sourceIdx ?? null,
+          dedupeKey: n.dedupeKey ?? null,
+          page: null,
+        });
+      }
+      for (const s of (j.stepsLog ?? [])) {
+        if (!s.lastError) continue; // só passos com erro
+        rows.push({
+          jobId: j.id,
+          filename: j.filename,
+          status: j.status,
+          startedAt: new Date(j.startedAt).toISOString(),
+          finishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+          kind: "step",
+          code: `step.${s.code}`,
+          label: s.label,
+          reason: "",
+          error: s.lastError ?? "",
+          attempts: s.attempts ?? 1,
+          durationMs: s.durationMs ?? null,
+          recipient: null,
+          sourceIdx: null,
+          dedupeKey: null,
+          page: s.page ?? null,
+        });
+      }
+    }
+    if (rows.length === 0) {
+      toast.info("Nenhuma falha nos filtros atuais para relatar.");
+      return;
+    }
+    const filename = `bg-csv-failures-${stamp}.${format}`;
+    let blob: Blob;
+    if (format === "json") {
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        filtersApplied: {
+          status: [...fStatus],
+          jobId: fJobId || null,
+          errorContains: fError || null,
+          from: fFrom || null,
+          to: fTo || null,
+          reasons: [...fReasons],
+          lastErrors: [...fLastErrors],
+          sort: fSort,
+        },
+        totalJobs: filteredJobs.length,
+        totalFailureRows: rows.length,
+        rows,
+      };
+      blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    } else {
+      const header = [
+        "jobId","filename","status","startedAt","finishedAt","kind","code","label",
+        "reason","error","attempts","durationMs","recipient","sourceIdx","dedupeKey","page",
+      ];
+      const lines = [header.join(",")];
+      for (const r of rows) {
+        lines.push([
+          csvCell(r.jobId), csvCell(r.filename), csvCell(r.status),
+          csvCell(r.startedAt), csvCell(r.finishedAt ?? ""),
+          csvCell(r.kind), csvCell(r.code), csvCell(r.label),
+          csvCell(r.reason), csvCell(r.error), csvCell(r.attempts),
+          csvCell(r.durationMs ?? ""), csvCell(r.recipient ?? ""),
+          csvCell(r.sourceIdx ?? ""), csvCell(r.dedupeKey ?? ""),
+          csvCell(r.page ?? ""),
+        ].join(","));
+      }
+      blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success(`Relatório de falhas (${format.toUpperCase()}) baixado — ${rows.length} linha(s).`);
+  }, [filteredJobs, fStatus, fJobId, fError, fFrom, fTo, fReasons, fLastErrors, fSort]);
 
   if (jobs.length === 0) {
     return (

@@ -2473,6 +2473,52 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       </table>
                     </div>
                   )}
+                  {/* Painel agregado por jobId — útil para acompanhar reenvios longos/agendados. */}
+                  {bulkProgress.attempts.length > 0 && (() => {
+                    type Agg = { running: number; sent: number; skipped: number; failed: number; missing: number; total: number };
+                    const byJob = new Map<string, Agg>();
+                    for (const a of bulkProgress.attempts) {
+                      const cur = byJob.get(a.jobId) ?? { running: 0, sent: 0, skipped: 0, failed: 0, missing: 0, total: 0 };
+                      cur[a.status] = (cur[a.status] ?? 0) + 1;
+                      cur.total += 1;
+                      byJob.set(a.jobId, cur);
+                    }
+                    const rows = Array.from(byJob.entries())
+                      .sort((a, b) => b[1].total - a[1].total);
+                    return (
+                      <div
+                        className="mt-1 max-h-40 overflow-auto rounded border bg-background/50 text-[10px] font-mono"
+                        data-testid="bg-csv-bulk-by-job"
+                      >
+                        <table className="w-full">
+                          <thead className="sticky top-0 bg-muted/60 text-muted-foreground">
+                            <tr>
+                              <th className="text-left px-2 py-0.5 font-normal">jobId</th>
+                              <th className="text-right px-2 py-0.5 font-normal">total</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-primary">em&nbsp;curso</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-emerald-500">enviados</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-amber-500">pulados</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-destructive">falhas</th>
+                              <th className="text-right px-2 py-0.5 font-normal text-muted-foreground">ausentes</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map(([jobId, a]) => (
+                              <tr key={jobId} className="border-t" data-testid={`bg-csv-bulk-by-job-row-${jobId}`}>
+                                <td className="px-2 py-0.5 truncate max-w-[140px]" title={jobId}>{jobId.slice(0, 10)}…</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums">{a.total}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-primary">{a.running}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-emerald-500">{a.sent}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-amber-500">{a.skipped}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-destructive">{a.failed}</td>
+                                <td className="px-2 py-0.5 text-right tabular-nums text-muted-foreground">{a.missing}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

@@ -17,7 +17,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { useRequireRole } from "@/lib/require-role";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   getE2ESeedsStatus,
   createE2ESeeds,
@@ -44,7 +44,7 @@ type Counts = {
 };
 
 function E2ESeedsPage() {
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading } = useRequireRole("admin", { mode: "deny" });
   const status = useServerFn(getE2ESeedsStatus);
   const create = useServerFn(createE2ESeeds);
   const clear = useServerFn(clearE2ESeeds);
@@ -98,11 +98,16 @@ function E2ESeedsPage() {
     }
   }
 
-  if (loading || !allowed) {
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
+    );
+  }
+  if (!allowed) {
+    return (
+      <AccessDeniedCard description="A gestão de seeds E2E é restrita a administradores. RLS e authorization no servidor bloqueiam qualquer criação/limpeza de dados sem o papel adequado." />
     );
   }
 

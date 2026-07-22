@@ -153,15 +153,38 @@ function Page() {
     }
   };
 
-  const runTest = async (id: string) => {
-    setTestingId(id);
+  const openPreview = async (id: string) => {
+    setPreviewLoadingId(id);
     try {
-      const out = await testFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      const out = await previewFn({ data: { configId: id, note: "Teste manual pela UI admin" } });
+      setPreview({
+        configId: id,
+        note: "Teste manual pela UI admin",
+        subject: out.subject,
+        body: out.body,
+        stamp: out.stamp,
+        targets: out.targets,
+        platform: out.config.platform,
+        category: out.config.category,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao gerar preview");
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const runTest = async () => {
+    if (!preview) return;
+    setTestingId(preview.configId);
+    try {
+      const out = await testFn({ data: { configId: preview.configId, note: preview.note } });
       const summary = (out.results ?? [])
         .map((r) => `${r.channel}: ${r.ok ? "OK" : "FALHOU"} (${r.message})`)
         .join(" · ");
       if (out.ok) toast.success(`Alerta de teste enviado — ${summary}`);
       else toast.error(`Falha no teste — ${summary}`);
+      setPreview(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao testar");
     } finally {

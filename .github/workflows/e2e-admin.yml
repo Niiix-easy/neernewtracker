@@ -1,0 +1,103 @@
+name: E2E Admin Suite
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *" # daily 06:00 UTC
+  pull_request:
+    paths:
+      - "src/components/admin/**"
+      - "e2e/bg-csv-*.spec.ts"
+      - "e2e/admin-*.spec.ts"
+      - "scripts/run-e2e-admin*.sh"
+      - ".github/workflows/e2e-admin.yml"
+
+jobs:
+  e2e-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEBHOOK_STORE_MODE: memory
+      WEBHOOK_SECRET: ci-mock-secret
+      WEBHOOK_SECRET_STRIPE: ci-mock-secret
+      E2E_BASE_URL: http://localhost:8080
+      # Credenciais reais — devem estar nos Secrets do repo.
+      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
+      # Aliases legados aceitos pelos specs.
+      E2E_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+      E2E_ADMIN_PASS: ${{ secrets.TEST_ADMIN_PASSWORD }}
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+
+      - name: Preflight — exigir secrets
+        run: |
+          missing=()
+          [[ -z "${TEST_ADMIN_EMAIL}"    ]] && missing+=("TEST_ADMIN_EMAIL")
+          [[ -z "${TEST_ADMIN_PASSWORD}" ]] && missing+=("TEST_ADMIN_PASSWORD")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Faltam secrets: ${missing[*]}. Configure em Settings → Secrets and variables → Actions."
+            exit 2
+          fi
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Playwright browsers
+        run: bunx playwright install --with-deps chromium
+
+      - name: Dev server
+        run: bun run dev &
+        env:
+          PORT: 8080
+
+      - name: Wait for dev server
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sSf http://localhost:8080 > /dev/null; then
+              echo "dev server up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::dev server failed to start"; exit 1
+
+      - name: Run admin E2E suite
+        run: bash scripts/run-e2e-admin.sh --reporter=github,html
+
+      - name: Upload Playwright report + traces
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Upload failure screenshots (isolados)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-screenshots
+          path: |
+            test-results/**/*.png
+          retention-days: 14
+
+      - name: Upload dev-server logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-devserver-logs
+          path: |
+            .lovable/logs/**
+            *.log
+          if-no-files-found: ignore
+          retention-days: 7

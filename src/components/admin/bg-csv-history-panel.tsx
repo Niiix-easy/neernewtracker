@@ -513,29 +513,36 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   }, [reload, shareBgCsvFn]);
 
   /**
-   * Reenvia em lote TODAS as notificações falhadas selecionadas. Preserva o
-   * destinatário (intrínseco ao server) e registra cada tentativa no histórico,
-   * respeitando idempotência (duplicatas dentro da janela são puladas).
+   * Executa reenvio em lote para uma lista EXPLÍCITA de alvos (jobId+notifIdx).
+   * Reutilizado pelo botão manual e pelo agendador (poller de schedules).
+   * Retorna o resumo final para persistência em auditoria.
    */
-  const bulkResendSelectedFailedNotifications = useCallback(async () => {
-    const targets: Array<{ jobId: string; notifIdx: number }> = [];
-    for (const [jobId, set] of Object.entries(selectedFails)) {
-      for (const idx of set) targets.push({ jobId, notifIdx: idx });
-    }
+  const runBulkResendTargets = useCallback(async (
+    targets: Array<{ jobId: string; notifIdx: number }>,
+    opts?: { source?: "manual" | "scheduled"; scheduleId?: string | null },
+  ): Promise<{ sent: number; skipped: number; failed: number; missing: number; canceled: boolean }> => {
     if (targets.length === 0) {
-      toast.info("Nenhuma notificação falhada selecionada.");
-      return;
+      toast.info("Nenhuma notificação falhada para reenvio.");
+      return { sent: 0, skipped: 0, failed: 0, missing: 0, canceled: false };
     }
     bulkCancelRef.current = false;
     setBulkRunning(true);
     setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
-    let sent = 0, skipped = 0, failed = 0, done = 0;
+    let sent = 0, skipped = 0, failed = 0, missing = 0, done = 0;
     let canceled = false;
     for (const t of targets) {
       if (bulkCancelRef.current) { canceled = true; break; }
       const job = jobs.find((j) => j.id === t.jobId);
       if (!job) {
-        failed++; done++;
+        // Notificação já expirou ou o job foi apagado — contabilizamos como missing.
+        missing++; done++;
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        continue;
+      }
+      const notif = (job.notifications ?? [])[t.notifIdx];
+      if (!notif || notif.ok || notif.skipped) {
+        // Já resolvido desde o agendamento — pula sem reenviar.
+        skipped++; done++;
         setBulkProgress({ done, total: targets.length, sent, skipped, failed });
         continue;
       }
@@ -547,23 +554,34 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       setBulkProgress({ done, total: targets.length, sent, skipped, failed });
     }
     setBulkRunning(false);
-    // Mantém o parcial visível ao cancelar; limpa após alguns segundos.
+    const source = opts?.source ?? "manual";
     if (canceled) {
       toast.warning(
-        `Reenvio em lote cancelado — ${done}/${targets.length} processado(s).`,
-        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).` },
+        `Reenvio em lote (${source === "scheduled" ? "agendado" : "manual"}) cancelado — ${done}/${targets.length} processado(s).`,
+        { description: `Parcial: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s), ${missing} não encontrado(s).` },
       );
     } else {
-      setSelectedFails({});
-      toast[failed === 0 ? "success" : "warning"](
-        `Reenvio em lote concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s).`,
-        { description: `Total processado: ${targets.length}.` },
+      if (source === "manual") setSelectedFails({});
+      toast[failed === 0 && missing === 0 ? "success" : "warning"](
+        `Reenvio em lote ${source === "scheduled" ? "(agendado) " : ""}concluído: ${sent} enviado(s), ${skipped} pulado(s), ${failed} falha(s), ${missing} não encontrado(s).`,
+        { description: `Total: ${targets.length}.` },
       );
     }
-    // Deixa o resumo visível por 6s para leitura antes de esconder a barra.
     setTimeout(() => setBulkProgress((p) => (p && p.done >= p.total) || canceled ? null : p), 6000);
     await reload();
-  }, [jobs, reload, resendFailedNotification, selectedFails]);
+    return { sent, skipped, failed, missing, canceled };
+  }, [jobs, reload, resendFailedNotification]);
+
+  /**
+   * Reenvia em lote TODAS as notificações falhadas selecionadas.
+   */
+  const bulkResendSelectedFailedNotifications = useCallback(async () => {
+    const targets: Array<{ jobId: string; notifIdx: number }> = [];
+    for (const [jobId, set] of Object.entries(selectedFails)) {
+      for (const idx of set) targets.push({ jobId, notifIdx: idx });
+    }
+    await runBulkResendTargets(targets, { source: "manual" });
+  }, [selectedFails, runBulkResendTargets]);
 
   /** Solicita cancelamento cooperativo do reenvio em lote em execução. */
   const cancelBulkResend = useCallback(() => {

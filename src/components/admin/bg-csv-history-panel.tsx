@@ -8,10 +8,14 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+} from "@/components/ui/sheet";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
   FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
-  ArrowDownWideNarrow, SendHorizonal,
+  ArrowDownWideNarrow, SendHorizonal, CalendarClock, Columns3, ListTree, Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {

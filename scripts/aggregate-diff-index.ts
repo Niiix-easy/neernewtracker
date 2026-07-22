@@ -355,6 +355,7 @@ function renderIndexHtml(
   </div>
 
   <div id="flash" class="flash" role="status"></div>
+  <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <div id="zip-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="zip-title" aria-describedby="zip-desc" aria-hidden="true">
     <div class="zip-dialog">

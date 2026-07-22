@@ -781,8 +781,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       ? new Date(details.job.finished_at).toLocaleString("pt-BR")
                       : "—"}
                   </div>
+                  {details.job.status === "completed" && details.job.finished_at && (() => {
+                    const exp = expiryLabel(details.job.finished_at, now);
+                    return (
+                      <div
+                        className={
+                          "mt-1 flex items-center gap-1 text-[11px] " +
+                          (exp.expired ? "text-red-600" : exp.warning ? "text-amber-600" : "text-muted-foreground")
+                        }
+                      >
+                        <Clock className="h-3 w-3" /> {exp.text}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
+
 
               {details.job.error_message && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">

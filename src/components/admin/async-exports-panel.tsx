@@ -257,6 +257,42 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [auditPage, setAuditPage] = usePersistedState<number>(`${persistBase}:auditPage`, 0);
   const PAGE_SIZE = 10;
 
+  // Preview do conteúdo (primeiras linhas) e cache por id
+  const [previewFor, setPreviewFor] = useState<{ id: string; filename: string } | null>(null);
+  const [previewCache, setPreviewCache] = useState<Record<string, { text: string; format: "csv" | "json" }>>({});
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  // Sincroniza estado persistido com a URL para deep-link compartilhável
+  const urlNs = `ae_${kind}`;
+  useUrlSync(
+    urlNs,
+    {
+      mine: mineOnly,
+      details: detailsId ?? "",
+      tx: txSearch,
+      txp: txPage,
+      au: auditSearch,
+      aup: auditPage,
+      d: auditSinceDays,
+      actor: auditActorId,
+      st: auditStatusesArr,
+      kd: auditKindsArr,
+    },
+    (p) => {
+      if (p.mine !== undefined) setMineOnly(p.mine === "1");
+      if (p.details) setDetailsId(p.details);
+      if (p.tx !== undefined) setTxSearch(p.tx);
+      if (p.txp !== undefined) setTxPage(Math.max(0, Number(p.txp) || 0));
+      if (p.au !== undefined) setAuditSearch(p.au);
+      if (p.aup !== undefined) setAuditPage(Math.max(0, Number(p.aup) || 0));
+      if (p.d !== undefined) setAuditSinceDays(Math.max(1, Number(p.d) || 30));
+      if (p.actor !== undefined) setAuditActorId(p.actor);
+      if (p.st !== undefined) setAuditStatusesArr(p.st ? p.st.split(",").filter(Boolean) : []);
+      if (p.kd !== undefined) setAuditKindsArr(p.kd ? p.kd.split(",").filter(Boolean) : []);
+    },
+  );
+
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
   }, []);

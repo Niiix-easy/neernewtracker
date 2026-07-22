@@ -459,6 +459,8 @@ function renderIndexHtml(
   }
 
   function flash(msg){ flashEl.textContent = msg; flashEl.classList.add('show'); setTimeout(()=>flashEl.classList.remove('show'), 1600); }
+  const liveEl = document.getElementById('a11y-live');
+  function announce(msg){ if (!liveEl) return; liveEl.textContent = ''; setTimeout(()=>{ liveEl.textContent = msg; }, 30); }
   function escapeReg(s){ return s.replace(/[.*+?^\${}()|[\\]\\\\]/g,'\\\\$&'); }
   function debounce(fn, ms){ let t; return function(){ const a=arguments, ctx=this; clearTimeout(t); t=setTimeout(()=>fn.apply(ctx,a), ms); }; }
 

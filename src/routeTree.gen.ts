@@ -70,6 +70,7 @@ import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './rou
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
+import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
@@ -435,6 +436,12 @@ const AuthenticatedAdminFiscalDeeplinksRejectedRoute =
     path: '/fiscal-deeplinks-rejected',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminE2eSeedsRoute =
+  AuthenticatedAdminE2eSeedsRouteImport.update({
+    id: '/e2e-seeds',
+    path: '/e2e-seeds',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminE2eRunsRoute =
   AuthenticatedAdminE2eRunsRouteImport.update({
     id: '/e2e-runs',
@@ -629,6 +636,7 @@ export interface FileRoutesByFullPath {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
+  '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
@@ -717,6 +725,7 @@ export interface FileRoutesByTo {
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
+  '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
@@ -807,6 +816,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
+  '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
@@ -897,6 +907,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
     | '/admin/e2e-runs'
+    | '/admin/e2e-seeds'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
@@ -985,6 +996,7 @@ export interface FileRouteTypes {
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
     | '/admin/e2e-runs'
+    | '/admin/e2e-seeds'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
@@ -1074,6 +1086,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
     | '/_authenticated/admin/e2e-runs'
+    | '/_authenticated/admin/e2e-seeds'
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
@@ -1583,6 +1596,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/e2e-seeds': {
+      id: '/_authenticated/admin/e2e-seeds'
+      path: '/e2e-seeds'
+      fullPath: '/admin/e2e-seeds'
+      preLoaderRoute: typeof AuthenticatedAdminE2eSeedsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/e2e-runs': {
       id: '/_authenticated/admin/e2e-runs'
       path: '/e2e-runs'
@@ -1810,6 +1830,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
+  AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
@@ -1848,6 +1869,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
+  AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
   AuthenticatedAdminFiscalDeeplinksRejectedRoute:
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,

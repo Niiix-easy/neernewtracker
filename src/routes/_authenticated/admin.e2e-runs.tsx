@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/sheet";
 import { useRequireRole } from "@/lib/require-role";
 import { listE2ERuns } from "@/lib/e2e-runs.functions";
+import { classifyFailure, labelForCategory } from "@/lib/e2e-failure-classifier";
 
 export const Route = createFileRoute("/_authenticated/admin/e2e-runs")({
   head: () => ({
@@ -305,6 +306,48 @@ function E2ERunsPage() {
                 <div className="font-medium mb-1">Status</div>
                 <Badge variant="outline">{statusMeta[selected.status].label}</Badge>
               </div>
+              {selected.status === "failed" && (() => {
+                const c = classifyFailure({
+                  errorMessage: selected.error_message,
+                  logs: selected.logs,
+                });
+                const tone =
+                  c.category === "Auth"
+                    ? "border-orange-500/50 bg-orange-500/10"
+                    : c.category === "DB"
+                    ? "border-purple-500/50 bg-purple-500/10"
+                    : c.category === "Network"
+                    ? "border-blue-500/50 bg-blue-500/10"
+                    : c.category === "UI"
+                    ? "border-pink-500/50 bg-pink-500/10"
+                    : "border-muted bg-muted/40";
+                return (
+                  <div className={`rounded-md border p-3 ${tone}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="font-medium">
+                        Diagnóstico automático:{" "}
+                        <span className="uppercase">{labelForCategory(c.category)}</span>
+                      </div>
+                      <Badge variant="outline">confiança: {c.confidence}</Badge>
+                    </div>
+                    {c.reasons.length > 0 && (
+                      <ul className="mt-2 list-disc pl-5 text-xs">
+                        {c.reasons.map((r) => (
+                          <li key={r}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {c.highlights.length > 0 && (
+                      <div className="mt-2">
+                        <div className="text-xs font-medium mb-1">Trechos relevantes</div>
+                        <pre className="text-[11px] bg-background/60 p-2 rounded max-h-40 overflow-y-auto whitespace-pre-wrap">
+                          {c.highlights.join("\n")}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {selected.error_message && (
                 <div>
                   <div className="font-medium mb-1 text-red-500">Erro</div>

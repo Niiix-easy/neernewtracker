@@ -186,6 +186,24 @@ function AdminPage() {
           title="Saúde dos módulos"
           desc="Status em tempo real (SSE) de SEFAZ, Slack, Cron e outros. Teste de isolamento."
         />
+        <AdminNavCard
+          to="/admin/e2e-runs"
+          icon={<ClipboardList className="h-5 w-5" />}
+          title="Execuções E2E"
+          desc="Progresso item a item dos testes end-to-end com diagnóstico automático."
+        />
+        <AdminNavCard
+          to="/admin/e2e-seeds"
+          icon={<Trash2 className="h-5 w-5" />}
+          title="Seeds E2E"
+          desc="Criar, resetar e exportar os dados usados pelas suítes autenticadas."
+        />
+        <AdminNavCard
+          to="/admin/security-findings"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Security findings"
+          desc="Dashboard de achados, PDF de auditoria e re-scan sob demanda."
+        />
       </div>
 
       <AlertSettingsPanel />

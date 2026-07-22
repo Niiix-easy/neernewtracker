@@ -65,27 +65,39 @@ test.describe("bg-csv — Resumo PDF: header + reason rows + filename", () => {
     expect(buf.slice(0, 5).toString("latin1")).toBe("%PDF-");
     expect(buf.length).toBeGreaterThan(400);
 
-    // 3) conteúdo textual: header do relatório + jobId + intervalo
+    // 3) conteúdo textual: header EXATO + jobId + intervalo
     const text = extractPdfText(buf);
-    expect(text.toLowerCase()).toMatch(/resumo|aggregated|summary/);
+    const { SUMMARY_REPORT } = await import("./support/summary-report-labels");
+    expect(text, "título exato do relatório").toContain(SUMMARY_REPORT.headerTitle);
     expect(text).toContain(jobId);
     expect(text).toContain(from);
     expect(text).toContain(to);
 
-    // 4) linhas de contagem por reason: cada reason aparece com número ao lado
-    // (o PDF usa autoTable — reason + count em cells adjacentes)
-    for (const r of reasons) {
-      const idx = text.indexOf(r);
-      // se o reason foi aplicado como filtro, ele aparece pelo menos uma vez
-      expect(idx, `reason "${r}" no PDF`).toBeGreaterThanOrEqual(0);
-      // procura um inteiro em até 40 chars depois do label
-      const window = text.slice(idx, idx + 40);
-      expect(window, `contagem numérica próxima a "${r}"`).toMatch(/\d+/);
+    // 4) seções aparecem NA ORDEM: "Status" antes de "Reason"
+    const idxStatus = text.indexOf(SUMMARY_REPORT.statusSectionLabel);
+    const idxReason = text.indexOf(SUMMARY_REPORT.reasonSectionLabel);
+    expect(idxStatus, 'seção "Status" presente').toBeGreaterThanOrEqual(0);
+    expect(idxReason, 'seção "Reason" presente').toBeGreaterThanOrEqual(0);
+    expect(idxStatus, '"Status" antes de "Reason"').toBeLessThan(idxReason);
+
+    // 5) linhas de status: ordem canônica total→missing dentro da seção Status
+    const statusBlock = text.slice(idxStatus, idxReason);
+    let cursor = 0;
+    for (const key of SUMMARY_REPORT.statusOrder) {
+      const at = statusBlock.indexOf(key, cursor);
+      expect(at, `status "${key}" em ordem canônica`).toBeGreaterThanOrEqual(0);
+      // contagem numérica adjacente
+      expect(statusBlock.slice(at, at + 40)).toMatch(/\d+/);
+      cursor = at + key.length;
     }
 
-    // 5) status keys obrigatórias no relatório
-    for (const k of ["total", "failed", "sent"]) {
-      expect(text.toLowerCase()).toContain(k);
+    // 6) linhas de reason: cada reason filtrado aparece com contagem numérica
+    // (o PDF usa autoTable — reason + count em cells adjacentes)
+    const reasonBlock = text.slice(idxReason);
+    for (const r of reasons) {
+      const idx = reasonBlock.indexOf(r);
+      expect(idx, `reason "${r}" na seção Reason`).toBeGreaterThanOrEqual(0);
+      expect(reasonBlock.slice(idx, idx + 40)).toMatch(/\d+/);
     }
   });
 });

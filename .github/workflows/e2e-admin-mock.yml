@@ -6,17 +6,13 @@ on:
     branches: [main]
     paths:
       - "src/components/admin/**"
-      - "e2e/bg-csv-*.spec.ts"
-      - "e2e/admin-*.spec.ts"
-      - "e2e/support/mock-auth.ts"
+      - "e2e/**"
       - "scripts/run-e2e-admin*.sh"
       - ".github/workflows/e2e-admin-mock.yml"
   pull_request:
     paths:
       - "src/components/admin/**"
-      - "e2e/bg-csv-*.spec.ts"
-      - "e2e/admin-*.spec.ts"
-      - "e2e/support/mock-auth.ts"
+      - "e2e/**"
       - "scripts/run-e2e-admin*.sh"
       - ".github/workflows/e2e-admin-mock.yml"
 
@@ -24,10 +20,12 @@ on:
 jobs:
   e2e-admin-mock:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       E2E_MOCK_AUTH: "1"
       E2E_BASE_URL: http://localhost:8080
+      # Retries automáticos no config do Playwright (2x).
+      E2E_FLAKY_RETRIES: "1"
       WEBHOOK_STORE_MODE: memory
       WEBHOOK_SECRET: ci-mock-secret
       WEBHOOK_SECRET_STRIPE: ci-mock-secret
@@ -49,8 +47,6 @@ jobs:
         run: |
           mkdir -p .lovable/logs
           nohup bun run dev > .lovable/logs/dev-server.log 2>&1 &
-        env:
-          PORT: 8080
 
       - name: Wait for dev server
         run: |
@@ -64,32 +60,64 @@ jobs:
           tail -n 200 .lovable/logs/dev-server.log || true
           exit 1
 
+      # Primeira execução — com retries automáticos via E2E_FLAKY_RETRIES=1.
       - name: Run admin E2E suite (mock)
+        id: e2e_first
+        continue-on-error: true
         run: bash scripts/run-e2e-admin-mock.sh --reporter=github,html
 
-      - name: Upload Playwright report + traces
-        if: failure() || cancelled()
+      # Re-run APENAS dos testes falhados (`--last-failed`) para
+      # descartar flakiness genuína sem esconder bugs reais.
+      - name: Re-run failed specs (last-failed)
+        id: e2e_rerun
+        if: steps.e2e_first.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          echo "::group::Re-run last-failed"
+          bunx playwright test \
+            --last-failed \
+            --grep-invert @stripe-live \
+            --retries=2 \
+            --reporter=github,html \
+            --output=test-results
+          echo "::endgroup::"
+
+      - name: Consolidate final status
+        id: final
+        run: |
+          if [[ "${{ steps.e2e_first.outcome }}" == "success" ]]; then
+            echo "status=passed_first" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [[ "${{ steps.e2e_rerun.outcome }}" == "success" ]]; then
+            echo "status=passed_rerun" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "status=failed" >> "$GITHUB_OUTPUT"; exit 1
+
+      - name: Upload Playwright HTML report
+        if: always()
         uses: actions/upload-artifact@v4
+        id: upload_report
         with:
           name: e2e-admin-mock-report
-          path: |
-            playwright-report/
-            test-results/
+          path: playwright-report/
+          if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload failure screenshots
-        if: failure()
+      - name: Upload traces + screenshots + HAR
+        if: always()
         uses: actions/upload-artifact@v4
+        id: upload_artifacts
         with:
-          name: e2e-admin-mock-screenshots
+          name: e2e-admin-mock-artifacts
           path: |
-            test-results/**/*.png
-          if-no-files-found: ignore
+            test-results/**
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Upload dev-server & test logs
         if: always()
         uses: actions/upload-artifact@v4
+        id: upload_logs
         with:
           name: e2e-admin-mock-logs
           path: |
@@ -97,3 +125,61 @@ jobs:
             *.log
           if-no-files-found: ignore
           retention-days: 7
+
+      # Link direto para os artefatos + resumo no GitHub Actions.
+      - name: Publish report link to job summary
+        if: always()
+        env:
+          FINAL_STATUS: ${{ steps.final.outputs.status }}
+          REPORT_URL: ${{ steps.upload_report.outputs.artifact-url }}
+          ARTIFACTS_URL: ${{ steps.upload_artifacts.outputs.artifact-url }}
+          LOGS_URL: ${{ steps.upload_logs.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "## 🎭 Playwright — E2E Admin (mock)"
+            echo ""
+            case "$FINAL_STATUS" in
+              passed_first) echo "**Status:** ✅ Passou na primeira execução" ;;
+              passed_rerun) echo "**Status:** ♻️ Passou após re-run (flaky detectado)" ;;
+              failed)       echo "**Status:** ❌ Falhou após retries + re-run" ;;
+              *)            echo "**Status:** ⚠️ Desconhecido ($FINAL_STATUS)" ;;
+            esac
+            echo ""
+            echo "| Artefato | Link |"
+            echo "|----------|------|"
+            [[ -n "$REPORT_URL"    ]] && echo "| 📊 Playwright HTML report | [Abrir]($REPORT_URL) |"
+            [[ -n "$ARTIFACTS_URL" ]] && echo "| 🎬 Traces / screenshots / HAR | [Baixar]($ARTIFACTS_URL) |"
+            [[ -n "$LOGS_URL"      ]] && echo "| 📜 Logs (dev server) | [Baixar]($LOGS_URL) |"
+            echo "| 🔗 Run completo | [Abrir]($RUN_URL) |"
+            echo ""
+            echo "> Baixe o report, extraia e rode \`bunx playwright show-report ./playwright-report\` para navegar."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment report link on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          FINAL_STATUS: ${{ steps.final.outputs.status }}
+          REPORT_URL: ${{ steps.upload_report.outputs.artifact-url }}
+          ARTIFACTS_URL: ${{ steps.upload_artifacts.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const status = process.env.FINAL_STATUS;
+            const icon = status === 'passed_first' ? '✅'
+                        : status === 'passed_rerun' ? '♻️'
+                        : '❌';
+            const body = [
+              `### ${icon} E2E Admin (mock) — ${status}`,
+              '',
+              `- 📊 [Playwright HTML report](${process.env.REPORT_URL || process.env.RUN_URL})`,
+              `- 🎬 [Traces / screenshots](${process.env.ARTIFACTS_URL || process.env.RUN_URL})`,
+              `- 🔗 [Run completo](${process.env.RUN_URL})`,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });

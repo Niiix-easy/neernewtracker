@@ -3095,18 +3095,37 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               {selectedPreview?.rows.length ?? 0} linha(s) — arquivo: {selectedPreview?.filename}
             </DialogDescription>
           </DialogHeader>
-          {selectedPreview && (
-            <pre
-              className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
-              data-testid="attempts-selected-preview"
-            >
-              {renderAttemptsContent(
-                selectedPreview.rows.slice(0, 20),
-                selectedPreview.format,
-                attemptsColsArr,
-              )}
-            </pre>
-          )}
+          {selectedPreview && (() => {
+            const q4 = selectedPreviewSearch.trim().toLowerCase();
+            const filteredSample = (q4
+              ? selectedPreview.rows.filter((r) =>
+                  attemptsColsArr.some((c) => String((r as any)?.[c] ?? "").toLowerCase().includes(q4)),
+                )
+              : selectedPreview.rows
+            ).slice(0, 20);
+            return (
+              <>
+                <div className="mb-2">
+                  <Input
+                    placeholder="Filtrar linhas da amostra…"
+                    value={selectedPreviewSearch}
+                    onChange={(e) => setSelectedPreviewSearch(e.target.value)}
+                    className="h-7 text-xs"
+                    data-testid="attempts-selected-preview-search"
+                  />
+                </div>
+                <pre
+                  className="max-h-96 overflow-auto rounded bg-muted p-3 text-[11px]"
+                  data-testid="attempts-selected-preview"
+                >
+                  {renderAttemptsContent(filteredSample, selectedPreview.format, attemptsColsArr)}
+                </pre>
+                <div className="mt-1 text-[10px] text-muted-foreground">
+                  Mostrando {filteredSample.length} de {selectedPreview.rows.length} linha(s).
+                </div>
+              </>
+            );
+          })()}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedPreview(null)}>
               Cancelar

@@ -185,6 +185,10 @@ function AuditoriaPage() {
     lastNew: 0,
     duplicatesSuppressed: 0,
     lastCorrelationIds: [] as string[],
+    lastRequestId: "" as string,
+    avgLatencyMs: 0,
+    maxLatencyMs: 0,
+    history: [] as Array<{ requestId: string; at: number; latencyMs: number; lagMs: number; newEvents: number; duplicates: number }>,
   });
 
   // Filtros "draft" (edição livre antes de aplicar → URL)

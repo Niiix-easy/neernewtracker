@@ -295,24 +295,30 @@ async function runExportJob(supabase: any, jobId: string) {
       const { data: items, error } = await q;
       if (error) throw new Error(error.message);
 
-      rows = (items ?? []).map((i: any) => {
-        const pl = (i.payload ?? {}) as Record<string, any>;
-        return {
-          id: i.id,
-          created_at: i.created_at,
-          action: i.action,
-          actor_id: i.actor_id ?? "",
-          job_id: pl.job_id ?? "",
-          connection_id: pl.connection_id ?? "",
-          export_kind: pl.kind ?? "",
-          format: pl.format ?? "",
-          trigger: pl.trigger ?? "",
-          previous_status: pl.previous_status ?? "",
-          reason: pl.reason ?? "",
-          details: i.details ?? "",
-          payload: JSON.stringify(pl),
-        };
-      });
+      rows = (items ?? [])
+        .map((i: any) => {
+          const pl = (i.payload ?? {}) as Record<string, any>;
+          return {
+            id: i.id,
+            created_at: i.created_at,
+            action: i.action,
+            actor_id: i.actor_id ?? "",
+            job_id: pl.job_id ?? "",
+            connection_id: pl.connection_id ?? "",
+            export_kind: pl.kind ?? "",
+            format: pl.format ?? "",
+            trigger: pl.trigger ?? "",
+            previous_status: pl.previous_status ?? "",
+            reason: pl.reason ?? "",
+            details: i.details ?? "",
+            payload: JSON.stringify(pl),
+          };
+        })
+        .filter((r: any) => {
+          if (p.statuses && p.statuses.length > 0 && !p.statuses.includes(r.previous_status)) return false;
+          if (p.exportKinds && p.exportKinds.length > 0 && !p.exportKinds.includes(r.export_kind)) return false;
+          return true;
+        });
       headers = [
         "id",
         "created_at",

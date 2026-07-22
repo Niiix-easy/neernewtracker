@@ -649,17 +649,33 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     </button>
                     {showSteps && (
                       <ol className="mt-1 space-y-0.5 border-l pl-3" data-testid="bg-csv-steps">
-                        {stepsLog.slice().reverse().map((s, i) => (
-                          <li key={`${s.at}-${i}`} className="text-[11px] flex gap-2">
-                            <span className="text-muted-foreground shrink-0 tabular-nums">
-                              {new Date(s.at).toLocaleTimeString("pt-BR")}
-                            </span>
-                            <Badge variant="outline" className="text-[10px] px-1 py-0">
-                              {STEP_LABEL[s.code]}
-                            </Badge>
-                            <span className="truncate">{s.label}</span>
-                          </li>
-                        ))}
+                        {stepsLog
+                          .map((s, i) => ({
+                            ...s,
+                            idx: i,
+                            deltaMs: i > 0 ? s.at - stepsLog[i - 1].at : 0,
+                            elapsedMs: s.at - job.startedAt,
+                          }))
+                          .slice()
+                          .reverse()
+                          .map((s) => (
+                            <li key={`${s.at}-${s.idx}`} className="text-[11px] flex gap-2 items-center" data-testid="bg-csv-step-row">
+                              <span className="text-muted-foreground shrink-0 tabular-nums" title={`+${fmtDurationMs(s.elapsedMs)} desde início`}>
+                                {new Date(s.at).toLocaleTimeString("pt-BR")}
+                              </span>
+                              <Badge variant="outline" className="text-[10px] px-1 py-0 shrink-0">
+                                {STEP_LABEL[s.code]}
+                              </Badge>
+                              <span
+                                className="text-[10px] font-mono text-muted-foreground shrink-0 tabular-nums"
+                                title={`Duração desde a etapa anterior · gargalo se alto`}
+                                data-testid="bg-csv-step-delta"
+                              >
+                                Δ {fmtDurationMs(s.deltaMs)}
+                              </span>
+                              <span className="truncate">{s.label}</span>
+                            </li>
+                          ))}
                         {stepsLog.length === 0 && (
                           <li className="text-[11px] text-muted-foreground italic">Aguardando primeira etapa…</li>
                         )}

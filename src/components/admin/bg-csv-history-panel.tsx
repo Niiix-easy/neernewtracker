@@ -1813,18 +1813,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                                   <span className="text-red-600 dark:text-red-400 break-all flex-1 min-w-0">— {n.error}</span>
                                 )}
                                 {!n.ok && !n.skipped && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="ml-auto h-6 px-2 text-[10px]"
-                                    data-testid="bg-csv-notif-resend"
-                                    disabled={resendingKey === resendKey || bulkRunning}
-                                    onClick={() => void resendFailedNotification(job, originalIdx)}
-                                    title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
-                                  >
-                                    <Send className="h-3 w-3 mr-1" />
-                                    {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
-                                  </Button>
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="ml-auto h-6 px-2 text-[10px]"
+                                      data-testid="bg-csv-notif-log"
+                                      onClick={() => setNotifDrawer({ jobId: job.id, notifIdx: originalIdx })}
+                                      title="Ver log completo (etapas, timestamps, tentativas e destinatários)"
+                                    >
+                                      <ListTree className="h-3 w-3 mr-1" />
+                                      Ver log
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[10px]"
+                                      data-testid="bg-csv-notif-resend"
+                                      disabled={resendingKey === resendKey || bulkRunning}
+                                      onClick={() => void resendFailedNotification(job, originalIdx)}
+                                      title={`Reenviar para ${n.recipient ?? "o mesmo destinatário"} (idempotência 2 min)`}
+                                    >
+                                      <Send className="h-3 w-3 mr-1" />
+                                      {resendingKey === resendKey ? "Reenviando…" : "Reenviar"}
+                                    </Button>
+                                  </>
                                 )}
                               </li>
                             );

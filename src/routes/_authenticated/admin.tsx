@@ -72,10 +72,32 @@ function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
   const { allowed, loading } = useRequireRole("admin");
 
-  if (loading || !allowed) {
+  const { allowed, loading, currentRole, requiredRole, redirectTo } = useRequireRole("admin");
+
+  if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (!allowed) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center p-6">
+        <div
+          role="alert"
+          data-testid="admin-access-denied"
+          className="max-w-md rounded-lg border border-destructive/40 bg-destructive/5 p-6 text-center"
+        >
+          <div className="mb-2 text-2xl font-semibold text-destructive">🔒 Acesso negado</div>
+          <p className="text-sm text-muted-foreground">
+            Role detectada: <strong>{currentRole ?? "nenhuma (não autenticado)"}</strong>.
+            <br />
+            Necessário: <strong>{requiredRole}</strong>.
+            <br />
+            Redirecionando para <code>{redirectTo}</code>…
+          </p>
+        </div>
       </div>
     );
   }

@@ -254,19 +254,21 @@ function renderIndexHtml(
     <span>Total: ${total}</span>
   </p>
 
-  <div class="toolbar" role="search">
-    <input id="q" type="search" placeholder="Buscar por combo, modo ou motivo…" aria-label="Buscar">
-    <label><input type="checkbox" id="show-out" checked> Fora da tolerância</label>
+  <nav class="toolbar" role="search" aria-label="Filtros e exportações">
+    <input id="q" type="search" placeholder="Buscar por combo, modo ou motivo…" aria-label="Buscar por combo, modo ou motivo" accesskey="/">
+    <label><input type="checkbox" id="show-out" checked aria-describedby="toolbar-hint"> Fora da tolerância</label>
     <label><input type="checkbox" id="show-within" checked> Toleradas (dentro)</label>
     <label><input type="checkbox" id="show-ok" checked> OK (sem divergência)</label>
-    <button id="clear" type="button">Limpar</button>
-    <button id="export-csv" type="button" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
-    <button id="export-cmp-csv" type="button" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
-    <button id="export-cmp-json" type="button" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
-    <button id="share" type="button" title="Copiar URL com o estado atual">🔗 Copiar link</button>
-    <button id="toggle-cmp" type="button" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
-    <span class="count" id="count"></span>
-  </div>
+    <button id="clear" type="button" aria-label="Limpar busca e filtros">Limpar</button>
+    <button id="export-csv" type="button" aria-label="Exportar linhas filtradas em CSV" title="Exportar linhas filtradas em CSV">⬇︎ CSV (combos)</button>
+    <button id="export-cmp-csv" type="button" aria-label="Exportar comparação filtrada em CSV" title="Exportar comparação filtrada em CSV">⬇︎ CSV (comparação)</button>
+    <button id="export-cmp-json" type="button" aria-label="Exportar comparação filtrada em JSON" title="Exportar comparação filtrada em JSON">⬇︎ JSON (comparação)</button>
+    <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>
+    <button id="share" type="button" aria-label="Copiar URL com o estado atual (busca, filtros e página)" title="Copiar URL com o estado atual">🔗 Copiar link</button>
+    <button id="toggle-cmp" type="button" aria-expanded="false" aria-controls="comparison-panel chart-panel" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
+    <span class="count" id="count" role="status" aria-live="polite"></span>
+    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar.</span>
+  </nav>
 
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
 

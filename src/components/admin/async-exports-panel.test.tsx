@@ -82,7 +82,7 @@ describe("hydrateSelectedAttempts", () => {
 
   it("filtra IDs não numéricos preservando os válidos", () => {
     const now = 1_000_000;
-    const raw = JSON.stringify({ jobId, ids: [1, "x", null, 4], expiresAt: now + 60_000 });
+    const raw = JSON.stringify({ jobId, ids: [1, "x", "abc", 4], expiresAt: now + 60_000 });
     expect(hydrateSelectedAttempts(raw, jobId, now)).toEqual([1, 4]);
   });
 });

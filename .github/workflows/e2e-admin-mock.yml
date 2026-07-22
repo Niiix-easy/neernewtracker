@@ -131,6 +131,37 @@ jobs:
           fi
           echo "status=failed" >> "$GITHUB_OUTPUT"; exit 1
 
+      - name: Aggregate cross-format diff (index.html + resumo.md + run-diff-summary.json)
+        if: always()
+        id: agg_diff
+        continue-on-error: true
+        run: |
+          mkdir -p diff-report
+          bun scripts/aggregate-diff-index.ts \
+            --dir test-results \
+            --out diff-report \
+            --run-id "${{ github.run_id }}-${{ matrix.browser }}" \
+            --fail-on-divergence
+
+      - name: Upload cross-format diff report
+        if: always()
+        uses: actions/upload-artifact@v4
+        id: upload_diff_report
+        with:
+          name: e2e-admin-mock-diff-report-${{ matrix.browser }}
+          path: |
+            diff-report/index.html
+            diff-report/resumo.md
+            diff-report/run-diff-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce cross-format diff gate
+        if: always() && steps.agg_diff.outcome == 'failure'
+        run: |
+          echo "::error::Divergências fora da tolerância detectadas — veja diff-report/resumo.md"
+          exit 1
+
       - name: Upload Playwright HTML report
         if: always()
         uses: actions/upload-artifact@v4

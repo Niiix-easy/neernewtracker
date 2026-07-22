@@ -695,8 +695,94 @@ function renderIndexHtml(
       ].map(csvCell).join(','));
     }
     downloadBlob('cross-format-diff-filtered.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
-    flash('CSV exportado (' + (lines.length - 1) + ' combo(s))');
+    const m = 'CSV exportado (' + (lines.length - 1) + ' combo(s) visíveis nesta página)';
+    flash(m); announce(m);
   });
+
+  // Retorna combos filtrados por busca+toggles, na ordem atual da tabela (sort aplicado),
+  // ignorando paginação. Usa dataset das linhas para respeitar exatamente o mesmo estado.
+  function filteredComboObjects(){
+    if (!summary) return [];
+    const st = currentState();
+    const term = st.term.toLowerCase();
+    const allow = { out:st.out, within:st.within, ok:st.ok };
+    const byslug = new Map((summary.combos||[]).map(c => [c.slug, c]));
+    const out = [];
+    for (const r of rows){
+      const s = r.dataset.status, search = r.dataset.search || '';
+      if (!allow[s]) continue;
+      if (term && !search.includes(term)) continue;
+      const c = byslug.get(r.dataset.slug); if (c) out.push(c);
+    }
+    return out;
+  }
+
+  const exportCsvAllBtn = document.getElementById('export-csv-all');
+  if (exportCsvAllBtn) exportCsvAllBtn.addEventListener('click', () => {
+    if (!summary){ flash('Sem summary para exportar'); return; }
+    const items = filteredComboObjects();
+    const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
+      'divergent_reasons','tolerated_reasons',
+      'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+      'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
+    const lines = [headers.map(csvCell).join(',')];
+    for (const c of items){
+      const cs = c.checksums || {}, links = c.links || {};
+      lines.push([
+        c.slug, c.status, c.counts.divergent, c.counts.tolerated,
+        c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
+        (c.divergentReasons||[]).map(r=>r.reason).join('|'),
+        (c.toleratedReasons||[]).map(r=>r.reason).join('|'),
+        checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+        checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+        links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
+      ].map(csvCell).join(','));
+    }
+    downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
+    const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+    flash(m); announce(m);
+  });
+
+  const exportJsonCombosBtn = document.getElementById('export-json-combos');
+  if (exportJsonCombosBtn) exportJsonCombosBtn.addEventListener('click', () => {
+    if (!summary){ flash('Sem summary para exportar'); return; }
+    const items = filteredComboObjects();
+    const st = currentState();
+    const payload = {
+      schema: 'run-diff-filtered-combos/1',
+      generatedAt: new Date().toISOString(),
+      runId: (summary && summary.runId) || null,
+      state: {
+        search: st.term,
+        toggles: { outOfTolerance: st.out, within: st.within, ok: st.ok },
+        sort: sortState.key ? { key: sortState.key, dir: sortState.dir } : null,
+        pageSize: pageSize(),
+      },
+      totals: {
+        filtered: items.length,
+        totalCombos: rows.length,
+        outOfTolerance: items.filter(c => c.status === 'out_of_tolerance').length,
+        withinTolerance: items.filter(c => c.status === 'within_tolerance').length,
+        ok: items.filter(c => c.status === 'ok').length,
+      },
+      combos: items.map(c => ({
+        slug: c.slug,
+        status: c.status,
+        comparisonMode: c.comparisonMode,
+        toleranceConfig: c.toleranceConfig,
+        counts: c.counts,
+        divergentReasons: c.divergentReasons,
+        toleratedReasons: c.toleratedReasons,
+        links: c.links || {},
+        checksums: c.checksums || {},
+      })),
+    };
+    downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
+    const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+    flash(m); announce(m);
+  });
+
+
 
 
   // Fora → newlyDivergent + stillDivergent · Dentro → toleranceShift · OK → resolved

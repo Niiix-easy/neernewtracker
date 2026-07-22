@@ -1463,6 +1463,22 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       >
                         <Hash className="h-3 w-3" />
                       </Button>
+                      {t.status === "completed" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          data-testid="exports-terminal-download-full"
+                          title="Baixar o export completo deste job"
+                          onClick={() =>
+                            download(t.id, t.filename).catch((e) =>
+                              toast.error(e instanceof Error ? e.message : "Falha ao baixar"),
+                            )
+                          }
+                        >
+                          <Download className="h-3 w-3" />
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -1475,7 +1491,8 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         Reexecutar
                       </Button>
                     </li>
-                  ))}
+                    );
+                  })}
                   {filtered.length === 0 && (
                     <li className="p-2 text-[11px] text-muted-foreground">
                       Nenhuma terminação no filtro atual.

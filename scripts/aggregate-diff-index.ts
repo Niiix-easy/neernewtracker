@@ -477,8 +477,21 @@ function renderIndexHtml(
     const term = url.searchParams.get('q'); if (term) q.value = term;
     const s = url.searchParams.get('s');
     if (s !== null){ cbOut.checked = s.includes('o'); cbWithin.checked = s.includes('w'); cbOk.checked = s.includes('k'); }
-    if (url.searchParams.get('cmp') === '1'){ cmpPanel.classList.add('show'); chartPanel.style.display='block'; }
+    if (url.searchParams.get('cmp') === '1'){
+      cmpPanel.classList.add('show'); chartPanel.style.display='block';
+      if (cmpBtn) cmpBtn.setAttribute('aria-expanded','true');
+    }
+    const p = parseInt(url.searchParams.get('p')||'', 10);
+    if (!isNaN(p) && p > 0) currentPage = p;
   })();
+
+  // Keyboard shortcuts: "/" foca busca, Esc limpa busca ativa.
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const isEditable = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    if (e.key === '/' && !isEditable){ e.preventDefault(); q.focus(); q.select(); }
+    else if (e.key === 'Escape' && t === q && q.value){ q.value=''; currentPage=1; apply(); }
+  });
 
   q.addEventListener('input', () => { currentPage = 1; applyDebounced(); });
   [cbOut, cbWithin, cbOk].forEach(cb => cb.addEventListener('change', () => { currentPage = 1; apply(); }));

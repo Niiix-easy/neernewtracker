@@ -703,7 +703,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
       const d = computeBackoffDiff(backoffPolicies[target.step], DEFAULT_POLICY_BY_STEP[target.step], target.step);
       setBackoffResetPreview({ kind: "step", step: target.step, diffs: [d] });
     }
-  }, [policies]);
+  }, [backoffPolicies]);
 
   const confirmBackoffReset = useCallback(() => {
     if (!backoffResetPreview) return;

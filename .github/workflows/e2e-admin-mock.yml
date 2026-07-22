@@ -16,16 +16,26 @@ on:
       - "scripts/run-e2e-admin*.sh"
       - ".github/workflows/e2e-admin-mock.yml"
 
-# Sem exigência de secrets: roda com E2E_MOCK_AUTH=1
 jobs:
   e2e-admin-mock:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    name: e2e-admin-mock (${{ matrix.browser }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            os: ubuntu-latest
+          - browser: firefox
+            os: ubuntu-latest
+          - browser: webkit
+            os: ubuntu-latest
     env:
       E2E_MOCK_AUTH: "1"
       E2E_BASE_URL: http://localhost:8080
-      # Retries automáticos no config do Playwright (2x).
       E2E_FLAKY_RETRIES: "1"
+      E2E_BROWSER: ${{ matrix.browser }}
       WEBHOOK_STORE_MODE: memory
       WEBHOOK_SECRET: ci-mock-secret
       WEBHOOK_SECRET_STRIPE: ci-mock-secret
@@ -40,8 +50,8 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Playwright browsers
-        run: bunx playwright install --with-deps chromium
+      - name: Playwright browsers (${{ matrix.browser }})
+        run: bunx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Dev server
         run: |
@@ -60,27 +70,55 @@ jobs:
           tail -n 200 .lovable/logs/dev-server.log || true
           exit 1
 
-      # Primeira execução — com retries automáticos via E2E_FLAKY_RETRIES=1.
-      - name: Run admin E2E suite (mock)
+      - name: Run admin E2E suite (mock, ${{ matrix.browser }})
         id: e2e_first
         continue-on-error: true
-        run: bash scripts/run-e2e-admin-mock.sh --reporter=github,html
+        run: |
+          bash scripts/run-e2e-admin-mock.sh \
+            --project=${{ matrix.browser }} \
+            --reporter=github,html || \
+          bash scripts/run-e2e-admin-mock.sh \
+            --browser=${{ matrix.browser }} \
+            --reporter=github,html
 
-      # Re-run APENAS dos testes falhados (`--last-failed`) para
-      # descartar flakiness genuína sem esconder bugs reais.
       - name: Re-run failed specs (last-failed)
         id: e2e_rerun
         if: steps.e2e_first.outcome == 'failure'
         continue-on-error: true
         run: |
-          echo "::group::Re-run last-failed"
+          echo "::group::Re-run last-failed on ${{ matrix.browser }}"
           bunx playwright test \
             --last-failed \
             --grep-invert @stripe-live \
             --retries=2 \
             --reporter=github,html \
-            --output=test-results
+            --output=test-results \
+            --browser=${{ matrix.browser }} || \
+          bunx playwright test \
+            --last-failed \
+            --grep-invert @stripe-live \
+            --retries=2 \
+            --reporter=github,html \
+            --output=test-results \
+            --project=${{ matrix.browser }}
           echo "::endgroup::"
+
+      - name: Collect failed spec list
+        if: always()
+        id: failed_specs
+        run: |
+          # Playwright grava .last-run.json com os specs falhados.
+          set +e
+          FILE=$(ls -1 test-results/.last-run.json 2>/dev/null || true)
+          [[ -z "$FILE" ]] && FILE=$(ls -1 .last-run.json 2>/dev/null || true)
+          if [[ -n "$FILE" && -f "$FILE" ]]; then
+            SPECS=$(node -e "try{const j=require(process.argv[1]);const a=(j.failedTests||[]).map(t=>t.file||t).filter(Boolean);process.stdout.write(a.join(' '))}catch{process.stdout.write('')}" "$FILE")
+            echo "specs=$SPECS" >> "$GITHUB_OUTPUT"
+            echo "has_file=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "specs=" >> "$GITHUB_OUTPUT"
+            echo "has_file=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Consolidate final status
         id: final
@@ -98,7 +136,7 @@ jobs:
         uses: actions/upload-artifact@v4
         id: upload_report
         with:
-          name: e2e-admin-mock-report
+          name: e2e-admin-mock-report-${{ matrix.browser }}
           path: playwright-report/
           if-no-files-found: warn
           retention-days: 14
@@ -108,7 +146,7 @@ jobs:
         uses: actions/upload-artifact@v4
         id: upload_artifacts
         with:
-          name: e2e-admin-mock-artifacts
+          name: e2e-admin-mock-artifacts-${{ matrix.browser }}
           path: |
             test-results/**
           if-no-files-found: warn
@@ -119,32 +157,56 @@ jobs:
         uses: actions/upload-artifact@v4
         id: upload_logs
         with:
-          name: e2e-admin-mock-logs
+          name: e2e-admin-mock-logs-${{ matrix.browser }}
           path: |
             .lovable/logs/**
             *.log
           if-no-files-found: ignore
           retention-days: 7
 
-      # Link direto para os artefatos + resumo no GitHub Actions.
-      - name: Publish report link to job summary
+      - name: Publish report link + repro command
         if: always()
         env:
           FINAL_STATUS: ${{ steps.final.outputs.status }}
+          BROWSER: ${{ matrix.browser }}
           REPORT_URL: ${{ steps.upload_report.outputs.artifact-url }}
           ARTIFACTS_URL: ${{ steps.upload_artifacts.outputs.artifact-url }}
           LOGS_URL: ${{ steps.upload_logs.outputs.artifact-url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED_SPECS: ${{ steps.failed_specs.outputs.specs }}
+          HAS_LAST_RUN: ${{ steps.failed_specs.outputs.has_file }}
         run: |
+          # Escolhe a melhor forma de reproduzir a falha localmente:
+          # 1) --last-failed se .last-run.json foi coletado
+          # 2) filtro por specs falhados se conhecidos
+          # 3) suíte completa como fallback
+          REPRO=""
+          if [[ "$FINAL_STATUS" != "failed" && "$FINAL_STATUS" != "passed_rerun" ]]; then
+            REPRO="E2E_MOCK_AUTH=1 bash scripts/run-e2e-admin-mock.sh --browser=${BROWSER}"
+          elif [[ "$HAS_LAST_RUN" == "true" ]]; then
+            REPRO="E2E_MOCK_AUTH=1 bunx playwright test --last-failed --browser=${BROWSER}"
+          elif [[ -n "$FAILED_SPECS" ]]; then
+            REPRO="E2E_MOCK_AUTH=1 bunx playwright test --browser=${BROWSER} ${FAILED_SPECS}"
+          else
+            REPRO="E2E_MOCK_AUTH=1 bash scripts/run-e2e-admin-mock.sh --browser=${BROWSER}"
+          fi
+
           {
-            echo "## 🎭 Playwright — E2E Admin (mock)"
+            echo "## 🎭 Playwright — E2E Admin (mock) — \`${BROWSER}\`"
             echo ""
             case "$FINAL_STATUS" in
               passed_first) echo "**Status:** ✅ Passou na primeira execução" ;;
               passed_rerun) echo "**Status:** ♻️ Passou após re-run (flaky detectado)" ;;
               failed)       echo "**Status:** ❌ Falhou após retries + re-run" ;;
-              *)            echo "**Status:** ⚠️ Desconhecido ($FINAL_STATUS)" ;;
             esac
+            echo ""
+            echo "### 🧪 Reproduzir localmente"
+            echo ""
+            echo '```bash'
+            echo "$REPRO"
+            echo '```'
+            echo ""
+            echo "### 📦 Artefatos"
             echo ""
             echo "| Artefato | Link |"
             echo "|----------|------|"
@@ -152,29 +214,30 @@ jobs:
             [[ -n "$ARTIFACTS_URL" ]] && echo "| 🎬 Traces / screenshots / HAR | [Baixar]($ARTIFACTS_URL) |"
             [[ -n "$LOGS_URL"      ]] && echo "| 📜 Logs (dev server) | [Baixar]($LOGS_URL) |"
             echo "| 🔗 Run completo | [Abrir]($RUN_URL) |"
-            echo ""
-            echo "> Baixe o report, extraia e rode \`bunx playwright show-report ./playwright-report\` para navegar."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Comment report link on PR
+      - name: Comment repro link on PR
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         env:
           FINAL_STATUS: ${{ steps.final.outputs.status }}
+          BROWSER: ${{ matrix.browser }}
           REPORT_URL: ${{ steps.upload_report.outputs.artifact-url }}
-          ARTIFACTS_URL: ${{ steps.upload_artifacts.outputs.artifact-url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
             const status = process.env.FINAL_STATUS;
             const icon = status === 'passed_first' ? '✅'
-                        : status === 'passed_rerun' ? '♻️'
-                        : '❌';
+                      : status === 'passed_rerun' ? '♻️' : '❌';
+            const browser = process.env.BROWSER;
             const body = [
-              `### ${icon} E2E Admin (mock) — ${status}`,
+              `### ${icon} E2E Admin (mock) — \`${browser}\` — ${status}`,
               '',
-              `- 📊 [Playwright HTML report](${process.env.REPORT_URL || process.env.RUN_URL})`,
-              `- 🎬 [Traces / screenshots](${process.env.ARTIFACTS_URL || process.env.RUN_URL})`,
+              '```bash',
+              `E2E_MOCK_AUTH=1 bunx playwright test --last-failed --browser=${browser}`,
+              '```',
+              '',
+              `- 📊 [Report HTML](${process.env.REPORT_URL || process.env.RUN_URL})`,
               `- 🔗 [Run completo](${process.env.RUN_URL})`,
             ].join('\n');
             await github.rest.issues.createComment({

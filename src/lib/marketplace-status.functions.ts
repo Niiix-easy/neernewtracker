@@ -4,6 +4,7 @@
  * next-run estimado (baseado no schedule `marketplace-sync-15m`).
  */
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 async function assertAdmin(supabase: any, userId: string) {
@@ -11,6 +12,7 @@ async function assertAdmin(supabase: any, userId: string) {
   if (error) throw new Error("role_check_failed");
   if (!data) throw new Error("forbidden");
 }
+
 
 export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

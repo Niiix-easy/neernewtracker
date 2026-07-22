@@ -124,7 +124,16 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [auditDialogOpen, setAuditDialogOpen] = useState(false);
   const [auditSinceDays, setAuditSinceDays] = useState<number>(30);
   const [auditActorId, setAuditActorId] = useState<string>("");
+  const [auditStatuses, setAuditStatuses] = useState<Set<string>>(new Set());
+  const [auditKinds, setAuditKinds] = useState<Set<string>>(new Set());
   const [auditBusy, setAuditBusy] = useState(false);
+
+  // Drawer: paginação/busca de transições e auditoria
+  const [txSearch, setTxSearch] = useState("");
+  const [txPage, setTxPage] = useState(0);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditPage, setAuditPage] = useState(0);
+  const PAGE_SIZE = 10;
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));

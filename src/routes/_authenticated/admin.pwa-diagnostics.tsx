@@ -315,6 +315,9 @@ function PwaDiagnosticsPage() {
             </CardContent>
           </Card>
 
+          {comparison && <ComparisonCard cmp={comparison} />}
+
+
           <Card>
             <CardHeader><CardTitle className="text-base">Ambiente</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-xs font-mono">

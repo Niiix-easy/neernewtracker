@@ -775,9 +775,148 @@ function renderIndexHtml(
     const show = !cmpPanel.classList.contains('show');
     cmpPanel.classList.toggle('show', show);
     chartPanel.style.display = show ? 'block' : 'none';
+    cmpBtn.setAttribute('aria-expanded', String(show));
     if (show){ renderComparison(); renderChart(); }
     history.replaceState(null, '', serializeState(currentState()));
   });
+
+  // -------- ZIP export (STORE, sem compressão — minimal, sem deps) --------
+  const CRC_TABLE = (function(){ const t = new Uint32Array(256);
+    for (let n=0;n<256;n++){ let c=n; for (let k=0;k<8;k++) c = (c&1)?(0xedb88320 ^ (c>>>1)):(c>>>1); t[n]=c>>>0; } return t; })();
+  function crc32(bytes){ let c = 0xffffffff;
+    for (let i=0;i<bytes.length;i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c>>>8);
+    return (c ^ 0xffffffff) >>> 0; }
+  function u16(n){ return new Uint8Array([n & 0xff, (n>>>8)&0xff]); }
+  function u32(n){ return new Uint8Array([n&0xff,(n>>>8)&0xff,(n>>>16)&0xff,(n>>>24)&0xff]); }
+  function concat(chunks){ let len=0; for (const c of chunks) len+=c.length;
+    const out=new Uint8Array(len); let off=0; for (const c of chunks){ out.set(c,off); off+=c.length; } return out; }
+  function buildZip(files){
+    // files: [{ name, bytes: Uint8Array }]
+    const enc = new TextEncoder();
+    const localParts=[], centralParts=[]; let offset=0;
+    for (const f of files){
+      const nameBytes = enc.encode(f.name);
+      const crc = crc32(f.bytes), sz = f.bytes.length;
+      const local = concat([u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0),
+        u32(crc), u32(sz), u32(sz), u16(nameBytes.length), u16(0), nameBytes, f.bytes]);
+      localParts.push(local);
+      const central = concat([u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0),
+        u32(crc), u32(sz), u32(sz), u16(nameBytes.length), u16(0), u16(0), u16(0), u16(0),
+        u32(0), u32(offset), nameBytes]);
+      centralParts.push(central);
+      offset += local.length;
+    }
+    const central = concat(centralParts);
+    const eocd = concat([u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length),
+      u32(central.length), u32(offset), u16(0)]);
+    return concat([concat(localParts), central, eocd]);
+  }
+  async function svgToPngBytes(svgText, viewBox){
+    const scale = 2;
+    const w = Math.round((viewBox[2]||560) * scale), h = Math.round((viewBox[3]||200) * scale);
+    const url = URL.createObjectURL(new Blob([svgText], { type:'image/svg+xml;charset=utf-8' }));
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload=res; img.onerror=()=>rej(new Error('img')); img.src=url; });
+      const cnv = document.createElement('canvas'); cnv.width=w; cnv.height=h;
+      const ctx = cnv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+      const blob = await new Promise((res)=>cnv.toBlob(res,'image/png'));
+      if (!blob) throw new Error('png');
+      return new Uint8Array(await blob.arrayBuffer());
+    } finally { URL.revokeObjectURL(url); }
+  }
+  if (exportZipBtn){
+    exportZipBtn.addEventListener('click', async () => {
+      exportZipBtn.disabled = true; exportZipBtn.setAttribute('aria-busy','true');
+      try {
+        const enc = new TextEncoder();
+        const st = currentState();
+        const files = [];
+        // 1) Manifest com estado atual (busca, filtros, página)
+        files.push({ name:'manifest.json', bytes: enc.encode(JSON.stringify({
+          schema:'diff-zip/v1', exportedAt: new Date().toISOString(),
+          filterState: st, currentPage, pageSize: pageSize(),
+          shareUrl: serializeState(st).toString(),
+        }, null, 2)) });
+        // 2) run-diff-comparison filtrado (JSON)
+        if (comparison){
+          const filtered = filterComparisonCombos();
+          files.push({ name:'run-diff-comparison-filtered.json', bytes: enc.encode(JSON.stringify({
+            schema:'run-diff-comparison-filtered/v1', exportedAt: new Date().toISOString(),
+            filterState: st, baseline: comparison.baseline||null, candidate: comparison.candidate||null,
+            combos: filtered,
+          }, null, 2)) });
+          // 3) CSV combos×motivos com checksums
+          const csRef = new Map();
+          for (const c of (summary && summary.combos || [])) csRef.set(c.slug, c);
+          const headers = ['combo','baselineStatus','candidateStatus','category','reason',
+            'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+            'link_pdf','link_csv','link_json','link_diff_html','link_diff_details'];
+          const lines = [headers.map(csvCell).join(',')];
+          for (const c of filtered){
+            const ref = csRef.get(c.slug) || {}; const cs = ref.checksums || {}, links = ref.links || {};
+            const push = (cat, arr) => { for (const r of arr){
+              lines.push([c.slug, c.baselineStatus, c.candidateStatus, cat, r.reason,
+                checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+                checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+                links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'',
+                'diff-details.html?combo='+encodeURIComponent(c.slug)+'&reason='+encodeURIComponent(r.reason),
+              ].map(csvCell).join(','));
+            } };
+            push('newlyDivergent', c.newlyDivergent); push('resolved', c.resolved);
+            push('stillDivergent', c.stillDivergent); push('toleranceShift', c.toleranceShift);
+          }
+          files.push({ name:'run-diff-comparison-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+        }
+        // 4) CSV combos (equivalente ao export-csv)
+        if (summary){
+          const visibleSlugs = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.slug));
+          const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
+            'divergent_reasons','tolerated_reasons',
+            'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
+            'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
+          const lines = [headers.map(csvCell).join(',')];
+          for (const c of (summary.combos||[])){
+            if (!visibleSlugs.has(c.slug)) continue;
+            const cs = c.checksums || {}, links = c.links || {};
+            lines.push([c.slug, c.status, c.counts.divergent, c.counts.tolerated,
+              c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
+              c.divergentReasons.map(r=>r.reason).join('|'),
+              c.toleratedReasons.map(r=>r.reason).join('|'),
+              checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+              checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+              links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
+            ].map(csvCell).join(','));
+          }
+          files.push({ name:'cross-format-diff-filtered.csv', bytes: enc.encode(lines.join('\\n')+'\\n') });
+        }
+        // 5) Gráfico SVG + PNG (garante render antes)
+        if (!cmpPanel.classList.contains('show')){ renderChart(); }
+        const svgSrc = serializeSvg();
+        if (svgSrc){
+          files.push({ name:'chart.svg', bytes: enc.encode(svgSrc) });
+          try {
+            const svgEl = document.getElementById('chart-svg');
+            const vb = (svgEl.getAttribute('viewBox')||'0 0 560 200').split(' ').map(Number);
+            const png = await svgToPngBytes(svgSrc, vb);
+            files.push({ name:'chart.png', bytes: png });
+          } catch { /* PNG opcional */ }
+        }
+        const zip = buildZip(files);
+        const blob = new Blob([zip], { type:'application/zip' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = 'cross-format-diff-bundle.zip';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+        flash('ZIP exportado (' + files.length + ' arquivos)');
+      } catch (e){
+        flash('Falha ao gerar ZIP');
+        console.error(e);
+      } finally {
+        exportZipBtn.disabled = false; exportZipBtn.removeAttribute('aria-busy');
+      }
+    });
+  }
 
   apply();
 })();

@@ -65,6 +65,11 @@ function Page() {
           <CardTitle className="text-base">Integrações ({rows.length})</CardTitle>
           <div className="flex items-center gap-2">
             <Input placeholder="Buscar..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/marketplace-credential-audit">
+                <ShieldCheck className="mr-2 h-4 w-4" /> Auditoria credenciais
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
               Atualizar
@@ -81,6 +86,7 @@ function Page() {
             </Button>
           </div>
         </CardHeader>
+
         <CardContent>
           <div className="rounded-md border">
             <Table>

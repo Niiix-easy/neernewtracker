@@ -501,6 +501,9 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       if (p.pl !== undefined) setPreviewLimit(Math.max(1, Number(p.pl) || 20));
       if (p.ats !== undefined) setAttemptsSearch(p.ats);
       if (p.atp !== undefined) setAttemptsPage(Math.max(0, Number(p.atp) || 0));
+      if (p.atst !== undefined) setAttemptsStatusArr(p.atst ? p.atst.split(",").filter(Boolean) : []);
+      if (p.atc !== undefined && p.atc)
+        setAttemptsColsArr(p.atc.split(",").filter(Boolean));
     },
   );
 

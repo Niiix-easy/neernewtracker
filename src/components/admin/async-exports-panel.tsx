@@ -24,6 +24,7 @@ import {
   Save,
   Columns3,
   ListTree,
+  FileDown,
 } from "lucide-react";
 import {
   Select,
@@ -2274,6 +2275,75 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                   onClick={() => copyShareLink(details.job.id, { finishedAt: details.job.finished_at })}
                 >
                   <Link2 className="mr-1 h-3 w-3" /> Copiar link
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const report = {
+                      generatedAt: new Date().toISOString(),
+                      job: details.job,
+                      transitions: details.transitions ?? [],
+                      audit: details.audit ?? [],
+                    };
+                    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `job-${details.job.id}-report-${Date.now()}.json`;
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    toast.success("Relatório JSON baixado");
+                  }}
+                  data-testid="drawer-download-report-json"
+                >
+                  <FileJson className="mr-1 h-3 w-3" /> Relatório JSON
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const esc = (s: unknown) => {
+                      const v = String(s ?? "").replace(/"/g, '""');
+                      return /[",\n\r]/.test(v) || /^[=+\-@]/.test(v) ? `"${v}"` : v;
+                    };
+                    const txs = (details.transitions ?? []) as any[];
+                    const aus = (details.audit ?? []) as any[];
+                    const lines: string[] = [];
+                    lines.push("# section,timestamp,type,status_or_action,note_or_details,source_or_actor");
+                    for (const t of txs) {
+                      lines.push([
+                        "transition",
+                        esc(t.at ?? ""),
+                        "status_change",
+                        esc(t.status ?? ""),
+                        esc(t.note ?? ""),
+                        esc(t.source ?? ""),
+                      ].join(","));
+                    }
+                    for (const a of aus) {
+                      lines.push([
+                        "audit",
+                        esc(a.created_at ?? a.at ?? ""),
+                        "audit_event",
+                        esc(a.action ?? ""),
+                        esc(a.details ?? ""),
+                        esc(a.actor_email ?? a.actor_id ?? ""),
+                      ].join(","));
+                    }
+                    const csv = lines.join("\n") + "\n";
+                    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `job-${details.job.id}-report-${Date.now()}.csv`;
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    toast.success("Relatório CSV baixado");
+                  }}
+                  data-testid="drawer-download-report-csv"
+                >
+                  <FileDown className="mr-1 h-3 w-3" /> Relatório CSV
                 </Button>
               </div>
 

@@ -1,0 +1,136 @@
+// Persistência local de exports CSV em background.
+// Usa IndexedDB para armazenar:
+//   - meta:   metadados de cada job (id, startedAt, finishedAt, status, filtros, cursor, rows, sizeBytes)
+//   - rows:   linhas acumuladas por job (para retomada exata)
+//   - csv:    CSV final gerado (blob text) para re-download sem re-fetch
+//
+// Fallback: quando IndexedDB não estiver disponível, degrada silenciosamente
+// e apenas mantém metadados em memória (histórico não persiste).
+
+const DB_NAME = "nertracker-bg-csv";
+const DB_VERSION = 1;
+const STORE_META = "meta";
+const STORE_ROWS = "rows";
+const STORE_CSV = "csv";
+
+export type BgCsvStatus = "running" | "completed" | "canceled" | "failed";
+
+export type BgCsvFilters = {
+  integration?: string;
+  incident?: string;
+  user?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  scope?: "all" | "filter" | "selection";
+};
+
+export type BgCsvJob = {
+  id: string;
+  startedAt: number;
+  finishedAt: number | null;
+  status: BgCsvStatus;
+  filters: BgCsvFilters;
+  cursor: unknown | null;
+  rows: number;
+  sizeBytes: number;
+  filename: string;
+  errorMessage?: string | null;
+};
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") return resolve(null);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(STORE_ROWS)) db.createObjectStore(STORE_ROWS);
+      if (!db.objectStoreNames.contains(STORE_CSV)) db.createObjectStore(STORE_CSV);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+  return dbPromise;
+}
+
+function tx<T = void>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  return openDb().then((db) => {
+    if (!db) return null;
+    return new Promise<T | null>((resolve) => {
+      const t = db.transaction(store, mode);
+      const s = t.objectStore(store);
+      const r = fn(s);
+      r.onsuccess = () => resolve(r.result as T);
+      r.onerror = () => resolve(null);
+    });
+  });
+}
+
+export async function listBgCsvJobs(): Promise<BgCsvJob[]> {
+  const db = await openDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    const t = db.transaction(STORE_META, "readonly");
+    const s = t.objectStore(STORE_META);
+    const req = s.getAll();
+    req.onsuccess = () => {
+      const arr = (req.result || []) as BgCsvJob[];
+      arr.sort((a, b) => b.startedAt - a.startedAt);
+      resolve(arr);
+    };
+    req.onerror = () => resolve([]);
+  });
+}
+
+export async function getBgCsvJob(id: string): Promise<BgCsvJob | null> {
+  const v = await tx<BgCsvJob>(STORE_META, "readonly", (s) => s.get(id));
+  return (v as BgCsvJob) ?? null;
+}
+
+export async function saveBgCsvJob(job: BgCsvJob): Promise<void> {
+  await tx(STORE_META, "readwrite", (s) => s.put(job));
+}
+
+export async function deleteBgCsvJob(id: string): Promise<void> {
+  await tx(STORE_META, "readwrite", (s) => s.delete(id));
+  await tx(STORE_ROWS, "readwrite", (s) => s.delete(id));
+  await tx(STORE_CSV, "readwrite", (s) => s.delete(id));
+}
+
+export async function saveBgCsvRows(id: string, rows: unknown[]): Promise<void> {
+  await tx(STORE_ROWS, "readwrite", (s) => s.put(rows, id));
+}
+
+export async function getBgCsvRows(id: string): Promise<unknown[]> {
+  const v = await tx<unknown[]>(STORE_ROWS, "readonly", (s) => s.get(id));
+  return (v as unknown[]) ?? [];
+}
+
+export async function saveBgCsvText(id: string, csv: string): Promise<void> {
+  await tx(STORE_CSV, "readwrite", (s) => s.put(csv, id));
+}
+
+export async function getBgCsvText(id: string): Promise<string | null> {
+  const v = await tx<string>(STORE_CSV, "readonly", (s) => s.get(id));
+  return (v as string) ?? null;
+}
+
+/** Encontra job "running" mais recente (candidato à retomada após reload). */
+export async function findResumableJob(): Promise<BgCsvJob | null> {
+  const all = await listBgCsvJobs();
+  return all.find((j) => j.status === "running") ?? null;
+}
+
+/** Formata bytes para exibição humana. */
+export function fmtBytes(n: number): string {
+  if (!n || !isFinite(n)) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+}

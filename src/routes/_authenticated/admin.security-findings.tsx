@@ -178,6 +178,54 @@ function SecurityFindingsPage() {
     doc.save(`security-findings-${new Date().toISOString()}.pdf`);
   }
 
+  function exportDiffJson() {
+    if (!diff) return;
+    const blob = new Blob([JSON.stringify(diff, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `security-diff-${new Date().toISOString()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportDiffPdf() {
+    if (!diff) return;
+    const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ]);
+    const autoTable = (autoTableModule as any).default ?? autoTableModule;
+    const doc = new jsPDF({ orientation: "landscape" });
+    doc.setFontSize(16);
+    doc.text("Comparação de Findings — Diff", 14, 16);
+    doc.setFontSize(10);
+    doc.text(
+      `Gerado em: ${new Date().toLocaleString("pt-BR")}  •  Adicionados: ${diff.added.length}  •  Removidos: ${diff.removed.length}  •  Alterados: ${diff.changed.length}  •  Inalterados: ${diff.unchanged}`,
+      14,
+      24,
+    );
+    const rows: any[] = [];
+    for (const r of diff.added) rows.push(["ADICIONADO", r.internal_id, r.severity, r.status, r.rationale ?? ""]);
+    for (const r of diff.removed) rows.push(["REMOVIDO", r.internal_id, r.severity, r.status, r.rationale ?? ""]);
+    for (const c of diff.changed)
+      rows.push([
+        "ALTERADO",
+        c.current.internal_id,
+        `${c.previous.severity}→${c.current.severity}`,
+        `${c.previous.status}→${c.current.status}`,
+        `campos: ${c.fields.join(", ")}`,
+      ]);
+    autoTable(doc, {
+      startY: 30,
+      head: [["Tipo", "Internal ID", "Severidade", "Status", "Detalhes"]],
+      body: rows,
+      styles: { fontSize: 8, cellPadding: 2, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 41, 59] },
+    });
+    doc.save(`security-diff-${new Date().toISOString()}.pdf`);
+  }
+
   async function markAsFixed(row: Row) {
     setBusy(true);
     try {
@@ -242,6 +290,23 @@ function SecurityFindingsPage() {
         title="Findings de Segurança"
         description="Histórico auditável de descobertas de segurança tratadas (corrigidas ou ignoradas)."
       />
+      {rows.some(
+        (r) =>
+          r.scanner_name === "cron_rescan" &&
+          Date.now() - new Date(r.handled_at).getTime() < 24 * 60 * 60 * 1000,
+      ) && (
+        <Card className="border-red-500/40 bg-red-500/5">
+          <CardHeader>
+            <CardTitle className="text-base text-red-600">
+              ⚠️ Cron security-rescan registrou eventos nas últimas 24h
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            Falhas do cron aparecem como run <code>failed</code> em <a href="/admin/e2e-runs" className="text-primary underline">/admin/e2e-runs</a>. Verifique <code>SECURITY_SLACK_WEBHOOK_URL</code> para notificações automáticas.
+          </CardContent>
+        </Card>
+      )}
+
 
       <div className="grid gap-4 md:grid-cols-4">
         <Card><CardHeader><CardTitle className="text-sm">Total</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{counts.total}</CardContent></Card>
@@ -252,10 +317,18 @@ function SecurityFindingsPage() {
 
       {diff && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
             <CardTitle className="text-base">
               Comparação com o report anterior
             </CardTitle>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => exportDiffJson()}>
+                <FileText className="h-4 w-4 mr-1" /> Diff JSON
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => exportDiffPdf()}>
+                <FileText className="h-4 w-4 mr-1" /> Diff PDF
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="grid gap-3 md:grid-cols-4">

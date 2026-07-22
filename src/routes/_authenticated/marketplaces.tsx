@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers } from "lucide-react";
+import { Plus, Trash2, Store, ShieldCheck, RefreshCcw, Layers, Link2 } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { useNotifications } from "@/lib/notifications";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -182,7 +182,13 @@ function MarketplacesPage() {
       />
 
       <div className="mb-6 flex justify-end">
-        <Button onClick={() => setOpen(true)}>
+        <Button
+          onClick={() => {
+            setPlatform("woocommerce");
+            setCreds({});
+            setOpen(true);
+          }}
+        >
           <Plus className="mr-2 h-4 w-4" /> Nova conexão
         </Button>
       </div>
@@ -200,13 +206,28 @@ function MarketplacesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Button asChild size="sm" variant="outline" className="mb-2">
-                <Link to="/marketplaces/$platform" params={{ platform: p.id }}>
-                  Ver KPIs de {p.label}
-                </Link>
-              </Button>
+              <div className="mb-2 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setPlatform(p.id);
+                    setCreds({});
+                    setLabel("");
+                    setOpen(true);
+                  }}
+                >
+                  <Link2 className="mr-1 h-3.5 w-3.5" /> Conectar {p.label}
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/marketplaces/$platform" params={{ platform: p.id }}>
+                    Ver KPIs
+                  </Link>
+                </Button>
+              </div>
               {p.connections.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>
+                <p className="text-sm text-muted-foreground">
+                  Nenhuma conta conectada. Clique em <b>Conectar {p.label}</b> para monitorar essa loja em tempo real.
+                </p>
               )}
               {p.connections.map((c) => (
                 <div

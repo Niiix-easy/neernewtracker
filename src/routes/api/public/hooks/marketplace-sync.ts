@@ -284,6 +284,18 @@ async function runOne(
         });
       }
     }
+
+    // Alertas por platform+category (configuráveis em /admin/marketplace-alert-configs)
+    await dispatchByAlertConfig(supabaseAdmin, {
+      platform: run.platform,
+      category: categorizeError(msg),
+      severity: run.attempt >= run.max_attempts ? "critical" : "error",
+      title: `Auto-sync ${run.platform}: falha ${categorizeError(msg)}`,
+      body: msg.slice(0, 240),
+      runId: run.id,
+      connectionId: run.connection_id,
+      baseUrl,
+    });
     return { id: run.connection_id, ok: false, error: msg, attempt: run.attempt };
   }
 }

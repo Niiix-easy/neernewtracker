@@ -2710,6 +2710,91 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Confirmação de cancelamento de agendamento */}
+      <AlertDialog open={!!pendingScheduleCancel} onOpenChange={(o) => { if (!o) setPendingScheduleCancel(null); }}>
+        <AlertDialogContent data-testid="bg-csv-schedule-cancel-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancelar reenvio agendado?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O agendamento será marcado como cancelado imediatamente e não executará
+              no horário previsto. Você pode agendar novamente a qualquer momento.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmCancelSchedule}
+              data-testid="bg-csv-schedule-cancel-apply"
+            >
+              Cancelar agendamento
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Dialog: editar data/hora e destinatários de um agendamento pendente */}
+      <Dialog open={!!editingSchedule} onOpenChange={(o) => { if (!o) setEditingSchedule(null); }}>
+        <DialogContent data-testid="bg-csv-schedule-edit-dialog" className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Editar agendamento</DialogTitle>
+            <DialogDescription>
+              Ajuste o horário ou remova destinatários antes da execução. Mudanças ficam registradas no histórico do agendamento.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-sm">
+            <label className="text-xs flex flex-col gap-1">
+              <span className="text-muted-foreground">Nova data/hora</span>
+              <input
+                type="datetime-local"
+                value={editScheduleWhen}
+                onChange={(e) => setEditScheduleWhen(e.target.value)}
+                min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)}
+                className="h-8 rounded border bg-background px-2 text-sm"
+                data-testid="bg-csv-schedule-edit-when"
+              />
+            </label>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">
+                Destinatários ({editScheduleTargets.length})
+              </div>
+              <ul className="max-h-56 overflow-auto space-y-1 pr-1 rounded border p-1 bg-muted/20"
+                  data-testid="bg-csv-schedule-edit-targets">
+                {editScheduleTargets.length === 0 && (
+                  <li className="text-[11px] text-muted-foreground italic p-2">
+                    Nenhum destinatário — restaure algum ou cancele.
+                  </li>
+                )}
+                {editScheduleTargets.map((t, i) => (
+                  <li
+                    key={`${t.jobId}:${t.notifIdx}:${i}`}
+                    className="flex items-center gap-2 text-[11px] px-2 py-1 rounded bg-background border"
+                  >
+                    <span className="font-mono truncate flex-1" title={t.jobId}>{t.jobId}</span>
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">#{t.notifIdx}</Badge>
+                    <Button
+                      size="sm" variant="ghost" className="h-6 w-6 p-0"
+                      onClick={() => setEditScheduleTargets((prev) => prev.filter((_, idx) => idx !== i))}
+                      title="Remover destinatário"
+                      data-testid="bg-csv-schedule-edit-target-remove"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setEditingSchedule(null)}>Cancelar</Button>
+            <Button onClick={saveEditSchedule} data-testid="bg-csv-schedule-edit-save">
+              Salvar mudanças
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+
+
       {/* Dialog: preview do reset de backoff (mostra diff antes de aplicar) */}
       <AlertDialog
         open={!!backoffResetPreview}

@@ -252,10 +252,18 @@ function SecurityFindingsPage() {
 
       {diff && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
             <CardTitle className="text-base">
               Comparação com o report anterior
             </CardTitle>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => exportDiffJson()}>
+                <FileText className="h-4 w-4 mr-1" /> Diff JSON
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => exportDiffPdf()}>
+                <FileText className="h-4 w-4 mr-1" /> Diff PDF
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="grid gap-3 md:grid-cols-4">

@@ -287,9 +287,10 @@ function renderIndexHtml(
     <button id="export-zip" type="button" aria-label="Baixar ZIP com todos os artefatos do filtro atual" title="Baixar ZIP: JSON+CSV filtrados e gráfico SVG/PNG">🗜 ZIP (tudo)</button>
     <button id="share" type="button" aria-label="Copiar URL com o estado atual (busca, filtros e página)" title="Copiar URL com o estado atual">🔗 Copiar link</button>
     <button id="share-qr" type="button" aria-label="Gerar QR code do link atual para compartilhar em dispositivos móveis" title="QR code do link atual">📱 QR</button>
+    <button id="help-how" type="button" aria-label="Como funciona: schema do JSON e layout do CSV exportado" aria-haspopup="dialog" title="Como funciona (schema JSON, colunas CSV)">❓ Como funciona</button>
     <button id="toggle-cmp" type="button" aria-expanded="false" aria-controls="comparison-panel chart-panel" title="Alternar painel de comparação entre runs">↔︎ Comparação</button>
     <span class="count" id="count" role="status" aria-live="polite"></span>
-    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar, O/I/K para alternar Fora/Toleradas/OK, S para focar cabeçalho de ordenação.</span>
+    <span id="toolbar-hint" class="sr-only">Use Tab para navegar, barra (/) para focar na busca, Esc para limpar, O/I/K para alternar Fora/Toleradas/OK, S para focar cabeçalho de ordenação, H para abrir Como funciona.</span>
   </nav>
 
   <div id="load-errors" role="alert" style="display:none;margin:12px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
@@ -379,6 +380,55 @@ function renderIndexHtml(
       </div>
     </div>
   </div>
+
+  <div id="export-overlay" class="zip-overlay" role="alertdialog" aria-modal="true" aria-labelledby="export-title" aria-describedby="export-desc" aria-hidden="true">
+    <div class="zip-dialog">
+      <h3 id="export-title">Gerando exportação…</h3>
+      <p id="export-desc">Preparando as linhas do filtro atual. Não feche a página.</p>
+      <div class="zip-progress-bar" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="export-bar-wrap"><div class="zip-progress-fill" id="export-bar"></div></div>
+      <p id="export-status" role="status" aria-live="polite">Iniciando…</p>
+    </div>
+  </div>
+
+  <div id="help-overlay" class="zip-overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+    <div class="zip-dialog" style="max-width:640px;text-align:left;">
+      <h3 id="help-title" style="margin:0 0 8px;">Como funciona — schema JSON &amp; layout CSV</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">Todas as exportações respeitam a busca, os toggles (Fora/Toleradas/OK) e a ordenação atual. O JSON preserva o estado da UI em <code>state</code> para replay.</p>
+      <h4 style="margin:10px 0 4px;font-size:13px;">JSON — <code>run-diff-filtered-combos/1</code></h4>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;max-height:180px;">{
+  "schema": "run-diff-filtered-combos/1",
+  "generatedAt": "ISO-8601",
+  "runId": "string|null",
+  "state": {
+    "search": "string",
+    "toggles": { "outOfTolerance": bool, "within": bool, "ok": bool },
+    "sort": { "key": "combo|status|reasons", "dir": "asc|desc" } | null,
+    "pageSize": number
+  },
+  "totals": { "filtered", "totalCombos", "outOfTolerance", "withinTolerance", "ok" },
+  "combos": [ { "slug", "status", "comparisonMode", "toleranceConfig",
+                "counts", "divergentReasons", "toleratedReasons",
+                "links": {pdf,csv,json,diffHtml,checksums},
+                "checksums": {pdf,csv,json:{md5,sha256}} } ]
+}</pre>
+      <h4 style="margin:10px 0 4px;font-size:13px;">CSV — colunas (nessa ordem)</h4>
+      <p style="margin:0 0 4px;font-size:12px;"><strong>CSV (todos filtrados)</strong> — <code>cross-format-diff-todos-filtrados.csv</code>:</p>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">slug, status, divergent_count, tolerated_count, comparisonMode, defaultTolerance,
+divergent_reasons, tolerated_reasons,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_diff_html, link_checksums, link_pdf, link_csv, link_json</pre>
+      <p style="margin:8px 0 4px;font-size:12px;"><strong>CSV motivos</strong> — <code>diff-motivos-*.csv</code>:</p>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">combo, reason, category, sort, pdf, csv, json, deltaPdf, deltaCsv, toleranceApplied,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</pre>
+      <p style="margin:8px 0 0;font-size:11px;color:#555;">Ordenação em <code>divergent_reasons</code> / <code>tolerated_reasons</code>: separador <code>|</code>. Células iniciadas por <code>= + - @ tab</code> recebem prefixo <code>'</code> para evitar CSV injection.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="help-close" type="button" aria-label="Fechar Como funciona">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+
 
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script id="run-comparison" type="application/json">${comparisonJson}</script>
@@ -717,8 +767,48 @@ function renderIndexHtml(
     return out;
   }
 
+  // Progress overlay: mostrado durante exportações grandes (CSV/JSON),
+  // com barra determinística baseada em itens processados. Cede o event loop
+  // a cada chunk para não travar a UI e anuncia progresso ao leitor de tela.
+  const exportOverlay = document.getElementById('export-overlay');
+  const exportBar = document.getElementById('export-bar');
+  const exportBarWrap = document.getElementById('export-bar-wrap');
+  const exportStatus = document.getElementById('export-status');
+  const exportTitle = document.getElementById('export-title');
+  const exportDesc = document.getElementById('export-desc');
+  function openExportOverlay(title, desc){
+    if (!exportOverlay) return;
+    if (exportTitle) exportTitle.textContent = title;
+    if (exportDesc) exportDesc.textContent = desc;
+    if (exportBar) exportBar.style.width = '0%';
+    if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow','0');
+    if (exportStatus) exportStatus.textContent = 'Iniciando…';
+    exportOverlay.classList.add('show'); exportOverlay.setAttribute('aria-hidden','false');
+  }
+  function updateExportProgress(done, total, label){
+    const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 100;
+    if (exportBar) exportBar.style.width = pct + '%';
+    if (exportBarWrap) exportBarWrap.setAttribute('aria-valuenow', String(pct));
+    if (exportStatus) exportStatus.textContent = label || (done + ' / ' + total + ' (' + pct + '%)');
+  }
+  function closeExportOverlay(){
+    if (!exportOverlay) return;
+    exportOverlay.classList.remove('show'); exportOverlay.setAttribute('aria-hidden','true');
+  }
+  function yieldToUI(){ return new Promise(function(r){ setTimeout(r, 0); }); }
+  async function processInChunks(items, chunkSize, onItem, onProgress){
+    const total = items.length;
+    for (let i = 0; i < total; i += chunkSize){
+      const end = Math.min(total, i + chunkSize);
+      for (let j = i; j < end; j++) onItem(items[j], j);
+      onProgress(end, total);
+      // Só cede a UI quando existir uma próxima fatia — evita atraso final.
+      if (end < total) await yieldToUI();
+    }
+  }
+
   const exportCsvAllBtn = document.getElementById('export-csv-all');
-  if (exportCsvAllBtn) exportCsvAllBtn.addEventListener('click', () => {
+  if (exportCsvAllBtn) exportCsvAllBtn.addEventListener('click', async () => {
     if (!summary){ flash('Sem summary para exportar'); return; }
     const items = filteredComboObjects();
     const headers = ['slug','status','divergent_count','tolerated_count','comparisonMode','defaultTolerance',
@@ -726,61 +816,109 @@ function renderIndexHtml(
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_diff_html','link_checksums','link_pdf','link_csv','link_json'];
     const lines = [headers.map(csvCell).join(',')];
-    for (const c of items){
-      const cs = c.checksums || {}, links = c.links || {};
-      lines.push([
-        c.slug, c.status, c.counts.divergent, c.counts.tolerated,
-        c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
-        (c.divergentReasons||[]).map(r=>r.reason).join('|'),
-        (c.toleratedReasons||[]).map(r=>r.reason).join('|'),
-        checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
-        checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
-        links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
-      ].map(csvCell).join(','));
+    openExportOverlay('Gerando CSV (todos filtrados)…', 'Serializando ' + items.length + ' combo(s) do filtro atual.');
+    announce('Gerando CSV com ' + items.length + ' combos');
+    exportCsvAllBtn.setAttribute('aria-busy','true'); exportCsvAllBtn.disabled = true;
+    try {
+      await processInChunks(items, 500, (c) => {
+        const cs = c.checksums || {}, links = c.links || {};
+        lines.push([
+          c.slug, c.status, c.counts.divergent, c.counts.tolerated,
+          c.comparisonMode, c.toleranceConfig && c.toleranceConfig.defaultTolerance,
+          (c.divergentReasons||[]).map(r=>r.reason).join('|'),
+          (c.toleratedReasons||[]).map(r=>r.reason).join('|'),
+          checksumStr(cs,'pdf','md5'), checksumStr(cs,'csv','md5'), checksumStr(cs,'json','md5'),
+          checksumStr(cs,'pdf','sha256'), checksumStr(cs,'csv','sha256'), checksumStr(cs,'json','sha256'),
+          links.diffHtml||'', links.checksums||'', links.pdf||'', links.csv||'', links.json||'',
+        ].map(csvCell).join(','));
+      }, (done, total) => updateExportProgress(done, total, 'Serializando ' + done + '/' + total + ' combos'));
+      updateExportProgress(items.length, items.length, 'Empacotando arquivo…');
+      await yieldToUI();
+      downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
+      const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+      flash(m); announce(m);
+    } finally {
+      closeExportOverlay();
+      exportCsvAllBtn.removeAttribute('aria-busy'); exportCsvAllBtn.disabled = false;
     }
-    downloadBlob('cross-format-diff-todos-filtrados.csv', 'text/csv;charset=utf-8', lines.join('\\n') + '\\n');
-    const m = 'CSV exportado com todos os itens filtrados (' + items.length + ' combo(s))';
-    flash(m); announce(m);
   });
 
   const exportJsonCombosBtn = document.getElementById('export-json-combos');
-  if (exportJsonCombosBtn) exportJsonCombosBtn.addEventListener('click', () => {
+  if (exportJsonCombosBtn) exportJsonCombosBtn.addEventListener('click', async () => {
     if (!summary){ flash('Sem summary para exportar'); return; }
     const items = filteredComboObjects();
     const st = currentState();
-    const payload = {
-      schema: 'run-diff-filtered-combos/1',
-      generatedAt: new Date().toISOString(),
-      runId: (summary && summary.runId) || null,
-      state: {
-        search: st.term,
-        toggles: { outOfTolerance: st.out, within: st.within, ok: st.ok },
-        sort: sortState.key ? { key: sortState.key, dir: sortState.dir } : null,
-        pageSize: pageSize(),
-      },
-      totals: {
-        filtered: items.length,
-        totalCombos: rows.length,
-        outOfTolerance: items.filter(c => c.status === 'out_of_tolerance').length,
-        withinTolerance: items.filter(c => c.status === 'within_tolerance').length,
-        ok: items.filter(c => c.status === 'ok').length,
-      },
-      combos: items.map(c => ({
-        slug: c.slug,
-        status: c.status,
-        comparisonMode: c.comparisonMode,
-        toleranceConfig: c.toleranceConfig,
-        counts: c.counts,
-        divergentReasons: c.divergentReasons,
-        toleratedReasons: c.toleratedReasons,
-        links: c.links || {},
-        checksums: c.checksums || {},
-      })),
-    };
-    downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
-    const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
-    flash(m); announce(m);
+    openExportOverlay('Gerando JSON (combos filtrados)…', 'Serializando ' + items.length + ' combo(s) do filtro atual.');
+    announce('Gerando JSON com ' + items.length + ' combos');
+    exportJsonCombosBtn.setAttribute('aria-busy','true'); exportJsonCombosBtn.disabled = true;
+    try {
+      const combosOut = new Array(items.length);
+      await processInChunks(items, 500, (c, i) => {
+        combosOut[i] = {
+          slug: c.slug, status: c.status, comparisonMode: c.comparisonMode,
+          toleranceConfig: c.toleranceConfig, counts: c.counts,
+          divergentReasons: c.divergentReasons, toleratedReasons: c.toleratedReasons,
+          links: c.links || {}, checksums: c.checksums || {},
+        };
+      }, (done, total) => updateExportProgress(done, total, 'Serializando ' + done + '/' + total + ' combos'));
+      updateExportProgress(items.length, items.length, 'Serializando JSON final…');
+      await yieldToUI();
+      const payload = {
+        schema: 'run-diff-filtered-combos/1',
+        generatedAt: new Date().toISOString(),
+        runId: (summary && summary.runId) || null,
+        state: {
+          search: st.term,
+          toggles: { outOfTolerance: st.out, within: st.within, ok: st.ok },
+          sort: sortState.key ? { key: sortState.key, dir: sortState.dir } : null,
+          pageSize: pageSize(),
+        },
+        totals: {
+          filtered: items.length,
+          totalCombos: rows.length,
+          outOfTolerance: items.filter(c => c.status === 'out_of_tolerance').length,
+          withinTolerance: items.filter(c => c.status === 'within_tolerance').length,
+          ok: items.filter(c => c.status === 'ok').length,
+        },
+        combos: combosOut,
+      };
+      downloadBlob('cross-format-diff-todos-filtrados.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
+      const m = 'JSON exportado com todos os itens filtrados (' + items.length + ' combo(s))';
+      flash(m); announce(m);
+    } finally {
+      closeExportOverlay();
+      exportJsonCombosBtn.removeAttribute('aria-busy'); exportJsonCombosBtn.disabled = false;
+    }
   });
+
+  // "Como funciona" modal ---------------------------------------------
+  const helpOverlay = document.getElementById('help-overlay');
+  const helpBtn = document.getElementById('help-how');
+  const helpCloseBtn = document.getElementById('help-close');
+  function openHelp(){
+    if (!helpOverlay) return;
+    helpOverlay.classList.add('show'); helpOverlay.setAttribute('aria-hidden','false');
+    if (helpCloseBtn) helpCloseBtn.focus();
+    announce('Documentação aberta: schema JSON e layout CSV');
+  }
+  function closeHelp(){
+    if (!helpOverlay) return;
+    helpOverlay.classList.remove('show'); helpOverlay.setAttribute('aria-hidden','true');
+    if (helpBtn) helpBtn.focus();
+  }
+  if (helpBtn) helpBtn.addEventListener('click', openHelp);
+  if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
+  if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.classList.contains('show')) closeHelp();
+    const target = e.target;
+    const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+    if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); openHelp();
+    }
+  });
+
+
 
 
 
@@ -1268,9 +1406,32 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     <button id="export-csv" type="button" aria-label="Exportar apenas a divergência do combo e motivo selecionados como CSV" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
     <button id="export-csv-reasons" type="button" aria-label="Exportar motivos do combo selecionado em CSV respeitando ordenação e busca atuais, incluindo links dos artefatos" title="Exportar motivos (ordenação + busca atuais) em CSV com links dos artefatos">⬇︎ CSV motivos (ordenados)</button>
     <button id="share" type="button" aria-label="Copiar URL da visualização atual">🔗 Copiar link</button>
+    <button id="help-how" type="button" aria-label="Como funciona: schema JSON e layout CSV de motivos" aria-haspopup="dialog" title="Como funciona (colunas CSV de motivos)">❓ Como funciona</button>
   </nav>
   <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
   <div id="a11y-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="export-overlay" role="alertdialog" aria-modal="true" aria-hidden="true" aria-labelledby="export-title" style="position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;">
+    <div style="background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:480px;box-shadow:0 12px 40px rgba(0,0,0,.25);">
+      <h3 id="export-title" style="margin:0 0 6px;font-size:16px;">Gerando CSV de motivos…</h3>
+      <p id="export-desc" style="margin:4px 0;color:#444;font-size:13px;">Preparando linhas do filtro atual. Não feche a página.</p>
+      <div id="export-bar-wrap" role="progressbar" aria-labelledby="export-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:8px;background:#eee;border-radius:4px;overflow:hidden;margin:12px 0 6px;"><div id="export-bar" style="height:100%;background:#2f6feb;width:0%;transition:width .2s ease;"></div></div>
+      <p id="export-status" role="status" aria-live="polite" style="margin:4px 0;color:#444;font-size:13px;">Iniciando…</p>
+    </div>
+  </div>
+  <div id="help-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="help-title" style="position:fixed;inset:0;background:rgba(20,20,25,.55);display:none;align-items:center;justify-content:center;z-index:9999;">
+    <div style="background:#fff;border-radius:10px;padding:20px 24px;min-width:340px;max-width:640px;text-align:left;box-shadow:0 12px 40px rgba(0,0,0,.25);">
+      <h3 id="help-title" style="margin:0 0 8px;">Como funciona — CSV de motivos</h3>
+      <p style="margin:0 0 8px;font-size:12px;color:#555;">O botão <em>CSV motivos (ordenados)</em> exporta os motivos do combo selecionado respeitando o filtro por motivo e a ordenação atual do cabeçalho (<code>rsort</code> na URL). Inclui contagens PDF/CSV/JSON, deltas, tolerância aplicada, checksums e links.</p>
+      <h4 style="margin:10px 0 4px;font-size:13px;">Colunas (nessa ordem)</h4>
+      <pre style="margin:0;padding:8px;background:#f6f8fa;border-radius:6px;font-size:11px;overflow:auto;">combo, reason, category, sort, pdf, csv, json, deltaPdf, deltaCsv, toleranceApplied,
+pdf_md5, csv_md5, json_md5, pdf_sha256, csv_sha256, json_sha256,
+link_pdf, link_csv, link_json, link_diff_html, link_diff_json, link_checksums</pre>
+      <p style="margin:8px 0 0;font-size:11px;color:#555;"><code>sort</code> vale <code>asc</code>, <code>desc</code> ou <code>none</code>. Células iniciadas por <code>= + - @ tab</code> recebem prefixo <code>'</code> para evitar CSV injection.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button id="help-close" type="button" aria-label="Fechar Como funciona">Fechar</button>
+      </div>
+    </div>
+  </div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script>
@@ -1427,8 +1588,33 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
     setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
   });
 
+  // Overlay de progresso + Como funciona (diff-details)
+  const _expOverlay = document.getElementById('export-overlay');
+  const _expBar = document.getElementById('export-bar');
+  const _expBarWrap = document.getElementById('export-bar-wrap');
+  const _expStatus = document.getElementById('export-status');
+  const _expTitle = document.getElementById('export-title');
+  const _expDesc = document.getElementById('export-desc');
+  const _liveEl2 = document.getElementById('a11y-live');
+  const announce2 = (m) => { if (!_liveEl2) return; _liveEl2.textContent=''; setTimeout(()=>{ _liveEl2.textContent = m; }, 30); };
+  function openExp(t, d){ if (!_expOverlay) return;
+    if (_expTitle) _expTitle.textContent = t;
+    if (_expDesc) _expDesc.textContent = d;
+    if (_expBar) _expBar.style.width='0%';
+    if (_expBarWrap) _expBarWrap.setAttribute('aria-valuenow','0');
+    if (_expStatus) _expStatus.textContent='Iniciando…';
+    _expOverlay.style.display='flex'; _expOverlay.setAttribute('aria-hidden','false');
+  }
+  function progExp(done, total){
+    const pct = total>0 ? Math.min(100, Math.round(done*100/total)) : 100;
+    if (_expBar) _expBar.style.width = pct+'%';
+    if (_expBarWrap) _expBarWrap.setAttribute('aria-valuenow', String(pct));
+    if (_expStatus) _expStatus.textContent = done+' / '+total+' ('+pct+'%)';
+  }
+  function closeExp(){ if (!_expOverlay) return; _expOverlay.style.display='none'; _expOverlay.setAttribute('aria-hidden','true'); }
+
   const exportReasonsBtn = document.getElementById('export-csv-reasons');
-  if (exportReasonsBtn) exportReasonsBtn.addEventListener('click', () => {
+  if (exportReasonsBtn) exportReasonsBtn.addEventListener('click', async () => {
     const slug = comboSel.value;
     const combo = combos.find(c => c.slug === slug);
     if (!combo){ alert('Selecione um combo antes de exportar.'); return; }
@@ -1447,24 +1633,63 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
       'pdf_md5','csv_md5','json_md5','pdf_sha256','csv_sha256','json_sha256',
       'link_pdf','link_csv','link_json','link_diff_html','link_diff_json','link_checksums'];
     const lines = [headers.map(csvCell).join(',')];
-    for (const r of items){
-      lines.push([
-        combo.slug, r.reason, r.cat, reasonSort || 'none',
-        r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
-        cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
-        cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
-        links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
-      ].map(csvCell).join(','));
+    openExp('Gerando CSV de motivos…', 'Serializando ' + items.length + ' motivo(s) do combo ' + combo.slug + '.');
+    announce2('Gerando CSV de motivos: ' + items.length + ' linha(s)');
+    exportReasonsBtn.setAttribute('aria-busy','true'); exportReasonsBtn.disabled = true;
+    try {
+      const chunk = 500;
+      for (let i=0;i<items.length;i+=chunk){
+        const end = Math.min(items.length, i+chunk);
+        for (let j=i;j<end;j++){
+          const r = items[j];
+          lines.push([
+            combo.slug, r.reason, r.cat, reasonSort || 'none',
+            r.pdf, r.csv, r.json, r.deltaPdf, r.deltaCsv, r.toleranceApplied,
+            cksum('pdf','md5'), cksum('csv','md5'), cksum('json','md5'),
+            cksum('pdf','sha256'), cksum('csv','sha256'), cksum('json','sha256'),
+            links.pdf||'', links.csv||'', links.json||'', links.diffHtml||'', links.diffJson||'', links.checksums||'',
+          ].map(csvCell).join(','));
+        }
+        progExp(end, items.length);
+        if (end < items.length) await new Promise(r => setTimeout(r, 0));
+      }
+      const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
+      const name = 'diff-motivos-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-todos') + (reasonSort?('-'+reasonSort):'') + '.csv';
+      const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+      announce2('CSV de motivos exportado (' + items.length + ' linha(s))');
+    } finally {
+      closeExp();
+      exportReasonsBtn.removeAttribute('aria-busy'); exportReasonsBtn.disabled = false;
     }
-    const safe = (s) => String(s).replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,80);
-    const name = 'diff-motivos-' + safe(combo.slug) + (reasonName ? '-' + safe(reasonName) : '-todos') + (reasonSort?('-'+reasonSort):'') + '.csv';
-    const blob = new Blob([lines.join('\\n') + '\\n'], { type:'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
-    const liveEl = document.getElementById('a11y-live');
-    if (liveEl){ liveEl.textContent=''; setTimeout(()=>{ liveEl.textContent = 'CSV de motivos exportado (' + items.length + ' linha(s))'; }, 30); }
+  });
+
+  // Modal "Como funciona"
+  const helpOverlay = document.getElementById('help-overlay');
+  const helpBtn = document.getElementById('help-how');
+  const helpCloseBtn = document.getElementById('help-close');
+  function openHelp(){ if (!helpOverlay) return;
+    helpOverlay.style.display='flex'; helpOverlay.setAttribute('aria-hidden','false');
+    if (helpCloseBtn) helpCloseBtn.focus();
+    announce2('Documentação aberta: colunas do CSV de motivos');
+  }
+  function closeHelp(){ if (!helpOverlay) return;
+    helpOverlay.style.display='none'; helpOverlay.setAttribute('aria-hidden','true');
+    if (helpBtn) helpBtn.focus();
+  }
+  if (helpBtn) helpBtn.addEventListener('click', openHelp);
+  if (helpCloseBtn) helpCloseBtn.addEventListener('click', closeHelp);
+  if (helpOverlay) helpOverlay.addEventListener('click', (e) => { if (e.target === helpOverlay) closeHelp(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && helpOverlay && helpOverlay.style.display === 'flex') closeHelp();
+    const t = e.target;
+    const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+    if (!inField && (e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); openHelp();
+    }
   });
 
   render();

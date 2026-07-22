@@ -4444,6 +4444,31 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       </>
                     );
                   })()}
+                  <div className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportSummary("csv")}
+                    disabled={summary.total === 0}
+                    title="Exportar resumo agregado (contagens por status e por reason) em CSV"
+                    data-testid="bg-csv-job-agg-export-summary-csv"
+                  >
+                    <FileText className="h-3 w-3 mr-1" />
+                    Resumo CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => exportSummary("json")}
+                    disabled={summary.total === 0}
+                    title="Exportar resumo agregado (contagens por status e por reason) em JSON"
+                    data-testid="bg-csv-job-agg-export-summary-json"
+                  >
+                    <FileJson className="h-3 w-3 mr-1" />
+                    Resumo JSON
+                  </Button>
                   <div className="flex-1" />
                   <Button
                     size="sm"

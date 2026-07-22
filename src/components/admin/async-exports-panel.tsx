@@ -545,7 +545,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
         toast.success(`Baixado ${label}`, { description: it.filename });
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
-        failedNow.push({ id: it.id, filename: it.filename, reason, at: new Date().toISOString() });
+        failedNow.push({ id: it.id, filename: it.filename, reason, at: Date.now() });
         toast.error(`Falha ao baixar ${label}`, { description: reason });
       }
       // Remove item da fila persistida (sucesso OU falha — falha vai para bulkFailures).

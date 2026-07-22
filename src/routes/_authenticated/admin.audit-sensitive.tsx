@@ -40,8 +40,23 @@ import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/
 import { telemetryStatus } from "@/lib/telemetry.functions";
 import { listBackfillHistory } from "@/lib/backfill-history.functions";
 
+const searchSchema = z.object({
+  integration: fallback(z.string(), "").default(""),
+  incident: fallback(z.string(), "").default(""),
+  user: fallback(z.string(), "").default(""),
+  q: fallback(z.string(), "").default(""),
+  from: fallback(z.string(), "").default(""),
+  to: fallback(z.string(), "").default(""),
+  sort: fallback(z.string(), "createdAt").default("createdAt"),
+  dir: fallback(z.string(), "desc").default("desc"),
+  page: fallback(z.number().int(), 1).default(1),
+  size: fallback(z.number().int(), 25).default(25),
+  cursor: fallback(z.string(), "").default(""),
+});
+
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
+  validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
       { title: "Auditoria sensível — Admin" },

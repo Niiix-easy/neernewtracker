@@ -482,6 +482,41 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
+  /**
+   * Copia um link compartilhável do painel: quando `id` for informado, abre o
+   * drawer daquele job automaticamente no destino. A URL preserva o namespace
+   * `ae_<kind>` para não colidir com outros painéis na mesma rota.
+   */
+  const copyShareLink = async (id?: string, opts?: { finishedAt?: string | null }) => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (id) sp.set(`${urlNs}.details`, id);
+    const url = `${window.location.origin}${window.location.pathname}?${sp.toString()}${window.location.hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      const exp = opts?.finishedAt ? expiryLabel(opts.finishedAt).text : null;
+      toast.success("Link copiado.", { description: exp ? `Download ${exp}.` : "Link do painel copiado." });
+    } catch {
+      toast.error("Falha ao copiar link.");
+    }
+  };
+
+  const openPreview = async (id: string, filename: string) => {
+    setPreviewFor({ id, filename });
+    if (previewCache[id]) return;
+    setPreviewBusy(true);
+    try {
+      const out = await fetchExportText(dlFn, id);
+      setPreviewCache((p) => ({ ...p, [id]: out }));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Falha ao carregar prévia";
+      toast.error(msg === "download_expired" ? "Link expirado — clique em Re-gerar para produzir um novo export." : msg);
+      setPreviewFor(null);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const rows = (q.data ?? []) as Array<any>;
 
   // Selection helpers

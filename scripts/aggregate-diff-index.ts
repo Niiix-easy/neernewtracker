@@ -440,6 +440,7 @@ function renderIndexHtml(
     if (s.term) url.searchParams.set('q', s.term); else url.searchParams.delete('q');
     url.searchParams.set('s', [s.out?'o':'', s.within?'w':'', s.ok?'k':''].filter(Boolean).join(''));
     if (s.cmp) url.searchParams.set('cmp','1'); else url.searchParams.delete('cmp');
+    if (currentPage > 1) url.searchParams.set('p', String(currentPage)); else url.searchParams.delete('p');
     return url;
   }
 

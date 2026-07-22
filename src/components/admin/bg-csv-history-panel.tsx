@@ -10,14 +10,17 @@ import {
 import {
   Download, Trash2, RefreshCw, Copy, PlayCircle, Share2, XCircle, Mail,
   ChevronDown, ChevronRight, RotateCw, CheckCircle2, AlertCircle, Clock,
-  FileJson, FileText, Send, Settings2,
+  FileJson, FileText, Send, Settings2, Filter as FilterIcon, ArchiveX,
+  ArrowDownWideNarrow, SendHorizonal,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   listBgCsvJobs, deleteBgCsvJob, getBgCsvText, fmtBytes,
   requestCancelBgCsvJob, getBgCsvJob, saveBgCsvJob,
   appendBgCsvNotification,
-  type BgCsvJob, type BgCsvStep,
+  pruneOldBgCsvJobs, getRetentionDays, setRetentionDays,
+  BG_CSV_RETENTION_MIN_DAYS, BG_CSV_RETENTION_MAX_DAYS,
+  type BgCsvJob, type BgCsvStep, type BgCsvStatus,
 } from "@/lib/bg-csv-history";
 import {
   getMaxConcurrent, setMaxConcurrent, subscribeSlotStats, currentSlotStats,

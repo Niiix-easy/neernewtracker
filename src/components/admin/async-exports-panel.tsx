@@ -427,6 +427,60 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     for (const c of ATTEMPT_COL_DEFS) if (attemptsCols.has(c.key)) out[c.key] = full[c.key];
     return out;
   };
+
+  // Presets nomeados para o histórico de tentativas (busca/página/status/colunas)
+  type AttemptsPreset = {
+    name: string;
+    search: string;
+    page: number;
+    statuses: string[];
+    cols: string[];
+  };
+  const [attemptsPresets, setAttemptsPresets] = usePersistedState<AttemptsPreset[]>(
+    `${persistBase}:attemptsPresets`,
+    [],
+  );
+  const applyAttemptsPreset = (p: AttemptsPreset) => {
+    setAttemptsSearch(p.search);
+    setAttemptsPage(p.page);
+    setAttemptsStatusArr([...p.statuses]);
+    setAttemptsColsArr([...p.cols]);
+    toast.success(`Preset "${p.name}" aplicado.`);
+  };
+  const saveAttemptsPreset = () => {
+    const name = window.prompt("Nome do preset de tentativas:");
+    if (!name?.trim()) return;
+    const snap: AttemptsPreset = {
+      name: name.trim(),
+      search: attemptsSearch,
+      page: attemptsPage,
+      statuses: [...attemptsStatusArr],
+      cols: [...attemptsColsArr],
+    };
+    setAttemptsPresets((prev) => [...prev.filter((x) => x.name !== snap.name), snap]);
+    toast.success(`Preset "${snap.name}" salvo.`);
+  };
+  const deleteAttemptsPreset = (name: string) => {
+    if (!confirm(`Remover preset "${name}"?`)) return;
+    setAttemptsPresets((prev) => prev.filter((p) => p.name !== name));
+  };
+
+  // Dialog para personalizar nome de arquivo antes de baixar página atual
+  const [filenameDialog, setFilenameDialog] = useState<null | {
+    format: "csv" | "json";
+    filename: string;
+    rows: Array<Record<string, unknown>>;
+  }>(null);
+
+  // Drawer de detalhes de uma tentativa individual (payload completo)
+  const [attemptDetailsFor, setAttemptDetailsFor] = useState<null | {
+    n: number;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    errorMessage: string | null;
+    triggeredBy: string | null;
+  }>(null);
   const [bulkProgress, setBulkProgress] = useState<null | {
     total: number;
     ok: number;
@@ -1500,6 +1554,44 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         </label>
                       ))}
                     </div>
+                    {/* Presets do histórico de tentativas (busca/página/status/colunas) */}
+                    <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-dashed p-1.5">
+                      <span className="text-[10px] uppercase text-muted-foreground">Presets:</span>
+                      <Select
+                        onValueChange={(v) => {
+                          if (v === "__save__") return saveAttemptsPreset();
+                          const p = attemptsPresets.find((x) => x.name === v);
+                          if (p) applyAttemptsPreset(p);
+                        }}
+                      >
+                        <SelectTrigger className="h-7 w-[190px] text-xs">
+                          <SelectValue placeholder={attemptsPresets.length ? "Aplicar preset…" : "Nenhum preset salvo"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__save__">
+                            <span className="inline-flex items-center gap-1"><Save className="h-3 w-3" /> Salvar atual…</span>
+                          </SelectItem>
+                          {attemptsPresets.map((p) => (
+                            <SelectItem key={p.name} value={p.name}>
+                              <span className="inline-flex items-center gap-1"><Bookmark className="h-3 w-3" /> {p.name}</span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {attemptsPresets.map((p) => (
+                        <Button
+                          key={p.name}
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => deleteAttemptsPreset(p.name)}
+                          title={`Remover preset "${p.name}"`}
+                        >
+                          <X className="mr-0.5 h-3 w-3" />
+                          {p.name}
+                        </Button>
+                      ))}
+                    </div>
                     {/* Botões de export: selecionadas / página atual / filtro atual */}
                     <div className="mb-2 flex flex-wrap items-center gap-1">
                       <span className="text-[10px] uppercase text-muted-foreground">Baixar:</span>
@@ -1521,25 +1613,33 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                       >
                         <FileJson className="mr-1 h-3 w-3" /> JSON selecionadas
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-[11px]"
-                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "csv")}
-                        title="Somente as tentativas visíveis na página atual (respeita busca e filtros)"
-                      >
-                        <FileSpreadsheet className="mr-1 h-3 w-3" /> CSV página atual ({slice.length})
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-[11px]"
-                        disabled={slice.length === 0 || attemptsColsArr.length === 0}
-                        onClick={() => dlAttempts(slice, `pagina-${page + 1}`, "json")}
-                      >
-                        <FileJson className="mr-1 h-3 w-3" /> JSON página atual
-                      </Button>
+                      {(["csv", "json"] as const).map((fmt) => (
+                        <Button
+                          key={`page-${fmt}`}
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={slice.length === 0 || attemptsColsArr.length === 0}
+                          onClick={() => {
+                            const dates = slice.map((r) => r.startedAt).filter(Boolean).sort();
+                            const first = dates[0] ? new Date(dates[0]).toISOString().slice(0, 10) : "";
+                            const last = dates[dates.length - 1] ? new Date(dates[dates.length - 1]).toISOString().slice(0, 10) : "";
+                            const range = first && last ? (first === last ? first : `${first}_${last}`) : "";
+                            const statusSeg = attemptsStatusArr.length ? `_${attemptsStatusArr.join("-")}` : "";
+                            const rangeSeg = range ? `_${range}` : "";
+                            const suggested = `job-${details.job.id}-attempts-pagina-${page + 1}${rangeSeg}${statusSeg}.${fmt}`;
+                            setFilenameDialog({
+                              format: fmt,
+                              filename: suggested,
+                              rows: slice.map(projectAttempt),
+                            });
+                          }}
+                          title="Personalizar nome do arquivo antes de baixar página atual"
+                        >
+                          {fmt === "csv" ? <FileSpreadsheet className="mr-1 h-3 w-3" /> : <FileJson className="mr-1 h-3 w-3" />}
+                          {fmt.toUpperCase()} página atual{fmt === "csv" ? ` (${slice.length})` : ""}…
+                        </Button>
+                      ))}
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1560,6 +1660,38 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                         <FileJson className="mr-1 h-3 w-3" /> JSON filtro
                       </Button>
                     </div>
+                    {/* Re-tentar apenas tentativas falhadas selecionadas */}
+                    {(() => {
+                      const failedSel = selectedRows.filter((a) => a.status === "failed");
+                      if (failedSel.length === 0) return null;
+                      const isRetrying = retrying === details.job.id;
+                      return (
+                        <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 p-1.5 text-[11px] dark:border-amber-900/40 dark:bg-amber-950/30">
+                          <RotateCcw className="h-3 w-3 text-amber-700 dark:text-amber-300" />
+                          <span className="text-amber-800 dark:text-amber-200">
+                            {failedSel.length} tentativa(s) falhada(s) selecionada(s). Uma nova execução do job será
+                            enfileirada mantendo filtros/colunas atuais e a mesma janela de expiração ({DOWNLOAD_TTL_HOURS}h).
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="h-7 px-2 text-[11px]"
+                            disabled={isRetrying}
+                            onClick={async () => {
+                              const nums = failedSel.map((a) => `#${a.n}`).join(", ");
+                              await retry(details.job.id);
+                              toast.info(`Re-tentativa enfileirada para tentativas falhadas: ${nums}`, {
+                                description: `Expiração mantida (${DOWNLOAD_TTL_HOURS}h) e filtros/colunas preservados.`,
+                              });
+                              setSelectedAttempts(new Set());
+                            }}
+                          >
+                            <RotateCcw className={"mr-1 h-3 w-3 " + (isRetrying ? "animate-spin" : "")} />
+                            Re-tentar falhas selecionadas ({failedSel.length})
+                          </Button>
+                        </div>
+                      );
+                    })()}
 
                     <ol className="space-y-1">
                       {slice.map((a) => {
@@ -1606,6 +1738,15 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                               {a.triggeredBy && (
                                 <span className="text-[10px] text-muted-foreground">· fonte {a.triggeredBy}</span>
                               )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="ml-auto h-6 px-2 text-[10px]"
+                                onClick={() => setAttemptDetailsFor(a)}
+                                title="Ver payload completo do erro e metadados"
+                              >
+                                <Info className="mr-1 h-3 w-3" /> Detalhes
+                              </Button>
                             </div>
                             {a.errorMessage && (
                               <div className="mt-1 rounded border border-red-200 bg-red-50 p-1.5 text-[11px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
@@ -2432,6 +2573,137 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
           })()}
         </DialogContent>
       </Dialog>
+      {/* Dialog: personalizar nome do arquivo antes de baixar página atual */}
+      <Dialog open={!!filenameDialog} onOpenChange={(o) => !o && setFilenameDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Personalizar nome do arquivo</DialogTitle>
+            <DialogDescription>
+              Ajuste o nome antes de baixar. O sugerido já inclui faixa de datas e status ativos.
+            </DialogDescription>
+          </DialogHeader>
+          {filenameDialog && (
+            <div className="space-y-2">
+              <Label htmlFor="fn-input" className="text-xs">Nome do arquivo</Label>
+              <Input
+                id="fn-input"
+                value={filenameDialog.filename}
+                onChange={(e) =>
+                  setFilenameDialog((cur) => (cur ? { ...cur, filename: e.target.value } : cur))
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {filenameDialog.rows.length} linha(s) · formato {filenameDialog.format.toUpperCase()}
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setFilenameDialog(null)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                if (!filenameDialog) return;
+                const raw = filenameDialog.filename.trim() || `attempts.${filenameDialog.format}`;
+                const fn = raw.endsWith(`.${filenameDialog.format}`) ? raw : `${raw}.${filenameDialog.format}`;
+                downloadClientSide(filenameDialog.rows, fn, filenameDialog.format);
+                setFilenameDialog(null);
+              }}
+            >
+              <Download className="mr-2 h-4 w-4" /> Baixar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Sheet: detalhes completos de uma tentativa (payload + metadados) */}
+      <Sheet open={!!attemptDetailsFor} onOpenChange={(o) => !o && setAttemptDetailsFor(null)}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Detalhes da tentativa #{attemptDetailsFor?.n}</SheetTitle>
+            <SheetDescription>Payload completo do erro e metadados da tentativa.</SheetDescription>
+          </SheetHeader>
+          {attemptDetailsFor && (
+            <div className="mt-3 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    attemptDetailsFor.status === "completed"
+                      ? "default"
+                      : attemptDetailsFor.status === "failed"
+                        ? "destructive"
+                        : attemptDetailsFor.status === "canceled"
+                          ? "outline"
+                          : "secondary"
+                  }
+                >
+                  {attemptDetailsFor.status}
+                </Badge>
+                {attemptDetailsFor.triggeredBy && (
+                  <span className="text-muted-foreground">fonte: {attemptDetailsFor.triggeredBy}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Início</div>
+                  <div className="font-mono">{new Date(attemptDetailsFor.startedAt).toLocaleString("pt-BR")}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Fim</div>
+                  <div className="font-mono">
+                    {attemptDetailsFor.endedAt
+                      ? new Date(attemptDetailsFor.endedAt).toLocaleString("pt-BR")
+                      : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Duração</div>
+                  <div className="font-mono">
+                    {attemptDetailsFor.endedAt
+                      ? `${Math.round(
+                          (new Date(attemptDetailsFor.endedAt).getTime() -
+                            new Date(attemptDetailsFor.startedAt).getTime()) /
+                            1000,
+                        )}s`
+                      : "em andamento"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Tentativa</div>
+                  <div className="font-mono">#{attemptDetailsFor.n}</div>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] uppercase text-muted-foreground">
+                  Mensagem de erro / stack
+                </div>
+                <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap break-words rounded border bg-muted p-2 text-[11px]">
+                  {attemptDetailsFor.errorMessage ?? "(sem mensagem de erro)"}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] uppercase text-muted-foreground">Payload bruto (JSON)</div>
+                <pre className="max-h-[30vh] overflow-auto rounded border bg-muted p-2 text-[11px]">
+                  {JSON.stringify(attemptDetailsFor, null, 2)}
+                </pre>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(JSON.stringify(attemptDetailsFor, null, 2));
+                    toast.success("Payload copiado.");
+                  }}
+                >
+                  <Copy className="mr-1 h-3 w-3" /> Copiar payload
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setAttemptDetailsFor(null)}>
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

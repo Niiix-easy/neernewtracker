@@ -2097,12 +2097,27 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               })}
             </div>
           )}
+          {!bulkProgress && (
+            <label className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200">
+              <Checkbox
+                checked={bulkConfirmed}
+                onCheckedChange={(v) => setBulkConfirmed(!!v)}
+                aria-label="Confirmar ação em lote"
+                className="mt-0.5"
+              />
+              <span>
+                Confirmo que revisei o resumo acima ({bulkDialog?.ids.length ?? 0} job(s),{" "}
+                {bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"}) e desejo prosseguir.
+                Esta ação é registrada na auditoria.
+              </span>
+            </label>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={closeBulk} disabled={bulkBusy}>
               {bulkProgress && !bulkBusy ? "Fechar" : "Voltar"}
             </Button>
             {!bulkProgress && (
-              <Button onClick={submitBulk} disabled={bulkBusy}>
+              <Button onClick={submitBulk} disabled={bulkBusy || !bulkConfirmed}>
                 {bulkBusy
                   ? "Processando…"
                   : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}

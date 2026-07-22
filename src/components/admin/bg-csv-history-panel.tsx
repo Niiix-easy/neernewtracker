@@ -1786,6 +1786,85 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * Atalhos de teclado para a busca avançada do drawer de log:
+   *  - Ctrl/Cmd+K  → foca (e seleciona) o input de busca. Se o drawer não
+   *                  estiver aberto, observa o DOM por até 3s para focar
+   *                  assim que ele aparecer.
+   *  - Alt+K       → limpa somente os TOKENS (jobId:/reason:/lastError:),
+   *                  mantendo texto livre. Equivalente a "limpar tokens".
+   *  - Alt+Shift+K → redefine o preset de filtros para o padrão (equivalente
+   *                  a "redefinir preset"), sem recarregar a página.
+   *
+   * Alt+K/Alt+Shift+K são ignorados em outros inputs/textareas/contenteditable
+   * (mas funcionam enquanto o usuário digita no próprio input da busca).
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const SEARCH_SELECTOR = '[data-testid="bg-csv-notif-log-search"]';
+    const focusSearch = () => {
+      const tryFocus = () => {
+        const el = document.querySelector<HTMLInputElement>(SEARCH_SELECTOR);
+        if (el) {
+          el.focus();
+          try { el.select(); } catch { /* ignore */ }
+          return true;
+        }
+        return false;
+      };
+      if (tryFocus()) return;
+      let observed = false;
+      const obs = new MutationObserver(() => {
+        if (tryFocus()) { observed = true; obs.disconnect(); }
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+      window.setTimeout(() => { if (!observed) obs.disconnect(); }, 3000);
+      toast.info("Abra um job para usar a busca avançada.", {
+        description: "Clique em uma linha do painel agregado (Ctrl+K).",
+      });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      const isSearchInput = !!active && active.matches?.(SEARCH_SELECTOR);
+      const inEditable = !!active && (
+        active.tagName === "INPUT" ||
+        active.tagName === "TEXTAREA" ||
+        active.isContentEditable
+      );
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === "k") {
+        e.preventDefault();
+        focusSearch();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && key === "k") {
+        if (inEditable && !isSearchInput) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          resetFilters();
+          toast.success("Preset de filtros redefinido (Alt+Shift+K).", {
+            description: activeFilterPresetName
+              ? `Perfil "${activeFilterPresetName}" desativado.`
+              : "Nenhum perfil estava ativo.",
+          });
+        } else {
+          const p = parseSearchTokens(notifDrawerQuery);
+          const hasTokens = p.jobIds.length + p.reasons.length + p.lastErrors.length > 0;
+          if (hasTokens) {
+            setNotifDrawerQuery(p.free.join(" "));
+            toast.success("Tokens da busca removidos (Alt+K).");
+          } else {
+            toast.info("Nenhum token para limpar.");
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notifDrawerQuery, activeFilterPresetName, resetFilters]);
+
+
+
 
 
   const importFilterPresetsFile = useCallback(async (file: File) => {

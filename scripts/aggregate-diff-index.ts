@@ -692,10 +692,22 @@ async function main() {
   diffs.sort((a, b) => a.slug.localeCompare(b.slug));
 
   const indexPath = join(args.out, "index.html");
+  const detailsPath = join(args.out, "diff-details.html");
   const resumoPath = join(args.out, "resumo.md");
   const runSummaryPath = join(args.out, "run-diff-summary.json");
   const summary = buildRunSummary(diffs, args.out, args.runId);
-  await writeFile(indexPath, renderIndexHtml(diffs, args.out, args.runId));
+
+  // Se já existir um run-diff-comparison.json na pasta de saída (gerado
+  // por scripts/compare-runs.ts), embute no index para o toggle usar.
+  let comparison: unknown | null = null;
+  try {
+    comparison = JSON.parse(await readFile(join(args.out, "run-diff-comparison.json"), "utf8"));
+  } catch {
+    comparison = null;
+  }
+
+  await writeFile(indexPath, renderIndexHtml(diffs, args.out, args.runId, summary, comparison));
+  await writeFile(detailsPath, renderDiffDetailsHtml(summary, args.runId));
   await writeFile(resumoPath, renderResumoMd(diffs, args.out, args.runId));
   await writeFile(runSummaryPath, JSON.stringify(summary, null, 2));
 

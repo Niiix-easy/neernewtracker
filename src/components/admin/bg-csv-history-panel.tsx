@@ -1714,19 +1714,64 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     if (decoded.focusJobId) {
       // Abre o drawer agregado. O painel agregado ancora na linha via
       // `data-testid="bg-csv-bulk-by-job-row-<jobId>"`; tentamos rolar até ela
-      // após o render.
+      // após o render. Se, após um curto período de espera (para permitir que
+      // dados de reenvio em lote hidratem), o jobId **não existir** no
+      // conjunto atual, calculamos o vizinho mais próximo (por prefixo comum)
+      // entre as linhas do painel agregado e abrimos o drawer nele, com aviso.
       const target = decoded.focusJobId;
       setJobAggDrawer(target);
-      window.setTimeout(() => {
+      const scrollAndHighlight = (id: string) => {
         try {
           const row = document.querySelector(
-            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(id)}"]`,
           ) as HTMLElement | null;
           row?.scrollIntoView({ behavior: "smooth", block: "center" });
           row?.classList.add("ring-2", "ring-primary");
           window.setTimeout(() => row?.classList.remove("ring-2", "ring-primary"), 1800);
         } catch { /* ignore */ }
-      }, 350);
+      };
+      // Primeira tentativa curta para o caso de o jobId já estar presente.
+      window.setTimeout(() => scrollAndHighlight(target), 350);
+      // Verificação diferida: se após ~1.6s ainda não houver uma linha para o
+      // target, procuramos a linha mais próxima e trocamos o foco.
+      window.setTimeout(() => {
+        const exists = !!document.querySelector(
+          `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+        );
+        if (exists) return;
+        const rows = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-testid^="bg-csv-bulk-by-job-row-"]'),
+        );
+        const available = rows
+          .map((el) => el.getAttribute("data-testid")?.replace("bg-csv-bulk-by-job-row-", "") ?? "")
+          .filter(Boolean);
+        // Escolhe o candidato com maior prefixo comum; empate → menor distância de tamanho.
+        const commonPrefix = (a: string, b: string) => {
+          let i = 0;
+          while (i < a.length && i < b.length && a[i] === b[i]) i++;
+          return i;
+        };
+        let best: { id: string; score: number; delta: number } | null = null;
+        for (const id of available) {
+          const score = commonPrefix(target, id);
+          const delta = Math.abs(id.length - target.length);
+          if (!best || score > best.score || (score === best.score && delta < best.delta)) {
+            best = { id, score, delta };
+          }
+        }
+        if (best && best.score > 0) {
+          setJobAggDrawer(best.id);
+          window.setTimeout(() => scrollAndHighlight(best!.id), 250);
+          toast.warning("Job do link não foi encontrado no histórico atual.", {
+            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char).`,
+          });
+        } else {
+          setJobAggDrawer(null);
+          toast.warning("Job do link não existe no histórico atual.", {
+            description: "Nenhum job próximo foi encontrado para sugerir.",
+          });
+        }
+      }, 1600);
     }
     toast.info("Filtros aplicados a partir do link compartilhado.", {
       description: [
@@ -1740,6 +1785,85 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     window.history.replaceState({}, "", clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * Atalhos de teclado para a busca avançada do drawer de log:
+   *  - Ctrl/Cmd+K  → foca (e seleciona) o input de busca. Se o drawer não
+   *                  estiver aberto, observa o DOM por até 3s para focar
+   *                  assim que ele aparecer.
+   *  - Alt+K       → limpa somente os TOKENS (jobId:/reason:/lastError:),
+   *                  mantendo texto livre. Equivalente a "limpar tokens".
+   *  - Alt+Shift+K → redefine o preset de filtros para o padrão (equivalente
+   *                  a "redefinir preset"), sem recarregar a página.
+   *
+   * Alt+K/Alt+Shift+K são ignorados em outros inputs/textareas/contenteditable
+   * (mas funcionam enquanto o usuário digita no próprio input da busca).
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const SEARCH_SELECTOR = '[data-testid="bg-csv-notif-log-search"]';
+    const focusSearch = () => {
+      const tryFocus = () => {
+        const el = document.querySelector<HTMLInputElement>(SEARCH_SELECTOR);
+        if (el) {
+          el.focus();
+          try { el.select(); } catch { /* ignore */ }
+          return true;
+        }
+        return false;
+      };
+      if (tryFocus()) return;
+      let observed = false;
+      const obs = new MutationObserver(() => {
+        if (tryFocus()) { observed = true; obs.disconnect(); }
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+      window.setTimeout(() => { if (!observed) obs.disconnect(); }, 3000);
+      toast.info("Abra um job para usar a busca avançada.", {
+        description: "Clique em uma linha do painel agregado (Ctrl+K).",
+      });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      const isSearchInput = !!active && active.matches?.(SEARCH_SELECTOR);
+      const inEditable = !!active && (
+        active.tagName === "INPUT" ||
+        active.tagName === "TEXTAREA" ||
+        active.isContentEditable
+      );
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === "k") {
+        e.preventDefault();
+        focusSearch();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && key === "k") {
+        if (inEditable && !isSearchInput) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          resetFilters();
+          toast.success("Preset de filtros redefinido (Alt+Shift+K).", {
+            description: activeFilterPresetName
+              ? `Perfil "${activeFilterPresetName}" desativado.`
+              : "Nenhum perfil estava ativo.",
+          });
+        } else {
+          const p = parseSearchTokens(notifDrawerQuery);
+          const hasTokens = p.jobIds.length + p.reasons.length + p.lastErrors.length > 0;
+          if (hasTokens) {
+            setNotifDrawerQuery(p.free.join(" "));
+            toast.success("Tokens da busca removidos (Alt+K).");
+          } else {
+            toast.info("Nenhum token para limpar.");
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notifDrawerQuery, activeFilterPresetName, resetFilters]);
+
+
 
 
 
@@ -3876,9 +4000,10 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                       type="search"
                       value={notifDrawerQuery}
                       onChange={(e) => setNotifDrawerQuery(e.target.value)}
-                      placeholder="Buscar por jobId:, reason:, lastError: ou texto…"
+                      placeholder="Buscar (Ctrl+K): jobId:, reason:, lastError: ou texto…"
                       className="h-6 w-56 rounded border bg-background px-2 text-[10px]"
                       data-testid="bg-csv-notif-log-search"
+                      aria-keyshortcuts="Control+K Alt+K Alt+Shift+K"
                     />
                     {(() => {
                       // Ações rápidas: contam tokens e texto livre para permitir
@@ -3994,21 +4119,42 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
-            const exportAttempts = (format: "csv" | "json") => {
-              const rows = attempts.map((a, i) => ({
-                order: i + 1,
-                at: new Date(a.at).toISOString(),
-                jobId: a.jobId,
-                notifIdx: a.notifIdx,
-                status: a.status,
-                recipient: a.recipient ?? "",
-                // Semanticamente: `lastError` só faz sentido para tentativas que
-                // falharam; para as demais fica vazio.
-                lastError: a.status === "failed" ? (a.reason ?? "") : "",
-                reason: a.reason ?? "",
-              }));
+            const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
+              const onlyFailed = opts?.onlyFailed === true;
+              const source = onlyFailed
+                ? attempts.filter((a) => a.status === "failed")
+                : attempts;
+              if (source.length === 0) {
+                toast.info(
+                  onlyFailed
+                    ? "Nenhuma tentativa com status = failed para exportar."
+                    : "Nenhuma tentativa para exportar.",
+                );
+                return;
+              }
+              const rows = source.map((a, i) => {
+                const iso = new Date(a.at).toISOString();
+                return {
+                  order: i + 1,
+                  // Timestamps explícitos para tornar a ordem cronológica óbvia
+                  // ao consumidor do CSV/JSON, mesmo se ele reordenar as linhas.
+                  attemptedAt: iso,
+                  attemptedAtMs: a.at,
+                  // Mantido para compatibilidade com exports antigos.
+                  at: iso,
+                  jobId: a.jobId,
+                  notifIdx: a.notifIdx,
+                  status: a.status,
+                  recipient: a.recipient ?? "",
+                  // Semanticamente: `lastError` só faz sentido para tentativas que
+                  // falharam; para as demais fica vazio.
+                  lastError: a.status === "failed" ? (a.reason ?? "") : "",
+                  reason: a.reason ?? "",
+                };
+              });
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-              const base = `bg-csv-job-${jobId.slice(0, 8)}-attempts-${stamp}`;
+              const suffix = onlyFailed ? "attempts-failed" : "attempts";
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-${suffix}-${stamp}`;
               const download = (blob: Blob, filename: string) => {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
@@ -4025,29 +4171,43 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     exportedAt: new Date().toISOString(),
                     jobId,
                     filename: job?.filename ?? null,
+                    scope: onlyFailed ? "failed_only" : "all",
                     summary,
                     failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
                     attempts: rows,
                     order: "chronological_asc",
+                    timestampFields: ["attemptedAt", "attemptedAtMs"],
                   };
                   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
                   download(blob, `${base}.json`);
                 } else {
-                  const header = ["order", "at", "jobId", "notifIdx", "status", "recipient", "lastError", "reason"];
+                  const header = [
+                    "order",
+                    "attemptedAt",
+                    "attemptedAtMs",
+                    "jobId",
+                    "notifIdx",
+                    "status",
+                    "recipient",
+                    "lastError",
+                    "reason",
+                  ];
                   const esc = (v: unknown) => {
                     const s = v == null ? "" : String(v);
                     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
                   };
                   const csv = [
+                    `# scope=${onlyFailed ? "failed_only" : "all"} order=chronological_asc exportedAt=${new Date().toISOString()}`,
                     header.join(","),
                     ...rows.map((r) => header.map((h) => esc((r as Record<string, unknown>)[h])).join(",")),
                   ].join("\n");
                   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
                   download(blob, `${base}.csv`);
                 }
-                toast.success(`Exportado ${rows.length} tentativa(s) em ${format.toUpperCase()}.`, {
-                  description: "Ordenação cronológica preservada.",
-                });
+                toast.success(
+                  `Exportado ${rows.length} tentativa(s)${onlyFailed ? " com falha" : ""} em ${format.toUpperCase()}.`,
+                  { description: "Ordenação cronológica preservada (coluna attemptedAt)." },
+                );
               } catch (e) {
                 toast.error("Falha ao exportar tentativas.", {
                   description: e instanceof Error ? e.message : String(e),
@@ -4066,7 +4226,7 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("csv")}
                     disabled={attempts.length === 0}
-                    title="Exportar tentativas em CSV (ordem cronológica)"
+                    title="Exportar TODAS as tentativas em CSV (ordem cronológica, coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-csv"
                   >
                     <FileText className="h-3 w-3 mr-1" />
@@ -4078,12 +4238,49 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     className="h-6 px-2 text-[10px]"
                     onClick={() => exportAttempts("json")}
                     disabled={attempts.length === 0}
-                    title="Exportar tentativas em JSON (com resumo)"
+                    title="Exportar TODAS as tentativas em JSON (com resumo e coluna attemptedAt)"
                     data-testid="bg-csv-job-agg-export-json"
                   >
                     <FileJson className="h-3 w-3 mr-1" />
                     JSON
                   </Button>
+                  {(() => {
+                    const failedCount = summary.failed;
+                    return (
+                      <>
+                        <div className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                          onClick={() => exportAttempts("csv", { onlyFailed: true })}
+                          disabled={failedCount === 0}
+                          title="Exportar SOMENTE tentativas com status = failed em CSV (ordem cronológica)"
+                          data-testid="bg-csv-job-agg-export-failed-csv"
+                        >
+                          <FileText className="h-3 w-3 mr-1" />
+                          Falhas CSV
+                          {failedCount > 0 && (
+                            <Badge variant="destructive" className="ml-1 h-4 px-1 text-[9px]">
+                              {failedCount}
+                            </Badge>
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                          onClick={() => exportAttempts("json", { onlyFailed: true })}
+                          disabled={failedCount === 0}
+                          title="Exportar SOMENTE tentativas com status = failed em JSON (ordem cronológica)"
+                          data-testid="bg-csv-job-agg-export-failed-json"
+                        >
+                          <FileJson className="h-3 w-3 mr-1" />
+                          Falhas JSON
+                        </Button>
+                      </>
+                    );
+                  })()}
                   <div className="flex-1" />
                   <Button
                     size="sm"

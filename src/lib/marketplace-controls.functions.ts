@@ -211,8 +211,40 @@ export const listMarketplaceIntegrationTimeline = createServerFn({ method: "POST
     if (data.category !== "any") {
       items = items.filter((i) => i.status === "failed" && i.category === data.category);
     }
-    return { connection: conn, items, generatedAt: new Date().toISOString() };
+
+    // Janelas de manutenção que se sobrepõem ao período — usadas para
+    // marcar eventos suprimidos e para renderizar marcadores início/fim.
+    const rangeStart = since;
+    const rangeEnd = new Date().toISOString();
+    const { data: winRows } = await context.supabase
+      .from("marketplace_maintenance_windows")
+      .select("id, starts_at, ends_at, reason, suppress_alerts, suppress_retries")
+      .eq("connection_id", conn.id)
+      .or(`and(starts_at.lte.${rangeEnd},ends_at.gte.${rangeStart})`);
+    const windows = (winRows ?? []) as Array<{
+      id: string;
+      starts_at: string;
+      ends_at: string;
+      reason: string | null;
+      suppress_alerts: boolean;
+      suppress_retries: boolean;
+    }>;
+
+    // Anota eventos que caíram dentro de uma janela como suprimidos.
+    const itemsWithMaint = items.map((it) => {
+      const w = windows.find((w) => it.started_at >= w.starts_at && it.started_at <= w.ends_at);
+      return { ...it, in_maintenance: !!w, maintenance_id: w?.id ?? null };
+    });
+
+    return {
+      connection: conn,
+      items: itemsWithMaint,
+      maintenanceWindows: windows,
+      generatedAt: new Date().toISOString(),
+    };
   });
+
+
 
 // ----- Alert configs por marketplace/categoria ---------------------------
 

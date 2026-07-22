@@ -45,6 +45,7 @@ import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/au
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
+import { Route as AuthenticatedMarketplacesCredentialsRouteImport } from './routes/_authenticated/marketplaces.credentials'
 import { Route as AuthenticatedMarketplacesPlatformRouteImport } from './routes/_authenticated/marketplaces.$platform'
 import { Route as AuthenticatedAssinaturaTimelineRouteImport } from './routes/_authenticated/assinatura.timeline'
 import { Route as AuthenticatedAlertasVendasHistoricoRouteImport } from './routes/_authenticated/alertas-vendas.historico'
@@ -62,16 +63,19 @@ import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
+import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
+import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
+import { Route as AuthenticatedAdminE2eRerunAuditRouteImport } from './routes/_authenticated/admin.e2e-rerun-audit'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
@@ -287,6 +291,12 @@ const ApiAdminAuditRoute = ApiAdminAuditRouteImport.update({
   path: '/api/admin/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedMarketplacesCredentialsRoute =
+  AuthenticatedMarketplacesCredentialsRouteImport.update({
+    id: '/credentials',
+    path: '/credentials',
+    getParentRoute: () => AuthenticatedMarketplacesRoute,
+  } as any)
 const AuthenticatedMarketplacesPlatformRoute =
   AuthenticatedMarketplacesPlatformRouteImport.update({
     id: '/$platform',
@@ -389,6 +399,12 @@ const AuthenticatedAdminSecurityFindingsRoute =
     path: '/security-findings',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminSecurityDiffRunRoute =
+  AuthenticatedAdminSecurityDiffRunRouteImport.update({
+    id: '/security-diff-run',
+    path: '/security-diff-run',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminRetentionRoute =
   AuthenticatedAdminRetentionRouteImport.update({
     id: '/retention',
@@ -419,6 +435,12 @@ const AuthenticatedAdminMarketplaceWebhooksRoute =
     path: '/marketplace-webhooks',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminMarketplaceStatusRoute =
+  AuthenticatedAdminMarketplaceStatusRouteImport.update({
+    id: '/marketplace-status',
+    path: '/marketplace-status',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
@@ -447,6 +469,12 @@ const AuthenticatedAdminE2eRunsRoute =
   AuthenticatedAdminE2eRunsRouteImport.update({
     id: '/e2e-runs',
     path: '/e2e-runs',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminE2eRerunAuditRoute =
+  AuthenticatedAdminE2eRerunAuditRouteImport.update({
+    id: '/e2e-rerun-audit',
+    path: '/e2e-rerun-audit',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminDuplicateMonitorRoute =
@@ -642,16 +670,19 @@ export interface FileRoutesByFullPath {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
@@ -669,6 +700,7 @@ export interface FileRoutesByFullPath {
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -732,16 +764,19 @@ export interface FileRoutesByTo {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
@@ -759,6 +794,7 @@ export interface FileRoutesByTo {
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -824,16 +860,19 @@ export interface FileRoutesById {
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/_authenticated/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
+  '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
@@ -851,6 +890,7 @@ export interface FileRoutesById {
   '/_authenticated/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/_authenticated/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/_authenticated/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/_authenticated/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
@@ -916,16 +956,19 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
@@ -943,6 +986,7 @@ export interface FileRouteTypes {
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/marketplaces/$platform'
+    | '/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -1006,16 +1050,19 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/lgpd-cleanup'
+    | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
     | '/admin/planos'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
@@ -1033,6 +1080,7 @@ export interface FileRouteTypes {
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/marketplaces/$platform'
+    | '/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -1097,16 +1145,19 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
+    | '/_authenticated/admin/e2e-rerun-audit'
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/lgpd-cleanup'
+    | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
     | '/_authenticated/admin/stripe-deliveries'
@@ -1124,6 +1175,7 @@ export interface FileRouteTypes {
     | '/_authenticated/alertas-vendas/historico'
     | '/_authenticated/assinatura/timeline'
     | '/_authenticated/marketplaces/$platform'
+    | '/_authenticated/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
     | '/api/public/apis-stream'
@@ -1435,6 +1487,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/marketplaces/credentials': {
+      id: '/_authenticated/marketplaces/credentials'
+      path: '/credentials'
+      fullPath: '/marketplaces/credentials'
+      preLoaderRoute: typeof AuthenticatedMarketplacesCredentialsRouteImport
+      parentRoute: typeof AuthenticatedMarketplacesRoute
+    }
     '/_authenticated/marketplaces/$platform': {
       id: '/_authenticated/marketplaces/$platform'
       path: '/$platform'
@@ -1554,6 +1613,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSecurityFindingsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/security-diff-run': {
+      id: '/_authenticated/admin/security-diff-run'
+      path: '/security-diff-run'
+      fullPath: '/admin/security-diff-run'
+      preLoaderRoute: typeof AuthenticatedAdminSecurityDiffRunRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/retention': {
       id: '/_authenticated/admin/retention'
       path: '/retention'
@@ -1589,6 +1655,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMarketplaceWebhooksRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/marketplace-status': {
+      id: '/_authenticated/admin/marketplace-status'
+      path: '/marketplace-status'
+      fullPath: '/admin/marketplace-status'
+      preLoaderRoute: typeof AuthenticatedAdminMarketplaceStatusRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/lgpd-cleanup': {
       id: '/_authenticated/admin/lgpd-cleanup'
       path: '/lgpd-cleanup'
@@ -1622,6 +1695,13 @@ declare module '@tanstack/react-router' {
       path: '/e2e-runs'
       fullPath: '/admin/e2e-runs'
       preLoaderRoute: typeof AuthenticatedAdminE2eRunsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/e2e-rerun-audit': {
+      id: '/_authenticated/admin/e2e-rerun-audit'
+      path: '/e2e-rerun-audit'
+      fullPath: '/admin/e2e-rerun-audit'
+      preLoaderRoute: typeof AuthenticatedAdminE2eRerunAuditRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/duplicate-monitor': {
@@ -1850,16 +1930,19 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  AuthenticatedAdminE2eRerunAuditRoute: typeof AuthenticatedAdminE2eRerunAuditRoute
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
+  AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
   AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
@@ -1889,18 +1972,23 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
+  AuthenticatedAdminE2eRerunAuditRoute: AuthenticatedAdminE2eRerunAuditRoute,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
   AuthenticatedAdminFiscalDeeplinksRejectedRoute:
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
+  AuthenticatedAdminMarketplaceStatusRoute:
+    AuthenticatedAdminMarketplaceStatusRoute,
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminSecurityDiffRunRoute:
+    AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:
     AuthenticatedAdminSecurityFindingsRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
@@ -1958,12 +2046,15 @@ const AuthenticatedAssinaturaRouteWithChildren =
 
 interface AuthenticatedMarketplacesRouteChildren {
   AuthenticatedMarketplacesPlatformRoute: typeof AuthenticatedMarketplacesPlatformRoute
+  AuthenticatedMarketplacesCredentialsRoute: typeof AuthenticatedMarketplacesCredentialsRoute
 }
 
 const AuthenticatedMarketplacesRouteChildren: AuthenticatedMarketplacesRouteChildren =
   {
     AuthenticatedMarketplacesPlatformRoute:
       AuthenticatedMarketplacesPlatformRoute,
+    AuthenticatedMarketplacesCredentialsRoute:
+      AuthenticatedMarketplacesCredentialsRoute,
   }
 
 const AuthenticatedMarketplacesRouteWithChildren =

@@ -4462,7 +4462,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
              * subconjunto e inclui os metadados do range no cabeçalho.
              */
             const exportSummary = (format: "csv" | "json") => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
+              setExportingKind(format === "csv" ? "summary-csv" : "summary-json");
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
               const base = `bg-csv-job-${jobId.slice(0, 8)}-summary-${stamp}`;
               const rangeMeta = {

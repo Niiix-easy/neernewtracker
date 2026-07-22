@@ -206,56 +206,109 @@ function Page() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-3 gap-2 text-sm">
+      <div className="grid grid-cols-4 gap-2 text-sm">
         <Card><CardContent className="pt-4">Falhas: <strong>{counts.failed}</strong></CardContent></Card>
         <Card><CardContent className="pt-4">Sucessos: <strong>{counts.success}</strong></CardContent></Card>
         <Card><CardContent className="pt-4">Recuperações: <strong>{counts.recovery}</strong></CardContent></Card>
+        <Card><CardContent className="pt-4">Suprimidos: <strong>{counts.suppressed}</strong></CardContent></Card>
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Eventos ({items.length})</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">
+            Eventos ({items.length}) · Janelas de manutenção ({windows.length})
+          </CardTitle>
+        </CardHeader>
         <CardContent>
           <ol className="relative border-l pl-4 space-y-3">
-            {items.map((it: any) => (
-              <li key={it.id} className="relative">
-                <span
-                  className={
-                    "absolute -left-[9px] top-1.5 h-3 w-3 rounded-full " +
-                    (it.status === "failed"
-                      ? "bg-red-500"
-                      : it.event === "recovery"
-                      ? "bg-amber-500"
-                      : it.status === "success"
-                      ? "bg-emerald-500"
-                      : "bg-muted-foreground")
-                  }
-                />
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {new Date(it.started_at).toLocaleString("pt-BR")}
-                  </span>
-                  <Badge variant={it.status === "failed" ? "destructive" : "outline"}>
-                    {it.status}
-                  </Badge>
-                  {it.category && <Badge variant="secondary">{it.category}</Badge>}
-                  <span className="text-xs text-muted-foreground">
-                    tentativa {it.attempt}/{it.max_attempts} · {it.kind}
-                  </span>
-                  <Button asChild variant="ghost" size="sm" className="ml-auto">
-                    <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: it.id }}>Ver run</Link>
-                  </Button>
-                </div>
-                {it.error_message && (
-                  <div className="mt-1 text-xs text-red-600 break-all">{it.error_message}</div>
-                )}
-              </li>
-            ))}
-            {items.length === 0 && (
+            {merged.map((row: any) => {
+              if (row.__type === "window-start" || row.__type === "window-end") {
+                const isStart = row.__type === "window-start";
+                const w = row.window;
+                return (
+                  <li key={row.id} className="relative">
+                    <span className="absolute -left-[11px] top-1 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300">
+                      <Wrench className="h-3 w-3" />
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {new Date(row.at).toLocaleString("pt-BR")}
+                      </span>
+                      <Badge variant="outline" className="border-blue-500 text-blue-700 dark:text-blue-300">
+                        {isStart ? "Início da manutenção" : "Fim da manutenção"}
+                      </Badge>
+                      {w.suppress_retries && <Badge variant="secondary">retries suprimidos</Badge>}
+                      {w.suppress_alerts && <Badge variant="secondary">alertas suprimidos</Badge>}
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(w.starts_at).toLocaleString("pt-BR")} →{" "}
+                        {new Date(w.ends_at).toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                    {w.reason && (
+                      <div className="mt-1 text-xs text-muted-foreground">{w.reason}</div>
+                    )}
+                  </li>
+                );
+              }
+              const it = row;
+              return (
+                <li
+                  key={it.id}
+                  className={"relative " + (it.in_maintenance ? "opacity-70" : "")}
+                >
+                  <span
+                    className={
+                      "absolute -left-[9px] top-1.5 h-3 w-3 rounded-full " +
+                      (it.status === "failed"
+                        ? "bg-red-500"
+                        : it.event === "recovery"
+                          ? "bg-amber-500"
+                          : it.status === "success"
+                            ? "bg-emerald-500"
+                            : "bg-muted-foreground")
+                    }
+                  />
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {new Date(it.started_at).toLocaleString("pt-BR")}
+                    </span>
+                    <Badge variant={it.status === "failed" ? "destructive" : "outline"}>
+                      {it.status}
+                    </Badge>
+                    {it.category && <Badge variant="secondary">{it.category}</Badge>}
+                    {it.in_maintenance && (
+                      <Badge variant="outline" className="border-blue-500 text-blue-700 dark:text-blue-300">
+                        <Wrench className="mr-1 h-3 w-3" /> suprimido (manutenção)
+                      </Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      tentativa {it.attempt}/{it.max_attempts} · {it.kind}
+                    </span>
+                    <Button asChild variant="ghost" size="sm" className="ml-auto">
+                      <Link to="/admin/marketplace-sync-run/$runId" params={{ runId: it.id }}>
+                        Ver run
+                      </Link>
+                    </Button>
+                  </div>
+                  {it.error_message && (
+                    <div className="mt-1 text-xs text-red-600 break-all">{it.error_message}</div>
+                  )}
+                </li>
+              );
+            })}
+            {merged.length === 0 && (
               <li className="text-sm text-muted-foreground">Sem eventos no período selecionado.</li>
             )}
           </ol>
         </CardContent>
       </Card>
+
+      <AsyncExportsPanel
+        kind="timeline"
+        connectionId={connectionId}
+        currentParams={{ category, status, search: search || undefined, sinceHours, limit }}
+        itemCount={items.length}
+      />
     </div>
   );
 }

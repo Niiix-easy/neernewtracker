@@ -39,6 +39,13 @@ import { downloadCsv } from "@/lib/csv";
 import { emitTelemetry, getLastTelemetryEvent, subscribeTelemetry } from "@/lib/telemetry";
 import { telemetryStatus } from "@/lib/telemetry.functions";
 import { listBackfillHistory } from "@/lib/backfill-history.functions";
+import {
+  saveBgCsvJob, saveBgCsvRows, getBgCsvRows, saveBgCsvText,
+  findResumableJob, fmtBytes,
+  type BgCsvJob, type BgCsvFilters,
+} from "@/lib/bg-csv-history";
+import { BgCsvHistoryPanel } from "@/components/admin/bg-csv-history-panel";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const searchSchema = z.object({
   integration: fallback(z.string(), "").default(""),

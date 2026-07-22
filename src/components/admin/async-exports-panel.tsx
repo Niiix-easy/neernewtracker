@@ -483,8 +483,20 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [retryConfirm, setRetryConfirm] = useState<TerminalEvent[] | null>(null);
   // Progresso do download em lote (sequencial).
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
-  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [terminalBatchProgress, setTerminalBatchProgress] = useState<{ done: number; total: number; totalOriginal: number } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
+  // Fila persistida do download em lote — permite retomar após erro/reload.
+  type QueueItem = { id: string; filename: string; at: string };
+  const [bulkQueue, setBulkQueue] = usePersistedState<QueueItem[]>(
+    `${persistBase}:bulkQueue`,
+    [],
+  );
+  // Falhas persistidas com detalhamento por jobId (mensagem/erro + timestamp).
+  type BulkFailure = { id: string; filename: string; reason: string; at: string };
+  const [bulkFailures, setBulkFailures] = usePersistedState<BulkFailure[]>(
+    `${persistBase}:bulkFailures`,
+    [],
+  );
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());
@@ -494,56 +506,87 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     bulkCancelRef.current = true;
     const done = terminalBatchProgress?.done ?? 0;
     toast.message("Cancelando download em lote…", {
-      description: `${done} job(s) concluídos até o momento.`,
+      description: `${done} job(s) concluídos até o momento. A fila restante fica salva para retomar.`,
     });
   }
 
   // Baixa sequencialmente o export completo de uma lista de terminações,
-  // emitindo toasts com jobId e status por item, com suporte a cancelamento
-  // e barra de progresso 0–100%.
-  async function downloadTerminalBatch(items: TerminalEvent[]) {
-    if (items.length === 0 || bulkDownloadBusy) return;
+  // consumindo a fila persistida item a item. Falhas param a fila e ficam
+  // registradas em `bulkFailures` para retry seletivo. Cancelamento e
+  // recarregamento preservam os itens pendentes.
+  async function downloadTerminalBatch(seed: TerminalEvent[] | null) {
+    if (bulkDownloadBusy) return;
+    // Se veio `seed`, inicia nova fila; caso contrário, retoma a fila existente.
+    let queue: QueueItem[];
+    if (seed && seed.length > 0) {
+      queue = seed.map((s) => ({ id: s.id, filename: s.filename, at: s.at }));
+      setBulkQueue(queue);
+      // Limpa falhas antigas ao começar batch novo.
+      setBulkFailures([]);
+    } else {
+      queue = bulkQueue;
+    }
+    if (queue.length === 0) return;
+    const totalOriginal = queue.length;
     bulkCancelRef.current = false;
     setBulkDownloadBusy(true);
-    setTerminalBatchProgress({ done: 0, total: items.length });
+    setTerminalBatchProgress({ done: 0, total: queue.length, totalOriginal });
     const succeeded: string[] = [];
-    const failed: { id: string; reason: string }[] = [];
-    const canceled: string[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (bulkCancelRef.current) {
-        for (let j = i; j < items.length; j++) canceled.push(items[j].id);
-        break;
-      }
-      const label = `#${it.id.slice(0, 8)} (${i + 1}/${items.length})`;
+    const failedNow: BulkFailure[] = [];
+    let processed = 0;
+    while (queue.length > 0) {
+      if (bulkCancelRef.current) break;
+      const it = queue[0];
+      const label = `#${it.id.slice(0, 8)} (${processed + 1}/${totalOriginal})`;
       try {
         toast.message(`Baixando ${label}…`, { description: it.filename });
         await downloadFromRow(dlFn, it.id, it.filename);
         succeeded.push(it.id);
         toast.success(`Baixado ${label}`, { description: it.filename });
       } catch (e) {
-        failed.push({ id: it.id, reason: e instanceof Error ? e.message : String(e) });
-        toast.error(`Falha ao baixar ${label}`, {
-          description: e instanceof Error ? e.message : String(e),
-        });
+        const reason = e instanceof Error ? e.message : String(e);
+        failedNow.push({ id: it.id, filename: it.filename, reason, at: new Date().toISOString() });
+        toast.error(`Falha ao baixar ${label}`, { description: reason });
       }
-      setTerminalBatchProgress({ done: i + 1, total: items.length });
+      // Remove item da fila persistida (sucesso OU falha — falha vai para bulkFailures).
+      queue = queue.slice(1);
+      setBulkQueue(queue);
+      processed += 1;
+      setTerminalBatchProgress({ done: processed, total: queue.length, totalOriginal });
     }
     setBulkDownloadBusy(false);
     bulkCancelRef.current = false;
+    if (failedNow.length > 0) {
+      setBulkFailures((prev) => [...prev, ...failedNow]);
+    }
+    const canceledCount = queue.length; // itens restantes = cancelados
     const fmt = (ids: string[]) => ids.map((id) => `#${id.slice(0, 8)}`).join(", ") || "—";
-    const total = succeeded.length + failed.length + canceled.length;
     toast.success(
-      `Batch concluído (${total}): ${succeeded.length} sucesso, ${failed.length} falha, ${canceled.length} cancelado(s).`,
+      `Batch: ${succeeded.length} sucesso, ${failedNow.length} falha, ${canceledCount} pendente(s).`,
       {
         description:
           `Sucesso: ${fmt(succeeded)}\n` +
-          `Falha: ${fmt(failed.map((f) => f.id))}\n` +
-          `Cancelado: ${fmt(canceled)}`,
+          `Falha: ${fmt(failedNow.map((f) => f.id))}\n` +
+          (canceledCount > 0 ? `Pendentes (retomáveis): ${canceledCount}` : ""),
         duration: 10000,
       },
     );
     setTimeout(() => setTerminalBatchProgress(null), 1200);
+  }
+
+  function retryFailedDownloads() {
+    if (bulkDownloadBusy || bulkFailures.length === 0) return;
+    const seed: TerminalEvent[] = bulkFailures.map((f) => ({
+      id: f.id, filename: f.filename, at: f.at, status: "completed" as const,
+    })) as unknown as TerminalEvent[];
+    void downloadTerminalBatch(seed);
+  }
+
+  function clearBulkFailures() {
+    setBulkFailures([]);
+  }
+  function clearBulkQueue() {
+    setBulkQueue([]);
   }
 
 

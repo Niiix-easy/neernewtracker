@@ -945,15 +945,17 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   .ok{background:#e6ffed;color:#046c1a;} .warn{background:#fff8e1;color:#996500;} .fail{background:#ffe6e6;color:#a10000;}
   .empty{color:#666;font-style:italic;padding:12px;border:1px dashed #ccc;border-radius:6px;}
   a.back{color:#0366d6;text-decoration:none;} a.back:hover{text-decoration:underline;}
+  .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+  :focus-visible{outline:2px solid #0366d6;outline-offset:2px;}
 </style></head><body>
-  <p><a class="back" href="index.html">← voltar ao index</a></p>
+  <p><a class="back" href="index.html" accesskey="i">← voltar ao index</a></p>
   <h1>${title}</h1>
-  <div class="bar">
-    <label>Combo: <select id="combo"></select></label>
-    <label>Motivo: <select id="reason"></select></label>
-    <button id="export-csv" type="button" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
-    <button id="share" type="button">🔗 Copiar link</button>
-  </div>
+  <nav class="bar" aria-label="Seleção e exportação">
+    <label>Combo: <select id="combo" aria-label="Selecionar combo"></select></label>
+    <label>Motivo: <select id="reason" aria-label="Filtrar por motivo"></select></label>
+    <button id="export-csv" type="button" aria-label="Exportar apenas a divergência do combo e motivo selecionados como CSV" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
+    <button id="share" type="button" aria-label="Copiar URL da visualização atual">🔗 Copiar link</button>
+  </nav>
   <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>

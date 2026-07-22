@@ -339,6 +339,44 @@ function Page() {
     toast.success(`JSON exportado (${sorted.length} registro(s)).`);
   }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
 
+  const handleExportPdf = useCallback(() => {
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    const now = new Date();
+    doc.setFontSize(14);
+    doc.text("NerTracker — Auditoria sensível", 40, 40);
+    doc.setFontSize(9);
+    doc.setTextColor(120);
+    doc.text(
+      `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
+        integration && `integração=${integration}`,
+        incident && `incidente=${incident}`,
+        userQ && `usuário=${userQ}`,
+        q && `busca="${q}"`,
+        from && `de=${from}`,
+        to && `até=${to}`,
+      ].filter(Boolean).join(" · ") || "nenhum"} · Total: ${sorted.length}`,
+      40,
+      58,
+    );
+    autoTable(doc, {
+      startY: 74,
+      head: [["Quando", "Ação", "Executor", "Alvo", "Detalhes"]],
+      body: sorted.map((e) => [
+        new Date(e.createdAt).toLocaleString("pt-BR"),
+        e.action,
+        e.actorEmail ?? e.actorId ?? "—",
+        e.target ?? "—",
+        (e.details ?? "").slice(0, 140),
+      ]),
+      styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 41, 59] },
+      columnStyles: { 4: { cellWidth: 180 } },
+      margin: { left: 40, right: 40 },
+    });
+    doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+    toast.success(`PDF exportado (${sorted.length} registro(s)).`);
+  }, [sorted, integration, incident, userQ, q, from, to]);
+
   if (loading || !allowed) return null;
 
   const sseBadgeClass =

@@ -558,6 +558,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
   const [attemptsPresets, setAttemptsPresets] = usePersistedState<AttemptsPreset[]>(
     `${persistBase}:attemptsPresets`,
     [],
+    parseAttemptsPresets as (raw: string) => AttemptsPreset[],
   );
   const applyAttemptsPreset = (p: AttemptsPreset) => {
     setAttemptsSearch(p.search);

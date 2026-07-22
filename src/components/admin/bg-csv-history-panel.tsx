@@ -4039,21 +4039,42 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
               }
             }
             const failRows = Array.from(failsByReason.entries()).sort((a, b) => b[1] - a[1]);
-            const exportAttempts = (format: "csv" | "json") => {
-              const rows = attempts.map((a, i) => ({
-                order: i + 1,
-                at: new Date(a.at).toISOString(),
-                jobId: a.jobId,
-                notifIdx: a.notifIdx,
-                status: a.status,
-                recipient: a.recipient ?? "",
-                // Semanticamente: `lastError` só faz sentido para tentativas que
-                // falharam; para as demais fica vazio.
-                lastError: a.status === "failed" ? (a.reason ?? "") : "",
-                reason: a.reason ?? "",
-              }));
+            const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
+              const onlyFailed = opts?.onlyFailed === true;
+              const source = onlyFailed
+                ? attempts.filter((a) => a.status === "failed")
+                : attempts;
+              if (source.length === 0) {
+                toast.info(
+                  onlyFailed
+                    ? "Nenhuma tentativa com status = failed para exportar."
+                    : "Nenhuma tentativa para exportar.",
+                );
+                return;
+              }
+              const rows = source.map((a, i) => {
+                const iso = new Date(a.at).toISOString();
+                return {
+                  order: i + 1,
+                  // Timestamps explícitos para tornar a ordem cronológica óbvia
+                  // ao consumidor do CSV/JSON, mesmo se ele reordenar as linhas.
+                  attemptedAt: iso,
+                  attemptedAtMs: a.at,
+                  // Mantido para compatibilidade com exports antigos.
+                  at: iso,
+                  jobId: a.jobId,
+                  notifIdx: a.notifIdx,
+                  status: a.status,
+                  recipient: a.recipient ?? "",
+                  // Semanticamente: `lastError` só faz sentido para tentativas que
+                  // falharam; para as demais fica vazio.
+                  lastError: a.status === "failed" ? (a.reason ?? "") : "",
+                  reason: a.reason ?? "",
+                };
+              });
               const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-              const base = `bg-csv-job-${jobId.slice(0, 8)}-attempts-${stamp}`;
+              const suffix = onlyFailed ? "attempts-failed" : "attempts";
+              const base = `bg-csv-job-${jobId.slice(0, 8)}-${suffix}-${stamp}`;
               const download = (blob: Blob, filename: string) => {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
@@ -4070,29 +4091,43 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     exportedAt: new Date().toISOString(),
                     jobId,
                     filename: job?.filename ?? null,
+                    scope: onlyFailed ? "failed_only" : "all",
                     summary,
                     failsByReason: failRows.map(([reason, count]) => ({ reason, count })),
                     attempts: rows,
                     order: "chronological_asc",
+                    timestampFields: ["attemptedAt", "attemptedAtMs"],
                   };
                   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
                   download(blob, `${base}.json`);
                 } else {
-                  const header = ["order", "at", "jobId", "notifIdx", "status", "recipient", "lastError", "reason"];
+                  const header = [
+                    "order",
+                    "attemptedAt",
+                    "attemptedAtMs",
+                    "jobId",
+                    "notifIdx",
+                    "status",
+                    "recipient",
+                    "lastError",
+                    "reason",
+                  ];
                   const esc = (v: unknown) => {
                     const s = v == null ? "" : String(v);
                     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
                   };
                   const csv = [
+                    `# scope=${onlyFailed ? "failed_only" : "all"} order=chronological_asc exportedAt=${new Date().toISOString()}`,
                     header.join(","),
                     ...rows.map((r) => header.map((h) => esc((r as Record<string, unknown>)[h])).join(",")),
                   ].join("\n");
                   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
                   download(blob, `${base}.csv`);
                 }
-                toast.success(`Exportado ${rows.length} tentativa(s) em ${format.toUpperCase()}.`, {
-                  description: "Ordenação cronológica preservada.",
-                });
+                toast.success(
+                  `Exportado ${rows.length} tentativa(s)${onlyFailed ? " com falha" : ""} em ${format.toUpperCase()}.`,
+                  { description: "Ordenação cronológica preservada (coluna attemptedAt)." },
+                );
               } catch (e) {
                 toast.error("Falha ao exportar tentativas.", {
                   description: e instanceof Error ? e.message : String(e),

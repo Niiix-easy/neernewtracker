@@ -497,12 +497,6 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     `${persistBase}:bulkFailures`,
     [],
   );
-  // Falhas persistidas com detalhamento por jobId (mensagem/erro + timestamp).
-  type BulkFailure = { id: string; filename: string; reason: string; at: string };
-  const [bulkFailures, setBulkFailures] = usePersistedState<BulkFailure[]>(
-    `${persistBase}:bulkFailures`,
-    [],
-  );
   // Rastreia jobs recém-reexecutados para emitir toasts intermediários
   // (queued/running) até o próximo estado terminal.
   const retryTrackedRef = useRef<Map<string, string>>(new Map());

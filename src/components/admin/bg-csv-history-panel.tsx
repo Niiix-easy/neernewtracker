@@ -4534,11 +4534,18 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 toast.error("Falha ao exportar resumo agregado.", {
                   description: e instanceof Error ? e.message : String(e),
                 });
+              } finally {
+                setExportingKind(null);
               }
             };
             const exportAttempts = (format: "csv" | "json", opts?: { onlyFailed?: boolean }) => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
               const onlyFailed = opts?.onlyFailed === true;
+              setExportingKind(
+                onlyFailed
+                  ? (format === "csv" ? "failed-csv" : "failed-json")
+                  : (format === "csv" ? "csv" : "json"),
+              );
               const source = onlyFailed
                 ? attempts.filter((a) => a.status === "failed")
                 : attempts;

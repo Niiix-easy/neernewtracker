@@ -396,6 +396,17 @@ function Page() {
                   const maxAttempts = lr?.max_attempts ?? 4;
                   return (
                   <TableRow key={r.connectionId}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedIds.includes(r.connectionId)}
+                        onCheckedChange={(v) =>
+                          setSelectedIds((prev) =>
+                            v ? [...prev, r.connectionId] : prev.filter((id) => id !== r.connectionId),
+                          )
+                        }
+                        aria-label={`Selecionar ${r.platform}`}
+                      />
+                    </TableCell>
                     <TableCell className="font-medium">{r.platform}</TableCell>
                     <TableCell>{r.account_label}</TableCell>
                     <TableCell>

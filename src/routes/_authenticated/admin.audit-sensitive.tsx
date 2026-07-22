@@ -91,22 +91,47 @@ function auditLink(e: SensitiveAuditEntry): string {
 
 function Page() {
   const { allowed, loading } = useRequireRole("admin");
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const decodeCursor = (s: string): AuditCursor | null => {
+    if (!s) return null;
+    try { const o = JSON.parse(atob(s)); return o?.createdAt && o?.id ? o : null; } catch { return null; }
+  };
+  const encodeCursor = (c: AuditCursor | null) => (c ? btoa(JSON.stringify(c)) : "");
   const [entries, setEntries] = useState<SensitiveAuditEntry[]>([]);
-  const [integration, setIntegration] = useState("");
-  const [incident, setIncident] = useState("");
-  const [userQ, setUserQ] = useState("");
-  const [q, setQ] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [integration, setIntegration] = useState(search.integration);
+  const [incident, setIncident] = useState(search.incident);
+  const [userQ, setUserQ] = useState(search.user);
+  const [q, setQ] = useState(search.q);
+  const [from, setFrom] = useState(search.from);
+  const [to, setTo] = useState(search.to);
+  const [sortKey, setSortKey] = useState<SortKey>((search.sort as SortKey) || "createdAt");
+  const [sortDir, setSortDir] = useState<SortDir>((search.dir as SortDir) || "desc");
+  const [page, setPage] = useState(search.page || 1);
+  const [pageSize, setPageSize] = useState(search.size || 25);
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
-  // Cursor keyset — evita OFFSET caro em coleções grandes. `nextCursor`
-  // aponta para a próxima página de registros mais antigos.
-  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(null);
+  const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // Sync state -> URL (debounced)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      navigate({
+        search: () => ({
+          integration, incident, user: userQ, q, from, to,
+          sort: sortKey, dir: sortDir, page, size: pageSize,
+          cursor: encodeCursor(nextCursor),
+        }),
+        replace: true,
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [integration, incident, userQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+
+  // Background CSV state
+  const [bgCsv, setBgCsv] = useState<{ done: number; total: number | null } | null>(null);
+  const bgCancelRef = useRef(false);
+
 
   // Live update state
   type SseStatus = "connecting" | "connected" | "reconnecting" | "polling";

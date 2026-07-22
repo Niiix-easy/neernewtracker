@@ -252,8 +252,8 @@ function downloadClientSide(rows: any[], filename: string, format: "csv" | "json
 // Sempre que os campos das colunas / filtros mudarem, incremente a versão.
 // A migração preenche defaults ausentes e descarta colunas/status desconhecidos
 // para evitar inconsistências ao rehidratar do localStorage.
-const PRESET_VERSION = 2;
-const ATTEMPT_COL_KEYS = [
+export const PRESET_VERSION = 2;
+export const ATTEMPT_COL_KEYS = [
   "attempt",
   "status",
   "started_at",
@@ -262,7 +262,7 @@ const ATTEMPT_COL_KEYS = [
   "triggered_by",
   "error_message",
 ] as const;
-const ATTEMPT_STATUS_KEYS = ["completed", "failed", "canceled", "running", "queued"] as const;
+export const ATTEMPT_STATUS_KEYS = ["completed", "failed", "canceled", "running", "queued"] as const;
 type DrawerPresetV = {
   name: string;
   txSearch: string;

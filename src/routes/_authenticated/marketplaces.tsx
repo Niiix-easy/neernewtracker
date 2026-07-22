@@ -111,7 +111,7 @@ function MarketplacesPage() {
     setBusyId(id);
     try {
       const res = await validateFn({ data: { connectionId: id } });
-      if (res.ok) toast.success(`Válida — ${res.account ?? "credenciais aceitas"}`);
+      if (res.ok) toast.success("Válida — credenciais aceitas");
       else toast.error(`Inválida — ${res.error ?? "verifique os campos"}`);
       qc.invalidateQueries({ queryKey: ["marketplaces"] });
     } catch (e) {

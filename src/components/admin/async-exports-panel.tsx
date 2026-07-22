@@ -1799,7 +1799,7 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       </Sheet>
 
       {/* Diálogo de ações em lote */}
-      <Dialog open={!!bulkDialog} onOpenChange={(o) => !o && setBulkDialog(null)}>
+      <Dialog open={!!bulkDialog} onOpenChange={(o) => !o && !bulkBusy && closeBulk()}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -1834,39 +1834,88 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
               })}
             </ul>
           </div>
-          <div className="max-h-72 space-y-2 overflow-y-auto">
-            {bulkDialog?.ids.map((id) => {
-              const r = rows.find((x) => x.id === id);
-              return (
-                <div key={id} className="space-y-1 rounded border p-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Badge variant="outline">{r?.status}</Badge>
-                    <span className="font-mono">{r?.format?.toUpperCase()}</span>
-                    <span className="truncate text-muted-foreground">{r?.filename}</span>
-                  </div>
-                  <Input
-                    placeholder="Motivo (opcional)"
-                    value={bulkReasons[id] ?? ""}
-                    onChange={(e) =>
-                      setBulkReasons((prev) => ({ ...prev, [id]: e.target.value }))
-                    }
+          {/* Painel de progresso em tempo real */}
+          {bulkProgress && (() => {
+            const p = bulkProgress;
+            const done = p.ok + p.fail;
+            const pct = p.total > 0 ? Math.round((done / p.total) * 100) : 0;
+            return (
+              <div className="rounded-md border p-2 text-xs">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="font-medium">
+                    Progresso: {done}/{p.total} ({pct}%)
+                  </span>
+                  {bulkBusy && p.currentId && (
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      atual: {p.currentId.slice(0, 8)}…
+                    </span>
+                  )}
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
-              );
-            })}
-          </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                  <Badge variant="default">✓ {p.ok} concluído(s)</Badge>
+                  {bulkDialog?.action === "cancel" && (
+                    <Badge variant="outline">⨯ {p.canceled} cancelado(s)</Badge>
+                  )}
+                  <Badge variant={p.fail > 0 ? "destructive" : "secondary"}>
+                    ! {p.fail} falha(s)
+                  </Badge>
+                </div>
+                {p.errors.length > 0 && (
+                  <ul className="mt-2 max-h-24 space-y-0.5 overflow-y-auto rounded border border-red-200 bg-red-50 p-1.5 text-[10px] text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                    {p.errors.map((e, i) => (
+                      <li key={i}>
+                        <span className="font-mono">{e.id.slice(0, 8)}…</span> — {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
+          {!bulkProgress && (
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {bulkDialog?.ids.map((id) => {
+                const r = rows.find((x) => x.id === id);
+                return (
+                  <div key={id} className="space-y-1 rounded border p-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <Badge variant="outline">{r?.status}</Badge>
+                      <span className="font-mono">{r?.format?.toUpperCase()}</span>
+                      <span className="truncate text-muted-foreground">{r?.filename}</span>
+                    </div>
+                    <Input
+                      placeholder="Motivo (opcional)"
+                      value={bulkReasons[id] ?? ""}
+                      onChange={(e) =>
+                        setBulkReasons((prev) => ({ ...prev, [id]: e.target.value }))
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setBulkDialog(null)} disabled={bulkBusy}>
-              Voltar
+            <Button variant="ghost" onClick={closeBulk} disabled={bulkBusy}>
+              {bulkProgress && !bulkBusy ? "Fechar" : "Voltar"}
             </Button>
-            <Button onClick={submitBulk} disabled={bulkBusy}>
-              {bulkBusy
-                ? "Processando…"
-                : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
-            </Button>
+            {!bulkProgress && (
+              <Button onClick={submitBulk} disabled={bulkBusy}>
+                {bulkBusy
+                  ? "Processando…"
+                  : `Confirmar ${bulkDialog?.action === "cancel" ? "cancelamento" : "re-tentativa"} (${bulkDialog?.ids.length ?? 0})`}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
 
       {/* Diálogo do export de auditoria */}
       <Dialog open={auditDialogOpen} onOpenChange={setAuditDialogOpen}>

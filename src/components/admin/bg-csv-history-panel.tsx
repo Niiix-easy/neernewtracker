@@ -2402,52 +2402,103 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
             {pendingSchedules.map((s) => {
               const msLeft = s.scheduledFor - Date.now();
               const isRunning = s.status === "running";
+              const isCanceling = cancelingScheduleIds.has(s.id);
+              const historyOpen = scheduleHistoryOpen === s.id;
               return (
                 <li
                   key={s.id}
-                  className="flex items-center gap-2 flex-wrap rounded border bg-background/60 px-2 py-1"
+                  className="rounded border bg-background/60 px-2 py-1"
                   data-testid={`bg-csv-schedule-${s.id}`}
+                  data-canceling={isCanceling ? "1" : "0"}
                 >
-                  <span className="tabular-nums">
-                    {new Date(s.scheduledFor).toLocaleString("pt-BR")}
-                  </span>
-                  <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
-                    {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
-                  </Badge>
-                  {!isRunning && (
-                    <span
-                      className="text-[10px] text-muted-foreground font-mono"
-                      data-testid="bg-csv-schedule-countdown"
-                    >
-                      {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="tabular-nums">
+                      {new Date(s.scheduledFor).toLocaleString("pt-BR")}
                     </span>
-                  )}
-                  <span className="text-muted-foreground">
-                    {s.targets.length} alvo(s)
-                  </span>
+                    <Badge variant={isRunning ? "default" : "outline"} className="text-[10px] px-1 py-0">
+                      {isRunning ? "executando" : msLeft > 0 ? "aguardando" : "vencido"}
+                    </Badge>
+                    {isCanceling && (
+                      <Badge variant="secondary" className="text-[10px] px-1 py-0 animate-pulse" data-testid="bg-csv-schedule-canceling">
+                        cancelando…
+                      </Badge>
+                    )}
+                    {!isRunning && !isCanceling && (
+                      <span
+                        className="text-[10px] text-muted-foreground font-mono"
+                        data-testid="bg-csv-schedule-countdown"
+                      >
+                        {msLeft > 0 ? `em ${fmtRemaining(msLeft)}` : "processando…"}
+                      </span>
+                    )}
+                    <span className="text-muted-foreground text-[11px]">
+                      {s.targets.length} alvo(s)
+                    </span>
+                    {(s.history?.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduleHistoryOpen((v) => v === s.id ? null : s.id)}
+                        className="text-[10px] underline text-muted-foreground"
+                        data-testid="bg-csv-schedule-history-toggle"
+                      >
+                        histórico ({s.history!.length})
+                      </button>
+                    )}
 
-                  <div className="flex-1" />
-                  {!isRunning && (
+                    <div className="flex-1" />
+                    {!isRunning && !isCanceling && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => openEditSchedule(s)}
+                        data-testid="bg-csv-schedule-edit"
+                        title="Editar data/hora ou destinatários"
+                      >
+                        <Pencil className="h-3 w-3 mr-1" />
+                        Editar
+                      </Button>
+                    )}
+                    {!isRunning && !isCanceling && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => requestCancelSchedule(s.id)}
+                        data-testid="bg-csv-schedule-cancel"
+                      >
+                        <XCircle className="h-3 w-3 mr-1" />
+                        Cancelar
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-6 px-2 text-[10px]"
-                      onClick={() => requestCancelSchedule(s.id)}
-                      data-testid="bg-csv-schedule-cancel"
+                      onClick={() => removeSchedule(s.id)}
+                      data-testid="bg-csv-schedule-remove"
+                      disabled={isCanceling}
                     >
-                      <XCircle className="h-3 w-3 mr-1" />
-                      Cancelar
+                      <Trash2 className="h-3 w-3" />
                     </Button>
+                  </div>
+                  {historyOpen && (s.history?.length ?? 0) > 0 && (
+                    <ol className="mt-1 pl-3 border-l text-[10px] space-y-0.5" data-testid="bg-csv-schedule-history">
+                      {(s.history ?? []).map((h, i) => (
+                        <li key={i} className="flex flex-wrap gap-1 items-center">
+                          <span className="tabular-nums text-muted-foreground">
+                            {new Date(h.at).toLocaleTimeString("pt-BR")}
+                          </span>
+                          <Badge variant="outline" className="text-[9px] px-1 py-0">{h.action}</Badge>
+                          {h.changes?.map((c, j) => (
+                            <span key={j} className="text-muted-foreground">
+                              · {c.field}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ol>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[10px]"
-                    onClick={() => removeSchedule(s.id)}
-                    data-testid="bg-csv-schedule-remove"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
                 </li>
               );
             })}

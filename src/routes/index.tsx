@@ -223,12 +223,14 @@ function SiteHeader() {
             <Link to="/auth">Entrar</Link>
           </Button>
           <PwaInstallButton />
+          <ThemeToggle />
           <Button asChild size="sm" className="shadow-[0_0_20px_oklch(0.72_0.19_155/0.4)]">
             <Link to="/auth" search={{ tab: "signup" } as never}>
               Criar conta grátis
             </Link>
           </Button>
         </div>
+
       </div>
     </header>
   );

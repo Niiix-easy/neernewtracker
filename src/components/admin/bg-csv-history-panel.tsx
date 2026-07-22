@@ -2228,6 +2228,48 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     value={bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}
                     className="h-1.5"
                   />
+                  {/* Detalhamento por tentativa — timestamp + status por jobId/notif. */}
+                  {bulkProgress.attempts.length > 0 && (
+                    <div
+                      className="mt-1 max-h-40 overflow-auto rounded border bg-background/50 text-[10px] font-mono"
+                      data-testid="bg-csv-bulk-attempts"
+                    >
+                      <table className="w-full">
+                        <thead className="sticky top-0 bg-muted/60 text-muted-foreground">
+                          <tr>
+                            <th className="text-left px-2 py-0.5 font-normal">hora</th>
+                            <th className="text-left px-2 py-0.5 font-normal">status</th>
+                            <th className="text-left px-2 py-0.5 font-normal">jobId</th>
+                            <th className="text-left px-2 py-0.5 font-normal">#</th>
+                            <th className="text-left px-2 py-0.5 font-normal">motivo/destino</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bulkProgress.attempts.slice(0, 40).map((a, i) => {
+                            const cls =
+                              a.status === "sent" ? "text-emerald-500" :
+                              a.status === "failed" ? "text-destructive" :
+                              a.status === "skipped" ? "text-amber-500" :
+                              a.status === "missing" ? "text-muted-foreground" :
+                              "text-primary animate-pulse";
+                            return (
+                              <tr key={`${a.jobId}-${a.notifIdx}-${a.at}-${i}`} className="border-t">
+                                <td className="px-2 py-0.5 tabular-nums">
+                                  {new Date(a.at).toLocaleTimeString("pt-BR", { hour12: false })}
+                                </td>
+                                <td className={`px-2 py-0.5 ${cls}`}>{a.status}</td>
+                                <td className="px-2 py-0.5 truncate max-w-[120px]" title={a.jobId}>{a.jobId.slice(0, 8)}…</td>
+                                <td className="px-2 py-0.5 tabular-nums">{a.notifIdx}</td>
+                                <td className="px-2 py-0.5 truncate max-w-[180px]" title={a.reason ?? a.recipient ?? ""}>
+                                  {a.reason ?? a.recipient ?? "—"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

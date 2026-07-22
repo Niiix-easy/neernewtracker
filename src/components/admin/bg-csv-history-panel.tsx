@@ -124,6 +124,43 @@ function saveReportCols(cols: FailureReportColumn[]): void {
 }
 
 // ────────────────────────────────────────────────────────────────────
+// PRESETS de colunas do relatório (ordem + visibilidade, persistente)
+// ────────────────────────────────────────────────────────────────────
+export type FailureReportPreset = {
+  id: string;
+  name: string;
+  cols: FailureReportColumn[]; // ordem = ordem de saída
+  createdAt: number;
+};
+const REPORT_PRESETS_LS = "nertracker.bg-csv.failureReport.presets.v1";
+function loadReportPresets(): FailureReportPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(REPORT_PRESETS_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    const set = new Set<string>(FAILURE_REPORT_COLUMNS);
+    return arr
+      .filter((p: unknown): p is FailureReportPreset =>
+        !!p && typeof (p as FailureReportPreset).id === "string"
+        && typeof (p as FailureReportPreset).name === "string"
+        && Array.isArray((p as FailureReportPreset).cols))
+      .map((p) => ({
+        ...p,
+        cols: p.cols.filter((c: string): c is FailureReportColumn => set.has(c)),
+      }))
+      .filter((p) => p.cols.length > 0);
+  } catch { return []; }
+}
+function saveReportPresets(presets: FailureReportPreset[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(REPORT_PRESETS_LS, JSON.stringify(presets)); } catch { /* ignore */ }
+}
+
+
+
+// ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)
 // ────────────────────────────────────────────────────────────────────
 export type ScheduledBulkResend = {

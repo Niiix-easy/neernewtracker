@@ -247,7 +247,7 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
             .eq("id", p.connection_id)
             .maybeSingle();
           if (!conn) continue;
-          results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>));
+          results.push(await runOne(supabaseAdmin, p as any, conn.credentials as Record<string, string>, baseUrl));
         }
 
         // 2) Ciclo normal de sincronização (attempt=1) por conexão connected

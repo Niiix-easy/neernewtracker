@@ -596,18 +596,29 @@ function renderDiffDetailsHtml(summary: ReturnType<typeof buildRunSummary>, runI
   <div class="bar">
     <label>Combo: <select id="combo"></select></label>
     <label>Motivo: <select id="reason"></select></label>
+    <button id="export-csv" type="button" title="Exportar apenas a divergência do combo/motivo selecionados">⬇︎ Exportar CSV</button>
     <button id="share" type="button">🔗 Copiar link</button>
   </div>
+  <div id="err" role="alert" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #f5c6cb;background:#fff5f5;color:#721c24;border-radius:6px;font-size:13px;"></div>
   <div id="body"></div>
 <script id="run-summary" type="application/json">${summaryJson}</script>
 <script>
 (function(){
-  const summary = JSON.parse(document.getElementById('run-summary').textContent || 'null');
+  const errBox = document.getElementById('err');
+  let summary = null;
+  try { summary = JSON.parse(document.getElementById('run-summary').textContent || 'null'); }
+  catch(e){ errBox.style.display='block'; errBox.textContent = 'run-diff-summary.json inválido: ' + (e && e.message || e); }
+  if (summary && (!Array.isArray(summary.combos) || !summary.totals)){
+    errBox.style.display='block';
+    errBox.textContent = 'run-diff-summary.json com formato inesperado (campos "combos"/"totals" ausentes).';
+    summary = null;
+  }
   const combos = (summary && summary.combos) || [];
   const comboSel = document.getElementById('combo');
   const reasonSel = document.getElementById('reason');
   const body = document.getElementById('body');
   const shareBtn = document.getElementById('share');
+  const exportBtn = document.getElementById('export-csv');
   const params = new URLSearchParams(location.search);
 
   function esc(v){ return String(v==null?'':v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }

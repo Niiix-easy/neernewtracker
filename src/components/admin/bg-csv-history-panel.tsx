@@ -4391,7 +4391,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
              * intervalo temporal, reason filter e mostra range/counts/reasons.
              */
             const exportSummaryPdf = async () => {
-              if (guardExport()) return;
+              if (guardExport() || isExporting) return;
+              setExportingKind("summary-pdf");
               try {
                 const [{ default: jsPDF }, autoTableMod] = await Promise.all([
                   import("jspdf"),
@@ -4414,7 +4415,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 doc.text(rangeLine, 40, 92);
                 doc.text(
                   `Tentativas consideradas: ${attempts.length} de ${allAttempts.length}` +
-                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : ""),
+                    (hasReasonFilter ? ` · filtro por reason: ${selectedReasonFilters.size}` : "") +
+                    (attemptsPageSize > 0 ? ` · page size: ${attemptsPageSize}` : " · page size: todas"),
                   40,
                   108,
                 );
@@ -4449,6 +4451,8 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                 const msg = e instanceof Error ? e.message : String(e);
                 setDrawerExportError(`Falha ao gerar PDF: ${msg}`);
                 toast.error("Falha ao gerar PDF do resumo", { description: msg });
+              } finally {
+                setExportingKind(null);
               }
             };
             /**

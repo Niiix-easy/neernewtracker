@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink } from "lucide-react";
+import { RefreshCw, PlayCircle, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink, RotateCw, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import {
   listMarketplaceIntegrationStatus,
   triggerMarketplaceSyncNow,
+  retryMarketplaceIntegration,
 } from "@/lib/marketplace-status.functions";
 
 
@@ -33,13 +34,17 @@ function Page() {
   const role = useRequireRole("admin", { mode: "deny" });
   const listFn = useServerFn(listMarketplaceIntegrationStatus);
   const triggerFn = useServerFn(triggerMarketplaceSyncNow);
+  const retryFn = useServerFn(retryMarketplaceIntegration);
   const [q, setQ] = useState("");
-  const { data, refetch, isFetching } = useQuery({
+  const [live, setLive] = useState(true);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const { data, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["admin", "marketplace-status"],
     queryFn: () => listFn(),
-    refetchInterval: 30_000,
+    refetchInterval: live ? 5_000 : false,
     enabled: role.allowed,
   });
+
 
   const rows = useMemo(() => {
     const all = data?.rows ?? [];

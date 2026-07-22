@@ -116,4 +116,49 @@ export async function attachEnvelopeArtifacts(
       contentType: mime,
     });
   }
+
+  // Debug mode: quando E2E_ENVELOPE_DEBUG=1, também salvamos a resposta
+  // crua (todos os headers) e os primeiros 512 bytes do corpo em hex+ascii
+  // para investigação rápida sem precisar re-executar localmente.
+  if (process.env.E2E_ENVELOPE_DEBUG === "1") {
+    await attachDebugArtifacts(testInfo, { kind, response: response ?? null, buffer });
+  }
+}
+
+/** Snapshot cru dos headers + primeiros bytes do corpo. Só roda em debug. */
+async function attachDebugArtifacts(
+  testInfo: TestInfo,
+  ctx: { kind: string; response: PWResponse | APIResponse | null; buffer: Buffer | null },
+): Promise<void> {
+  const { kind, response, buffer } = ctx;
+  let rawHeaders: Record<string, string> = {};
+  if (response) {
+    try {
+      const asAny = response as unknown as {
+        headers?: () => Record<string, string> | Promise<Record<string, string>>;
+      };
+      rawHeaders = (await Promise.resolve(asAny.headers?.() ?? {})) as Record<string, string>;
+    } catch {
+      rawHeaders = {};
+    }
+  }
+
+  const preview = buffer ? buffer.subarray(0, 512) : Buffer.alloc(0);
+  const hex = preview.toString("hex").match(/.{1,32}/g)?.join("\n") ?? "";
+  const ascii = preview.toString("latin1").replace(/[^\x20-\x7e]/g, ".");
+
+  const debug = {
+    kind,
+    capturedAt: new Date().toISOString(),
+    rawHeaders,
+    firstBytes: {
+      byteLength: preview.length,
+      hex,
+      ascii,
+    },
+  };
+  await testInfo.attach(`envelope-debug-${kind}.json`, {
+    body: Buffer.from(JSON.stringify(debug, null, 2), "utf8"),
+    contentType: "application/json",
+  });
 }

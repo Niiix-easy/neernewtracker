@@ -61,11 +61,37 @@ function makeFixture() {
   return { root, indexUrl: "file://" + join(root, "index.html") };
 }
 
+/**
+ * Nota sobre MIME: como o browser gera blobs client-side, o Content-Type HTTP
+ * não trafega. Interceptamos `new Blob()` no window para capturar o `type`
+ * declarado no momento da criação — é o que a app promete ao servidor/serviço
+ * que consumir o download. Complementamos com magic-bytes e byte-length > 0.
+ */
+async function trackBlobMimes(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    (window as any).__blobMimes = [];
+    const Orig = window.Blob;
+    (window as any).Blob = function (parts: BlobPart[], opts?: BlobPropertyBag) {
+      const b = new Orig(parts, opts);
+      (window as any).__blobMimes.push({ type: opts?.type || b.type || "", size: b.size });
+      return b;
+    } as unknown as typeof window.Blob;
+    (window as any).Blob.prototype = Orig.prototype;
+  });
+}
+async function lastBlobMime(page: import("@playwright/test").Page): Promise<{ type: string; size: number }> {
+  return await page.evaluate(() => {
+    const arr = (window as any).__blobMimes as Array<{ type: string; size: number }>;
+    return arr[arr.length - 1] || { type: "", size: 0 };
+  });
+}
+
 test.describe("diff aggregator — exports", () => {
   let fixture: { root: string; indexUrl: string };
   test.beforeAll(() => { fixture = makeFixture(); });
 
-  test("exporta CSV de comparação com header e ao menos uma linha", async ({ page }) => {
+  test("CSV de comparação: MIME text/csv, header e conteúdo não vazio", async ({ page }) => {
+    await trackBlobMimes(page);
     await page.goto(fixture.indexUrl);
     await page.locator("#toggle-cmp").click();
     await expect(page.locator("#comparison-panel.show")).toBeVisible();
@@ -75,14 +101,19 @@ test.describe("diff aggregator — exports", () => {
       page.locator("#export-cmp-csv").click(),
     ]);
     expect(dl.suggestedFilename()).toBe("run-diff-comparison-filtered.csv");
-    const path = await dl.path();
-    const text = readFileSync(path!, "utf8");
+    const buf = readFileSync((await dl.path())!);
+    expect(buf.length).toBeGreaterThan(50);
+    const text = buf.toString("utf8");
     expect(text.split("\n")[0]).toContain("combo,baselineStatus,candidateStatus,category,reason");
     expect(text).toMatch(/job-1__24h.*newlyDivergent.*expired/);
     expect(text).toMatch(/resolved.*denied/);
+    const mime = await lastBlobMime(page);
+    expect(mime.type).toMatch(/^text\/csv/);
+    expect(mime.size).toBe(buf.length);
   });
 
-  test("exporta JSON de comparação filtrado", async ({ page }) => {
+  test("JSON de comparação: MIME application/json e schema válido", async ({ page }) => {
+    await trackBlobMimes(page);
     await page.goto(fixture.indexUrl);
     await page.locator("#toggle-cmp").click();
     const [dl] = await Promise.all([
@@ -90,13 +121,18 @@ test.describe("diff aggregator — exports", () => {
       page.locator("#export-cmp-json").click(),
     ]);
     expect(dl.suggestedFilename()).toBe("run-diff-comparison-filtered.json");
-    const payload = JSON.parse(readFileSync((await dl.path())!, "utf8"));
+    const buf = readFileSync((await dl.path())!);
+    expect(buf.length).toBeGreaterThan(20);
+    const payload = JSON.parse(buf.toString("utf8"));
     expect(payload.schema).toBe("run-diff-comparison-filtered/v1");
     expect(Array.isArray(payload.combos)).toBe(true);
     expect(payload.totals.newlyDivergentReasons).toBeGreaterThanOrEqual(1);
+    const mime = await lastBlobMime(page);
+    expect(mime.type).toMatch(/^application\/json/);
   });
 
-  test("exporta gráfico como SVG e PNG", async ({ page }) => {
+  test("Gráfico SVG: MIME image/svg+xml + XML root válido; PNG: magic bytes + MIME image/png", async ({ page }) => {
+    await trackBlobMimes(page);
     await page.goto(fixture.indexUrl);
     await page.locator("#toggle-cmp").click();
     await expect(page.locator("#chart-svg")).toBeVisible();
@@ -106,16 +142,75 @@ test.describe("diff aggregator — exports", () => {
       page.locator("#export-chart-svg").click(),
     ]);
     expect(svgDl.suggestedFilename()).toBe("cross-format-diff-chart.svg");
-    const svgText = readFileSync((await svgDl.path())!, "utf8");
-    expect(svgText).toContain("<svg");
+    const svgBuf = readFileSync((await svgDl.path())!);
+    expect(svgBuf.length).toBeGreaterThan(100);
+    const svgText = svgBuf.toString("utf8");
+    expect(svgText).toMatch(/<svg[\s>]/);
+    expect(svgText).toContain('xmlns="http://www.w3.org/2000/svg"');
+    const svgMime = await lastBlobMime(page);
+    expect(svgMime.type).toMatch(/^image\/svg\+xml/);
 
     const [pngDl] = await Promise.all([
-      page.waitForEvent("download", { timeout: 8_000 }),
+      page.waitForEvent("download", { timeout: 10_000 }),
       page.locator("#export-chart-png").click(),
     ]);
     expect(pngDl.suggestedFilename()).toBe("cross-format-diff-chart.png");
     const pngBuf = readFileSync((await pngDl.path())!);
-    // PNG magic bytes
-    expect(pngBuf.slice(0, 4).toString("hex")).toBe("89504e47");
+    expect(pngBuf.length).toBeGreaterThan(200);
+    expect(pngBuf.slice(0, 8).toString("hex")).toBe("89504e470d0a1a0a"); // magic PNG completo
+    const pngMime = await lastBlobMime(page);
+    expect(pngMime.type).toBe("image/png");
   });
+
+  test("ZIP: MIME application/zip, magic bytes PK e todos os artefatos filtrados", async ({ page }) => {
+    await trackBlobMimes(page);
+    await page.goto(fixture.indexUrl);
+    await page.locator("#toggle-cmp").click();
+    await expect(page.locator("#chart-svg")).toBeVisible();
+
+    const [dl] = await Promise.all([
+      page.waitForEvent("download", { timeout: 15_000 }),
+      page.locator("#export-zip").click(),
+    ]);
+    expect(dl.suggestedFilename()).toBe("cross-format-diff-bundle.zip");
+    const buf = readFileSync((await dl.path())!);
+    expect(buf.length).toBeGreaterThan(300);
+    // PK\x03\x04 = ZIP local file header
+    expect(buf.slice(0, 4).toString("hex")).toBe("504b0304");
+
+    const mime = await lastBlobMime(page);
+    expect(mime.type).toBe("application/zip");
+
+    // Confere entradas por nome no diretório central: procura strings ASCII do filename.
+    const asStr = buf.toString("binary");
+    for (const name of [
+      "manifest.json",
+      "run-diff-comparison-filtered.json",
+      "run-diff-comparison-filtered.csv",
+      "cross-format-diff-filtered.csv",
+      "chart.svg",
+    ]) {
+      expect(asStr.includes(name), `zip deve conter ${name}`).toBe(true);
+    }
+  });
+
+  test("URL persiste página e filtros; recarregar reabre a mesma visualização", async ({ page }) => {
+    await page.goto(fixture.indexUrl);
+    await page.locator("#toggle-cmp").click();
+    await page.locator("#q").fill("job-1");
+    await page.locator("#show-ok").uncheck();
+    // aguarda debounce
+    await page.waitForTimeout(250);
+    const url = page.url();
+    expect(url).toMatch(/[?&]q=job-1/);
+    expect(url).toMatch(/[?&]cmp=1/);
+    expect(url).toMatch(/[?&]s=/);
+
+    await page.goto(url);
+    await expect(page.locator("#q")).toHaveValue("job-1");
+    await expect(page.locator("#show-ok")).not.toBeChecked();
+    await expect(page.locator("#comparison-panel.show")).toBeVisible();
+  });
+});
+
 });

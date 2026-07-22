@@ -1714,19 +1714,64 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     if (decoded.focusJobId) {
       // Abre o drawer agregado. O painel agregado ancora na linha via
       // `data-testid="bg-csv-bulk-by-job-row-<jobId>"`; tentamos rolar até ela
-      // após o render.
+      // após o render. Se, após um curto período de espera (para permitir que
+      // dados de reenvio em lote hidratem), o jobId **não existir** no
+      // conjunto atual, calculamos o vizinho mais próximo (por prefixo comum)
+      // entre as linhas do painel agregado e abrimos o drawer nele, com aviso.
       const target = decoded.focusJobId;
       setJobAggDrawer(target);
-      window.setTimeout(() => {
+      const scrollAndHighlight = (id: string) => {
         try {
           const row = document.querySelector(
-            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+            `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(id)}"]`,
           ) as HTMLElement | null;
           row?.scrollIntoView({ behavior: "smooth", block: "center" });
           row?.classList.add("ring-2", "ring-primary");
           window.setTimeout(() => row?.classList.remove("ring-2", "ring-primary"), 1800);
         } catch { /* ignore */ }
-      }, 350);
+      };
+      // Primeira tentativa curta para o caso de o jobId já estar presente.
+      window.setTimeout(() => scrollAndHighlight(target), 350);
+      // Verificação diferida: se após ~1.6s ainda não houver uma linha para o
+      // target, procuramos a linha mais próxima e trocamos o foco.
+      window.setTimeout(() => {
+        const exists = !!document.querySelector(
+          `[data-testid="bg-csv-bulk-by-job-row-${CSS.escape(target)}"]`,
+        );
+        if (exists) return;
+        const rows = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-testid^="bg-csv-bulk-by-job-row-"]'),
+        );
+        const available = rows
+          .map((el) => el.getAttribute("data-testid")?.replace("bg-csv-bulk-by-job-row-", "") ?? "")
+          .filter(Boolean);
+        // Escolhe o candidato com maior prefixo comum; empate → menor distância de tamanho.
+        const commonPrefix = (a: string, b: string) => {
+          let i = 0;
+          while (i < a.length && i < b.length && a[i] === b[i]) i++;
+          return i;
+        };
+        let best: { id: string; score: number; delta: number } | null = null;
+        for (const id of available) {
+          const score = commonPrefix(target, id);
+          const delta = Math.abs(id.length - target.length);
+          if (!best || score > best.score || (score === best.score && delta < best.delta)) {
+            best = { id, score, delta };
+          }
+        }
+        if (best && best.score > 0) {
+          setJobAggDrawer(best.id);
+          window.setTimeout(() => scrollAndHighlight(best!.id), 250);
+          toast.warning("Job do link não foi encontrado no histórico atual.", {
+            description: `Abrimos o mais próximo: ${best.id.slice(0, 12)}… (prefixo comum: ${best.score} char).`,
+          });
+        } else {
+          setJobAggDrawer(null);
+          toast.warning("Job do link não existe no histórico atual.", {
+            description: "Nenhum job próximo foi encontrado para sugerir.",
+          });
+        }
+      }, 1600);
     }
     toast.info("Filtros aplicados a partir do link compartilhado.", {
       description: [

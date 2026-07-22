@@ -297,23 +297,24 @@ function renderIndexHtml(
     <div id="comparison-body"></div>
   </section>
 
-  <div id="pagination" role="navigation" aria-label="Paginação de combos">
-    <button id="pg-first" type="button" title="Primeira página">«</button>
-    <button id="pg-prev" type="button" title="Anterior">‹</button>
-    <span id="pg-info">página 1 / 1</span>
-    <button id="pg-next" type="button" title="Próxima">›</button>
-    <button id="pg-last" type="button" title="Última">»</button>
+  <nav id="pagination" role="navigation" aria-label="Paginação de combos">
+    <button id="pg-first" type="button" aria-label="Primeira página" title="Primeira página">«</button>
+    <button id="pg-prev" type="button" aria-label="Página anterior" title="Anterior">‹</button>
+    <span id="pg-info" role="status" aria-live="polite">página 1 / 1</span>
+    <button id="pg-next" type="button" aria-label="Próxima página" title="Próxima">›</button>
+    <button id="pg-last" type="button" aria-label="Última página" title="Última">»</button>
     <label>por página
-      <select id="pg-size">
+      <select id="pg-size" aria-label="Combos por página">
         <option>25</option><option selected>50</option><option>100</option><option>250</option><option value="0">todas</option>
       </select>
     </label>
-  </div>
+  </nav>
 
-  <table id="grid">
+  <table id="grid" aria-label="Combos com resultado do diff cross-format">
+    <caption class="sr-only">Lista de combos com status, motivos divergentes, checksums e links para artefatos.</caption>
     <thead><tr>
-      <th>Combo / Gerado em</th><th>Status</th><th>Modo</th>
-      <th>Motivos</th><th>Diff HTML</th><th>Checksums</th><th>Artefatos</th>
+      <th scope="col">Combo / Gerado em</th><th scope="col">Status</th><th scope="col">Modo</th>
+      <th scope="col">Motivos</th><th scope="col">Diff HTML</th><th scope="col">Checksums</th><th scope="col">Artefatos</th>
     </tr></thead>
     <tbody>${rows || `<tr><td colspan="7"><em>nenhum reason-diff-*.json encontrado</em></td></tr>`}</tbody>
   </table>

@@ -640,6 +640,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
 
   // ── Drawer com tentativas cronológicas de um job (agregado por jobId)
   const [jobAggDrawer, setJobAggDrawer] = useState<string | null>(null);
+  /**
+   * Quando o `focusJobId` do link compartilhado NÃO existe no histórico atual
+   * e abrimos automaticamente o "vizinho mais próximo", guardamos aqui o id
+   * original — para renderizar o botão "voltar ao original" e permitir ao
+   * usuário forçar a abertura mesmo sem dados (o drawer mostra vazio + aviso).
+   */
+  const [originalMissingJobId, setOriginalMissingJobId] = useState<string | null>(null);
+  /** Filtros locais de intervalo temporal para as tentativas do jobAggDrawer. */
+  const [attemptFromInput, setAttemptFromInput] = useState<string>("");
+  const [attemptToInput, setAttemptToInput] = useState<string>("");
   // ── Nome do preset atualmente aplicado (para incluir no link compartilhável)
   const [activeFilterPresetName, setActiveFilterPresetName] = useState<string | null>(null);
 

@@ -438,7 +438,31 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
     }
   };
 
+  // Validação client-side dos filtros do export de auditoria
+  const auditValidation = useMemo(() => {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    if (!Number.isFinite(auditSinceDays) || auditSinceDays < 1) {
+      errors.push("Informe um intervalo válido (mínimo 1 dia).");
+    } else if (auditSinceDays > MAX_AUDIT_DAYS) {
+      errors.push(`Intervalo máximo é ${MAX_AUDIT_DAYS} dias.`);
+    } else if (auditSinceDays > 90) {
+      warnings.push(
+        `Intervalo grande (${auditSinceDays} dias) pode ultrapassar o limite do servidor (~${AUDIT_ROW_LIMIT_HINT} linhas). Se falhar, reduza o intervalo ou filtre por status/tipo.`,
+      );
+    }
+    const actor = auditActorId.trim();
+    if (actor && !UUID_RE.test(actor)) {
+      errors.push("Ator deve ser um UUID válido (ou deixe em branco).");
+    }
+    return { errors, warnings, ok: errors.length === 0 };
+  }, [auditSinceDays, auditActorId]);
+
   const submitAuditExport = async (format: "csv" | "json") => {
+    if (!auditValidation.ok) {
+      toast.error(auditValidation.errors[0]);
+      return;
+    }
     setAuditBusy(true);
     try {
       await enqueueAuditFn({
@@ -454,11 +478,19 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
       setAuditDialogOpen(false);
       q.refetch();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao enfileirar auditoria");
+      const msg = e instanceof Error ? e.message : "Falha ao enfileirar auditoria";
+      const overLimit = /limit|too many|max.*rows|exceed/i.test(msg);
+      toast.error(msg, {
+        description: overLimit
+          ? `Reduza o intervalo (< ${auditSinceDays} dias), informe um ator específico ou filtre por status/tipo para ficar abaixo de ~${AUDIT_ROW_LIMIT_HINT} linhas.`
+          : undefined,
+        duration: 10000,
+      });
     } finally {
       setAuditBusy(false);
     }
   };
+
 
 
 

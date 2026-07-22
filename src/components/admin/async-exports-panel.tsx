@@ -713,44 +713,127 @@ export function AsyncExportsPanel({ kind, connectionId, currentParams, itemCount
                 </pre>
               </div>
 
-              <div>
-                <div className="mb-1 text-xs uppercase text-muted-foreground">Transições</div>
-                <ol className="space-y-1">
-                  {details.transitions.map((t: any, i: number) => (
-                    <li key={i} className="flex flex-wrap gap-2 rounded border p-2 text-xs">
-                      <Badge variant="outline">{t.status}</Badge>
-                      <span className="font-mono text-[11px]">
-                        {new Date(t.at).toLocaleString("pt-BR")}
-                      </span>
-                      <span className="text-muted-foreground">{t.source}</span>
-                      {t.note && <span className="w-full whitespace-pre-wrap">{t.note}</span>}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <div>
-                <div className="mb-1 text-xs uppercase text-muted-foreground">
-                  Histórico de auditoria ({details.audit.length})
-                </div>
-                <ul className="max-h-64 space-y-1 overflow-y-auto">
-                  {details.audit.map((a: any) => (
-                    <li key={a.id} className="rounded border p-2 text-xs">
-                      <div className="flex flex-wrap gap-2">
-                        <Badge variant="secondary">{a.action}</Badge>
-                        <span className="font-mono text-[11px]">
-                          {new Date(a.created_at).toLocaleString("pt-BR")}
-                        </span>
-                        <span className="text-muted-foreground">ator: {a.actor_id ?? "—"}</span>
+              {(() => {
+                const txAll = (details.transitions ?? []) as any[];
+                const txFiltered = txSearch.trim()
+                  ? txAll.filter((t) => {
+                      const q2 = txSearch.trim().toLowerCase();
+                      return (
+                        String(t.status ?? "").toLowerCase().includes(q2) ||
+                        String(t.source ?? "").toLowerCase().includes(q2) ||
+                        String(t.note ?? "").toLowerCase().includes(q2)
+                      );
+                    })
+                  : txAll;
+                const txPages = Math.max(1, Math.ceil(txFiltered.length / PAGE_SIZE));
+                const txSlice = txFiltered.slice(txPage * PAGE_SIZE, txPage * PAGE_SIZE + PAGE_SIZE);
+                return (
+                  <div>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs uppercase text-muted-foreground">
+                        Transições ({txFiltered.length}/{txAll.length})
                       </div>
-                      {a.details && <div className="mt-1 whitespace-pre-wrap">{a.details}</div>}
-                    </li>
-                  ))}
-                  {details.audit.length === 0 && (
-                    <li className="text-xs text-muted-foreground">Sem registros de auditoria.</li>
-                  )}
-                </ul>
-              </div>
+                      <Input
+                        placeholder="Buscar em transições…"
+                        value={txSearch}
+                        onChange={(e) => {
+                          setTxSearch(e.target.value);
+                          setTxPage(0);
+                        }}
+                        className="h-7 max-w-[220px] text-xs"
+                      />
+                    </div>
+                    <ol className="space-y-1">
+                      {txSlice.map((t: any, i: number) => (
+                        <li key={i} className="flex flex-wrap gap-2 rounded border p-2 text-xs">
+                          <Badge variant="outline">{t.status}</Badge>
+                          <span className="font-mono text-[11px]">
+                            {new Date(t.at).toLocaleString("pt-BR")}
+                          </span>
+                          <span className="text-muted-foreground">{t.source}</span>
+                          {t.note && <span className="w-full whitespace-pre-wrap">{t.note}</span>}
+                        </li>
+                      ))}
+                      {txFiltered.length === 0 && (
+                        <li className="text-xs text-muted-foreground">Sem transições.</li>
+                      )}
+                    </ol>
+                    {txPages > 1 && (
+                      <div className="mt-2 flex items-center justify-between text-xs">
+                        <Button size="sm" variant="ghost" disabled={txPage === 0} onClick={() => setTxPage((p) => Math.max(0, p - 1))}>
+                          Anterior
+                        </Button>
+                        <span className="text-muted-foreground">Página {txPage + 1} de {txPages}</span>
+                        <Button size="sm" variant="ghost" disabled={txPage >= txPages - 1} onClick={() => setTxPage((p) => Math.min(txPages - 1, p + 1))}>
+                          Próxima
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const auAll = (details.audit ?? []) as any[];
+                const auFiltered = auditSearch.trim()
+                  ? auAll.filter((a) => {
+                      const q2 = auditSearch.trim().toLowerCase();
+                      return (
+                        String(a.action ?? "").toLowerCase().includes(q2) ||
+                        String(a.actor_id ?? "").toLowerCase().includes(q2) ||
+                        String(a.details ?? "").toLowerCase().includes(q2)
+                      );
+                    })
+                  : auAll;
+                const auPages = Math.max(1, Math.ceil(auFiltered.length / PAGE_SIZE));
+                const auSlice = auFiltered.slice(auditPage * PAGE_SIZE, auditPage * PAGE_SIZE + PAGE_SIZE);
+                return (
+                  <div>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs uppercase text-muted-foreground">
+                        Histórico de auditoria ({auFiltered.length}/{auAll.length})
+                      </div>
+                      <Input
+                        placeholder="Buscar em auditoria…"
+                        value={auditSearch}
+                        onChange={(e) => {
+                          setAuditSearch(e.target.value);
+                          setAuditPage(0);
+                        }}
+                        className="h-7 max-w-[220px] text-xs"
+                      />
+                    </div>
+                    <ul className="space-y-1">
+                      {auSlice.map((a: any) => (
+                        <li key={a.id} className="rounded border p-2 text-xs">
+                          <div className="flex flex-wrap gap-2">
+                            <Badge variant="secondary">{a.action}</Badge>
+                            <span className="font-mono text-[11px]">
+                              {new Date(a.created_at).toLocaleString("pt-BR")}
+                            </span>
+                            <span className="text-muted-foreground">ator: {a.actor_id ?? "—"}</span>
+                          </div>
+                          {a.details && <div className="mt-1 whitespace-pre-wrap">{a.details}</div>}
+                        </li>
+                      ))}
+                      {auFiltered.length === 0 && (
+                        <li className="text-xs text-muted-foreground">Sem registros de auditoria.</li>
+                      )}
+                    </ul>
+                    {auPages > 1 && (
+                      <div className="mt-2 flex items-center justify-between text-xs">
+                        <Button size="sm" variant="ghost" disabled={auditPage === 0} onClick={() => setAuditPage((p) => Math.max(0, p - 1))}>
+                          Anterior
+                        </Button>
+                        <span className="text-muted-foreground">Página {auditPage + 1} de {auPages}</span>
+                        <Button size="sm" variant="ghost" disabled={auditPage >= auPages - 1} onClick={() => setAuditPage((p) => Math.min(auPages - 1, p + 1))}>
+                          Próxima
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </SheetContent>

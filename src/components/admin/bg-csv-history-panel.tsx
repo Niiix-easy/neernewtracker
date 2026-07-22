@@ -192,6 +192,110 @@ export function parseReportPresetsFile(raw: string): FailureReportPreset[] {
   } catch { return []; }
 }
 
+/**
+ * Valida um arquivo de presets e retorna diagnósticos claros:
+ *  - `errors`: falhas que impedem qualquer import (JSON inválido, formato desconhecido).
+ *  - `warnings`: presets ignorados (sem nome, sem colunas) ou colunas desconhecidas descartadas.
+ *  - `presets`: itens válidos (potencialmente com colunas descartadas).
+ */
+export type ReportPresetsValidation = {
+  presets: FailureReportPreset[];
+  errors: string[];
+  warnings: string[];
+};
+export function validateReportPresetsFile(raw: string): ReportPresetsValidation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let obj: unknown;
+  try { obj = JSON.parse(raw); }
+  catch (e) {
+    return { presets: [], errors: [`Arquivo não é JSON válido: ${(e as Error).message}`], warnings };
+  }
+  const list: unknown = Array.isArray(obj) ? obj : (obj as { presets?: unknown })?.presets;
+  if (!Array.isArray(list)) {
+    errors.push('Formato desconhecido — esperado um array de presets ou { presets: [...] }.');
+    return { presets: [], errors, warnings };
+  }
+  const known = new Set<string>(FAILURE_REPORT_COLUMNS);
+  const presets: FailureReportPreset[] = [];
+  list.forEach((raw, i) => {
+    const p = raw as Partial<FailureReportPreset> | null;
+    const label = p && typeof p.name === "string" && p.name ? `"${p.name}"` : `#${i + 1}`;
+    if (!p || typeof p !== "object") { warnings.push(`Preset ${label}: entrada inválida, ignorada.`); return; }
+    if (typeof p.name !== "string" || !p.name.trim()) { warnings.push(`Preset ${label}: nome ausente, ignorado.`); return; }
+    if (!Array.isArray(p.cols)) { warnings.push(`Preset ${label}: campo "cols" ausente, ignorado.`); return; }
+    const validCols: FailureReportColumn[] = [];
+    const unknownCols: string[] = [];
+    for (const c of p.cols) {
+      if (typeof c === "string" && known.has(c)) validCols.push(c as FailureReportColumn);
+      else if (typeof c === "string") unknownCols.push(c);
+    }
+    if (unknownCols.length > 0) {
+      warnings.push(`Preset ${label}: coluna(s) desconhecida(s) descartada(s): ${unknownCols.join(", ")}.`);
+    }
+    if (validCols.length === 0) { warnings.push(`Preset ${label}: nenhuma coluna reconhecida, ignorado.`); return; }
+    presets.push({
+      id: typeof p.id === "string" ? p.id : (crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`),
+      name: p.name.trim(),
+      cols: validCols,
+      createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+    });
+  });
+  if (presets.length === 0 && errors.length === 0) {
+    errors.push("Nenhum preset válido encontrado no arquivo.");
+  }
+  return { presets, errors, warnings };
+}
+
+// ────────────────────────────────────────────────────────────────────
+// PRESETS de FILTROS do histórico (persistente)
+// ────────────────────────────────────────────────────────────────────
+export type BgCsvFilterSortKey =
+  | "recent" | "oldest" | "rows_desc" | "size_desc" | "status"
+  | "attempts_desc" | "reason";
+export type BgCsvFilterPreset = {
+  id: string;
+  name: string;
+  createdAt: number;
+  statuses: BgCsvStatus[];
+  jobId: string;
+  errorContains: string;
+  from: string;
+  to: string;
+  sort: BgCsvFilterSortKey;
+  reasons: string[];
+  lastErrors: string[];
+};
+const FILTER_PRESETS_LS = "nertracker.bg-csv.filterPresets.v1";
+function loadFilterPresets(): BgCsvFilterPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(FILTER_PRESETS_LS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return (arr as BgCsvFilterPreset[]).filter((p) => p && typeof p.name === "string");
+  } catch { return []; }
+}
+function saveFilterPresets(list: BgCsvFilterPreset[]): void {
+  if (typeof window === "undefined") return;
+  try { window.localStorage.setItem(FILTER_PRESETS_LS, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+/**
+ * Uma tentativa dentro de um reenvio em lote (para telemetria ao vivo).
+ * `status="running"` indica que a chamada está em andamento; os demais
+ * são estados finais.
+ */
+export type BulkAttemptEntry = {
+  at: number;
+  jobId: string;
+  notifIdx: number;
+  status: "running" | "sent" | "skipped" | "failed" | "missing";
+  recipient?: string | null;
+  reason?: string | null;
+};
+
 
 // ────────────────────────────────────────────────────────────────────
 // AGENDAMENTOS de reenvio em lote (persistente)
@@ -287,8 +391,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   /** Progresso em tempo real do reenvio em lote (parcial acessível ao cancelar). */
   const [bulkProgress, setBulkProgress] = useState<{
     done: number; total: number; sent: number; skipped: number; failed: number;
+    attempts: BulkAttemptEntry[];
   } | null>(null);
   const bulkCancelRef = useRef<boolean>(false);
+
+  // ── Presets de filtros do histórico
+  const [filterPresets, setFilterPresetsState] = useState<BgCsvFilterPreset[]>(() => loadFilterPresets());
+  const [newFilterPresetName, setNewFilterPresetName] = useState<string>("");
 
   // ── Retenção
   const [retentionDays, setRetentionDaysState] = useState<number>(() => getRetentionDays());
@@ -632,31 +741,46 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     }
     bulkCancelRef.current = false;
     setBulkRunning(true);
-    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0 });
+    const attemptsLog: BulkAttemptEntry[] = [];
+    const pushAttempt = (entry: Omit<BulkAttemptEntry, "at">) => {
+      attemptsLog.unshift({ ...entry, at: Date.now() });
+      // Mantém últimas 100 tentativas na UI para não crescer sem limite.
+      if (attemptsLog.length > 100) attemptsLog.length = 100;
+    };
+    setBulkProgress({ done: 0, total: targets.length, sent: 0, skipped: 0, failed: 0, attempts: [] });
     let sent = 0, skipped = 0, failed = 0, missing = 0, done = 0;
     let canceled = false;
     for (const t of targets) {
       if (bulkCancelRef.current) { canceled = true; break; }
+      // Registra "em andamento" ANTES da chamada para dar feedback ao vivo.
+      pushAttempt({ jobId: t.jobId, notifIdx: t.notifIdx, status: "running" });
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
       const job = jobs.find((j) => j.id === t.jobId);
       if (!job) {
-        // Notificação já expirou ou o job foi apagado — contabilizamos como missing.
         missing++; done++;
-        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        attemptsLog[0] = { ...attemptsLog[0], status: "missing", at: Date.now() };
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
         continue;
       }
       const notif = (job.notifications ?? [])[t.notifIdx];
       if (!notif || notif.ok || notif.skipped) {
-        // Já resolvido desde o agendamento — pula sem reenviar.
         skipped++; done++;
-        setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+        attemptsLog[0] = { ...attemptsLog[0], status: "skipped", at: Date.now(), reason: "já resolvida" };
+        setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
         continue;
       }
       const r = await resendFailedNotification(job, t.notifIdx, { silentSkip: true });
+      const status: BulkAttemptEntry["status"] = r.skipped ? "skipped" : r.ok ? "sent" : "failed";
       if (r.skipped) skipped++;
       else if (r.ok) sent++;
       else failed++;
       done++;
-      setBulkProgress({ done, total: targets.length, sent, skipped, failed });
+      attemptsLog[0] = {
+        ...attemptsLog[0], status, at: Date.now(),
+        recipient: notif.recipient ?? null,
+        reason: r.skipped ? "idempotência" : r.ok ? null : (r as { error?: string }).error ?? null,
+      };
+      setBulkProgress({ done, total: targets.length, sent, skipped, failed, attempts: [...attemptsLog] });
     }
     setBulkRunning(false);
     const source = opts?.source ?? "manual";
@@ -901,7 +1025,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
   const importPresetsFile = useCallback(async (file: File) => {
     try {
       const raw = await file.text();
-      const incoming = parseReportPresetsFile(raw);
+      const { presets: incoming, errors, warnings } = validateReportPresetsFile(raw);
+      if (errors.length > 0) {
+        toast.error("Não foi possível importar presets.", {
+          description: errors.slice(0, 3).join(" · ") + (errors.length > 3 ? ` (+${errors.length - 3} erro(s))` : ""),
+        });
+        return;
+      }
       if (incoming.length === 0) { toast.error("Arquivo não contém presets válidos."); return; }
       persistPresets((prev) => {
         const existingNames = new Set(prev.map((p) => p.name.toLowerCase()));
@@ -916,9 +1046,16 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           merged.push({ ...p, id: crypto.randomUUID?.() ?? `p_${Date.now()}_${Math.random()}`, name });
           existingNames.add(name.toLowerCase());
         }
-        toast.success(
+        const descBits: string[] = [];
+        if (renamed > 0) descBits.push(`${renamed} renomeado(s) por conflito.`);
+        if (warnings.length > 0) {
+          descBits.push(
+            warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? ` (+${warnings.length - 3} aviso(s))` : ""),
+          );
+        }
+        toast[warnings.length > 0 ? "warning" : "success"](
           `${incoming.length} preset(s) importado(s).`,
-          renamed > 0 ? { description: `${renamed} renomeado(s) por conflito de nome.` } : undefined,
+          descBits.length > 0 ? { description: descBits.join(" ") } : undefined,
         );
         return merged;
       });
@@ -1207,6 +1344,54 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
     setFReasons(new Set());
     setFLastErrors(new Set());
   }, [ALL_STATUS]);
+
+  // ── Filter presets (perfis salvos)
+  const persistFilterPresets = useCallback((updater: (prev: BgCsvFilterPreset[]) => BgCsvFilterPreset[]) => {
+    setFilterPresetsState((prev) => {
+      const next = updater(prev);
+      saveFilterPresets(next);
+      return next;
+    });
+  }, []);
+  const saveCurrentAsFilterPreset = useCallback(() => {
+    const name = newFilterPresetName.trim();
+    if (!name) return;
+    const preset: BgCsvFilterPreset = {
+      id: crypto.randomUUID?.() ?? `fp_${Date.now()}_${Math.random()}`,
+      name,
+      createdAt: Date.now(),
+      statuses: [...fStatus] as BgCsvStatus[],
+      jobId: fJobId,
+      errorContains: fError,
+      from: fFrom,
+      to: fTo,
+      sort: fSort,
+      reasons: [...fReasons],
+      lastErrors: [...fLastErrors],
+    };
+    persistFilterPresets((prev) => {
+      const filtered = prev.filter((p) => p.name.toLowerCase() !== name.toLowerCase());
+      return [preset, ...filtered];
+    });
+    setNewFilterPresetName("");
+    toast.success(`Preset de filtro "${name}" salvo.`);
+  }, [newFilterPresetName, fStatus, fJobId, fError, fFrom, fTo, fSort, fReasons, fLastErrors, persistFilterPresets]);
+  const applyFilterPreset = useCallback((id: string) => {
+    const p = filterPresets.find((x) => x.id === id);
+    if (!p) return;
+    setFStatus(new Set(p.statuses.length > 0 ? p.statuses : ALL_STATUS));
+    setFJobId(p.jobId ?? "");
+    setFError(p.errorContains ?? "");
+    setFFrom(p.from ?? "");
+    setFTo(p.to ?? "");
+    setFSort(p.sort ?? "recent");
+    setFReasons(new Set(p.reasons ?? []));
+    setFLastErrors(new Set(p.lastErrors ?? []));
+    toast.info(`Perfil "${p.name}" aplicado.`);
+  }, [filterPresets, ALL_STATUS]);
+  const deleteFilterPreset = useCallback((id: string) => {
+    persistFilterPresets((prev) => prev.filter((p) => p.id !== id));
+  }, [persistFilterPresets]);
 
   const activeFiltersCount =
     (fStatus.size !== ALL_STATUS.length ? 1 : 0) +
@@ -1529,6 +1714,56 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
           {/* Barra de filtros / ordenação */}
           {showFilters && (
             <div className="rounded-md border bg-muted/30 p-2 space-y-2" data-testid="bg-csv-filters-bar">
+              {/* Perfis de filtros salvos (alternar visualização) */}
+              <div className="flex flex-wrap items-center gap-1 pb-1 border-b" data-testid="bg-csv-filter-presets">
+                <span className="text-[11px] text-muted-foreground mr-1">Perfis:</span>
+                {filterPresets.length === 0 && (
+                  <span className="text-[10px] text-muted-foreground italic">
+                    Nenhum perfil salvo — configure filtros abaixo e salve.
+                  </span>
+                )}
+                {filterPresets.map((p) => (
+                  <span key={p.id} className="inline-flex items-center gap-0.5" data-testid={`bg-csv-filter-preset-${p.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => applyFilterPreset(p.id)}
+                      className="text-[10px] rounded-l border border-r-0 px-2 py-0.5 bg-background hover:bg-muted"
+                      title={`Aplicar perfil (${p.statuses.length} status · ${p.reasons.length} motivo(s))`}
+                      data-testid="bg-csv-filter-preset-apply"
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteFilterPreset(p.id)}
+                      className="text-[10px] rounded-r border px-1 py-0.5 bg-background hover:bg-destructive/10 text-destructive"
+                      title="Remover perfil"
+                      data-testid="bg-csv-filter-preset-delete"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <div className="flex-1" />
+                <input
+                  type="text"
+                  value={newFilterPresetName}
+                  onChange={(e) => setNewFilterPresetName(e.target.value)}
+                  placeholder="Nome do perfil…"
+                  className="h-6 w-40 rounded border bg-background px-2 text-[11px]"
+                  data-testid="bg-csv-filter-preset-name"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={saveCurrentAsFilterPreset}
+                  disabled={!newFilterPresetName.trim()}
+                  data-testid="bg-csv-filter-preset-save"
+                >
+                  Salvar perfil
+                </Button>
+              </div>
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-muted-foreground mr-1">Status:</span>
                 {ALL_STATUS.map((st) => {
@@ -2043,6 +2278,48 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                     value={bulkProgress.total > 0 ? (bulkProgress.done / bulkProgress.total) * 100 : 0}
                     className="h-1.5"
                   />
+                  {/* Detalhamento por tentativa — timestamp + status por jobId/notif. */}
+                  {bulkProgress.attempts.length > 0 && (
+                    <div
+                      className="mt-1 max-h-40 overflow-auto rounded border bg-background/50 text-[10px] font-mono"
+                      data-testid="bg-csv-bulk-attempts"
+                    >
+                      <table className="w-full">
+                        <thead className="sticky top-0 bg-muted/60 text-muted-foreground">
+                          <tr>
+                            <th className="text-left px-2 py-0.5 font-normal">hora</th>
+                            <th className="text-left px-2 py-0.5 font-normal">status</th>
+                            <th className="text-left px-2 py-0.5 font-normal">jobId</th>
+                            <th className="text-left px-2 py-0.5 font-normal">#</th>
+                            <th className="text-left px-2 py-0.5 font-normal">motivo/destino</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bulkProgress.attempts.slice(0, 40).map((a, i) => {
+                            const cls =
+                              a.status === "sent" ? "text-emerald-500" :
+                              a.status === "failed" ? "text-destructive" :
+                              a.status === "skipped" ? "text-amber-500" :
+                              a.status === "missing" ? "text-muted-foreground" :
+                              "text-primary animate-pulse";
+                            return (
+                              <tr key={`${a.jobId}-${a.notifIdx}-${a.at}-${i}`} className="border-t">
+                                <td className="px-2 py-0.5 tabular-nums">
+                                  {new Date(a.at).toLocaleTimeString("pt-BR", { hour12: false })}
+                                </td>
+                                <td className={`px-2 py-0.5 ${cls}`}>{a.status}</td>
+                                <td className="px-2 py-0.5 truncate max-w-[120px]" title={a.jobId}>{a.jobId.slice(0, 8)}…</td>
+                                <td className="px-2 py-0.5 tabular-nums">{a.notifIdx}</td>
+                                <td className="px-2 py-0.5 truncate max-w-[180px]" title={a.reason ?? a.recipient ?? ""}>
+                                  {a.reason ?? a.recipient ?? "—"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2921,41 +3198,13 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
                   )}
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium mb-1">Etapas do job (feed)</div>
+                  <div className="text-[11px] font-medium mb-1">
+                    Etapas do job (feed) <span className="text-muted-foreground">({steps.length})</span>
+                  </div>
                   {steps.length === 0 ? (
                     <div className="text-muted-foreground">Nenhuma etapa registrada.</div>
                   ) : (
-                    <ol className="space-y-1">
-                      {steps.map((s, i) => {
-                        const dur = typeof s.durationMs === "number" ? s.durationMs : null;
-                        const finishedAt = s.at;
-                        const startedAt = dur !== null ? s.at - dur : null;
-                        return (
-                          <li key={i} className="rounded border p-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
-                              <span className="text-muted-foreground tabular-nums">
-                                {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
-                                {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
-                              </span>
-                              {dur !== null && (
-                                <span className="text-muted-foreground">· Δ {dur}ms</span>
-                              )}
-                              {typeof s.attempts === "number" && s.attempts > 1 && (
-                                <span className="text-amber-600 dark:text-amber-400">
-                                  · {s.attempts} tentativa(s)
-                                </span>
-                              )}
-                            </div>
-                            {s.lastError && (
-                              <div className="mt-1 text-red-600 dark:text-red-400 break-all">
-                                {s.lastError}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
+                    <DrawerStepsList steps={steps} />
                   )}
                 </div>
                 <div className="pt-1">
@@ -2984,6 +3233,77 @@ export function BgCsvHistoryPanel({ onResume, refreshKey }: Props) {
  * simultaneamente. Persistido em localStorage via `bg-csv-concurrency`.
  * Mostra também estatísticas de slots (em execução / na fila / máximo).
  */
+/**
+ * Lista virtualizada leve das etapas do job dentro do drawer.
+ * Renderiza em blocos (`STEP_PAGE`) e carrega os próximos quando a
+ * sentinela entra na viewport — evita travamento quando `stepsLog`
+ * tem centenas de eventos.
+ */
+function DrawerStepsList({ steps }: { steps: BgCsvStep[] }) {
+  const STEP_PAGE = 40;
+  const [visible, setVisible] = useState(STEP_PAGE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset quando a lista muda (drawer trocou de job/notif).
+  useEffect(() => { setVisible(STEP_PAGE); }, [steps]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || visible >= steps.length) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisible((v) => Math.min(steps.length, v + STEP_PAGE));
+      }
+    }, { rootMargin: "80px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, steps.length]);
+
+  const shown = steps.slice(0, visible);
+
+  return (
+    <>
+      <ol className="space-y-1" data-testid="bg-csv-drawer-steps">
+        {shown.map((s, i) => {
+          const dur = typeof s.durationMs === "number" ? s.durationMs : null;
+          const finishedAt = s.at;
+          const startedAt = dur !== null ? s.at - dur : null;
+          return (
+            <li key={i} className="rounded border p-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant="outline" className="text-[10px] px-1 py-0">{s.code}</Badge>
+                <span className="text-muted-foreground tabular-nums">
+                  {startedAt !== null ? new Date(startedAt).toLocaleTimeString("pt-BR") : "—"}
+                  {` → ${new Date(finishedAt).toLocaleTimeString("pt-BR")}`}
+                </span>
+                {dur !== null && <span className="text-muted-foreground">· Δ {dur}ms</span>}
+                {typeof s.attempts === "number" && s.attempts > 1 && (
+                  <span className="text-amber-600 dark:text-amber-400">· {s.attempts} tentativa(s)</span>
+                )}
+              </div>
+              {s.lastError && (
+                <div className="mt-1 text-red-600 dark:text-red-400 break-all">{s.lastError}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {visible < steps.length && (
+        <div ref={sentinelRef} className="flex justify-center py-2" data-testid="bg-csv-drawer-steps-sentinel">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[10px]"
+            onClick={() => setVisible((v) => Math.min(steps.length, v + STEP_PAGE))}
+          >
+            Carregar mais ({steps.length - visible} restantes)
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ConcurrencyControl({ stats }: { stats: BgCsvSlotStats }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<number>(() => getMaxConcurrent());

@@ -993,7 +993,36 @@ function Page() {
     }
   }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
+  // Auto-resume export após cooldown do rate-limit.
+  const pendingResumeRef = useRef<Set<"csv" | "json" | "pdf">>(new Set());
+  const handlersRef = useRef<Record<"csv" | "json" | "pdf", () => void | Promise<void>>>({
+    csv: () => {}, json: () => {}, pdf: () => {},
+  });
+  useEffect(() => {
+    handlersRef.current = { csv: handleExportCsv, json: handleExportJson, pdf: handleExportPdf };
+  }, [handleExportCsv, handleExportJson, handleExportPdf]);
+  const prevBlocksRef = useRef<Record<"csv" | "json" | "pdf", boolean>>({ csv: false, json: false, pdf: false });
+  useEffect(() => {
+    const cur = { csv: !!csvBlock, json: !!jsonBlock, pdf: !!pdfBlock };
+    (["csv", "json", "pdf"] as const).forEach((fmt) => {
+      // cooldown iniciou → registra intenção se autoResume está ligado
+      if (!prevBlocksRef.current[fmt] && cur[fmt] && autoResume) {
+        pendingResumeRef.current.add(fmt);
+      }
+      // cooldown terminou → dispara retomada uma única vez
+      if (prevBlocksRef.current[fmt] && !cur[fmt] && pendingResumeRef.current.has(fmt) && autoResume) {
+        pendingResumeRef.current.delete(fmt);
+        toast.info(`Retomando export ${fmt.toUpperCase()} após cooldown do rate-limit`);
+        try { void Promise.resolve(handlersRef.current[fmt]()); } catch { /* noop */ }
+      }
+      // autoResume desligado → limpa intenção
+      if (!autoResume) pendingResumeRef.current.delete(fmt);
+    });
+    prevBlocksRef.current = cur;
+  }, [csvBlock, jsonBlock, pdfBlock, autoResume]);
+
   if (loading || !allowed) return null;
+
 
   const sseBadgeClass =
     sseStatus === "connected" ? "border-emerald-500/40 text-emerald-500"

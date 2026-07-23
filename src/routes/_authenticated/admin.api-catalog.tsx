@@ -192,8 +192,10 @@ function ApiCatalogPage() {
   const [history, setHistory] = useState<Record<string, HistoryEntry[]>>(() => loadJSON(HISTORY_KEY, {}));
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [historyKey, setHistoryKey] = useState<string | null>(null);
-  const [runningBatch, setRunningBatch] = useState<"none" | "all" | "failures">("none");
+  const [runningBatch, setRunningBatch] = useState<"none" | "all" | "failures" | "changed">("none");
   const cancelBatch = useRef(false);
+  const [cloudHistory, setCloudHistory] = useState<Record<string, HistoryEntry[]>>({});
+  const [loadingCloud, setLoadingCloud] = useState(false);
 
   const initialOpts = loadJSON<{ timeoutMs: number; retries: number }>(OPTS_KEY, { timeoutMs: 8000, retries: 1 });
   const [timeoutMs, setTimeoutMs] = useState(initialOpts.timeoutMs);

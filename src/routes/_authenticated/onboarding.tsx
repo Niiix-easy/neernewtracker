@@ -17,8 +17,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  completeOnboarding, markStep, resetOnboarding, useOnboarding,
+  completeOnboarding, markStep, markStepDone, resetOnboarding,
+  skipOnboarding, useOnboarding,
 } from "@/lib/onboarding";
+
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   head: () => ({

@@ -466,10 +466,12 @@ function Page() {
         q && `busca=${q}`,
         from && `de=${from}`,
         to && `até=${to}`,
+        correlationQ && `correlation=${correlationQ}`,
+        shaOnly && `sha_mismatch=only`,
       ]
         .filter(Boolean)
         .join(" · ") || "nenhum";
-    const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+    const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
     const { runAuditedExport } = await import("@/lib/export-audit-client");
     const res = await runAuditedExport({
       format: "csv",

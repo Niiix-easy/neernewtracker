@@ -1640,6 +1640,105 @@ function Page() {
         </div>
       ) : null}
 
+      {csvStreamProgress ? (() => {
+        const { processed, total } = csvStreamProgress;
+        const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+        return (
+          <div
+            data-testid="audit-csv-stream-progress"
+            data-processed={processed}
+            data-total={total}
+            data-pct={pct}
+            role="progressbar"
+            aria-live="polite"
+            aria-atomic="true"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={processed}
+            aria-valuetext={`${processed} de ${total} (${pct}%)`}
+            aria-label="Progresso do export CSV em streaming"
+            aria-describedby="audit-csv-stream-progress-desc"
+            className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <span id="audit-csv-stream-progress-desc">
+                Exportando CSV em streaming — {processed}/{total} ({pct}%). A navegação continua disponível.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto h-6 px-2"
+                data-testid="audit-csv-stream-cancel"
+                aria-label="Cancelar streaming do export CSV"
+                onClick={cancelCsvStream}
+              >
+                Cancelar
+              </Button>
+            </div>
+            <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
+              <div
+                data-testid="audit-csv-stream-progress-bar"
+                className="h-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })() : null}
+
+      {csvStreamError ? (
+        <div
+          data-testid="audit-csv-stream-error"
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          aria-describedby="audit-csv-stream-error-desc"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive flex items-center gap-2"
+        >
+          <span id="audit-csv-stream-error-desc" className="flex-1">
+            Falha ao gerar o CSV: {csvStreamError}
+            {csvStreamCorrelation ? (
+              <>
+                {" · "}
+                <span data-testid="audit-csv-stream-error-correlation" className="font-mono opacity-80">
+                  correlationId={csvStreamCorrelation}
+                </span>
+              </>
+            ) : null}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="audit-csv-stream-retry"
+            aria-label="Tentar novamente export CSV em streaming"
+            aria-describedby="audit-csv-stream-error-desc"
+            ref={(el) => {
+              if (el && !el.dataset.autofocused) {
+                el.dataset.autofocused = "1";
+                queueMicrotask(() => el.focus());
+              }
+            }}
+            onClick={retryCsvStream}
+          >
+            Tentar novamente
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-csv-stream-error-dismiss"
+            aria-label="Fechar mensagem de erro"
+            onClick={() => setCsvStreamError(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />

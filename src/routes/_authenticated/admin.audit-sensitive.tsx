@@ -919,7 +919,7 @@ function Page() {
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON export cancelled at ${stream.processed}/${stream.total}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: stream.processed, total: stream.total },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: stream.processed, total: stream.total, durationMs: Date.now() - jsonStartedAt },
               });
               // Restaura foco ao botão de export para manter navegabilidade por teclado.
               queueMicrotask(() => {

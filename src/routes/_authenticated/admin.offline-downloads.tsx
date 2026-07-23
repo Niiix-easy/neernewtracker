@@ -454,15 +454,36 @@ function Page() {
       <AlertDialog open={!!purgeTarget} onOpenChange={(o) => !o && setPurgeTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Limpar cache desta exportação?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {purgeTarget && (
-                <>
-                  <span className="font-mono">{purgeTarget.correlationId}</span> possui{" "}
-                  <b data-testid="purge-confirm-pages">{purgeTarget.pages}</b> páginas em cache.
-                  Esta ação é irreversível — futuras retomadas terão que re-baixar do início.
-                </>
-              )}
+            <AlertDialogTitle>
+              {purgeTarget?.dryRun ? "Simulação (dry-run) — Limpar cache" : "Confirmar limpeza do cache"}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                {purgeTarget && (
+                  <>
+                    <p><span className="font-mono">{purgeTarget.correlationId}</span></p>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      <li>Páginas em cache: <b data-testid="purge-confirm-pages">{purgeTarget.pages}</b></li>
+                      <li>Linhas cacheadas: <b>{purgeTarget.rows}</b></li>
+                      <li>Bytes estimados: <b data-testid="purge-confirm-bytes">{purgeTarget.bytes.toLocaleString("pt-BR")}</b></li>
+                      <li>Mais antiga: {purgeTarget.oldestAt ? new Date(purgeTarget.oldestAt).toLocaleString("pt-BR") : "—"}</li>
+                      <li>Mais recente: {purgeTarget.newestAt ? new Date(purgeTarget.newestAt).toLocaleString("pt-BR") : "—"}</li>
+                    </ul>
+                    <p className="rounded bg-muted p-2 text-xs">
+                      Impacto: uma retomada futura precisará re-baixar {purgeTarget.pages} páginas
+                      (~{Math.ceil(purgeTarget.bytes / 1024)} KB) do backend.
+                    </p>
+                    <label className="flex items-center gap-2 text-xs">
+                      <Checkbox
+                        data-testid="purge-dry-run"
+                        checked={purgeTarget.dryRun}
+                        onCheckedChange={(v) => setPurgeTarget({ ...purgeTarget, dryRun: v === true })}
+                      />
+                      Modo dry-run (não executa a exclusão)
+                    </label>
+                  </>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -471,13 +492,18 @@ function Page() {
               data-testid="purge-confirm"
               onClick={async () => {
                 if (!purgeTarget) return;
+                if (purgeTarget.dryRun) {
+                  toast.info(`Dry-run: nada foi apagado. ${purgeTarget.pages} páginas seriam removidas.`);
+                  setPurgeTarget(null);
+                  return;
+                }
                 await purgeCorrelation(purgeTarget.correlationId);
                 toast.success(`Cache removido (${purgeTarget.pages} páginas)`);
                 setPurgeTarget(null);
                 await refreshCache();
               }}
             >
-              Limpar
+              {purgeTarget?.dryRun ? "Confirmar dry-run" : "Limpar agora"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

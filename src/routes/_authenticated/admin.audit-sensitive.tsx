@@ -861,7 +861,7 @@ function Page() {
             total: sorted.length,
             exported: rowsToExport.length,
           };
-          const filename = buildExportFilename("json");
+          const filename = buildExportFilename("json", jsonCorrelation);
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
             setJsonStreamProgress({ processed: 0, total: rowsToExport.length });

@@ -1,15 +1,16 @@
 /**
  * /admin/offline-downloads — trilha e monitoria de downloads offline.
  *
- * Mostra timeline de eventos (started/resumed/canceled/completed/failed)
- * agrupada por correlation_id, com filtros e drawer para JSON completo.
- * Também expõe painel de configuração de destinos webhook (categoria
- * `offline_download` em `alert_destinations`).
+ * Recursos:
+ *  - Timeline por correlation_id com drawer detalhado.
+ *  - Exportação CSV/JSON da trilha (respeita filtros).
+ *  - Cache local (IndexedDB): contagem por correlation_id, purge granular,
+ *    estatísticas de uso e configuração global de TTL/limite.
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileJson, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { useRequireRole } from "@/lib/require-role";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,11 +22,19 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
-  Sheet, SheetContent, SheetHeader, SheetTitle,
-} from "@/components/ui/sheet";
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { listOfflineDownloads } from "@/lib/offline-download-events.functions";
-import { purgeAll, listCachedCorrelations, purgeCorrelation } from "@/lib/offline-export-cache";
+import {
+  configureCache, countPagesFor, enforceStorageLimit, getStorageUsage,
+  listCachedCorrelations, purgeAll, purgeCorrelation,
+} from "@/lib/offline-export-cache";
+import {
+  DEFAULT_OFFLINE_CACHE_CONFIG, getOfflineCacheConfig, setOfflineCacheConfig,
+} from "@/lib/offline-cache-settings.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/offline-downloads")({
   head: () => ({
@@ -58,6 +67,42 @@ const PHASE_VARIANT: Record<string, "default" | "secondary" | "destructive" | "o
   sha_mismatch: "destructive",
 };
 
+function download(filename: string, mime: string, content: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function csvEscape(v: unknown): string {
+  const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function groupsToCsv(groups: Group[]): string {
+  const headers = [
+    "correlation_id", "latest_phase", "latest_status", "started_at", "latest_at",
+    "format", "actor_email", "event_count", "row_count",
+    "event_id", "event_phase", "event_status", "event_started_at",
+    "pages_delivered", "pages_expected", "resumed_from_offset", "bytes", "error_message",
+  ];
+  const lines = [headers.join(",")];
+  for (const g of groups) {
+    for (const e of (g.events as any[])) {
+      lines.push([
+        g.correlationId, g.latestPhase, g.latestStatus, g.startedAt, g.latestAt,
+        g.format, g.actorEmail ?? "", g.eventCount, g.rowCount ?? "",
+        e.id, e.phase, e.status, e.started_at,
+        e.pages_delivered ?? "", e.pages_expected ?? "", e.resumed_from_offset ?? "",
+        e.bytes ?? "", e.error_message ?? "",
+      ].map(csvEscape).join(","));
+    }
+  }
+  return "\ufeff" + lines.join("\n");
+}
+
 function Page() {
   const { allowed, loading: checking } = useRequireRole("admin");
   const [groups, setGroups] = useState<Group[]>([]);
@@ -67,6 +112,14 @@ function Page() {
   const [userEmail, setUserEmail] = useState("");
   const [drawer, setDrawer] = useState<Group | null>(null);
   const [cachedCorrs, setCachedCorrs] = useState<Awaited<ReturnType<typeof listCachedCorrelations>>>([]);
+  const [pageCounts, setPageCounts] = useState<Record<string, number>>({});
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof getStorageUsage>> | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<{ correlationId: string; pages: number } | null>(null);
+
+  // Config UI state
+  const [cfgTtlDays, setCfgTtlDays] = useState<number>(DEFAULT_OFFLINE_CACHE_CONFIG.ttlDays);
+  const [cfgMaxPages, setCfgMaxPages] = useState<number>(DEFAULT_OFFLINE_CACHE_CONFIG.maxPages);
+  const [cfgSaving, setCfgSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,14 +141,31 @@ function Page() {
   }, [phase, correlationId, userEmail]);
 
   const refreshCache = useCallback(async () => {
-    try { setCachedCorrs(await listCachedCorrelations()); } catch {}
+    try {
+      const corrs = await listCachedCorrelations();
+      setCachedCorrs(corrs);
+      const counts: Record<string, number> = {};
+      await Promise.all(corrs.map(async (m) => {
+        counts[m.correlationId] = await countPagesFor(m.correlationId);
+      }));
+      setPageCounts(counts);
+      setUsage(await getStorageUsage());
+    } catch { /* noop */ }
+  }, []);
+
+  const loadConfig = useCallback(async () => {
+    try {
+      const cfg = await getOfflineCacheConfig();
+      setCfgTtlDays(cfg.ttlDays);
+      setCfgMaxPages(cfg.maxPages);
+      configureCache({ ttlMs: cfg.ttlDays * 24 * 60 * 60 * 1000, maxPages: cfg.maxPages });
+    } catch { /* noop */ }
   }, []);
 
   useEffect(() => {
-    if (allowed) { void load(); void refreshCache(); }
-  }, [allowed, load, refreshCache]);
+    if (allowed) { void load(); void refreshCache(); void loadConfig(); }
+  }, [allowed, load, refreshCache, loadConfig]);
 
-  // Deep-link via ?correlation_id=
   useEffect(() => {
     if (!allowed) return;
     const url = new URL(window.location.href);
@@ -103,20 +173,70 @@ function Page() {
     if (cid) setCorrelationId(cid);
   }, [allowed]);
 
+  const overLimit = !!(usage && usage.atLimit);
+
+  const exportTrail = useCallback((format: "csv" | "json") => {
+    if (groups.length === 0) { toast.info("Nada para exportar."); return; }
+    const filterTag = [
+      correlationId.trim() && `cid-${correlationId.trim().slice(0, 12)}`,
+      phase !== "all" && phase,
+      userEmail.trim() && "email",
+    ].filter(Boolean).join("_") || "all";
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    if (format === "csv") {
+      download(`offline-trail_${filterTag}_${stamp}.csv`, "text/csv;charset=utf-8", groupsToCsv(groups));
+    } else {
+      download(
+        `offline-trail_${filterTag}_${stamp}.json`,
+        "application/json",
+        JSON.stringify({
+          exportedAt: new Date().toISOString(),
+          filters: { correlationId: correlationId || null, phase, userEmail: userEmail || null },
+          groups,
+        }, null, 2),
+      );
+    }
+    toast.success(`Trilha exportada (${format.toUpperCase()})`);
+  }, [groups, correlationId, phase, userEmail]);
+
+  const saveCfg = useCallback(async () => {
+    setCfgSaving(true);
+    try {
+      await setOfflineCacheConfig({ data: { ttlDays: cfgTtlDays, maxPages: cfgMaxPages } });
+      configureCache({ ttlMs: cfgTtlDays * 24 * 60 * 60 * 1000, maxPages: cfgMaxPages });
+      const dropped = await enforceStorageLimit();
+      toast.success("Configuração salva", {
+        description: dropped > 0 ? `${dropped} páginas antigas removidas para respeitar o limite.` : undefined,
+      });
+      await refreshCache();
+    } catch (e) {
+      toast.error("Falha ao salvar", { description: (e as Error).message });
+    } finally {
+      setCfgSaving(false);
+    }
+  }, [cfgTtlDays, cfgMaxPages, refreshCache]);
+
+  const usageBytesLabel = useMemo(() => {
+    if (!usage) return "—";
+    const kb = usage.totalBytes / 1024;
+    return kb > 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
+  }, [usage]);
+
   if (checking || !allowed) return null;
 
   return (
     <div>
       <PageHeader
         title="Downloads offline"
-        description="Auditoria completa (iniciado, retomado, cancelado, concluído, falha) e configuração de webhooks."
+        description="Auditoria (iniciado, retomado, cancelado, concluído, falha), cache local e configuração de retenção."
         actions={<Button variant="outline" size="sm" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Atualizar</Button>}
       />
 
       <Tabs defaultValue="trail">
         <TabsList>
           <TabsTrigger value="trail">Trilha</TabsTrigger>
-          <TabsTrigger value="cache">Cache local</TabsTrigger>
+          <TabsTrigger value="cache" data-testid="tab-cache">Cache local</TabsTrigger>
+          <TabsTrigger value="config" data-testid="tab-config">Configuração</TabsTrigger>
         </TabsList>
 
         <TabsContent value="trail" className="mt-4 space-y-4">
@@ -125,12 +245,12 @@ function Page() {
             <CardContent className="grid gap-3 md:grid-cols-4">
               <div>
                 <Label className="text-xs">Correlation ID</Label>
-                <Input value={correlationId} onChange={(e) => setCorrelationId(e.target.value)} placeholder="exp_..." />
+                <Input data-testid="filter-correlation" value={correlationId} onChange={(e) => setCorrelationId(e.target.value)} placeholder="exp_..." />
               </div>
               <div>
                 <Label className="text-xs">Fase</Label>
                 <Select value={phase} onValueChange={setPhase}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger data-testid="filter-phase"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todas</SelectItem>
                     {Object.entries(PHASE_LABEL).map(([k, v]) => (
@@ -143,7 +263,7 @@ function Page() {
                 <Label className="text-xs">Email</Label>
                 <Input value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="usuario@..." />
               </div>
-              <div className="flex items-end">
+              <div className="flex items-end gap-2">
                 <Button onClick={load} disabled={loading}>
                   {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Buscar
                 </Button>
@@ -152,16 +272,28 @@ function Page() {
           </Card>
 
           <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">Trilha ({groups.length} grupos)</CardTitle>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => exportTrail("csv")} data-testid="export-trail-csv">
+                  <Download className="mr-2 h-4 w-4" />CSV
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => exportTrail("json")} data-testid="export-trail-json">
+                  <FileJson className="mr-2 h-4 w-4" />JSON
+                </Button>
+              </div>
+            </CardHeader>
             <CardContent className="p-4 space-y-2">
               {groups.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">Nenhum download offline registrado ainda.</p>
               ) : groups.map((g) => (
                 <div
                   key={g.correlationId}
+                  data-testid={`trail-row-${g.correlationId}`}
                   className="flex cursor-pointer items-center gap-3 rounded-md border p-3 hover:bg-muted/30"
                   onClick={() => setDrawer(g)}
                 >
-                  <Badge variant={PHASE_VARIANT[g.latestPhase] ?? "outline"}>
+                  <Badge variant={PHASE_VARIANT[g.latestPhase] ?? "outline"} data-testid={`trail-phase-${g.correlationId}`}>
                     {PHASE_LABEL[g.latestPhase] ?? g.latestPhase}
                   </Badge>
                   <div className="flex-1 min-w-0">
@@ -180,17 +312,36 @@ function Page() {
         </TabsContent>
 
         <TabsContent value="cache" className="mt-4 space-y-4">
+          {overLimit && (
+            <div
+              data-testid="cache-limit-warning"
+              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4" />
+              <div>
+                Limite de armazenamento atingido ({usage?.totalPages}/{usage?.maxPages} páginas).
+                Novas páginas farão o cache descartar as mais antigas automaticamente. Ajuste em Configuração ou limpe entradas abaixo.
+              </div>
+            </div>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Cache local (IndexedDB)</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4" data-testid="cache-usage">
+                <div><span className="text-muted-foreground">Páginas: </span><b>{usage?.totalPages ?? 0}</b></div>
+                <div><span className="text-muted-foreground">Limite: </span><b>{usage?.maxPages ?? cfgMaxPages}</b></div>
+                <div><span className="text-muted-foreground">Uso estimado: </span><b>{usageBytesLabel}</b></div>
+                <div><span className="text-muted-foreground">Correlations: </span><b>{cachedCorrs.length}</b></div>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={refreshCache}>
                   <RefreshCw className="mr-2 h-4 w-4" />Atualizar
                 </Button>
                 <Button
-                  variant="destructive" size="sm"
+                  variant="destructive" size="sm" data-testid="purge-all"
                   onClick={async () => {
                     const r = await purgeAll();
                     toast.success(`Cache limpo (${r.pages} páginas, ${r.metas} manifests)`);
@@ -204,36 +355,111 @@ function Page() {
                 <p className="text-sm text-muted-foreground">Nenhum download em cache neste navegador.</p>
               ) : (
                 <div className="space-y-2">
-                  {cachedCorrs.map((m) => (
-                    <div key={m.correlationId} className="flex items-center gap-2 rounded-md border p-2 text-xs">
-                      <div className="flex-1">
-                        <p className="font-mono">{m.correlationId}</p>
-                        <p className="text-muted-foreground">
-                          Último toque: {new Date(m.lastTouchedAt).toLocaleString("pt-BR")}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm" variant="ghost"
-                        onClick={async () => {
-                          await purgeCorrelation(m.correlationId);
-                          toast.success("Removido do cache");
-                          await refreshCache();
-                        }}
+                  {cachedCorrs.map((m) => {
+                    const pages = pageCounts[m.correlationId] ?? 0;
+                    return (
+                      <div
+                        key={m.correlationId}
+                        data-testid={`cache-row-${m.correlationId}`}
+                        className="flex items-center gap-2 rounded-md border p-2 text-xs"
                       >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  ))}
+                        <div className="flex-1">
+                          <p className="font-mono">{m.correlationId}</p>
+                          <p className="text-muted-foreground">
+                            <span data-testid={`cache-pages-${m.correlationId}`}>{pages}</span> páginas ·
+                            último toque: {new Date(m.lastTouchedAt).toLocaleString("pt-BR")}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm" variant="ghost"
+                          data-testid={`purge-${m.correlationId}`}
+                          onClick={() => setPurgeTarget({ correlationId: m.correlationId, pages })}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                O cache expira automaticamente após 7 dias. Ele acelera a retomada de downloads
+                O cache expira automaticamente após o TTL configurado. Ele acelera a retomada de downloads
                 cancelados mantendo páginas já baixadas por correlation_id + assinatura de filtros.
               </p>
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="config" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Retenção e limite do cache</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="cfg-ttl" className="text-xs">TTL (dias)</Label>
+                  <Input
+                    id="cfg-ttl" type="number" min={1} max={90}
+                    data-testid="cfg-ttl-days"
+                    value={cfgTtlDays}
+                    onChange={(e) => setCfgTtlDays(Math.max(1, Math.min(90, Number(e.target.value) || 1)))}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">Páginas mais antigas são descartadas automaticamente.</p>
+                </div>
+                <div>
+                  <Label htmlFor="cfg-max" className="text-xs">Limite de páginas armazenadas</Label>
+                  <Input
+                    id="cfg-max" type="number" min={10} max={10000}
+                    data-testid="cfg-max-pages"
+                    value={cfgMaxPages}
+                    onChange={(e) => setCfgMaxPages(Math.max(10, Math.min(10000, Number(e.target.value) || 10)))}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">Ao atingir o limite, uma mensagem é exibida na aba Cache local.</p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Button onClick={saveCfg} disabled={cfgSaving} data-testid="cfg-save">
+                  {cfgSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                  Salvar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
+
+      <AlertDialog open={!!purgeTarget} onOpenChange={(o) => !o && setPurgeTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Limpar cache desta exportação?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {purgeTarget && (
+                <>
+                  <span className="font-mono">{purgeTarget.correlationId}</span> possui{" "}
+                  <b data-testid="purge-confirm-pages">{purgeTarget.pages}</b> páginas em cache.
+                  Esta ação é irreversível — futuras retomadas terão que re-baixar do início.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="purge-confirm"
+              onClick={async () => {
+                if (!purgeTarget) return;
+                await purgeCorrelation(purgeTarget.correlationId);
+                toast.success(`Cache removido (${purgeTarget.pages} páginas)`);
+                setPurgeTarget(null);
+                await refreshCache();
+              }}
+            >
+              Limpar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Sheet open={!!drawer} onOpenChange={(o) => !o && setDrawer(null)}>
         <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
@@ -241,7 +467,7 @@ function Page() {
             <SheetTitle>Timeline · {drawer?.correlationId}</SheetTitle>
           </SheetHeader>
           {drawer && (
-            <div className="mt-4 space-y-2">
+            <div className="mt-4 space-y-2" data-testid="drawer-events">
               {drawer.events.map((e: any) => (
                 <div key={e.id} className="rounded-md border p-3 text-xs">
                   <div className="mb-1 flex items-center gap-2">

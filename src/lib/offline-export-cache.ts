@@ -9,7 +9,19 @@ import { get, set, del, keys, entries, createStore } from "idb-keyval";
 const store = createStore("nertracker-offline-export", "pages");
 const metaStore = createStore("nertracker-offline-export", "meta");
 
-const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_PAGES = 500;
+
+type RuntimeConfig = { ttlMs: number; maxPages: number };
+let runtimeConfig: RuntimeConfig = { ttlMs: DEFAULT_TTL_MS, maxPages: DEFAULT_MAX_PAGES };
+
+export function configureCache(cfg: Partial<RuntimeConfig>): void {
+  runtimeConfig = { ...runtimeConfig, ...cfg };
+}
+export function getCacheConfig(): RuntimeConfig {
+  return { ...runtimeConfig };
+}
+const TTL_MS = () => runtimeConfig.ttlMs;
 
 export type CachedPage<T = unknown> = {
   correlationId: string;
@@ -60,7 +72,7 @@ export async function loadAllPages<T>(
   for (const [k, v] of all) {
     if (typeof k !== "string" || !k.startsWith(`${correlationId}::`)) continue;
     if (v.filterSignature !== filterSignature) continue;
-    if (now - v.storedAt > TTL_MS) {
+    if (now - v.storedAt > TTL_MS()) {
       await del(k, store);
       continue;
     }
@@ -106,7 +118,7 @@ export async function purgeExpired(): Promise<number> {
   const now = Date.now();
   let n = 0;
   for (const [k, v] of all) {
-    if (now - v.storedAt > TTL_MS) {
+    if (now - v.storedAt > TTL_MS()) {
       await del(k, store);
       n++;
     }
@@ -117,4 +129,40 @@ export async function purgeExpired(): Promise<number> {
 export async function listCachedCorrelations(): Promise<CacheMeta[]> {
   const all = (await entries(metaStore)) as Array<[IDBValidKey, CacheMeta]>;
   return all.map(([, v]) => v).sort((a, b) => b.lastTouchedAt - a.lastTouchedAt);
+}
+
+/** Conta páginas em cache para um correlation_id. */
+export async function countPagesFor(correlationId: string): Promise<number> {
+  const ks = await keys(store);
+  return ks.filter((k) => typeof k === "string" && (k as string).startsWith(`${correlationId}::`)).length;
+}
+
+/** Estatísticas globais de armazenamento (páginas totais e estimativa em bytes). */
+export async function getStorageUsage(): Promise<{
+  totalPages: number;
+  totalBytes: number;
+  maxPages: number;
+  atLimit: boolean;
+}> {
+  const all = (await entries(store)) as Array<[IDBValidKey, CachedPage]>;
+  let totalBytes = 0;
+  for (const [, v] of all) {
+    try { totalBytes += JSON.stringify(v).length; } catch { /* noop */ }
+  }
+  return {
+    totalPages: all.length,
+    totalBytes,
+    maxPages: runtimeConfig.maxPages,
+    atLimit: all.length >= runtimeConfig.maxPages,
+  };
+}
+
+/** Remove páginas mais antigas até atender o limite (LRU por storedAt). */
+export async function enforceStorageLimit(): Promise<number> {
+  const all = (await entries(store)) as Array<[IDBValidKey, CachedPage]>;
+  if (all.length <= runtimeConfig.maxPages) return 0;
+  const sorted = all.sort((a, b) => (a[1].storedAt ?? 0) - (b[1].storedAt ?? 0));
+  const toDrop = sorted.slice(0, all.length - runtimeConfig.maxPages);
+  await Promise.all(toDrop.map(([k]) => del(k, store)));
+  return toDrop.length;
 }

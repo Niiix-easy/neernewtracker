@@ -125,6 +125,8 @@ function Page() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
+  const [csvScope, setCsvScope] = useState<"page" | "all">("all");
+  const csvBlock = useExportBlock("csv");
 
   const load = useCallback(async () => {
     try {

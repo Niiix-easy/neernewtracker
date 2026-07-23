@@ -189,6 +189,23 @@ export const EXPORT_AUDIT_JSON_SCHEMA = {
       },
     },
     total: { type: "integer", minimum: 0 },
+    total_expected: { type: "integer", minimum: 0 },
+    total_delivered: { type: "integer", minimum: 0 },
+    truncated: { type: "boolean" },
+    consistent: { type: "boolean" },
+    resumed_from: { type: "integer", minimum: 0, description: "Nº de linhas reaproveitadas de uma execução anterior" },
+    sha256: {
+      type: "string",
+      pattern: "^[0-9a-f]{64}$",
+      description: "SHA-256 hex do payload de rows (canonical JSON) para verificação anti-corrupção",
+    },
+    integrity: {
+      type: "object",
+      properties: {
+        algo: { type: "string", enum: ["SHA-256"] },
+        scope: { type: "string", enum: ["rows_payload"] },
+      },
+    },
     rows: {
       type: "array",
       items: {

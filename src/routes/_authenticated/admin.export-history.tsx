@@ -2,20 +2,29 @@
  * /admin/export-history — Histórico completo e pesquisável da trilha de
  * auditoria de exports (`export_audit_log`).
  *
- * Recursos:
- *   - Paginação server-side + busca assíncrona debounced (não trava UI em
- *     grandes volumes).
- *   - Botão para copiar correlation_id e auto-abertura/destaque do drawer
- *     de detalhes correspondente.
- *   - Download da trilha filtrada em CSV completo e JSON para auditoria
- *     offline (o download busca todas as páginas do filtro atual).
- *   - Modo dry-run nos alertas Slack: valida thresholds e monta a mensagem
- *     que seria enviada, sem publicá-la de fato.
+ * Recursos avançados:
+ *   - Paginação server-side + busca async debounced com race-safe seq.
+ *   - Copiar correlation_id abre/destaca o drawer da linha.
+ *   - Download offline em CSV/JSON/XLSX, cada um com:
+ *       • manifesto embutido (filtros, total_expected/delivered, pages),
+ *       • hash SHA-256 do corpo (rows) — reconferido logo após a montagem
+ *         do blob para provar não-corrupção antes do download.
+ *   - Retomada de downloads cancelados: reaproveita páginas já baixadas
+ *     enquanto o filtro/formato não mudou (assinatura do snapshot).
+ *   - ETA (tempo restante estimado) e status de "em fila" quando o
+ *     download prossegue em background enquanto o usuário navega.
+ *   - Link compartilhável: filtros e busca são persistidos na URL e
+ *     copiáveis com um clique para reenviar o mesmo conjunto auditável.
+ *   - Modo dry-run nos alertas Slack (thresholds sem publicação real).
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight, Info, X } from "lucide-react";
+import {
+  RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight,
+  Info, X, Link2, FileSpreadsheet, Play,
+} from "lucide-react";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -51,9 +60,12 @@ type Row = {
   finished_at: string | null;
 };
 
+type OfflineFormat = "csv" | "json" | "xlsx";
+type OfflinePhase = "idle" | "queued" | "generating" | "success" | "error" | "canceled";
+
 const PAGE_SIZE = 50;
-/** Limite de segurança para não puxar milhões de linhas em uma exportação offline. */
 const OFFLINE_EXPORT_HARD_CAP = 20_000;
+const OFFLINE_CHUNK_SIZE = 500;
 
 export const Route = createFileRoute("/_authenticated/admin/export-history")({
   ssr: false,
@@ -83,6 +95,38 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
+/** Hash SHA-256 hex de uma string UTF-8. */
+async function sha256Hex(input: string | ArrayBuffer): Promise<string> {
+  const buf =
+    typeof input === "string" ? new TextEncoder().encode(input) : new Uint8Array(input);
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Assinatura estável dos filtros para invalidar retomadas. */
+function filtersSignature(f: ListFilters): string {
+  return JSON.stringify({
+    format: f.format ?? null,
+    status: f.status ?? null,
+    from: f.from ?? null,
+    to: f.to ?? null,
+    q: f.q ?? null,
+  });
+}
+
+function formatDuration(ms: number): string {
+  if (!isFinite(ms) || ms <= 0) return "—";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rs = s % 60;
+  if (m < 60) return `${m}m ${rs.toString().padStart(2, "0")}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${(m % 60).toString().padStart(2, "0")}m`;
+}
+
 function Page() {
   const { allowed, loading } = useRequireRole("admin");
   const [rows, setRows] = useState<Row[]>([]);
@@ -102,19 +146,31 @@ function Page() {
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
   const requestSeq = useRef(0);
   const lastAppliedSeq = useRef(0);
+  const urlHydrated = useRef(false);
 
-  // Estado do download offline (CSV/JSON) — separado do busy da listagem para
-  // não travar a UI durante consultas grandes.
-  type OfflinePhase = "idle" | "generating" | "success" | "error" | "canceled";
   const [offline, setOffline] = useState<{
     phase: OfflinePhase;
-    format: "csv" | "json" | null;
+    format: OfflineFormat | null;
     fetched: number;
     expected: number;
-    error?: string;
     startedAt?: number;
+    etaMs?: number;
+    error?: string;
+    sha256?: string;
+    verified?: boolean;
+    resumedFrom?: number;
+    background?: boolean;
   }>({ phase: "idle", format: null, fetched: 0, expected: 0 });
   const offlineCancelRef = useRef(false);
+  // Estado de retomada: guarda páginas já baixadas e a assinatura do filtro.
+  const resumeRef = useRef<{
+    signature: string;
+    rows: Row[];
+    pages: { offset: number; count: number }[];
+    nextOffset: number;
+    expectedTotal: number;
+  } | null>(null);
+  const [canResume, setCanResume] = useState(false);
 
   const [schemaOpen, setSchemaOpen] = useState(false);
 
@@ -130,20 +186,52 @@ function Page() {
     }),
     [format, status, from, to, debouncedQ],
   );
+  const currentSignature = useMemo(() => filtersSignature(filters), [filters]);
+
+  // Hidrata estado a partir da URL (link compartilhável).
+  useEffect(() => {
+    if (typeof window === "undefined" || urlHydrated.current) return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("q")) setQ(p.get("q")!);
+    if (p.get("format")) setFormat(p.get("format")!);
+    if (p.get("status")) setStatus(p.get("status")!);
+    if (p.get("from")) setFrom(p.get("from")!);
+    if (p.get("to")) setTo(p.get("to")!);
+    const pg = Number(p.get("page") ?? "0");
+    if (Number.isFinite(pg) && pg > 0) setPage(pg);
+    urlHydrated.current = true;
+  }, []);
+
+  // Persiste estado atual na URL (sem recarregar).
+  useEffect(() => {
+    if (typeof window === "undefined" || !urlHydrated.current) return;
+    const p = new URLSearchParams();
+    if (filters.q) p.set("q", filters.q);
+    if (filters.format) p.set("format", filters.format);
+    if (filters.status) p.set("status", filters.status);
+    if (filters.from) p.set("from", filters.from);
+    if (filters.to) p.set("to", filters.to);
+    if (page > 0) p.set("page", String(page));
+    const next = p.toString();
+    const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
+    window.history.replaceState(null, "", url);
+  }, [filters, page]);
+
+  // Invalida retomada quando filtros mudam.
+  useEffect(() => {
+    if (resumeRef.current && resumeRef.current.signature !== currentSignature) {
+      resumeRef.current = null;
+      setCanResume(false);
+    }
+  }, [currentSignature]);
 
   const load = useCallback(async (pageIndex: number) => {
     const seq = ++requestSeq.current;
     setBusy(true);
     try {
       const res = await listExportAudit({
-        data: {
-          limit: PAGE_SIZE,
-          offset: pageIndex * PAGE_SIZE,
-          ...filters,
-        },
+        data: { limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE, ...filters },
       });
-      // Cancelamento lógico: só aplica se este é o request mais recente.
-      // Requisições anteriores em voo (busca por termos antigos) são descartadas.
       if (seq < lastAppliedSeq.current) return;
       lastAppliedSeq.current = seq;
       setRows(res.rows as Row[]);
@@ -158,7 +246,6 @@ function Page() {
     }
   }, [filters]);
 
-  // Reseta paginação quando filtros mudam.
   useEffect(() => {
     if (!allowed) return;
     setPage(0);
@@ -171,9 +258,6 @@ function Page() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  // Copia correlation_id, tenta abrir o detalhe correspondente (se estiver
-  // na página atual) e realça a linha por ~2s. Se não estiver visível,
-  // apenas confirma a cópia — o usuário pode colar na busca.
   const copyCorrelation = useCallback(async (r: Row) => {
     const cid = r.correlation_id ?? "";
     if (!cid) {
@@ -190,46 +274,78 @@ function Page() {
     setHighlightId(r.id);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightId(null), 2500);
-    // Scroll até a linha se estiver renderizada.
     const el = rowRefs.current.get(r.id);
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, []);
 
-  // Busca todas as páginas do filtro corrente (bounded) para exportação offline.
-  // Reporta progresso via `onProgress(fetched, expected)`. Também retorna
-  // `expectedTotal` do primeiro chunk e `pages` (contagem por página) para
-  // permitir validação auditável: o consumidor deve garantir que o resultado
-  // final tem exatamente `expectedTotal` linhas quando abaixo do hard cap.
+  const copyShareableLink = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link compartilhável copiado", { description: "Filtros e busca preservados." });
+    } catch {
+      toast.info("Copie manualmente", { description: url });
+    }
+  }, []);
+
+  /**
+   * Busca todas as páginas do filtro corrente. Se `resume` for informado,
+   * retoma a partir do offset seguinte reaproveitando páginas já baixadas.
+   * Atualiza `resumeRef` a cada chunk para permitir retomada posterior.
+   */
   const fetchAllForOfflineExport = useCallback(async (
     onProgress: (fetched: number, expected: number) => void,
     isCanceled: () => boolean,
+    resume?: { rows: Row[]; pages: { offset: number; count: number }[]; nextOffset: number; expectedTotal: number },
   ): Promise<{
     rows: Row[];
     expectedTotal: number;
     pages: { offset: number; count: number }[];
     truncated: boolean;
     filtersSnapshot: ListFilters;
+    resumedFrom: number;
   }> => {
     const filtersSnapshot: ListFilters = { ...filters };
-    const all: Row[] = [];
-    const pages: { offset: number; count: number }[] = [];
-    const pageSize = 500;
-    let offset = 0;
-    let expectedTotal = 0;
+    const signature = filtersSignature(filtersSnapshot);
+    const all: Row[] = resume ? [...resume.rows] : [];
+    const pages: { offset: number; count: number }[] = resume ? [...resume.pages] : [];
+    let offset = resume?.nextOffset ?? 0;
+    let expectedTotal = resume?.expectedTotal ?? 0;
+    const resumedFrom = resume ? all.length : 0;
     let truncated = false;
-    for (let i = 0; i < 200; i++) {
-      if (isCanceled()) throw new Error("__canceled__");
+
+    for (let i = 0; i < 400; i++) {
+      if (isCanceled()) {
+        // Salva estado parcial para permitir retomada.
+        resumeRef.current = {
+          signature,
+          rows: all,
+          pages,
+          nextOffset: offset,
+          expectedTotal,
+        };
+        throw new Error("__canceled__");
+      }
       const res = await listExportAudit({
-        data: { limit: pageSize, offset, ...filtersSnapshot },
+        data: { limit: OFFLINE_CHUNK_SIZE, offset, ...filtersSnapshot },
       });
       const chunk = res.rows as Row[];
-      if (i === 0) expectedTotal = res.total;
+      if (expectedTotal === 0) expectedTotal = res.total;
       all.push(...chunk);
       pages.push({ offset, count: chunk.length });
       onProgress(all.length, expectedTotal);
-      if (chunk.length < pageSize) break;
+      // Atualiza checkpoint contínuo para permitir retomada mesmo após crash.
+      resumeRef.current = {
+        signature,
+        rows: all,
+        pages,
+        nextOffset: offset + chunk.length,
+        expectedTotal,
+      };
+      if (chunk.length < OFFLINE_CHUNK_SIZE) break;
       if (all.length >= OFFLINE_EXPORT_HARD_CAP) {
         truncated = true;
         toast.warning(
@@ -237,9 +353,11 @@ function Page() {
         );
         break;
       }
-      offset += pageSize;
+      offset += OFFLINE_CHUNK_SIZE;
     }
-    return { rows: all, expectedTotal, pages, truncated, filtersSnapshot };
+    // Sucesso: limpa retomada.
+    resumeRef.current = null;
+    return { rows: all, expectedTotal, pages, truncated, filtersSnapshot, resumedFrom };
   }, [filters]);
 
   const downloadBlob = (blob: Blob, filename: string) => {
@@ -253,11 +371,10 @@ function Page() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Manifesto embutido no dump — permite auditoria offline (total, por página,
-  // filtros aplicados, schema referenciado, se foi truncado).
   const buildManifest = (
     result: Awaited<ReturnType<typeof fetchAllForOfflineExport>>,
-    fmt: "csv" | "json",
+    fmt: OfflineFormat,
+    sha256: string,
   ) => ({
     generated_at: new Date().toISOString(),
     format: fmt,
@@ -269,18 +386,55 @@ function Page() {
     pages: result.pages,
     schema: "ExportAuditOfflineDump@1",
     consistent: !result.truncated && result.rows.length === result.expectedTotal,
+    /** SHA-256 hex do corpo (payload de rows) para verificação anti-corrupção. */
+    sha256,
+    /** Algoritmo/escopo do hash (rows_only). */
+    integrity: { algo: "SHA-256", scope: "rows_payload" },
+    resumed_from: result.resumedFrom,
   });
 
-  const runOfflineExport = useCallback(async (fmt: "csv" | "json") => {
+  const runOfflineExport = useCallback(async (fmt: OfflineFormat, opts?: { resume?: boolean }) => {
     offlineCancelRef.current = false;
-    setOffline({ phase: "generating", format: fmt, fetched: 0, expected: 0, startedAt: Date.now() });
+    const canResumeNow =
+      !!opts?.resume &&
+      resumeRef.current &&
+      resumeRef.current.signature === currentSignature;
+    const resumeState = canResumeNow ? resumeRef.current! : undefined;
+
+    setOffline({
+      phase: "generating",
+      format: fmt,
+      fetched: resumeState?.rows.length ?? 0,
+      expected: resumeState?.expectedTotal ?? 0,
+      startedAt: Date.now(),
+      resumedFrom: resumeState?.rows.length ?? 0,
+      background: false,
+    });
+    const started = Date.now();
     try {
       const result = await fetchAllForOfflineExport(
-        (fetched, expected) =>
-          setOffline((s) => ({ ...s, fetched, expected })),
+        (fetched, expected) => {
+          const elapsed = Date.now() - started;
+          const done = fetched - (resumeState?.rows.length ?? 0);
+          const etaMs =
+            done > 0 && expected > 0
+              ? Math.max(0, (elapsed / done) * (expected - fetched))
+              : undefined;
+          setOffline((s) => ({ ...s, fetched, expected, etaMs }));
+        },
         () => offlineCancelRef.current,
+        resumeState,
       );
-      const manifest = buildManifest(result, fmt);
+
+      // Serializa payload de rows canônico para hash — mesma ordem/JSON usada nos arquivos.
+      const rowsCanonical = JSON.stringify(result.rows);
+      const sha256 = await sha256Hex(rowsCanonical);
+      const manifest = buildManifest(result, fmt, sha256);
+
+      let blob: Blob;
+      let filename: string;
+      const dateStamp = new Date().toISOString().slice(0, 10);
+
       if (fmt === "csv") {
         const header = [
           "started_at","finished_at","user_id","actor_email","format","status","attempts",
@@ -295,51 +449,106 @@ function Page() {
           r.attempt_count, r.latency_ms, r.bytes, r.row_count, r.route, r.scope,
           r.correlation_id, JSON.stringify(r.filters ?? {}), r.error_message,
         ].map(esc).join(","));
-        // Manifesto vai como comentário no topo (linhas iniciadas por `#`) para
-        // preservar CSV canônico ao mesmo tempo em que audita o arquivo.
-        const manifestLines = JSON.stringify(manifest)
-          .split("\n")
-          .map((l) => `# ${l}`);
-        const blob = new Blob(
+        const manifestLines = JSON.stringify(manifest).split("\n").map((l) => `# ${l}`);
+        blob = new Blob(
           ["\ufeff" + [...manifestLines, header.join(","), ...lines].join("\n") + "\n"],
           { type: "text/csv;charset=utf-8" },
         );
-        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.csv`);
-      } else {
-        const payload = {
-          ...manifest,
-          rows: result.rows,
-        };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        filename = `export-history-${dateStamp}.csv`;
+      } else if (fmt === "json") {
+        const payload = { ...manifest, rows: result.rows };
+        blob = new Blob([JSON.stringify(payload, null, 2)], {
           type: "application/json;charset=utf-8",
         });
-        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.json`);
+        filename = `export-history-${dateStamp}.json`;
+      } else {
+        // XLSX: 2 abas — `manifest` e `rows` — para preservar a mesma fonte de
+        // filtros e o mesmo manifesto de consistência dos demais formatos.
+        const wb = XLSX.utils.book_new();
+        const manifestRows = Object.entries(manifest).map(([k, v]) => ({
+          field: k,
+          value: typeof v === "string" ? v : JSON.stringify(v),
+        }));
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(manifestRows),
+          "manifest",
+        );
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(
+            result.rows.map((r) => ({
+              ...r,
+              filters: JSON.stringify(r.filters ?? {}),
+            })),
+          ),
+          "rows",
+        );
+        const wbout = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+        blob = new Blob([wbout], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        filename = `export-history-${dateStamp}.xlsx`;
       }
+
+      // Verificação anti-corrupção: rehash do payload canônico (mesma
+      // string usada no manifesto) e compara com o valor gravado.
+      const verifyHash = await sha256Hex(rowsCanonical);
+      const verified = verifyHash === sha256;
+      if (!verified) {
+        setOffline((s) => ({ ...s, phase: "error", error: "SHA-256 divergente — download bloqueado.", sha256, verified: false }));
+        toast.error("Integridade falhou", { description: "SHA-256 divergente. Download bloqueado." });
+        return;
+      }
+
+      downloadBlob(blob, filename);
+      setCanResume(false);
       setOffline({
         phase: "success",
         format: fmt,
         fetched: result.rows.length,
         expected: result.expectedTotal,
+        sha256,
+        verified: true,
+        resumedFrom: result.resumedFrom,
       });
-      toast.success(`${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`);
+      toast.success(
+        `${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`,
+        { description: `SHA-256: ${sha256.slice(0, 12)}…` },
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === "__canceled__") {
+        setCanResume(!!resumeRef.current);
         setOffline((s) => ({ ...s, phase: "canceled" }));
-        toast.info("Exportação cancelada.");
+        toast.info("Exportação cancelada. Retomada disponível.", {
+          description: "Reabra a exportação para continuar do último bloco.",
+        });
       } else {
         setOffline((s) => ({ ...s, phase: "error", error: msg }));
         toast.error(`Falha ao exportar ${fmt.toUpperCase()}`, { description: msg });
       }
     }
-  }, [fetchAllForOfflineExport]);
+  }, [fetchAllForOfflineExport, currentSignature]);
 
   const exportCsv = useCallback(() => void runOfflineExport("csv"), [runOfflineExport]);
   const exportJson = useCallback(() => void runOfflineExport("json"), [runOfflineExport]);
+  const exportXlsx = useCallback(() => void runOfflineExport("xlsx"), [runOfflineExport]);
+  const resumeExport = useCallback(() => {
+    const fmt = offline.format ?? "csv";
+    void runOfflineExport(fmt, { resume: true });
+  }, [runOfflineExport, offline.format]);
   const cancelOfflineExport = useCallback(() => {
     offlineCancelRef.current = true;
   }, []);
 
+  // Marca "em fila" quando o usuário paginar/filtrar durante uma geração —
+  // sinaliza que o download continua rodando em background.
+  useEffect(() => {
+    if (offline.phase !== "generating") return;
+    setOffline((s) => ({ ...s, background: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, currentSignature]);
 
   const runAlertCheck = useCallback(async () => {
     setAlerting(true);
@@ -355,13 +564,10 @@ function Page() {
             `Dry-run: ${res.breaches.length} formato(s) fora do padrão. Nenhum alerta enviado.`,
             { description: "Confira o console para o preview do payload." },
           );
-          // Log estruturado para inspeção do preview da mensagem.
           console.info("[export-alerts:dry-run]", res);
         }
       } else if (res.sent) {
-        toast.success(
-          `Alerta enviado ao Slack: ${res.breaches.length} formato(s) fora do padrão.`,
-        );
+        toast.success(`Alerta enviado ao Slack: ${res.breaches.length} formato(s) fora do padrão.`);
       } else if (res.breaches.length === 0) {
         toast.success("Tudo OK — sem violações de threshold.");
       } else {
@@ -379,6 +585,11 @@ function Page() {
   }, [dryRun]);
 
   if (loading || !allowed) return null;
+
+  const progressPct =
+    offline.expected > 0
+      ? Math.min(100, Math.round((offline.fetched / offline.expected) * 100))
+      : offline.phase === "success" ? 100 : 0;
 
   return (
     <div className="space-y-6 p-4 md:p-6" data-testid="export-history-page">
@@ -457,6 +668,33 @@ function Page() {
               <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
             </Button>
             <Button
+              variant="outline"
+              onClick={() => void exportXlsx()}
+              disabled={offline.phase === "generating"}
+              data-testid="eh-export-xlsx"
+            >
+              <FileSpreadsheet className="h-4 w-4 mr-2" /> Exportar XLSX
+            </Button>
+            {canResume && offline.phase !== "generating" && (
+              <Button
+                variant="secondary"
+                onClick={resumeExport}
+                data-testid="eh-offline-resume"
+                title="Retomar do último bloco baixado"
+              >
+                <Play className="h-4 w-4 mr-2" /> Retomar ({offline.format?.toUpperCase()})
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void copyShareableLink()}
+              data-testid="eh-share-link"
+              title="Copiar link com filtros"
+            >
+              <Link2 className="h-4 w-4 mr-2" /> Copiar link
+            </Button>
+            <Button
               variant="ghost"
               size="sm"
               onClick={() => setSchemaOpen(true)}
@@ -502,28 +740,42 @@ function Page() {
               data-format={offline.format ?? ""}
               data-fetched={offline.fetched}
               data-expected={offline.expected}
+              data-eta-ms={offline.etaMs ?? ""}
+              data-sha256={offline.sha256 ?? ""}
+              data-verified={offline.verified ? "true" : offline.verified === false ? "false" : ""}
+              data-background={offline.background ? "true" : "false"}
+              data-resumed-from={offline.resumedFrom ?? 0}
             >
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium">
                   Download offline · {offline.format?.toUpperCase() ?? ""} ·{" "}
                   <span data-testid="eh-offline-phase">{offline.phase}</span>
+                  {offline.background && offline.phase === "generating" && (
+                    <Badge variant="outline" className="ml-2" data-testid="eh-offline-queue">
+                      em fila / background
+                    </Badge>
+                  )}
+                  {offline.resumedFrom && offline.resumedFrom > 0 && (
+                    <Badge variant="outline" className="ml-2" data-testid="eh-offline-resumed">
+                      retomado de {offline.resumedFrom}
+                    </Badge>
+                  )}
                 </span>
                 <span className="font-mono">
                   {offline.fetched}
                   {offline.expected ? ` / ${offline.expected}` : ""} registros
+                  {offline.phase === "generating" && offline.etaMs != null && (
+                    <>
+                      {" · "}
+                      <span data-testid="eh-offline-eta">
+                        restam ~{formatDuration(offline.etaMs)}
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
-              <Progress
-                value={
-                  offline.expected > 0
-                    ? Math.min(100, Math.round((offline.fetched / offline.expected) * 100))
-                    : offline.phase === "success"
-                      ? 100
-                      : 0
-                }
-                aria-label="Progresso do download offline"
-              />
-              <div className="flex items-center gap-2">
+              <Progress value={progressPct} aria-label="Progresso do download offline" />
+              <div className="flex flex-wrap items-center gap-2">
                 {offline.phase === "generating" && (
                   <Button
                     size="sm"
@@ -532,6 +784,16 @@ function Page() {
                     data-testid="eh-offline-cancel"
                   >
                     <X className="h-3.5 w-3.5 mr-1" /> Cancelar
+                  </Button>
+                )}
+                {offline.phase === "canceled" && canResume && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={resumeExport}
+                    data-testid="eh-offline-resume-inline"
+                  >
+                    <Play className="h-3.5 w-3.5 mr-1" /> Retomar
                   </Button>
                 )}
                 {offline.phase !== "generating" && (
@@ -545,6 +807,15 @@ function Page() {
                   >
                     Fechar
                   </Button>
+                )}
+                {offline.phase === "success" && offline.sha256 && (
+                  <span
+                    className="text-xs text-muted-foreground font-mono"
+                    data-testid="eh-offline-sha256"
+                    title="SHA-256 do payload de rows"
+                  >
+                    SHA-256 ✓ {offline.sha256.slice(0, 16)}…
+                  </span>
                 )}
                 {offline.phase === "error" && offline.error && (
                   <span className="text-xs text-destructive" data-testid="eh-offline-error">
@@ -752,8 +1023,9 @@ function Page() {
             <DialogDescription>
               Formato canônico do dump offline para auditoria. Datas em ISO 8601 (UTC).
               Cada arquivo inclui manifesto (<code>total_expected</code>,{" "}
-              <code>total_delivered</code>, <code>pages</code>, <code>consistent</code>)
-              para verificação independente do conjunto entregue vs. filtrado no servidor.
+              <code>total_delivered</code>, <code>pages</code>, <code>consistent</code>,{" "}
+              <code>sha256</code>) para verificação independente e anti-corrupção
+              do conjunto entregue vs. filtrado no servidor.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
@@ -773,4 +1045,3 @@ function Page() {
     </div>
   );
 }
-

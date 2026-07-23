@@ -8,12 +8,25 @@
 
 export const PAYLOAD_HARD_LIMIT_BYTES = 50 * 1024 * 1024; // 50MB
 
+/**
+ * Retorna o limite efetivo em bytes. Pode ser sobrescrito por
+ * `globalThis.__auditStreamPayloadLimit` para forçar fallback em testes E2E.
+ */
+export function getPayloadLimitBytes(): number {
+  const override = (globalThis as { __auditStreamPayloadLimit?: number })
+    .__auditStreamPayloadLimit;
+  return typeof override === "number" && override > 0 ? override : PAYLOAD_HARD_LIMIT_BYTES;
+}
+
+export type StreamProgress = { processed: number; total: number };
+
 export type StreamJsonOptions<T, E> = {
   items: T[];
   header: Record<string, unknown>; // metadados (total, exported, correlationId, filters, …)
   buildEntry: (item: T) => E;
   chunkSize?: number;
   filename: string;
+  onProgress?: (p: StreamProgress) => void;
 };
 
 export type StreamJsonResult =
@@ -38,19 +51,18 @@ function estimatePayloadBytes(sample: unknown[], total: number): number {
 export async function streamJsonExport<T, E>(
   opts: StreamJsonOptions<T, E>,
 ): Promise<StreamJsonResult> {
-  const { items, header, buildEntry, chunkSize = 1000, filename } = opts;
+  const { items, header, buildEntry, chunkSize = 1000, filename, onProgress } = opts;
+  const limitBytes = getPayloadLimitBytes();
 
   // Pré-check de tamanho estimado.
   const sample = items.slice(0, Math.min(32, items.length)).map(buildEntry);
   const estimated = estimatePayloadBytes(sample, items.length);
-  if (estimated > PAYLOAD_HARD_LIMIT_BYTES) {
+  if (estimated > limitBytes) {
     return { status: "fallback", estimatedBytes: estimated };
   }
 
   const parts: BlobPart[] = [];
-  // Abre wrapper { ...header, "entries": [
   const headerText = JSON.stringify(header);
-  // Remove último `}` para injetar "entries" no mesmo objeto.
   const openWrapper = headerText.slice(0, -1) + (headerText === "{}" ? '"entries":[' : ',"entries":[');
   parts.push(openWrapper);
 
@@ -63,12 +75,14 @@ export async function streamJsonExport<T, E>(
     }
   };
 
+  onProgress?.({ processed: 0, total: items.length });
   for (let i = 0; i < items.length; i++) {
     const entryJson = JSON.stringify(buildEntry(items[i]));
     buf += first ? entryJson : "," + entryJson;
     first = false;
     if ((i + 1) % chunkSize === 0) {
       flush();
+      onProgress?.({ processed: i + 1, total: items.length });
       // yield para a UI (mantém a página responsiva em datasets grandes).
       // eslint-disable-next-line no-await-in-loop
       await new Promise<void>((r) => setTimeout(r, 0));
@@ -76,9 +90,10 @@ export async function streamJsonExport<T, E>(
   }
   flush();
   parts.push("]}");
+  onProgress?.({ processed: items.length, total: items.length });
 
   const blob = new Blob(parts, { type: "application/json" });
-  if (blob.size > PAYLOAD_HARD_LIMIT_BYTES) {
+  if (blob.size > limitBytes) {
     return { status: "fallback", estimatedBytes: blob.size };
   }
 

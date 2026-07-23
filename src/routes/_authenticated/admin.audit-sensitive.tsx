@@ -143,6 +143,7 @@ function Page() {
   const csvBlock = useExportBlock("csv");
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
+  const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
 
 
   // Background CSV state
@@ -633,22 +634,40 @@ function Page() {
           const filename = buildExportFilename("json");
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
+            setJsonStreamProgress({ processed: 0, total: rowsToExport.length });
             const stream = await streamJsonExport({
               items: rowsToExport,
               header,
               buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
-              chunkSize: 1000,
+              chunkSize: 500,
               filename,
+              onProgress: (p) => setJsonStreamProgress(p),
             });
+            setJsonStreamProgress(null);
             if (stream.status === "fallback") {
-              toast.warning("Payload muito grande — export migrado para modo background CSV.", {
-                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB.`,
+              // Fallback síncrono: gera CSV com EXATAMENTE as mesmas linhas
+              // (sorted/filtered/all-filtered) e faz download imediato.
+              const csvHeader = ["timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link"]
+                .map(esc).join(",");
+              const csvLines = rowsToExport.map((e) => [
+                esc(e.createdAt), esc(e.action),
+                esc(e.actorEmail ?? e.actorId ?? ""),
+                esc(e.target ?? ""), esc(e.details ?? ""),
+                esc(e.route), esc(auditLink(e)),
+              ].join(","));
+              const preamble = [
+                `# NerTracker — Auditoria sensível (fallback JSON→CSV)`,
+                `# Gerado em: ${new Date().toISOString()}`,
+                `# Correlation: ${correlationId}`,
+                `# Escopo: todos filtrados (${rowsToExport.length}) — payload estimado ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB`,
+              ].map((l) => esc(l)).join("\n");
+              const csvText = [preamble, csvHeader, ...csvLines].join("\n") + "\n";
+              const fallbackName = filename.replace(/\.json$/, ".fallback.csv");
+              downloadCsv(fallbackName, csvText);
+              toast.warning("Payload muito grande — export migrado para CSV síncrono.", {
+                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB · ${rowsToExport.length} linhas.`,
               });
-              // Aciona background CSV em escopo "all" e sinaliza sucesso do handler.
-              const prev = bgScopeCurrent;
-              setBgScopeCurrent(false);
-              try { await handleExportCsvBackground(); } finally { setBgScopeCurrent(prev); }
-              return { bytes: 0, rowCount: rowsToExport.length };
+              return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }
@@ -675,6 +694,7 @@ function Page() {
       else if (res.status === "error") { setLastExportError(res.error ?? ""); toast.error("Falha ao exportar JSON", { description: res.error ?? "" }); }
     } finally {
       setExporting(null);
+      setJsonStreamProgress(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages, bgScopeCurrent]);
@@ -1295,6 +1315,38 @@ function Page() {
           Restaurando filtros, ordenação e paginação da URL…
         </div>
       ) : null}
+
+      {jsonStreamProgress ? (() => {
+        const { processed, total } = jsonStreamProgress;
+        const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+        return (
+          <div
+            data-testid="audit-json-stream-progress"
+            data-processed={processed}
+            data-total={total}
+            data-pct={pct}
+            role="progressbar"
+            aria-live="polite"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={processed}
+            aria-label={`Exportando JSON em streaming: ${processed} de ${total} (${pct}%)`}
+            className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <span>Exportando JSON em streaming — {processed}/{total} ({pct}%)</span>
+            </div>
+            <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
+              <div
+                data-testid="audit-json-stream-progress-bar"
+                className="h-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })() : null}
 
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />

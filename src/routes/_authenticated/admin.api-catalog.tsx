@@ -969,7 +969,7 @@ function summarize(items: HistoryEntry[]): DiffSummary {
 }
 
 function HistoryPanel({
-  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
+  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear, onRerun, rerunning,
 }: {
   entry: ApiEntry;
   localItems: HistoryEntry[];
@@ -977,6 +977,8 @@ function HistoryPanel({
   loadingCloud: boolean;
   onReloadCloud: () => void;
   onClear: () => void;
+  onRerun?: () => void | Promise<unknown>;
+  rerunning?: boolean;
 }) {
   const merged = useMemo(() => {
     const seen = new Set<number>();

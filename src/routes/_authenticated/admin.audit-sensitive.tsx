@@ -1857,6 +1857,14 @@ function Page() {
                 </span>
               </>
             ) : null}
+            {csvStreamErrorDuration != null ? (
+              <>
+                {" · "}
+                <span data-testid="audit-csv-stream-error-duration" className="font-mono opacity-80">
+                  durationMs={csvStreamErrorDuration}
+                </span>
+              </>
+            ) : null}
           </span>
           <Button
             type="button"

@@ -60,23 +60,26 @@ export const beginExportAudit = createServerFn({ method: "POST" })
       .parse(data ?? {}),
   )
   .handler(async ({ data, context }) => {
-    const { data: row, error } = await context.supabase
-      .from("export_audit_log")
-      .insert({
-        user_id: context.userId,
-        actor_email: (context.claims as { email?: string })?.email ?? null,
-        route: data.route,
-        format: data.format,
-        scope: data.scope ?? null,
-        filters: data.filters as never,
-        correlation_id: data.correlationId ?? null,
-        status: "pending",
-        attempt_count: data.attempt,
-      })
-      .select("id, started_at")
-      .single();
+    // Idempotência real: `claim_export_audit` insere ou devolve a linha
+    // existente para o par (user_id, correlation_id). Se já estiver em
+    // 'success', 'canceled' ou 'rate_limited', devolve `reused=true` e o
+    // cliente deve tratar como noop — nenhum arquivo novo é gerado.
+    const { data: rows, error } = await context.supabase.rpc("claim_export_audit", {
+      _format: data.format,
+      _route: data.route,
+      _scope: data.scope ?? null,
+      _filters: (data.filters ?? {}) as never,
+      _correlation_id: data.correlationId ?? null,
+      _attempt: data.attempt,
+    });
     if (error) throw new Error(error.message);
-    return { id: row.id as string, startedAt: row.started_at as string };
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    return {
+      id: row.id as string,
+      startedAt: row.started_at as string,
+      status: row.status as string,
+      reused: Boolean(row.reused),
+    };
   });
 
 export const finishExportAudit = createServerFn({ method: "POST" })

@@ -446,7 +446,7 @@ function AdminPage() {
                             size="sm"
                             variant="outline"
                             disabled={!canAct}
-                            onClick={() => handleBlock(u)}
+                            onClick={() => { setActionReason(""); setConfirmBlock(u); }}
                             data-testid={`admin-recent-user-block-${u.id}`}
                             title={isSelf ? "Não é possível bloquear a si mesmo" : "Bloquear usuário"}
                           >

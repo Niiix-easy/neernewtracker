@@ -428,6 +428,11 @@ function ApiCatalogPage() {
           headers: row.headers ?? {},
           body: row.body_snippet ?? "",
           expected: row.expected ?? "",
+          notes: row.notes ?? "",
+          tags: row.tags ?? [],
+          changed: !!row.changed,
+          recovered: !!row.recovered,
+          previousStatus: row.previous_status,
         });
       }
       setCloudHistory((prev) => (routeKey ? { ...prev, [routeKey]: grouped[routeKey] ?? [] } : grouped));

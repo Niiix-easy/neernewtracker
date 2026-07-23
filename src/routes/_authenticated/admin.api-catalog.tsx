@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSvg, downloadPngFromSvg } from "@/lib/chart-export";

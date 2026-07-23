@@ -184,9 +184,12 @@ function renderHtml(data: { generatedAt: string; totalFailures: number; failures
     <input type="search" id="q" placeholder="Filtrar rota…" aria-label="Filtrar rota" />
     <select id="vp" aria-label="Filtrar viewport"><option value="">Todos viewports</option></select>
     <button onclick="downloadSelf()">Baixar HTML</button>
-    <button onclick="downloadJson()">Baixar JSON</button>
+    <button onclick="downloadJson()">Baixar JSON (completo)</button>
+    <button onclick="exportFilteredCsv()">Exportar CSV (filtrado)</button>
+    <button onclick="exportFilteredJson()">Exportar JSON (filtrado)</button>
     <span class="muted" id="count"></span>
   </div>
+
   ${data.totalFailures === 0 ? '<p class="muted">Nenhuma falha detectada 🎉</p>' : `
   <table class="index" id="index" aria-label="Índice de falhas">
     <thead>

@@ -62,16 +62,92 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 
-const users = [
-  { name: "Ana Souza", email: "ana@exemplo.com", plan: "pro", projects: 2, joined: "2026-06-04" },
-  { name: "Bruno Lima", email: "bruno@exemplo.com", plan: "free", projects: 1, joined: "2026-06-22" },
-  { name: "Carla Nunes", email: "carla@exemplo.com", plan: "pro", projects: 3, joined: "2026-07-08" },
-];
+import { listAllUsers, setUserBanned, deleteUserById, type ManagedUser } from "@/lib/user-management.functions";
+import { useAuth } from "@/lib/mock-auth";
+
 
 function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
   const { allowed, loading, currentRole, requiredRole, redirectTo } = useRequireRole("admin");
+  const { user: currentUser } = useAuth();
+  const [recentUsers, setRecentUsers] = useState<ManagedUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ManagedUser | null>(null);
 
+  const refreshRecentUsers = useCallback(async () => {
+    if (!allowed) return;
+    setUsersLoading(true);
+    try {
+      const all = await listAllUsers();
+      // 5 mais recentes por createdAt desc.
+      const sorted = [...all].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      setRecentUsers(sorted.slice(0, 5));
+    } catch (e) {
+      toast.error("Falha ao carregar usuários", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [allowed]);
+
+  useEffect(() => {
+    void refreshRecentUsers();
+  }, [refreshRecentUsers]);
+
+  async function handleBlock(u: ManagedUser) {
+    if (currentUser?.id === u.id) {
+      toast.error("Você não pode bloquear a si mesmo.");
+      return;
+    }
+    setPendingUserId(u.id);
+    try {
+      await setUserBanned({ data: { userId: u.id, banned: true } });
+      toast.success(`${u.name} bloqueado.`, {
+        duration: 8000,
+        action: {
+          label: "Desfazer",
+          onClick: async () => {
+            try {
+              await setUserBanned({ data: { userId: u.id, banned: false } });
+              toast.success(`Bloqueio de ${u.name} desfeito.`);
+              void refreshRecentUsers();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Falha ao desfazer.");
+            }
+          },
+        },
+      });
+      void refreshRecentUsers();
+    } catch (e) {
+      toast.error("Falha ao bloquear usuário", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setPendingUserId(null);
+    }
+  }
+
+  async function handleDelete() {
+    const u = confirmDelete;
+    if (!u) return;
+    setConfirmDelete(null);
+    setPendingUserId(u.id);
+    try {
+      await deleteUserById({ data: { userId: u.id } });
+      toast.success(`${u.name} excluído.`);
+      void refreshRecentUsers();
+    } catch (e) {
+      toast.error("Falha ao excluir usuário", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setPendingUserId(null);
+    }
+  }
 
   if (loading) {
     return (
@@ -80,6 +156,7 @@ function AdminPage() {
       </div>
     );
   }
+
   if (!allowed) {
     const debugInfo = `role: ${currentRole ?? "nenhuma"} | required: ${requiredRole} | redirect: ${redirectTo} | url: ${typeof window !== "undefined" ? window.location.pathname : ""}`;
     const copyDebug = async () => {
@@ -309,68 +386,103 @@ function AdminPage() {
               <TableRow>
                 <TableHead>Nome</TableHead>
                 <TableHead>E-mail</TableHead>
-                <TableHead>Plano</TableHead>
-                <TableHead className="text-right">Projetos</TableHead>
+                <TableHead>Role</TableHead>
                 <TableHead className="text-right">Cadastro</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {users.map((u) => (
-                <TableRow key={u.email}>
-                  <TableCell className="font-medium">{u.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                  <TableCell>
-                    <Badge className={u.plan === "pro" ? "bg-primary/15 text-primary" : "bg-muted"}>
-                      {u.plan}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">{u.projects}</TableCell>
-                  <TableCell className="text-right text-xs text-muted-foreground">
-                    {new Date(u.joined).toLocaleDateString("pt-BR")}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          toast.info("Abrindo gerenciamento de usuários", {
-                            description: `Use /admin/usuarios para bloquear ${u.name}.`,
-                            action: {
-                              label: "Abrir",
-                              onClick: () => window.location.assign("/admin/usuarios"),
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 className="mr-1 h-3 w-3 rotate-90" />
-                        Bloquear
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() =>
-                          toast.warning("Confirme em /admin/usuarios", {
-                            description: `A exclusão de ${u.name} exige confirmação com janela de desfazer.`,
-                            action: {
-                              label: "Abrir",
-                              onClick: () => window.location.assign("/admin/usuarios"),
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 className="mr-1 h-3 w-3" />
-                        Excluir
-                      </Button>
-                    </div>
+            <TableBody data-testid="admin-recent-users-body">
+              {usersLoading && recentUsers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                    <Loader2 className="mx-auto h-4 w-4 animate-spin" />
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : recentUsers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                    Nenhum usuário encontrado.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                recentUsers.map((u) => {
+                  const isSelf = currentUser?.id === u.id;
+                  const canAct = allowed && !isSelf && pendingUserId !== u.id;
+                  return (
+                    <TableRow key={u.id} data-testid={`admin-recent-user-row-${u.id}`}>
+                      <TableCell className="font-medium">
+                        {u.name}
+                        {isSelf && (
+                          <Badge variant="outline" className="ml-2 text-[10px]">você</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                      <TableCell>
+                        <Badge className={u.role === "admin" ? "bg-primary/15 text-primary" : "bg-muted"}>
+                          {u.role}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground">
+                        {new Date(u.createdAt).toLocaleDateString("pt-BR")}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!canAct}
+                            onClick={() => handleBlock(u)}
+                            data-testid={`admin-recent-user-block-${u.id}`}
+                            title={isSelf ? "Não é possível bloquear a si mesmo" : "Bloquear usuário"}
+                          >
+                            {pendingUserId === u.id ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="mr-1 h-3 w-3 rotate-90" />
+                            )}
+                            Bloquear
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={!canAct}
+                            onClick={() => setConfirmDelete(u)}
+                            data-testid={`admin-recent-user-delete-${u.id}`}
+                            title={isSelf ? "Não é possível excluir a si mesmo" : "Excluir usuário"}
+                          >
+                            <Trash2 className="mr-1 h-3 w-3" />
+                            Excluir
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir usuário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete
+                ? `Esta ação removerá permanentemente ${confirmDelete.name} (${confirmDelete.email}) e não pode ser desfeita.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} data-testid="admin-recent-user-delete-confirm">
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
 
     </div>
   );

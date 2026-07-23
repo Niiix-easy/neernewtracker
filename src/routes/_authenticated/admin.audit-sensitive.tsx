@@ -1051,9 +1051,11 @@ function Page() {
             <Button
               variant="outline" size="sm"
               onClick={handleExportCsv}
+              disabled={!!csvBlock}
               data-testid="audit-export-csv"
+              data-blocked={csvBlock ? "1" : "0"}
             >
-              <FileDown className="h-4 w-4 mr-2" /> CSV
+              <FileDown className="h-4 w-4 mr-2" /> {csvBlock ? `CSV (aguarde ${csvBlock.remainingSeconds}s)` : "CSV"}
             </Button>
             <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas a página atual (respeita paginação); desmarcado exporta todos os filtrados">
               <Checkbox

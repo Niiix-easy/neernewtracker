@@ -481,7 +481,7 @@ function Page() {
     ].join(","));
 
     const csv = [preamble, header, ...lines].join("\n") + "\n";
-    downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
+    downloadCsv(buildExportFilename("csv"), csv);
     toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 

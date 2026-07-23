@@ -1286,8 +1286,9 @@ function HistoryPanel({
               const isSel = selected.includes(id);
               const isExp = expanded.has(id);
               return (
-                <>
-                <tr key={id} className={`border-b align-top ${isSel ? "bg-primary/5" : ""}`}>
+                <FragmentRow key={id}>
+                <tr className={`border-b align-top ${isSel ? "bg-primary/5" : ""}`}>
+
                   <td className="px-1 py-1">
                     <button
                       type="button"

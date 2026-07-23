@@ -11,6 +11,7 @@ import {
   checkExportRateLimit,
   finishExportAudit,
 } from "@/lib/export-audit.functions";
+import { blockExport } from "@/lib/export-rate-limit-store";
 
 export type ExportFormat = "csv" | "json" | "pdf" | "zip" | "other";
 

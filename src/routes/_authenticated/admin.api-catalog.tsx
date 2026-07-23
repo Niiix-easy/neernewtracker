@@ -1590,23 +1590,42 @@ function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
   ).sort();
   const bodyChanged = (a.body ?? "") !== (b.body ?? "");
 
+  const flagPills = (h: HistoryEntry) => (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {h.changed && <Badge variant="outline" className="text-[10px] text-amber-600">changed</Badge>}
+      {h.recovered && <Badge variant="outline" className="text-[10px] text-emerald-600">recovered</Badge>}
+      {h.timedOut && <Badge variant="outline" className="text-[10px] text-orange-600">timeout</Badge>}
+      {!h.ok && <Badge variant="outline" className="text-[10px] text-red-600">error</Badge>}
+      {h.ok && !h.changed && !h.recovered && !h.timedOut && (
+        <Badge variant="outline" className="text-[10px] text-muted-foreground">ok</Badge>
+      )}
+    </div>
+  );
+  const viewportDelta = a.viewport === b.viewport
+    ? <span className="text-muted-foreground">= viewport {a.viewport}</span>
+    : <span className="text-amber-600 dark:text-amber-400">{b.viewport} → {a.viewport}</span>;
+
   return (
     <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
       <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
+      <div className="text-[11px] font-mono" data-testid="api-catalog-compare-viewport-delta">Δ viewport: {viewportDelta}</div>
       <div className="grid grid-cols-2 gap-3 text-xs">
-        <div className="rounded border p-2">
+        <div className="rounded border p-2" data-testid="api-catalog-compare-side-a">
           <div className="text-muted-foreground">Mais recente</div>
           <div className="font-mono">{new Date(a.ranAt).toLocaleString()}</div>
           <div className="font-mono">viewport {a.viewport} · {a.durationMs}ms</div>
           <div className={`font-mono ${a.ok ? "text-emerald-600" : "text-red-600"}`}>status {a.status}</div>
+          {flagPills(a)}
         </div>
-        <div className="rounded border p-2">
+        <div className="rounded border p-2" data-testid="api-catalog-compare-side-b">
           <div className="text-muted-foreground">Anterior</div>
           <div className="font-mono">{new Date(b.ranAt).toLocaleString()}</div>
           <div className="font-mono">viewport {b.viewport} · {b.durationMs}ms</div>
           <div className={`font-mono ${b.ok ? "text-emerald-600" : "text-red-600"}`}>status {b.status}</div>
+          {flagPills(b)}
         </div>
       </div>
+
 
       <div>
         <h4 className="mb-1 text-xs font-semibold">Δ Status</h4>

@@ -796,12 +796,42 @@ function DetailPanel({
 }
 
 function HistoryPanel({
-  entry, items, onClear,
+  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
 }: {
   entry: ApiEntry;
-  items: HistoryEntry[];
+  localItems: HistoryEntry[];
+  cloudItems: HistoryEntry[];
+  loadingCloud: boolean;
+  onReloadCloud: () => void;
   onClear: () => void;
 }) {
+  // Merge: cloud first (mais autoritativo entre dispositivos) + locais que não estão na nuvem
+  const merged = useMemo(() => {
+    const seen = new Set<number>();
+    const all: HistoryEntry[] = [];
+    for (const it of cloudItems) { seen.add(Math.floor(it.ranAt / 1000)); all.push(it); }
+    for (const it of localItems) if (!seen.has(Math.floor(it.ranAt / 1000))) all.push(it);
+    all.sort((a, b) => b.ranAt - a.ranAt);
+    return all;
+  }, [cloudItems, localItems]);
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const idOf = (h: HistoryEntry) => h.id ?? `local-${h.ranAt}`;
+
+  function toggle(id: string) {
+    setSelected((cur) => {
+      if (cur.includes(id)) return cur.filter((x) => x !== id);
+      if (cur.length >= 2) return [cur[1], id];
+      return [...cur, id];
+    });
+  }
+
+  const [a, b] = useMemo(() => {
+    const sel = selected.map((id) => merged.find((h) => idOf(h) === id)).filter(Boolean) as HistoryEntry[];
+    sel.sort((x, y) => y.ranAt - x.ranAt);
+    return [sel[0], sel[1]] as [HistoryEntry | undefined, HistoryEntry | undefined];
+  }, [selected, merged]);
+
   return (
     <div className="space-y-4">
       <SheetHeader>
@@ -809,12 +839,22 @@ function HistoryPanel({
           <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[entry.method]}`}>{entry.method}</span>
           <code className="text-sm">{entry.path}</code>
         </SheetTitle>
-        <SheetDescription>Últimas {MAX_HISTORY} execuções (mais recente primeiro).</SheetDescription>
+        <SheetDescription>
+          {merged.length} execução(ões) — nuvem ({cloudItems.length}) + local ({localItems.length}).
+          Selecione até 2 para comparar.
+        </SheetDescription>
       </SheetHeader>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onReloadCloud} disabled={loadingCloud} data-testid="api-catalog-history-reload">
+          {loadingCloud ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
+          Recarregar nuvem
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected([])} disabled={selected.length === 0}>
+          Limpar seleção
+        </Button>
         <Button size="sm" variant="ghost" onClick={onClear} data-testid="api-catalog-history-clear">
-          <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar histórico
+          <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar local
         </Button>
       </div>
 
@@ -822,21 +862,39 @@ function HistoryPanel({
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b bg-muted/50 text-left">
+              <th className="px-2 py-1"><span className="sr-only">Selecionar</span></th>
               <th className="px-2 py-1">Quando</th>
+              <th className="px-2 py-1">Origem</th>
               <th className="px-2 py-1">Status</th>
               <th className="px-2 py-1">Duração</th>
-              <th className="px-2 py-1">Tentativas</th>
+              <th className="px-2 py-1">Tent.</th>
               <th className="px-2 py-1">Viewport</th>
               <th className="px-2 py-1">Δ</th>
             </tr>
           </thead>
           <tbody>
-            {items.map((h, i) => {
-              const prev = items[i + 1];
+            {merged.map((h, i) => {
+              const prev = merged[i + 1];
               const delta = prev ? (h.status === prev.status ? "=" : `${prev.status} → ${h.status}`) : "—";
+              const id = idOf(h);
+              const isSel = selected.includes(id);
               return (
-                <tr key={`${h.ranAt}-${i}`} className="border-b last:border-0">
+                <tr key={id} className={`border-b last:border-0 ${isSel ? "bg-primary/5" : ""}`}>
+                  <td className="px-2 py-1">
+                    <input
+                      type="checkbox"
+                      checked={isSel}
+                      onChange={() => toggle(id)}
+                      aria-label={`Selecionar execução ${new Date(h.ranAt).toLocaleString()}`}
+                      data-testid={`api-catalog-history-pick-${i}`}
+                    />
+                  </td>
                   <td className="px-2 py-1 font-mono">{new Date(h.ranAt).toLocaleString()}</td>
+                  <td className="px-2 py-1">
+                    <Badge variant={h.source === "cloud" ? "default" : "secondary"} className="text-[10px]">
+                      {h.source ?? "local"}
+                    </Badge>
+                  </td>
                   <td className={`px-2 py-1 font-mono ${h.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
                     {h.status || "ERR"}{h.timedOut && " ⏱"}
                   </td>
@@ -849,6 +907,95 @@ function HistoryPanel({
             })}
           </tbody>
         </table>
+      </div>
+
+      {a && b && <CompareView a={a} b={b} />}
+      {selected.length === 1 && (
+        <p className="text-xs text-muted-foreground">Selecione mais uma execução para gerar o diff.</p>
+      )}
+    </div>
+  );
+}
+
+function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
+  // a = mais recente, b = mais antiga
+  const headerKeys = Array.from(
+    new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
+  ).sort();
+  const bodyChanged = (a.body ?? "") !== (b.body ?? "");
+
+  return (
+    <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
+      <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <div className="rounded border p-2">
+          <div className="text-muted-foreground">Mais recente</div>
+          <div className="font-mono">{new Date(a.ranAt).toLocaleString()}</div>
+          <div className="font-mono">viewport {a.viewport} · {a.durationMs}ms</div>
+          <div className={`font-mono ${a.ok ? "text-emerald-600" : "text-red-600"}`}>status {a.status}</div>
+        </div>
+        <div className="rounded border p-2">
+          <div className="text-muted-foreground">Anterior</div>
+          <div className="font-mono">{new Date(b.ranAt).toLocaleString()}</div>
+          <div className="font-mono">viewport {b.viewport} · {b.durationMs}ms</div>
+          <div className={`font-mono ${b.ok ? "text-emerald-600" : "text-red-600"}`}>status {b.status}</div>
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Status</h4>
+        <div className="font-mono text-xs">
+          {a.status === b.status ? (
+            <span className="text-muted-foreground">= sem mudança ({a.status})</span>
+          ) : (
+            <span className="text-amber-600 dark:text-amber-400">{b.status} → {a.status}</span>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Headers</h4>
+        <div className="max-h-56 overflow-auto rounded border" data-testid="api-catalog-compare-headers">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="border-b bg-muted/50 text-left">
+                <th className="px-2 py-1">Header</th>
+                <th className="px-2 py-1">Anterior</th>
+                <th className="px-2 py-1">Atual</th>
+                <th className="px-2 py-1">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {headerKeys.map((k) => {
+                const va = a.headers?.[k] ?? "";
+                const vb = b.headers?.[k] ?? "";
+                const state = va === vb ? "=" : !vb ? "add" : !va ? "remove" : "change";
+                return (
+                  <tr key={k} className="border-b last:border-0">
+                    <td className="px-2 py-1 font-mono font-semibold">{k}</td>
+                    <td className="break-all px-2 py-1 font-mono text-muted-foreground">{vb || "—"}</td>
+                    <td className="break-all px-2 py-1 font-mono">{va || "—"}</td>
+                    <td className={`px-2 py-1 font-mono ${state === "=" ? "text-muted-foreground" : state === "add" ? "text-emerald-600" : state === "remove" ? "text-red-600" : "text-amber-600"}`}>
+                      {state}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Mensagem/Corpo</h4>
+        {bodyChanged ? (
+          <div className="grid grid-cols-2 gap-2">
+            <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{b.body || "(vazio)"}</pre>
+            <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{a.body || "(vazio)"}</pre>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">= corpo idêntico</p>
+        )}
       </div>
     </div>
   );

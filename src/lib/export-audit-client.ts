@@ -103,8 +103,9 @@ export async function runAuditedExport<T>(
     // Se o gate falhar, seguimos (fail-open) — melhor ainda exportar do que travar UX.
   }
 
-  // 2. Abre linha de auditoria em "pending".
+  // 2. Abre linha de auditoria em "pending" (idempotente por correlation_id).
   let auditId: string | null = null;
+  let alreadyDone = false;
   const startedAt = Date.now();
   try {
     const rec = await beginExportAudit({
@@ -118,9 +119,20 @@ export async function runAuditedExport<T>(
       },
     });
     auditId = rec.id;
+    // Se o mesmo correlationId já finalizou, não gera arquivo de novo.
+    if (rec.reused && (rec.status === "success" || rec.status === "canceled" || rec.status === "rate_limited")) {
+      alreadyDone = true;
+      return {
+        status: rec.status as RunAuditedExportResult["status"],
+        attempts: 0,
+        auditId,
+        correlationId,
+      };
+    }
   } catch {
     // Sem auditoria a exportação ainda pode ocorrer — apenas registra warning.
   }
+  if (alreadyDone) return { status: "success", attempts: 0, auditId, correlationId };
 
   // 3. Retry com backoff exponencial.
   let attempts = 0;

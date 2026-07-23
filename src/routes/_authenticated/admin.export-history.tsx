@@ -409,6 +409,11 @@ function Page() {
     resumed_from: result.resumedFrom,
   });
 
+  // correlationId persistente por "operação de exportação" (mesmo através de retomadas).
+  const activeCorrelationRef = useRef<string | null>(null);
+  const genCorrelation = () =>
+    `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
   const runOfflineExport = useCallback(async (fmt: OfflineFormat, opts?: { resume?: boolean }) => {
     offlineCancelRef.current = false;
     const canResumeNow =
@@ -416,6 +421,13 @@ function Page() {
       resumeRef.current &&
       resumeRef.current.signature === currentSignature;
     const resumeState = canResumeNow ? resumeRef.current! : undefined;
+
+    // Novo correlationId por operação; em retomada, reutiliza o anterior.
+    const correlationId =
+      opts?.resume && activeCorrelationRef.current
+        ? activeCorrelationRef.current
+        : genCorrelation();
+    activeCorrelationRef.current = correlationId;
 
     setOffline({
       phase: "generating",
@@ -427,8 +439,21 @@ function Page() {
       background: false,
     });
     const started = Date.now();
+    // Emite evento started/resumed (best-effort, não bloqueia UX).
+    void recordOfflineEvent({
+      data: {
+        correlationId,
+        format: fmt,
+        phase: opts?.resume ? "offline_resumed" : "offline_started",
+        route: "/admin/export-history",
+        filters: filters as Record<string, unknown>,
+        resumedFromOffset: resumeState?.rows.length ?? 0,
+      },
+    }).catch(() => undefined);
+
     try {
       const result = await fetchAllForOfflineExport(
+        correlationId,
         (fetched, expected) => {
           const elapsed = Date.now() - started;
           const done = fetched - (resumeState?.rows.length ?? 0);
@@ -442,14 +467,14 @@ function Page() {
         resumeState,
       );
 
-      // Serializa payload de rows canônico para hash — mesma ordem/JSON usada nos arquivos.
       const rowsCanonical = JSON.stringify(result.rows);
       const sha256 = await sha256Hex(rowsCanonical);
-      const manifest = buildManifest(result, fmt, sha256);
+      const manifest = { ...buildManifest(result, fmt, sha256), correlation_id: correlationId };
 
       let blob: Blob;
       let filename: string;
       const dateStamp = new Date().toISOString().slice(0, 10);
+      const baseName = `export-history-${dateStamp}-${correlationId.slice(0, 12)}`;
 
       if (fmt === "csv") {
         const header = [
@@ -470,33 +495,24 @@ function Page() {
           ["\ufeff" + [...manifestLines, header.join(","), ...lines].join("\n") + "\n"],
           { type: "text/csv;charset=utf-8" },
         );
-        filename = `export-history-${dateStamp}.csv`;
+        filename = `${baseName}.csv`;
       } else if (fmt === "json") {
         const payload = { ...manifest, rows: result.rows };
         blob = new Blob([JSON.stringify(payload, null, 2)], {
           type: "application/json;charset=utf-8",
         });
-        filename = `export-history-${dateStamp}.json`;
+        filename = `${baseName}.json`;
       } else {
-        // XLSX: 2 abas — `manifest` e `rows` — para preservar a mesma fonte de
-        // filtros e o mesmo manifesto de consistência dos demais formatos.
         const wb = XLSX.utils.book_new();
         const manifestRows = Object.entries(manifest).map(([k, v]) => ({
           field: k,
           value: typeof v === "string" ? v : JSON.stringify(v),
         }));
-        XLSX.utils.book_append_sheet(
-          wb,
-          XLSX.utils.json_to_sheet(manifestRows),
-          "manifest",
-        );
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(manifestRows), "manifest");
         XLSX.utils.book_append_sheet(
           wb,
           XLSX.utils.json_to_sheet(
-            result.rows.map((r) => ({
-              ...r,
-              filters: JSON.stringify(r.filters ?? {}),
-            })),
+            result.rows.map((r) => ({ ...r, filters: JSON.stringify(r.filters ?? {}) })),
           ),
           "rows",
         );
@@ -504,21 +520,35 @@ function Page() {
         blob = new Blob([wbout], {
           type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         });
-        filename = `export-history-${dateStamp}.xlsx`;
+        filename = `${baseName}.xlsx`;
       }
 
-      // Verificação anti-corrupção: rehash do payload canônico (mesma
-      // string usada no manifesto) e compara com o valor gravado.
       const verifyHash = await sha256Hex(rowsCanonical);
       const verified = verifyHash === sha256;
       if (!verified) {
         setOffline((s) => ({ ...s, phase: "error", error: "SHA-256 divergente — download bloqueado.", sha256, verified: false }));
-        toast.error("Integridade falhou", { description: "SHA-256 divergente. Download bloqueado." });
+        toast.error("Integridade falhou", { description: "SHA-256 divergente." });
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "sha_mismatch",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            shaHash: sha256, errorMessage: "sha256 mismatch",
+          },
+        }).catch(() => undefined);
         return;
       }
 
+      // Baixa o arquivo principal + o `.manifest.json` separado.
       downloadBlob(blob, filename);
+      const manifestBlob = new Blob([JSON.stringify(manifest, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      downloadBlob(manifestBlob, `${baseName}.manifest.json`);
+
+      // Limpa cache IndexedDB desse correlationId — export concluído.
+      void cachePurgeCorrelation(correlationId).catch(() => undefined);
       setCanResume(false);
+      activeCorrelationRef.current = null;
       setOffline({
         phase: "success",
         format: fmt,
@@ -529,20 +559,40 @@ function Page() {
         resumedFrom: result.resumedFrom,
       });
       toast.success(
-        `${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`,
+        `${fmt.toUpperCase()} + manifest exportados (${result.rows.length}/${result.expectedTotal}).`,
         { description: `SHA-256: ${sha256.slice(0, 12)}…` },
       );
+      void recordOfflineEvent({
+        data: {
+          correlationId, format: fmt, phase: "offline_completed",
+          route: "/admin/export-history", filters: filters as Record<string, unknown>,
+          rowCount: result.rows.length, bytes: blob.size, shaHash: sha256,
+        },
+      }).catch(() => undefined);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === "__canceled__") {
         setCanResume(!!resumeRef.current);
         setOffline((s) => ({ ...s, phase: "canceled" }));
-        toast.info("Exportação cancelada. Retomada disponível.", {
-          description: "Reabra a exportação para continuar do último bloco.",
-        });
+        toast.info("Exportação cancelada. Retomada disponível.");
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "offline_canceled",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            resumedFromOffset: resumeRef.current?.rows.length ?? 0,
+          },
+        }).catch(() => undefined);
       } else {
         setOffline((s) => ({ ...s, phase: "error", error: msg }));
         toast.error(`Falha ao exportar ${fmt.toUpperCase()}`, { description: msg });
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "offline_failed",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            errorMessage: msg,
+          },
+        }).catch(() => undefined);
+
       }
     }
   }, [fetchAllForOfflineExport, currentSignature]);

@@ -505,6 +505,11 @@ function ApiCatalogPage() {
                 {failuresCount} falha(s)
               </Badge>
             )}
+            {changedCount > 0 && (
+              <Badge variant="outline" data-testid="api-catalog-changed-count">
+                {changedCount} alterado(s)
+              </Badge>
+            )}
             <Button size="sm" variant="outline" data-testid="api-catalog-test-all"
               disabled={runningBatch !== "none"} onClick={() => runBatch("all")}>
               {runningBatch === "all" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
@@ -514,6 +519,11 @@ function ApiCatalogPage() {
               disabled={runningBatch !== "none" || failuresCount === 0} onClick={() => runBatch("failures")}>
               {runningBatch === "failures" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
               Testar apenas falhas
+            </Button>
+            <Button size="sm" variant="outline" data-testid="api-catalog-test-changed"
+              disabled={runningBatch !== "none" || changedCount === 0} onClick={() => runBatch("changed")}>
+              {runningBatch === "changed" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
+              Testar somente alterados
             </Button>
             {runningBatch !== "none" && (
               <Button size="sm" variant="ghost" onClick={() => { cancelBatch.current = true; }}>

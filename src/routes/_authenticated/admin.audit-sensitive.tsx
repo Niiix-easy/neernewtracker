@@ -1316,6 +1316,38 @@ function Page() {
         </div>
       ) : null}
 
+      {jsonStreamProgress ? (() => {
+        const { processed, total } = jsonStreamProgress;
+        const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+        return (
+          <div
+            data-testid="audit-json-stream-progress"
+            data-processed={processed}
+            data-total={total}
+            data-pct={pct}
+            role="progressbar"
+            aria-live="polite"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={processed}
+            aria-label={`Exportando JSON em streaming: ${processed} de ${total} (${pct}%)`}
+            className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <span>Exportando JSON em streaming — {processed}/{total} ({pct}%)</span>
+            </div>
+            <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
+              <div
+                data-testid="audit-json-stream-progress-bar"
+                className="h-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })() : null}
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />

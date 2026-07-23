@@ -69,9 +69,86 @@ import { useAuth } from "@/lib/mock-auth";
 function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.
   const { allowed, loading, currentRole, requiredRole, redirectTo } = useRequireRole("admin");
+  const { user: currentUser } = useAuth();
+  const [recentUsers, setRecentUsers] = useState<ManagedUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ManagedUser | null>(null);
 
+  const refreshRecentUsers = useCallback(async () => {
+    if (!allowed) return;
+    setUsersLoading(true);
+    try {
+      const all = await listAllUsers();
+      // 5 mais recentes por createdAt desc.
+      const sorted = [...all].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      setRecentUsers(sorted.slice(0, 5));
+    } catch (e) {
+      toast.error("Falha ao carregar usuários", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [allowed]);
 
-  if (loading) {
+  useEffect(() => {
+    void refreshRecentUsers();
+  }, [refreshRecentUsers]);
+
+  async function handleBlock(u: ManagedUser) {
+    if (currentUser?.id === u.id) {
+      toast.error("Você não pode bloquear a si mesmo.");
+      return;
+    }
+    setPendingUserId(u.id);
+    try {
+      await setUserBanned({ data: { userId: u.id, banned: true } });
+      toast.success(`${u.name} bloqueado.`, {
+        duration: 8000,
+        action: {
+          label: "Desfazer",
+          onClick: async () => {
+            try {
+              await setUserBanned({ data: { userId: u.id, banned: false } });
+              toast.success(`Bloqueio de ${u.name} desfeito.`);
+              void refreshRecentUsers();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Falha ao desfazer.");
+            }
+          },
+        },
+      });
+      void refreshRecentUsers();
+    } catch (e) {
+      toast.error("Falha ao bloquear usuário", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setPendingUserId(null);
+    }
+  }
+
+  async function handleDelete() {
+    const u = confirmDelete;
+    if (!u) return;
+    setConfirmDelete(null);
+    setPendingUserId(u.id);
+    try {
+      await deleteUserById({ data: { userId: u.id } });
+      toast.success(`${u.name} excluído.`);
+      void refreshRecentUsers();
+    } catch (e) {
+      toast.error("Falha ao excluir usuário", {
+        description: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setPendingUserId(null);
+    }
+  }
+
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

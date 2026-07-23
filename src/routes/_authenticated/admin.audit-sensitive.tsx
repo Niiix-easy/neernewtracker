@@ -146,6 +146,9 @@ function Page() {
   const bgCancelRef = useRef(false);
   const [bgHistoryKey, setBgHistoryKey] = useState(0);
   const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
+  // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
+  const [csvPageOnly, setCsvPageOnly] = useState(false);
+
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
   const [notifyOnDone, setNotifyOnDone] = useState<boolean>(() => {
     try { return localStorage.getItem("bg-csv-notify-email") === "1"; } catch { return false; }
@@ -409,12 +412,17 @@ function Page() {
   }
 
   const handleExportCsv = useCallback(() => {
+    const rowsToExport = csvPageOnly ? paged : sorted;
+    const scopeLabel = csvPageOnly
+      ? `página atual ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
+      : `todos filtrados (${sorted.length})`;
     // Preamble com filtros/paginação — paridade com PDF.
     const filterSummary =
       [
         integration && `integração=${integration}`,
         incident && `incidente=${incident}`,
         userQ && `usuário=${userQ}`,
+        actionQ && `ação=${actionQ}`,
         q && `busca=${q}`,
         from && `de=${from}`,
         to && `até=${to}`,
@@ -426,28 +434,28 @@ function Page() {
       `# Gerado em: ${new Date().toISOString()}`,
       `# Filtros: ${filterSummary}`,
       `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
+      `# Escopo do export: ${scopeLabel}`,
     ]
       .map((l) => esc(l))
       .join("\n");
     const header = [
-      "timestamp", "integracao", "incidente", "usuario",
-      "alvo", "detalhes", "acao", "rota", "audit_link",
+      "timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link",
     ].map(esc).join(",");
-    const lines = sorted.map((e) => [
+    const lines = rowsToExport.map((e) => [
       esc(e.createdAt),
-      esc(e.target ?? ""),
-      esc(e.details ?? ""),
+      esc(e.action),
       esc(e.actorEmail ?? e.actorId ?? ""),
       esc(e.target ?? ""),
       esc(e.details ?? ""),
-      esc(e.action),
       esc(e.route),
       esc(auditLink(e)),
     ].join(","));
+
     const csv = [preamble, header, ...lines].join("\n") + "\n";
     downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
-    toast.success(`CSV exportado (${sorted.length} registro(s)).`);
-  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+    toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
+  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+
 
   const handleExportJson = useCallback(() => {
     const payload = {
@@ -900,6 +908,15 @@ function Page() {
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
             </Button>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas a página atual (respeita paginação); desmarcado exporta todos os filtrados">
+              <Checkbox
+                checked={csvPageOnly}
+                onCheckedChange={(v) => setCsvPageOnly(!!v)}
+                data-testid="audit-csv-page-only"
+              />
+              <span>Só página atual</span>
+            </label>
+
             <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas os registros já carregados (respeita filtros atuais, sem buscar mais páginas)">
               <Checkbox
                 checked={bgScopeCurrent}
@@ -1251,6 +1268,16 @@ function DetailsDialog({ entry, onClose }: { entry: SensitiveAuditEntry | null; 
                 <span className="text-muted-foreground">Causa provável:</span> {probableCause(entry)}
               </div>
             </div>
+            <div>
+              <Label className="text-xs">Motivo</Label>
+              <div
+                data-testid="audit-details-reason"
+                className="mt-1 rounded-md bg-muted/50 p-2 text-sm break-words"
+              >
+                {entry.details ?? "—"}
+              </div>
+            </div>
+
             <div>
               <Label className="text-xs">Payload completo</Label>
               <pre

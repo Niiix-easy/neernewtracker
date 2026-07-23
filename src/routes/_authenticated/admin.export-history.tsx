@@ -744,6 +744,33 @@ function Page() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog open={schemaOpen} onOpenChange={setSchemaOpen}>
+        <DialogContent className="max-w-2xl" data-testid="eh-schema-dialog">
+          <DialogHeader>
+            <DialogTitle>Detalhes do arquivo — esquema JSON</DialogTitle>
+            <DialogDescription>
+              Formato canônico do dump offline para auditoria. Datas em ISO 8601 (UTC).
+              Cada arquivo inclui manifesto (<code>total_expected</code>,{" "}
+              <code>total_delivered</code>, <code>pages</code>, <code>consistent</code>)
+              para verificação independente do conjunto entregue vs. filtrado no servidor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="rounded-md border p-3 bg-muted/50">
+              <div className="text-xs text-muted-foreground mb-1">Versão do schema</div>
+              <code className="text-xs">ExportAuditOfflineDump@1</code>
+            </div>
+            <pre
+              className="bg-muted p-3 rounded text-xs overflow-auto max-h-[420px]"
+              data-testid="eh-schema-json"
+            >
+              {JSON.stringify(EXPORT_AUDIT_JSON_SCHEMA, null, 2)}
+            </pre>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+

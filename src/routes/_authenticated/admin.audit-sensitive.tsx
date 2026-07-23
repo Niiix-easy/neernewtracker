@@ -753,12 +753,14 @@ function Page() {
           }
           const csv = [preamble, header, ...lines].join("\n") + "\n";
           downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
+          const csvDurationA = Date.now() - csvStartedAt;
+          setCsvExportSuccess({ durationMs: csvDurationA, rowCount: rowsToExport.length, bytes: csv.length, correlationId: csvCorrelation });
           emitTelemetry({
             event: "export_csv_success",
             level: "info",
             route: "/admin/audit-sensitive",
             message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
+            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: csvDurationA },
           });
           return { bytes: csv.length, rowCount: rowsToExport.length };
         }
@@ -766,12 +768,14 @@ function Page() {
         const lines = rowsToExport.map(buildLine);
         const csv = [preamble, header, ...lines].join("\n") + "\n";
         downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
+        const csvDurationB = Date.now() - csvStartedAt;
+        setCsvExportSuccess({ durationMs: csvDurationB, rowCount: rowsToExport.length, bytes: csv.length, correlationId: csvCorrelation });
         emitTelemetry({
           event: "export_csv_success",
           level: "info",
           route: "/admin/audit-sensitive",
           message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
+          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: csvDurationB },
         });
         return { bytes: csv.length, rowCount: rowsToExport.length };
       },

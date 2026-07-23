@@ -1269,6 +1269,16 @@ function DetailsDialog({ entry, onClose }: { entry: SensitiveAuditEntry | null; 
               </div>
             </div>
             <div>
+              <Label className="text-xs">Motivo</Label>
+              <div
+                data-testid="audit-details-reason"
+                className="mt-1 rounded-md bg-muted/50 p-2 text-sm break-words"
+              >
+                {entry.details ?? "—"}
+              </div>
+            </div>
+
+            <div>
               <Label className="text-xs">Payload completo</Label>
               <pre
                 data-testid="audit-details-payload"

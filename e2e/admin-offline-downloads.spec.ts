@@ -8,7 +8,7 @@
  *  - Configuração: TTL/limite salvam e mensagem de limite aparece
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { attachMockAuthCookie } from "./support/mock-auth";
+import { installMockAuthRoutes, seedMockSession, MOCK_ENABLED } from "./support/mock-auth";
 
 const CID_A = "exp_test_resume_A";
 const CID_B = "exp_test_resume_B";
@@ -66,9 +66,10 @@ async function mockCfg(page: Page) {
 }
 
 test.describe("Offline downloads admin", () => {
-  test.beforeEach(async ({ page }) => {
-    const attached = await attachMockAuthCookie(page).catch(() => false);
-    test.skip(!attached, "Mock auth indisponível");
+  test.beforeEach(async ({ page, context }) => {
+    test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");
+    await installMockAuthRoutes(context);
+    await seedMockSession(page);
     await mockCfg(page);
   });
 

@@ -1,0 +1,83 @@
+name: E2E Admin & Offline Downloads
+
+# Regressão dos specs críticos de administração e downloads offline.
+# Executa em cada PR e faz o build falhar se qualquer teste crítico regredir.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/routes/_authenticated/admin.**"
+      - "src/routes/_authenticated/admin/**"
+      - "src/lib/offline-**"
+      - "src/lib/export-audit.**"
+      - "e2e/admin-**"
+      - "e2e/support/**"
+      - "playwright.config.ts"
+      - ".github/workflows/e2e-admin-offline.yml"
+  workflow_dispatch:
+
+jobs:
+  admin-offline-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install deps
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Start preview server
+        run: |
+          bun run build
+          bun run preview --port 8080 &
+          echo $! > /tmp/preview.pid
+          # aguarda até responder
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080 >/dev/null; then break; fi
+            sleep 1
+          done
+
+      - name: Run critical admin/offline specs
+        env:
+          E2E_MOCK_AUTH: "1"
+          E2E_BASE_URL: "http://localhost:8080"
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-results.json
+        run: |
+          bunx playwright test \
+            e2e/admin-offline-downloads.spec.ts \
+            e2e/admin-require-role.spec.ts \
+            e2e/admin-nav-cards.spec.ts \
+            e2e/admin-audit-nav-permissions.spec.ts \
+            e2e/admin-audit-export-rate-limit.spec.ts \
+            e2e/admin-audit-export-retry.spec.ts \
+            --reporter=json > playwright-results.json
+
+      - name: Generate consolidated report
+        if: always()
+        run: bun scripts/generate-e2e-report.ts playwright-results.json e2e-report-out
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-admin-offline-report
+          path: |
+            e2e-report-out/
+            test-results/
+            playwright-report/
+            playwright-results.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop preview
+        if: always()
+        run: |
+          if [ -f /tmp/preview.pid ]; then kill "$(cat /tmp/preview.pid)" || true; fi

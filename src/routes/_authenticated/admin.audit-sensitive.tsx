@@ -175,6 +175,7 @@ function Page() {
         cursor: null,
         target: integration.trim() || undefined,
         actorEmail: userQ.trim() || undefined,
+        action: (actionQ || undefined) as SensitiveAuditEntry["action"] | undefined,
         from: from || undefined,
         to: to || undefined,
       });
@@ -188,7 +189,7 @@ function Page() {
     } catch {
       /* silencioso: RLS ou offline */
     }
-  }, [integration, userQ, from, to]);
+  }, [integration, userQ, actionQ, from, to]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -199,6 +200,7 @@ function Page() {
         cursor: nextCursor,
         target: integration.trim() || undefined,
         actorEmail: userQ.trim() || undefined,
+        action: (actionQ || undefined) as SensitiveAuditEntry["action"] | undefined,
         from: from || undefined,
         to: to || undefined,
       });
@@ -216,7 +218,8 @@ function Page() {
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, loadingMore, integration, userQ, from, to]);
+  }, [nextCursor, loadingMore, integration, userQ, actionQ, from, to]);
+
 
   useEffect(() => {
     if (!allowed) return;

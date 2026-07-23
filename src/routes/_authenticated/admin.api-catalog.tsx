@@ -1727,17 +1727,52 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     ? <span className="text-muted-foreground">= viewport {a.viewport}</span>
     : <span className="text-amber-600 dark:text-amber-400">{b.viewport} → {a.viewport}</span>;
 
+  const exportCompareChart = async (chart: "timeline" | "heatmap", ext: "png" | "svg") => {
+    if (!entry) return;
+    const mod = await import("@/lib/api-catalog-compare-charts");
+    const input = {
+      method: entry.method,
+      path: entry.path,
+      a: { ranAt: a.ranAt, viewport: a.viewport, status: a.status, durationMs: a.durationMs, ok: a.ok, timedOut: a.timedOut },
+      b: { ranAt: b.ranAt, viewport: b.viewport, status: b.status, durationMs: b.durationMs, ok: b.ok, timedOut: b.timedOut },
+    };
+    const svg = chart === "timeline"
+      ? mod.renderCompareTimelineSvg(input)
+      : mod.renderCompareHeatmapSvg(input);
+    const name = mod.compareChartFilename(input, chart, ext);
+    if (ext === "svg") {
+      downloadBlobLocal(name, "image/svg+xml;charset=utf-8", new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+      return;
+    }
+    const parser = new DOMParser();
+    const svgEl = parser.parseFromString(svg, "image/svg+xml").documentElement as unknown as SVGSVGElement;
+    const { downloadPngFromSvg } = await import("@/lib/chart-export");
+    await downloadPngFromSvg(name, svgEl, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
+  };
+
   return (
     <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
         {entry && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={exportPdf} data-testid="api-catalog-compare-export-pdf">
               <Download className="mr-1 h-3.5 w-3.5" /> PDF
             </Button>
             <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
               <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
+              <Download className="mr-1 h-3.5 w-3.5" /> Timeline PNG
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
+              <Download className="mr-1 h-3.5 w-3.5" /> Timeline SVG
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
+              <Download className="mr-1 h-3.5 w-3.5" /> Heatmap PNG
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
+              <Download className="mr-1 h-3.5 w-3.5" /> Heatmap SVG
             </Button>
           </div>
         )}

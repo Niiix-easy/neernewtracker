@@ -145,13 +145,17 @@ function Page() {
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const [jsonStreamErrorDuration, setJsonStreamErrorDuration] = useState<number | null>(null);
   const [jsonStreamCorrelation, setJsonStreamCorrelation] = useState<string | null>(null);
+  const [jsonExportSuccess, setJsonExportSuccess] = useState<{ durationMs: number; rowCount: number; bytes: number; correlationId: string; kind: "success" | "fallback" } | null>(null);
   const jsonStreamAbortRef = useRef<AbortController | null>(null);
   const lastJsonExportRef = useRef<null | (() => void)>(null);
   // CSV streaming (all-filtered): cancel/retry + telemetria, espelhando JSON.
   const [csvStreamProgress, setCsvStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [csvStreamError, setCsvStreamError] = useState<string | null>(null);
+  const [csvStreamErrorDuration, setCsvStreamErrorDuration] = useState<number | null>(null);
   const [csvStreamCorrelation, setCsvStreamCorrelation] = useState<string | null>(null);
+  const [csvExportSuccess, setCsvExportSuccess] = useState<{ durationMs: number; rowCount: number; bytes: number; correlationId: string } | null>(null);
   const csvStreamAbortRef = useRef<AbortController | null>(null);
   const lastCsvExportRef = useRef<null | (() => void)>(null);
   // Copy feedback (aria-live) para correlationId nos banners de erro.
@@ -598,7 +602,7 @@ function Page() {
    * escopo (só página vs todos) e filtros ativos no instante da exportação.
    * Sanitização e ordem canônica garantem estabilidade entre tentativas.
    */
-  const buildExportFilename = useCallback((ext: "csv" | "json" | "pdf") => {
+  const buildExportFilename = useCallback((ext: "csv" | "json" | "pdf", correlationId?: string | null) => {
     const san = (s: string) => s.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40);
     const parts: string[] = [
       "nertracker-audit-sensitive",
@@ -614,6 +618,7 @@ function Page() {
     for (const [k, v] of filters) {
       if (v && v.trim()) parts.push(`f-${k}-${san(v)}`);
     }
+    if (correlationId) parts.push(`cid-${san(correlationId)}`);
     return `${parts.join("_")}.${ext}`;
   }, [currentPage, totalPages, pageSize, sortKey, sortDir, csvPageOnly, integration, incident, userQ, actionQ, q, from, to]);
 
@@ -645,6 +650,8 @@ function Page() {
     const csvOriginalCorrelation = opts?.isRetry ? retryCsvPrevRef.current : null;
     if (opts?.isRetry) retryCsvPrevRef.current = null;
     setCsvStreamError(null);
+    setCsvStreamErrorDuration(null);
+    setCsvExportSuccess(null);
     setCsvStreamCorrelation(csvCorrelation);
     emitTelemetry({
       event: opts?.isRetry ? "export_csv_retry" : "export_csv_start",
@@ -652,7 +659,7 @@ function Page() {
       route: "/admin/audit-sensitive",
       message: `CSV export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
       context: {
-        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length,
+        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length, rowCount: rowsToExport.length,
         retry: !!opts?.isRetry,
         originalCorrelationId: csvOriginalCorrelation,
       },
@@ -745,26 +752,30 @@ function Page() {
             setCsvStreamProgress(null);
           }
           const csv = [preamble, header, ...lines].join("\n") + "\n";
-          downloadCsv(buildExportFilename("csv"), csv);
+          downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
+          const csvDurationA = Date.now() - csvStartedAt;
+          setCsvExportSuccess({ durationMs: csvDurationA, rowCount: rowsToExport.length, bytes: csv.length, correlationId: csvCorrelation });
           emitTelemetry({
             event: "export_csv_success",
             level: "info",
             route: "/admin/audit-sensitive",
             message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
+            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: csvDurationA },
           });
           return { bytes: csv.length, rowCount: rowsToExport.length };
         }
         // Fluxo simples (page ou datasets pequenos).
         const lines = rowsToExport.map(buildLine);
         const csv = [preamble, header, ...lines].join("\n") + "\n";
-        downloadCsv(buildExportFilename("csv"), csv);
+        downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
+        const csvDurationB = Date.now() - csvStartedAt;
+        setCsvExportSuccess({ durationMs: csvDurationB, rowCount: rowsToExport.length, bytes: csv.length, correlationId: csvCorrelation });
         emitTelemetry({
           event: "export_csv_success",
           level: "info",
           route: "/admin/audit-sensitive",
           message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
+          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: csvDurationB },
         });
         return { bytes: csv.length, rowCount: rowsToExport.length };
       },
@@ -783,7 +794,9 @@ function Page() {
       const msg = res.error ?? "Erro desconhecido";
       const isCancel = /cancel/i.test(msg);
       if (!isCancel) {
+        const csvFailDuration = Date.now() - csvStartedAt;
         setCsvStreamError(msg);
+        setCsvStreamErrorDuration(csvFailDuration);
         setLastExportError(msg);
         toast.error("Falha ao exportar CSV", { description: msg });
         emitTelemetry({
@@ -791,7 +804,7 @@ function Page() {
           level: "error",
           route: "/admin/audit-sensitive",
           message: `CSV export failure: ${msg}`,
-          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, durationMs: Date.now() - csvStartedAt },
+          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, rowCount: rowsToExport.length, durationMs: csvFailDuration },
         });
       }
     }
@@ -817,6 +830,8 @@ function Page() {
     setExporting("json");
     setLastExportError(null);
     setJsonStreamError(null);
+    setJsonStreamErrorDuration(null);
+    setJsonExportSuccess(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const jsonStartedAt = Date.now();
@@ -832,7 +847,7 @@ function Page() {
         route: "/admin/audit-sensitive",
         message: `JSON export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
         context: {
-          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length,
+          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length, rowCount: rowsToExport.length,
           retry: !!opts?.isRetry,
           originalCorrelationId: jsonOriginalCorrelation,
         },
@@ -860,7 +875,7 @@ function Page() {
             total: sorted.length,
             exported: rowsToExport.length,
           };
-          const filename = buildExportFilename("json");
+          const filename = buildExportFilename("json", jsonCorrelation);
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
             setJsonStreamProgress({ processed: 0, total: rowsToExport.length });
@@ -896,7 +911,9 @@ function Page() {
               });
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
+              const jsonFailDur = Date.now() - jsonStartedAt;
               setJsonStreamError(msg);
+              setJsonStreamErrorDuration(jsonFailDur);
               setJsonStreamProgress(null);
               jsonStreamAbortRef.current = null;
               emitTelemetry({
@@ -904,7 +921,7 @@ function Page() {
                 level: "error",
                 route: "/admin/audit-sensitive",
                 message: `JSON export failure: ${msg}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, durationMs: Date.now() - jsonStartedAt },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, rowCount: rowsToExport.length, durationMs: jsonFailDur },
               });
               throw err;
             }
@@ -951,21 +968,25 @@ function Page() {
               toast.warning("Payload muito grande — export migrado para CSV síncrono.", {
                 description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB · ${rowsToExport.length} linhas.`,
               });
+              const jsonFbDur = Date.now() - jsonStartedAt;
+              setJsonExportSuccess({ durationMs: jsonFbDur, rowCount: rowsToExport.length, bytes: csvText.length, correlationId: jsonCorrelation, kind: "fallback" });
               emitTelemetry({
                 event: "export_json_fallback",
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON fallback → CSV (~${Math.round(stream.estimatedBytes / 1024 / 1024)}MB)`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: jsonFbDur },
               });
               return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
+            const jsonOkDur = Date.now() - jsonStartedAt;
+            setJsonExportSuccess({ durationMs: jsonOkDur, rowCount: rowsToExport.length, bytes: stream.bytes, correlationId: jsonCorrelation, kind: "success" });
             emitTelemetry({
               event: "export_json_success",
               level: "info",
               route: "/admin/audit-sensitive",
               message: `JSON export success (${stream.bytes} bytes, ${rowsToExport.length} rows)`,
-              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length, durationMs: jsonOkDur },
             });
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }
@@ -979,12 +1000,14 @@ function Page() {
           a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
+          const jsonPageDur = Date.now() - jsonStartedAt;
+          setJsonExportSuccess({ durationMs: jsonPageDur, rowCount: rowsToExport.length, bytes: text.length, correlationId: jsonCorrelation, kind: "success" });
           emitTelemetry({
             event: "export_json_success",
             level: "info",
             route: "/admin/audit-sensitive",
             message: `JSON export success (page scope, ${rowsToExport.length} rows)`,
-            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: jsonPageDur },
           });
           return { bytes: text.length, rowCount: rowsToExport.length };
         },
@@ -1688,6 +1711,82 @@ function Page() {
         );
       })() : null}
 
+      {jsonExportSuccess ? (
+        <div
+          data-testid="audit-json-stream-success"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-describedby="audit-json-stream-success-desc"
+          className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2"
+        >
+          <span id="audit-json-stream-success-desc" className="flex-1">
+            {jsonExportSuccess.kind === "fallback"
+              ? "Export JSON migrado para CSV (fallback)"
+              : "Export JSON concluído"}
+            {" · "}
+            <span data-testid="audit-json-stream-success-rows" className="font-mono opacity-80">
+              rowCount={jsonExportSuccess.rowCount}
+            </span>
+            {" · "}
+            <span data-testid="audit-json-stream-success-duration" className="font-mono opacity-80">
+              durationMs={jsonExportSuccess.durationMs}
+            </span>
+            {" · "}
+            <span data-testid="audit-json-stream-success-correlation" className="font-mono opacity-80">
+              correlationId={jsonExportSuccess.correlationId}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-json-stream-success-dismiss"
+            aria-label="Fechar mensagem de sucesso"
+            onClick={() => setJsonExportSuccess(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
+      {csvExportSuccess ? (
+        <div
+          data-testid="audit-csv-stream-success"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-describedby="audit-csv-stream-success-desc"
+          className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2"
+        >
+          <span id="audit-csv-stream-success-desc" className="flex-1">
+            Export CSV concluído
+            {" · "}
+            <span data-testid="audit-csv-stream-success-rows" className="font-mono opacity-80">
+              rowCount={csvExportSuccess.rowCount}
+            </span>
+            {" · "}
+            <span data-testid="audit-csv-stream-success-duration" className="font-mono opacity-80">
+              durationMs={csvExportSuccess.durationMs}
+            </span>
+            {" · "}
+            <span data-testid="audit-csv-stream-success-correlation" className="font-mono opacity-80">
+              correlationId={csvExportSuccess.correlationId}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-csv-stream-success-dismiss"
+            aria-label="Fechar mensagem de sucesso"
+            onClick={() => setCsvExportSuccess(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
       {jsonStreamError ? (
         <div
           data-testid="audit-json-stream-error"
@@ -1704,6 +1803,14 @@ function Page() {
                 {" · "}
                 <span data-testid="audit-json-stream-error-correlation" className="font-mono opacity-80">
                   correlationId={jsonStreamCorrelation}
+                </span>
+              </>
+            ) : null}
+            {jsonStreamErrorDuration != null ? (
+              <>
+                {" · "}
+                <span data-testid="audit-json-stream-error-duration" className="font-mono opacity-80">
+                  durationMs={jsonStreamErrorDuration}
                 </span>
               </>
             ) : null}
@@ -1823,6 +1930,14 @@ function Page() {
                 {" · "}
                 <span data-testid="audit-csv-stream-error-correlation" className="font-mono opacity-80">
                   correlationId={csvStreamCorrelation}
+                </span>
+              </>
+            ) : null}
+            {csvStreamErrorDuration != null ? (
+              <>
+                {" · "}
+                <span data-testid="audit-csv-stream-error-duration" className="font-mono opacity-80">
+                  durationMs={csvStreamErrorDuration}
                 </span>
               </>
             ) : null}

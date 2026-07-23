@@ -1166,7 +1166,9 @@ function Page() {
               >
                 {lastExportError}
               </span>
+            ) : null}
             <label
+
               className="flex items-center gap-1 text-xs text-muted-foreground"
               title="Ao terminar o cooldown do rate-limit, o export é retomado automaticamente sem precisar recarregar."
             >

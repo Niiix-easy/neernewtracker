@@ -217,6 +217,21 @@ function ApiCatalogPage() {
               data-testid="api-catalog-search"
             />
             <Badge variant="secondary">{filtered.length} rotas</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="api-catalog-test-all"
+              disabled={!!testing}
+              onClick={async () => {
+                for (const e of filtered) {
+                  if (e.path.includes(":")) continue;
+                  await testAuth(e);
+                }
+                toast.success("Testes concluídos");
+              }}
+            >
+              <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Testar todos
+            </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             Base URL: <code className="rounded bg-muted px-1.5 py-0.5">{origin || "(preview)"}</code>

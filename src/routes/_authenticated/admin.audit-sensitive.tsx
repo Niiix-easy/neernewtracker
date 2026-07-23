@@ -908,6 +908,15 @@ function Page() {
             >
               <FileDown className="h-4 w-4 mr-2" /> CSV
             </Button>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas a página atual (respeita paginação); desmarcado exporta todos os filtrados">
+              <Checkbox
+                checked={csvPageOnly}
+                onCheckedChange={(v) => setCsvPageOnly(!!v)}
+                data-testid="audit-csv-page-only"
+              />
+              <span>Só página atual</span>
+            </label>
+
             <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas os registros já carregados (respeita filtros atuais, sem buscar mais páginas)">
               <Checkbox
                 checked={bgScopeCurrent}

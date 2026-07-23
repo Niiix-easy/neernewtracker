@@ -116,7 +116,16 @@ function Page() {
   const [cachedCorrs, setCachedCorrs] = useState<Awaited<ReturnType<typeof listCachedCorrelations>>>([]);
   const [pageCounts, setPageCounts] = useState<Record<string, number>>({});
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof getStorageUsage>> | null>(null);
-  const [purgeTarget, setPurgeTarget] = useState<{ correlationId: string; pages: number } | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<{
+    correlationId: string;
+    pages: number;
+    bytes: number;
+    rows: number;
+    oldestAt: number | null;
+    newestAt: number | null;
+    dryRun: boolean;
+  } | null>(null);
+  const [status, setStatus] = useState<string>("all");
 
   // Config UI state
   const [cfgTtlDays, setCfgTtlDays] = useState<number>(DEFAULT_OFFLINE_CACHE_CONFIG.ttlDays);

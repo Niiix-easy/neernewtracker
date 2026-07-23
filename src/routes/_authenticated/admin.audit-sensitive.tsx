@@ -460,31 +460,47 @@ function Page() {
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
 
-  const handleExportJson = useCallback(() => {
-    const rowsToExport = csvPageOnly ? paged : sorted;
-    const payload = {
-      generatedAt: new Date().toISOString(),
-      filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
-      sort: { key: sortKey, dir: sortDir },
-      pagination: { page: currentPage, pageSize, totalPages },
-      scope: csvPageOnly ? "page" : "all-filtered",
-      total: sorted.length,
-      exported: rowsToExport.length,
-      entries: rowsToExport.map((e) => ({
-        ...e,
-        motivo: e.details ?? "",
-        auditLink: auditLink(e),
-      })),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
-  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
+  const handleExportJson = useCallback(async () => {
+    if (exporting) return;
+    setExporting("json");
+    setLastExportError(null);
+    try {
+      // Hook de teste para simular falha de exportação.
+      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+      if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
+      const rowsToExport = csvPageOnly ? paged : sorted;
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
+        sort: { key: sortKey, dir: sortDir },
+        pagination: { page: currentPage, pageSize, totalPages },
+        scope: csvPageOnly ? "page" : "all-filtered",
+        total: sorted.length,
+        exported: rowsToExport.length,
+        entries: rowsToExport.map((e) => ({
+          ...e,
+          motivo: e.details ?? "",
+          auditLink: auditLink(e),
+        })),
+      };
+      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
+      await new Promise((r) => setTimeout(r, 50));
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastExportError(msg);
+      toast.error("Falha ao exportar JSON", { description: msg });
+    } finally {
+      setExporting(null);
+    }
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
     const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");

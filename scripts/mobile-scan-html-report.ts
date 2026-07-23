@@ -206,6 +206,7 @@ function renderHtml(data: { generatedAt: string; totalFailures: number; failures
   </table>
   ${cards}`}
 <script id="report-json" type="application/json">${esc(JSON.stringify(data))}</script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
   function downloadSelf() {
     const blob = new Blob([document.documentElement.outerHTML], { type: 'text/html' });

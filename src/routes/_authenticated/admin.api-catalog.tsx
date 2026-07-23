@@ -1797,16 +1797,75 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
     return { series, heatmap, viewports: viewportsSorted, days: daysSorted, maxErr };
   }, [items]);
 
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const heatmapRef = useRef<HTMLDivElement | null>(null);
+
+  const exportTimeline = useCallback((kind: "png" | "svg") => {
+    const svg = timelineRef.current?.querySelector("svg");
+    if (!svg) { toast.error("Gráfico não disponível"); return; }
+    const name = `timeline_${Date.now()}.${kind}`;
+    if (kind === "svg") downloadSvg(name, svg as SVGSVGElement);
+    else downloadPngFromSvg(name, svg as SVGSVGElement, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
+  }, []);
+
+  const exportHeatmap = useCallback((kind: "png" | "svg") => {
+    if (viewports.length === 0 || days.length === 0) { toast.error("Sem dados"); return; }
+    const cellW = 32, cellH = 20, headerH = 22, labelW = 90;
+    const w = labelW + days.length * cellW + 12;
+    const h = headerH + viewports.length * cellH + 12;
+    const parts: string[] = [];
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="ui-sans-serif, system-ui" font-size="10">`);
+    parts.push(`<rect width="${w}" height="${h}" fill="#ffffff"/>`);
+    days.forEach((d, i) => {
+      parts.push(`<text x="${labelW + i * cellW + cellW / 2}" y="${headerH - 6}" text-anchor="middle" fill="#374151">${d.slice(5)}</text>`);
+    });
+    heatmap.forEach((row, r) => {
+      const y = headerH + r * cellH;
+      parts.push(`<text x="4" y="${y + cellH / 2 + 3}" fill="#374151">${row.viewport}</text>`);
+      row.cells.forEach((c, i) => {
+        const ratio = maxErr === 0 ? 0 : c.count / maxErr;
+        const bg = c.count === 0 ? "#ffffff" : `rgba(220,38,38,${(0.15 + ratio * 0.75).toFixed(3)})`;
+        const fg = ratio > 0.5 ? "#ffffff" : "#111827";
+        parts.push(`<rect x="${labelW + i * cellW}" y="${y}" width="${cellW - 1}" height="${cellH - 1}" fill="${bg}" stroke="#e5e7eb"/>`);
+        if (c.count) parts.push(`<text x="${labelW + i * cellW + cellW / 2}" y="${y + cellH / 2 + 3}" text-anchor="middle" fill="${fg}">${c.count}</text>`);
+      });
+    });
+    parts.push(`</svg>`);
+    const svgStr = parts.join("");
+    const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+    if (kind === "svg") {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `heatmap_${Date.now()}.svg`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    // PNG: usa a mesma raster do downloadPngFromSvg via SVG temporário.
+    const parser = new DOMParser();
+    const svgEl = parser.parseFromString(svgStr, "image/svg+xml").documentElement as unknown as SVGSVGElement;
+    downloadPngFromSvg(`heatmap_${Date.now()}.png`, svgEl, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
+  }, [heatmap, days, viewports, maxErr]);
+
   if (items.length === 0) return null;
 
   return (
     <div className="space-y-3 rounded border bg-background/40 p-3" data-testid="api-catalog-history-charts">
       <div>
-        <h3 className="mb-1 text-xs font-semibold">Timeline (por dia)</h3>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">Timeline (por dia)</h3>
+          <div className="flex gap-1">
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportTimeline("png")} data-testid="api-catalog-timeline-png">
+              <ImageIcon className="mr-1 h-3 w-3" /> PNG
+            </Button>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportTimeline("svg")} data-testid="api-catalog-timeline-svg">
+              SVG
+            </Button>
+          </div>
+        </div>
         {series.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">Sem dados para plotar.</p>
         ) : (
-          <div className="h-52">
+          <div className="h-52" ref={timelineRef}>
             <ResponsiveContainer>
               <LineChart data={series} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.25} />

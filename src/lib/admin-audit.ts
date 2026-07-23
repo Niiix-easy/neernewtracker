@@ -138,6 +138,7 @@ export async function loadSensitiveAuditPage(opts: {
   cursor?: AuditCursor | null;
   target?: string;
   actorEmail?: string;
+  action?: SensitiveAction;
   from?: string;
   to?: string;
 }): Promise<{ items: SensitiveAuditEntry[]; nextCursor: AuditCursor | null }> {
@@ -147,6 +148,7 @@ export async function loadSensitiveAuditPage(opts: {
       cursor: opts.cursor ?? null,
       target: opts.target,
       actorEmail: opts.actorEmail,
+      action: opts.action,
       from: opts.from,
       to: opts.to,
     },

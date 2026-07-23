@@ -712,6 +712,8 @@ function ApiCatalogPage() {
               cloudItems={cloudHistory[keyOf(historyEntry)] ?? []}
               loadingCloud={loadingCloud}
               onReloadCloud={() => loadCloudHistory(keyOf(historyEntry))}
+              onRerun={() => testAuth(historyEntry)}
+              rerunning={testing === keyOf(historyEntry)}
               onClear={() => {
                 setHistory((h) => {
                   const { [keyOf(historyEntry)]: _, ...rest } = h;

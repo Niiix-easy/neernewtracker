@@ -1653,6 +1653,18 @@ function Page() {
           >
             Tentar novamente
           </Button>
+          {jsonStreamCorrelation ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-testid="audit-json-stream-error-copy"
+              aria-label="Copiar correlationId do erro JSON"
+              onClick={() => void copyCorrelation(jsonStreamCorrelation, "json")}
+            >
+              Copiar ID
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -1663,6 +1675,15 @@ function Page() {
           >
             Fechar
           </Button>
+          <span
+            data-testid="audit-json-stream-copy-status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="sr-only"
+          >
+            {jsonCopyStatus}
+          </span>
         </div>
       ) : null}
 

@@ -131,7 +131,7 @@ function Page() {
     const t = setTimeout(() => {
       navigate({
         search: () => ({
-          integration, incident, user: userQ, q, from, to,
+          integration, incident, user: userQ, action: actionQ, q, from, to,
           sort: sortKey, dir: sortDir, page, size: pageSize,
           cursor: encodeCursor(nextCursor),
         }),
@@ -139,7 +139,7 @@ function Page() {
       });
     }, 250);
     return () => clearTimeout(t);
-  }, [integration, incident, userQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
 
   // Background CSV state
   const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);

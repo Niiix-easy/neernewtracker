@@ -66,7 +66,13 @@ const searchSchema = z.object({
   page: fallback(z.number().int(), 1).default(1),
   size: fallback(z.number().int(), 25).default(25),
   cursor: fallback(z.string(), "").default(""),
+  scope: fallback(z.string(), "all").default("all"),        // "page" | "all"
+  bgScope: fallback(z.string(), "all").default("all"),       // "filter" | "all"
+  corr: fallback(z.string(), "").default(""),
+  sha: fallback(z.string(), "").default(""),                 // "1" | ""
+  autoResume: fallback(z.string(), "").default(""),          // "1" | ""
 });
+
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,
@@ -127,14 +133,23 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
-  const [correlationQ, setCorrelationQ] = useState("");
-  const [shaOnly, setShaOnly] = useState(false);
+  const [correlationQ, setCorrelationQ] = useState(search.corr);
+  const [shaOnly, setShaOnly] = useState(search.sha === "1");
+  const [autoResume, setAutoResume] = useState(search.autoResume === "1");
   const csvBlock = useExportBlock("csv");
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
 
 
-  // Sync state -> URL (debounced)
+  // Background CSV state
+  const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);
+  const bgCancelRef = useRef(false);
+  const [bgHistoryKey, setBgHistoryKey] = useState(0);
+  const [bgScopeCurrent, setBgScopeCurrent] = useState(search.bgScope === "filter"); // exportar somente registros já carregados (filtro atual)
+  // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
+  const [csvPageOnly, setCsvPageOnly] = useState(search.scope === "page");
+
+  // Sync state -> URL (debounced) — inclui escopo/scope, correlation, sha, autoResume
   useEffect(() => {
     const t = setTimeout(() => {
       navigate({
@@ -142,22 +157,22 @@ function Page() {
           integration, incident, user: userQ, action: actionQ, q, from, to,
           sort: sortKey, dir: sortDir, page, size: pageSize,
           cursor: encodeCursor(nextCursor),
+          scope: csvPageOnly ? "page" : "all",
+          bgScope: bgScopeCurrent ? "filter" : "all",
+          corr: correlationQ,
+          sha: shaOnly ? "1" : "",
+          autoResume: autoResume ? "1" : "",
         }),
         replace: true,
       });
     }, 250);
     return () => clearTimeout(t);
-  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, csvPageOnly, bgScopeCurrent, correlationQ, shaOnly, autoResume]);
 
-  // Background CSV state
-  const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);
-  const bgCancelRef = useRef(false);
-  const [bgHistoryKey, setBgHistoryKey] = useState(0);
-  const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
-  // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
-  const [csvPageOnly, setCsvPageOnly] = useState(false);
   // Estado de exportação (JSON/PDF) para evitar cliques duplicados.
   const [exporting, setExporting] = useState<null | "json" | "pdf">(null);
+
   const [lastExportError, setLastExportError] = useState<string | null>(null);
 
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
@@ -978,7 +993,36 @@ function Page() {
     }
   }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
+  // Auto-resume export após cooldown do rate-limit.
+  const pendingResumeRef = useRef<Set<"csv" | "json" | "pdf">>(new Set());
+  const handlersRef = useRef<Record<"csv" | "json" | "pdf", () => void | Promise<void>>>({
+    csv: () => {}, json: () => {}, pdf: () => {},
+  });
+  useEffect(() => {
+    handlersRef.current = { csv: handleExportCsv, json: handleExportJson, pdf: handleExportPdf };
+  }, [handleExportCsv, handleExportJson, handleExportPdf]);
+  const prevBlocksRef = useRef<Record<"csv" | "json" | "pdf", boolean>>({ csv: false, json: false, pdf: false });
+  useEffect(() => {
+    const cur = { csv: !!csvBlock, json: !!jsonBlock, pdf: !!pdfBlock };
+    (["csv", "json", "pdf"] as const).forEach((fmt) => {
+      // cooldown iniciou → registra intenção se autoResume está ligado
+      if (!prevBlocksRef.current[fmt] && cur[fmt] && autoResume) {
+        pendingResumeRef.current.add(fmt);
+      }
+      // cooldown terminou → dispara retomada uma única vez
+      if (prevBlocksRef.current[fmt] && !cur[fmt] && pendingResumeRef.current.has(fmt) && autoResume) {
+        pendingResumeRef.current.delete(fmt);
+        toast.info(`Retomando export ${fmt.toUpperCase()} após cooldown do rate-limit`);
+        try { void Promise.resolve(handlersRef.current[fmt]()); } catch { /* noop */ }
+      }
+      // autoResume desligado → limpa intenção
+      if (!autoResume) pendingResumeRef.current.delete(fmt);
+    });
+    prevBlocksRef.current = cur;
+  }, [csvBlock, jsonBlock, pdfBlock, autoResume]);
+
   if (loading || !allowed) return null;
+
 
   const sseBadgeClass =
     sseStatus === "connected" ? "border-emerald-500/40 text-emerald-500"
@@ -1123,6 +1167,20 @@ function Page() {
                 {lastExportError}
               </span>
             ) : null}
+            <label
+
+              className="flex items-center gap-1 text-xs text-muted-foreground"
+              title="Ao terminar o cooldown do rate-limit, o export é retomado automaticamente sem precisar recarregar."
+            >
+              <Checkbox
+                checked={autoResume}
+                onCheckedChange={(v) => setAutoResume(!!v)}
+                data-testid="audit-auto-resume"
+                aria-label="Retomar automaticamente após o cooldown do rate-limit"
+              />
+              <span>Retomar após cooldown</span>
+            </label>
+
             <Button
               variant="outline" size="sm"
               onClick={async () => {

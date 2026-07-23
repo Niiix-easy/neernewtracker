@@ -1823,8 +1823,18 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
   };
 
   const [bundling, setBundling] = useState(false);
+  const cancelBundle = useRef(false);
+  const throwIfCanceled = () => {
+    if (cancelBundle.current) throw new Error("Exportação cancelada");
+  };
+  const sha256Hex = async (data: ArrayBuffer | Uint8Array): Promise<string> => {
+    const buf = data instanceof Uint8Array ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data;
+    const hash = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  };
   const exportBundleZip = async () => {
     if (!entry) return;
+    cancelBundle.current = false;
     setBundling(true);
     try {
       setPhase("preparing", 5, phaseLabel.preparing);
@@ -1833,6 +1843,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         import("jszip"),
         import("@/lib/chart-export"),
       ]);
+      throwIfCanceled();
       const JSZip = jszipMod.default;
       const zip = new JSZip();
 
@@ -1842,6 +1853,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         a: a as never, b: b as never,
       });
       zip.file(previews.pdf, pdfBlob);
+      throwIfCanceled();
 
       setPhase("packing", 25, "Adicionando CSV estendido…");
       const items = (allItems && allItems.length ? allItems : [a, b]) as never[];
@@ -1850,18 +1862,21 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         items,
       );
       zip.file(previews.csv, csv);
+      throwIfCanceled();
 
       setPhase("rendering", 35, "Renderizando SVGs…");
       const tlSvg = chartsMod.renderCompareTimelineSvg(chartInput);
       const hmSvg = chartsMod.renderCompareHeatmapSvg(chartInput);
       zip.file(previews.tlSvg, tlSvg);
       zip.file(previews.hmSvg, hmSvg);
+      throwIfCanceled();
 
       setPhase("encoding", 55, "Gerando PNGs…");
       const [tlPng, hmPng] = await Promise.all([
         chartExport.svgStringToPngBlob(tlSvg, { scale: effectiveScale, maxBytes }),
         chartExport.svgStringToPngBlob(hmSvg, { scale: effectiveScale, maxBytes }),
       ]);
+      throwIfCanceled();
       zip.file(previews.tlPng, tlPng);
       zip.file(previews.hmPng, hmPng);
 
@@ -1878,20 +1893,23 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
       const blob = await zip.generateAsync({ type: "blob" }, (m) => {
         setPhase("packing", 75 + Math.round(m.percent * 0.15), `Compactando ${m.percent.toFixed(0)}%…`);
       });
+      throwIfCanceled();
 
-      // Validação pós-geração: relê o ZIP, confere arquivos, tamanhos, checksums básicos.
+      // Validação pós-geração + checksums SHA-256 por arquivo.
       setPhase("validating", 92, phaseLabel.validating);
       const expected = [previews.pdf, previews.csv, previews.tlSvg, previews.hmSvg, previews.tlPng, previews.hmPng, "README.txt"];
       const rezip = await JSZip.loadAsync(blob);
       const missing = expected.filter((f) => !rezip.files[f]);
       if (missing.length) throw new Error(`Arquivos ausentes no ZIP: ${missing.join(", ")}`);
-      const manifest: Array<{ file: string; bytes: number }> = [];
+      const manifest: Array<{ file: string; bytes: number; sha256: string }> = [];
       for (const f of expected) {
+        throwIfCanceled();
         const buf = await rezip.files[f].async("uint8array");
         if (!buf || buf.byteLength === 0) throw new Error(`Arquivo vazio: ${f}`);
-        manifest.push({ file: f, bytes: buf.byteLength });
+        const digest = await sha256Hex(buf);
+        manifest.push({ file: f, bytes: buf.byteLength, sha256: digest });
       }
-      // Anexa manifesto ao próprio ZIP para auditoria posterior — regera com manifest incluído.
+      // Anexa manifesto com checksums para auditoria.
       zip.file("MANIFEST.json", JSON.stringify({
         generatedAt: new Date().toISOString(),
         route: `${entry.method} ${entry.path}`,
@@ -1899,23 +1917,34 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         viewportA: chartInput.a.viewport, viewportB: chartInput.b.viewport,
         statusA: chartInput.a.status, statusB: chartInput.b.status,
         effectiveScale, dpi: dpi || null, maxKb: maxKb || null,
+        algorithm: "SHA-256",
         files: manifest,
       }, null, 2));
       const finalBlob = await zip.generateAsync({ type: "blob" });
+      throwIfCanceled();
 
       setPhase("downloading", 98, phaseLabel.downloading);
       downloadBlobLocal(previews.zip, "application/zip", finalBlob);
       const totalKb = (finalBlob.size / 1024).toFixed(1);
-      setPhase("done", 100, `${previews.zip} · ${totalKb}KB · ${manifest.length + 1} arquivos`);
-      toast.success("ZIP gerado e validado", { description: `${totalKb}KB · ${manifest.length + 1} arquivos` });
+      setPhase("done", 100, `${previews.zip} · ${totalKb}KB · ${manifest.length + 1} arquivos · SHA-256 ok`);
+      toast.success("ZIP gerado e validado", { description: `${totalKb}KB · ${manifest.length + 1} arquivos · checksums SHA-256` });
       setTimeout(() => setPhase("idle", 0, ""), 2500);
     } catch (e) {
-      setPhase("error", 100, (e as Error).message);
-      toast.error("Falha ao gerar ZIP", { description: (e as Error).message });
+      const msg = (e as Error).message;
+      const canceled = msg === "Exportação cancelada";
+      setPhase(canceled ? "idle" : "error", 100, msg);
+      if (canceled) {
+        toast.info("Exportação cancelada");
+        setTimeout(() => setPhase("idle", 0, ""), 500);
+      } else {
+        toast.error("Falha ao gerar ZIP", { description: msg });
+      }
     } finally {
+      cancelBundle.current = false;
       setBundling(false);
     }
   };
+
 
   const copyCompareLink = async () => {
     try {

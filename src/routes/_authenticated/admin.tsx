@@ -295,7 +295,14 @@ function AdminPage() {
       </Card>
 
       <Card className="mt-6">
-        <CardHeader><CardTitle>Usuários recentes</CardTitle></CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle>Usuários recentes</CardTitle>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/admin/usuarios">
+              <Users className="mr-1 h-3.5 w-3.5" /> Gerenciar todos
+            </Link>
+          </Button>
+        </CardHeader>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
@@ -305,6 +312,7 @@ function AdminPage() {
                 <TableHead>Plano</TableHead>
                 <TableHead className="text-right">Projetos</TableHead>
                 <TableHead className="text-right">Cadastro</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -321,12 +329,49 @@ function AdminPage() {
                   <TableCell className="text-right text-xs text-muted-foreground">
                     {new Date(u.joined).toLocaleDateString("pt-BR")}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          toast.info("Abrindo gerenciamento de usuários", {
+                            description: `Use /admin/usuarios para bloquear ${u.name}.`,
+                            action: {
+                              label: "Abrir",
+                              onClick: () => window.location.assign("/admin/usuarios"),
+                            },
+                          })
+                        }
+                      >
+                        <Trash2 className="mr-1 h-3 w-3 rotate-90" />
+                        Bloquear
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() =>
+                          toast.warning("Confirme em /admin/usuarios", {
+                            description: `A exclusão de ${u.name} exige confirmação com janela de desfazer.`,
+                            action: {
+                              label: "Abrir",
+                              onClick: () => window.location.assign("/admin/usuarios"),
+                            },
+                          })
+                        }
+                      >
+                        <Trash2 className="mr-1 h-3 w-3" />
+                        Excluir
+                      </Button>
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
     </div>
   );
 }
@@ -344,32 +389,28 @@ function AdminNavCard({
 }) {
   const navigate = useNavigate();
   const handleClick = (e: React.MouseEvent) => {
-    // Telemetria de clique — permite identificar rapidamente rotas quebradas.
+    // Deixa cmd/ctrl/middle-click abrir em nova aba via <Link>.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e as unknown as { button: number }).button === 1) {
+      return;
+    }
+    // Força a navegação programática para evitar casos em que o <Link>
+    // não dispara (hydratação parcial, overlays interceptando o click).
+    e.preventDefault();
     try {
-      console.info("[admin-nav] click", { to, title, ts: new Date().toISOString() });
+      console.info("[admin-nav] click", { to, title });
     } catch {}
-    // Fallback: se por algum motivo o <Link> não responder (ex.: erro de
-    // hydratação), forçamos navegação programática e mostramos toast.
-    if (e.defaultPrevented) return;
-    // watchdog: se após 800ms a URL não mudou, tentar navegação manual.
-    const before = typeof window !== "undefined" ? window.location.pathname : "";
-    window.setTimeout(() => {
-      if (typeof window === "undefined") return;
-      if (window.location.pathname === before) {
-        console.warn("[admin-nav] Link não navegou, tentando fallback", { to });
-        try {
-          navigate({ to });
-        } catch (err) {
-          toast.error("Não foi possível abrir o módulo", {
-            description: `${title} (${to}): ${(err as Error).message}`,
-          });
-        }
-      }
-    }, 800);
+    try {
+      navigate({ to: to as never });
+    } catch (err) {
+      // Fallback final: full page reload.
+      toast.error("Abrindo módulo…", { description: `${title} (${to})` });
+      window.location.assign(to);
+      void err;
+    }
   };
   return (
     <Link
-      to={to}
+      to={to as never}
       onClick={handleClick}
       data-testid={`admin-nav-${to.replace(/^\/+/, "").replace(/\//g, "-")}`}
       className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -391,6 +432,7 @@ function AdminNavCard({
     </Link>
   );
 }
+
 
 type RetentionState = Awaited<ReturnType<typeof getRetentionStatus>>;
 

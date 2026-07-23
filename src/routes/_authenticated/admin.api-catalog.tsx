@@ -1967,7 +1967,11 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
             <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
               <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
             </Button>
+            <Button size="sm" variant="ghost" onClick={copyCompareLink} data-testid="api-catalog-compare-copy-link">
+              <Link2 className="mr-1 h-3.5 w-3.5" /> Copiar link
+            </Button>
           </div>
+
         )}
       </div>
 

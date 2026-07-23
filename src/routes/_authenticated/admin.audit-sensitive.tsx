@@ -676,7 +676,9 @@ function Page() {
     } finally {
       setExporting(null);
     }
-  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages, bgScopeCurrent]);
+
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
     const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");

@@ -641,6 +641,9 @@ function Page() {
         .join(" · ") || "nenhum";
     const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
     const csvCorrelation = `csv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const csvStartedAt = Date.now();
+    const csvOriginalCorrelation = opts?.isRetry ? retryCsvPrevRef.current : null;
+    if (opts?.isRetry) retryCsvPrevRef.current = null;
     setCsvStreamError(null);
     setCsvStreamCorrelation(csvCorrelation);
     emitTelemetry({
@@ -648,7 +651,11 @@ function Page() {
       level: "info",
       route: "/admin/audit-sensitive",
       message: `CSV export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
-      context: { correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+      context: {
+        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length,
+        retry: !!opts?.isRetry,
+        originalCorrelationId: csvOriginalCorrelation,
+      },
     });
     const { runAuditedExport } = await import("@/lib/export-audit-client");
     const res = await runAuditedExport({

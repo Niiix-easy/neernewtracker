@@ -984,7 +984,7 @@ function Page() {
             level: "info",
             route: "/admin/audit-sensitive",
             message: `JSON export success (page scope, ${rowsToExport.length} rows)`,
-            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length },
+            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
           });
           return { bytes: text.length, rowCount: rowsToExport.length };
         },

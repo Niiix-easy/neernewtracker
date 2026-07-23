@@ -160,6 +160,14 @@ function Page() {
   const copyCorrelation = useCallback(async (value: string | null, kind: "json" | "csv") => {
     if (!value) return;
     const setter = kind === "json" ? setJsonCopyStatus : setCsvCopyStatus;
+    const scopeLabel = "error-banner";
+    emitTelemetry({
+      event: `export_${kind}_copy_correlation_start`,
+      level: "info",
+      route: "/admin/audit-sensitive",
+      message: `Copy correlationId start (${kind})`,
+      context: { correlationId: value, scope: scopeLabel, kind },
+    });
     try {
       if (navigator?.clipboard?.writeText) {
         await navigator.clipboard.writeText(value);
@@ -175,8 +183,23 @@ function Page() {
         document.body.removeChild(ta);
       }
       setter(`correlationId copiado: ${value}`);
-    } catch {
+      emitTelemetry({
+        event: `export_${kind}_copy_correlation_success`,
+        level: "info",
+        route: "/admin/audit-sensitive",
+        message: `Copy correlationId success (${kind})`,
+        context: { correlationId: value, scope: scopeLabel, kind },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       setter("Falha ao copiar correlationId");
+      emitTelemetry({
+        event: `export_${kind}_copy_correlation_failure`,
+        level: "error",
+        route: "/admin/audit-sensitive",
+        message: `Copy correlationId failure (${kind}): ${msg}`,
+        context: { correlationId: value, scope: scopeLabel, kind, error: msg },
+      });
     }
     window.setTimeout(() => setter(""), 3000);
   }, []);

@@ -137,13 +137,23 @@ function OnboardingPage() {
   const current = STEPS[Math.min(step, total - 1)];
   const Icon = current.icon;
   const isLast = step >= total - 1;
-  const progress = useMemo(() => Math.round(((step + 1) / total) * 100), [step, total]);
+  const done = new Set(state.stepsDone);
+  const doneCount = STEPS.filter((s) => done.has(s.id)).length;
+  const progress = useMemo(
+    () => Math.round((doneCount / total) * 100),
+    [doneCount, total],
+  );
 
   function next() {
+    markStepDone(current.id);
     const n = Math.min(step + 1, total - 1);
     setStep(n);
     markStep(n);
-    if (n === total - 1) completeOnboarding();
+    if (n === total - 1) {
+      // marca também o último ao chegar
+      markStepDone(STEPS[total - 1].id);
+      completeOnboarding();
+    }
   }
   function prev() {
     const p = Math.max(step - 1, 0);
@@ -151,8 +161,12 @@ function OnboardingPage() {
     markStep(p);
   }
   function skip() {
-    completeOnboarding();
+    skipOnboarding();
     void navigate({ to: "/resumo" });
+  }
+  function goTo(idx: number) {
+    setStep(idx);
+    markStep(idx);
   }
 
   return (
@@ -167,30 +181,79 @@ function OnboardingPage() {
                 <CheckCircle2 className="h-3 w-3 mr-1" /> Concluído
               </Badge>
             ) : null}
+            {state.skipped ? (
+              <Badge variant="outline" data-testid="onboarding-skipped-badge">
+                Pulado
+              </Badge>
+            ) : null}
             <Button
               variant="ghost" size="sm" onClick={skip}
               data-testid="onboarding-skip"
               aria-label="Pular tutorial"
             >
-              <X className="h-4 w-4 mr-1" /> Pular
+              <X className="h-4 w-4 mr-1" /> Pular tutorial
             </Button>
           </div>
         }
       />
 
       <div
-        className="mb-4 h-2 w-full rounded-full bg-muted overflow-hidden"
+        className="mb-2 h-2 w-full rounded-full bg-muted overflow-hidden"
         role="progressbar"
         aria-valuenow={progress}
         aria-valuemin={0}
         aria-valuemax={100}
         data-testid="onboarding-progress"
+        data-progress={progress}
       >
         <div
           className="h-full bg-primary transition-all"
           style={{ width: `${progress}%` }}
         />
       </div>
+      <div className="mb-4 text-xs text-muted-foreground" data-testid="onboarding-progress-label">
+        {doneCount} de {total} passos concluídos
+      </div>
+
+      {/* Checklist visual */}
+      <ol
+        className="mb-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2"
+        data-testid="onboarding-checklist"
+      >
+        {STEPS.map((s, i) => {
+          const isDone = done.has(s.id);
+          const isCurrent = i === step;
+          return (
+            <li key={s.id}>
+              <button
+                type="button"
+                onClick={() => goTo(i)}
+                data-testid={`onboarding-check-${s.id}`}
+                data-done={isDone ? "true" : "false"}
+                data-current={isCurrent ? "true" : "false"}
+                aria-current={isCurrent ? "step" : undefined}
+                className={
+                  "w-full text-left rounded-md border p-2 text-xs transition-colors " +
+                  (isCurrent ? "border-primary bg-primary/5 " : "hover:bg-accent ") +
+                  (isDone ? "opacity-100" : "opacity-90")
+                }
+              >
+                <div className="flex items-center gap-2">
+                  {isDone ? (
+                    <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                  ) : (
+                    <span
+                      className="h-4 w-4 rounded-full border border-muted-foreground/40 shrink-0 inline-block"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="font-medium truncate">{s.title}</span>
+                </div>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
       <Card data-testid="onboarding-step" data-step={current.id} data-step-index={step}>
         <CardContent className="p-6 md:p-8">
@@ -253,10 +316,16 @@ function OnboardingPage() {
                   >
                     Recomeçar
                   </Button>
-                  <Button asChild size="sm" data-testid="onboarding-finish">
-                    <Link to="/resumo" onClick={completeOnboarding}>
-                      Ir para o Resumo <ArrowRight className="h-4 w-4 ml-1" />
-                    </Link>
+                  <Button
+                    size="sm"
+                    data-testid="onboarding-finish"
+                    onClick={() => {
+                      markStepDone(STEPS[total - 1].id);
+                      completeOnboarding();
+                      void navigate({ to: "/resumo" });
+                    }}
+                  >
+                    Ir para o Resumo <ArrowRight className="h-4 w-4 ml-1" />
                   </Button>
                 </>
               )}
@@ -273,6 +342,7 @@ function OnboardingPage() {
     </div>
   );
 }
+
 
 function QuickLink({ to, title, desc }: { to: string; title: string; desc: string }) {
   return (

@@ -52,6 +52,9 @@ export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
     cmpVp: fallback(z.string(), "").default(""),
     cmpStatus: fallback(z.string(), "").default(""),
     cmpScale: fallback(z.string(), "").default(""),
+    cmpDpi: fallback(z.string(), "").default(""),
+    cmpMaxKb: fallback(z.string(), "").default(""),
+
 
   })),
   head: () => ({

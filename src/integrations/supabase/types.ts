@@ -522,6 +522,66 @@ export type Database = {
         }
         Relationships: []
       }
+      export_audit_log: {
+        Row: {
+          actor_email: string | null
+          attempt_count: number
+          bytes: number | null
+          correlation_id: string | null
+          created_at: string
+          error_message: string | null
+          filters: Json
+          finished_at: string | null
+          format: string
+          id: string
+          latency_ms: number | null
+          route: string
+          row_count: number | null
+          scope: string | null
+          started_at: string
+          status: string
+          user_id: string
+        }
+        Insert: {
+          actor_email?: string | null
+          attempt_count?: number
+          bytes?: number | null
+          correlation_id?: string | null
+          created_at?: string
+          error_message?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format: string
+          id?: string
+          latency_ms?: number | null
+          route?: string
+          row_count?: number | null
+          scope?: string | null
+          started_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          actor_email?: string | null
+          attempt_count?: number
+          bytes?: number | null
+          correlation_id?: string | null
+          created_at?: string
+          error_message?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          latency_ms?: number | null
+          route?: string
+          row_count?: number | null
+          scope?: string | null
+          started_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       fiscal_config: {
         Row: {
           certificate_expires_at: string | null
@@ -2755,6 +2815,20 @@ export type Database = {
           runid: number
           start_time: string
           status: string
+        }[]
+      }
+      check_export_rate_limit: {
+        Args: {
+          _format: string
+          _max_attempts?: number
+          _window_seconds?: number
+        }
+        Returns: {
+          allowed: boolean
+          attempts: number
+          max_attempts: number
+          retry_after_seconds: number
+          window_seconds: number
         }[]
       }
       has_account_role: {

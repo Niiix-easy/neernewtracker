@@ -153,6 +153,55 @@ function Page() {
   // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
   const [csvPageOnly, setCsvPageOnly] = useState(search.scope === "page");
 
+  /**
+   * Indica que estamos restaurando estado a partir de query params (reload
+   * ou deep-link). Anuncia via aria-live e mostra banner por ~800ms.
+   */
+  const hasNonDefaultSearch = useMemo(() => {
+    const s = search;
+    return Boolean(
+      s.integration || s.incident || s.user || s.action || s.q ||
+      s.from || s.to || s.cursor || s.corr ||
+      (s.sort && s.sort !== "createdAt") ||
+      (s.dir && s.dir !== "desc") ||
+      (s.page && s.page !== 1) ||
+      (s.size && s.size !== 25) ||
+      (s.scope && s.scope !== "all") ||
+      (s.bgScope && s.bgScope !== "all") ||
+      s.sha === "1" || s.autoResume === "1",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // apenas snapshot do primeiro render
+  const [restoring, setRestoring] = useState<boolean>(hasNonDefaultSearch);
+  useEffect(() => {
+    if (!restoring) return;
+    const t = setTimeout(() => setRestoring(false), 800);
+    return () => clearTimeout(t);
+  }, [restoring]);
+
+  const handleLoadPreset = useCallback((preset: AuditPreset) => {
+    const s = preset.search;
+    setIntegration(s.integration ?? "");
+    setIncident(s.incident ?? "");
+    setUserQ(s.user ?? "");
+    setActionQ(s.action ?? "");
+    setQ(s.q ?? "");
+    setFrom(s.from ?? "");
+    setTo(s.to ?? "");
+    setSortKey((s.sort as SortKey) ?? "createdAt");
+    setSortDir((s.dir as SortDir) ?? "desc");
+    setPage(1);
+    setPageSize(typeof s.size === "number" ? s.size : 25);
+    setNextCursor(null);
+    setCsvPageOnly(s.scope === "page");
+    setBgScopeCurrent(s.bgScope === "filter");
+    setCorrelationQ(s.corr ?? "");
+    setShaOnly(s.sha === "1");
+    setRestoring(true);
+    toast.success(`Preset "${preset.name}" carregado`);
+  }, []);
+
+
   // Sync state -> URL (debounced) — inclui escopo/scope, correlation, sha, autoResume
   useEffect(() => {
     const t = setTimeout(() => {

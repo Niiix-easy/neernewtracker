@@ -85,7 +85,7 @@ function Page() {
           to: to || undefined,
         },
       });
-      setRows(data as Row[]);
+      setRows(data.rows as Row[]);
     } finally {
       setBusy(false);
     }

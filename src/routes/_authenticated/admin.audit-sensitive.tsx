@@ -712,7 +712,7 @@ function Page() {
                   level: "warning",
                   route: "/admin/audit-sensitive",
                   message: `CSV export cancelled at ${i}/${rowsToExport.length}`,
-                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: i, total: rowsToExport.length },
+                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: i, total: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
                 });
                 queueMicrotask(() => {
                   document.querySelector<HTMLButtonElement>('[data-testid="audit-export-csv"]')?.focus();

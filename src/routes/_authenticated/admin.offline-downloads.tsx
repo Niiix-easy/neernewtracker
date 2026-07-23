@@ -10,7 +10,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Download, FileJson, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileJson, FileSpreadsheet, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { PageHeader } from "@/components/page-parts";
 import { useRequireRole } from "@/lib/require-role";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -27,10 +29,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { listOfflineDownloads } from "@/lib/offline-download-events.functions";
+import { listOfflineDownloads, recordOfflineEvent } from "@/lib/offline-download-events.functions";
 import {
-  configureCache, countPagesFor, enforceStorageLimit, getStorageUsage,
-  listCachedCorrelations, purgeAll, purgeCorrelation,
+  configureCache, countPagesFor, enforceStorageLimit, estimatePurgeImpact,
+  getStorageUsage, listCachedCorrelations, purgeAll, purgeCorrelation,
 } from "@/lib/offline-export-cache";
 import {
   DEFAULT_OFFLINE_CACHE_CONFIG, getOfflineCacheConfig, setOfflineCacheConfig,

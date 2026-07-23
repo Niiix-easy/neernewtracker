@@ -993,18 +993,31 @@ function Page() {
             </Button>
             <Button
               variant="outline" size="sm"
-              onClick={handleExportJson}
+              onClick={() => void handleExportJson()}
+              disabled={exporting !== null}
               data-testid="audit-export-json"
+              data-exporting={exporting === "json" ? "1" : "0"}
             >
-              <FileJson className="h-4 w-4 mr-2" /> JSON
+              <FileJson className="h-4 w-4 mr-2" /> {exporting === "json" ? "Exportando…" : "JSON"}
             </Button>
             <Button
               variant="outline" size="sm"
-              onClick={handleExportPdf}
+              onClick={() => void handleExportPdf()}
+              disabled={exporting !== null}
               data-testid="audit-export-pdf"
+              data-exporting={exporting === "pdf" ? "1" : "0"}
             >
-              <FileText className="h-4 w-4 mr-2" /> PDF
+              <FileText className="h-4 w-4 mr-2" /> {exporting === "pdf" ? "Exportando…" : "PDF"}
             </Button>
+            {lastExportError ? (
+              <span
+                data-testid="audit-export-error"
+                className="text-xs text-destructive"
+                role="alert"
+              >
+                {lastExportError}
+              </span>
+            ) : null}
             <Button
               variant="outline" size="sm"
               onClick={async () => {

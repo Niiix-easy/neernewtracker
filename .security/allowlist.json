@@ -10,6 +10,16 @@
       "internal_id": "realtime_admin_only_tables_exposure_review",
       "rationale": "Tabelas admin no publication supabase_realtime já são filtradas por policy SELECT admin-only.",
       "approvedAt": "2026-07-23"
+    },
+    {
+      "internal_id": "SUPA_authenticated_security_definer_has_role",
+      "rationale": "has_role/has_account_role/is_account_member/has_active_subscription precisam ser EXECUTE por authenticated pois são invocadas dentro de policies RLS via auth.uid(). Retornam apenas boolean para o próprio usuário.",
+      "approvedAt": "2026-07-23"
+    },
+    {
+      "internal_id": "SUPA_extension_in_public_pg_trgm",
+      "rationale": "pg_trgm instalado no schema public por padrão; usado em GIN indexes de várias tabelas. Migrar de schema exigiria rebuild de índices — risco > benefício.",
+      "approvedAt": "2026-07-23"
     }
   ]
 }

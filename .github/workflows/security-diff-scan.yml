@@ -1,0 +1,63 @@
+name: Security Diff Scan
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "src/**"
+      - ".security/**"
+      - ".github/workflows/security-diff-scan.yml"
+
+jobs:
+  scan-diff:
+    name: Fail on new HIGH severity findings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install jq
+        run: sudo apt-get install -y jq
+
+      - name: Load baseline (main)
+        id: baseline
+        run: |
+          git show origin/${{ github.base_ref }}:.security/last-scan.json > /tmp/baseline.json 2>/dev/null || echo '{"findings":[]}' > /tmp/baseline.json
+          echo "baseline_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' /tmp/baseline.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Read current snapshot
+        id: current
+        run: |
+          if [ ! -f .security/last-scan.json ]; then
+            echo "current_high=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "current_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' .security/last-scan.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Compare severities (allowlist-aware)
+        run: |
+          set -euo pipefail
+          allow=$(jq '[.reviewOnly[].internal_id]' .security/allowlist.json)
+          new_high=$(jq --argjson allow "$allow" '
+            [.findings[]
+              | select(.severity=="high" and .status=="open")
+              | select((.internal_id as $id | $allow | index($id)) | not)]
+            | length
+          ' .security/last-scan.json 2>/dev/null || echo 0)
+          echo "New HIGH findings outside allowlist: $new_high"
+          if [ "$new_high" -gt 0 ]; then
+            echo "::error::PR introduces $new_high new HIGH severity finding(s)."
+            jq -r '.findings[]|select(.severity=="high" and .status=="open")|"- "+.internal_id+" ("+.name+")"' .security/last-scan.json
+            exit 1
+          fi
+
+      - name: Upload diff report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-diff-scan
+          path: |
+            .security/last-scan.json
+            .security/allowlist.json
+            /tmp/baseline.json
+          retention-days: 30

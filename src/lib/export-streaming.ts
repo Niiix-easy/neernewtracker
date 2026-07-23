@@ -58,8 +58,15 @@ function estimatePayloadBytes(sample: unknown[], total: number): number {
 export async function streamJsonExport<T, E>(
   opts: StreamJsonOptions<T, E>,
 ): Promise<StreamJsonResult> {
-  const { items, header, buildEntry, chunkSize = 1000, filename, onProgress } = opts;
+  const { items, header, buildEntry, chunkSize = 1000, filename, onProgress, signal } = opts;
   const limitBytes = getPayloadLimitBytes();
+
+  const checkAborted = (processed: number): StreamJsonResult | null => {
+    if (signal?.aborted) return { status: "cancelled", processed, total: items.length };
+    return null;
+  };
+  const aborted0 = checkAborted(0);
+  if (aborted0) return aborted0;
 
   // Pré-check de tamanho estimado.
   const sample = items.slice(0, Math.min(32, items.length)).map(buildEntry);
@@ -93,11 +100,16 @@ export async function streamJsonExport<T, E>(
       // yield para a UI (mantém a página responsiva em datasets grandes).
       // eslint-disable-next-line no-await-in-loop
       await new Promise<void>((r) => setTimeout(r, 0));
+      const aborted = checkAborted(i + 1);
+      if (aborted) return aborted;
     }
   }
   flush();
   parts.push("]}");
   onProgress?.({ processed: items.length, total: items.length });
+
+  const abortedFinal = checkAborted(items.length);
+  if (abortedFinal) return abortedFinal;
 
   const blob = new Blob(parts, { type: "application/json" });
   if (blob.size > limitBytes) {

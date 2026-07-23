@@ -116,30 +116,39 @@ export const finishExportAudit = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const listExportAudit = createServerFn({ method: "GET" })
+export const listExportAudit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
     z
       .object({
-        limit: z.number().int().min(1).max(1000).default(500),
+        limit: z.number().int().min(1).max(1000).default(50),
+        offset: z.number().int().min(0).max(1_000_000).default(0),
         format: FormatEnum.optional(),
         status: StatusEnum.optional(),
         from: z.string().optional(),
         to: z.string().optional(),
+        /** Busca server-side em actor_email/route/correlation_id/error_message. */
+        q: z.string().max(200).optional(),
       })
       .parse(data ?? {}),
   )
   .handler(async ({ data, context }) => {
     let query = context.supabase
       .from("export_audit_log")
-      .select("*")
+      .select("*", { count: "exact" })
       .order("started_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.format) query = query.eq("format", data.format);
     if (data.status) query = query.eq("status", data.status);
     if (data.from) query = query.gte("started_at", new Date(`${data.from}T00:00:00`).toISOString());
     if (data.to) query = query.lte("started_at", new Date(`${data.to}T23:59:59.999`).toISOString());
-    const { data: rows, error } = await query;
+    if (data.q && data.q.trim()) {
+      const like = `%${data.q.trim().replace(/[%_]/g, (m) => `\\${m}`)}%`;
+      query = query.or(
+        `actor_email.ilike.${like},route.ilike.${like},correlation_id.ilike.${like},error_message.ilike.${like}`,
+      );
+    }
+    const { data: rows, error, count } = await query;
     if (error) throw new Error(error.message);
-    return rows ?? [];
+    return { rows: rows ?? [], total: count ?? 0 };
   });

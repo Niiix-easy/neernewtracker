@@ -1,102 +1,112 @@
+## Escopo (baseado nas respostas)
 
-# Roadmap de Integração Multi-Marketplace
-
-Você marcou **todos** os blocos e **todas** as 4 plataformas + ERP. Isso é ~200h de trabalho real (OAuth de cada marketplace tem particularidades, NF-e exige contrato SEFAZ/provedor). Vou dividir em 4 fases entregáveis. **Esta rodada = Fase 1 completa e funcional.** As demais fases você aprova uma a uma.
-
----
-
-## Fase 1 — Fundação de Sync (ESTA RODADA)
-
-Infraestrutura reutilizável por todas as plataformas + primeira integração ponta-a-ponta.
-
-### Backend (migração Supabase)
-- `marketplace_orders` — pedidos normalizados (external_id, platform, connection_id, valor bruto, taxas, frete, lucro líquido, status, criado_em, produtos JSONB).
-- `marketplace_products` — catálogo unificado (SKU, título, estoque, preço, plataforma).
-- `marketplace_sync_runs` — histórico de sync por conexão (status, iniciado_em, itens_novos, itens_atualizados, erro).
-- `marketplace_webhook_events` — log de webhooks recebidos por conexão.
-- `marketplace_channel_mappings` — mapeamento loja/canal (ex: multi-store Shopify, categorias ML).
-- Índices por `user_id`, `platform`, `created_at`; RLS por usuário; grants padrão.
-
-### Server functions
-- `syncMarketplaceConnection({connectionId})` — pull incremental de pedidos/produtos (roteador por platform).
-- `validateMarketplaceCredentials({connectionId})` — ping ao endpoint de identidade da plataforma, retorna `{ok, shopName, error}`.
-- `listChannelsForConnection({connectionId})` — busca lojas/canais disponíveis.
-- `saveChannelMappings({connectionId, channels})`.
-- `listSyncRuns`, `retryWebhookEvent`, `getMarketplaceMetrics` (última sync, pedidos 30d, falhas, faturamento).
-- Adapters em `src/lib/marketplaces/{shopify,mercadolivre,woocommerce,hotmart,kiwify,eduzz}.ts` — Fase 1 implementa **WooCommerce completo** (já é connector Lovable = mais rápido) + stubs tipados dos outros com mensagem "em breve".
-
-### Rotas públicas (webhooks)
-- `/api/public/webhooks/marketplace/$platform` — recebe, valida assinatura (quando existe), persiste em `marketplace_webhook_events`, dispara sync incremental.
-
-### UI
-- `/marketplaces` — adiciona botão "Validar credenciais" com feedback verde/vermelho por conexão, botão "Sincronizar agora", "Mapear canais" (modal com seleção).
-- `/integracoes` — refatorado como **dashboard por conexão**: última sync, pedidos importados, falhas, ações rápidas.
-- `/admin/marketplace-webhooks` — nova tela admin: lista eventos por plataforma, status, botão reenviar, modal com payload.
-- Sidebar: novo item "Webhooks MP" (admin).
-
-### Cron
-- `pg_cron` chamando `/api/public/hooks/marketplace-sync` a cada 15min — itera conexões ativas e roda sync incremental.
+Free plan: janela de datas + motivo, controlado no admin.
+Trilha offline: reutilizar `export_audit_log` com novos status.
+Cache: IndexedDB no navegador.
+Webhook conclusão: `alert_destinations` existente.
 
 ---
 
-## Fase 2 — Dashboards e Analytics (próxima rodada, ~1 rodada)
+## 1. Planos: só pago, free sob janela comemorativa
 
-Depende dos dados da Fase 1 populados.
+- Nova tabela `promotional_free_windows` (admin-only): `id, plan_slug, starts_at, ends_at, reason, active, created_by`. Grants + RLS: SELECT público (anon+authenticated) apenas quando `active AND now() BETWEEN starts_at AND ends_at`; INSERT/UPDATE/DELETE só admin via `has_role`.
+- Migração de dados: marcar planos free existentes em `subscription_plans` como `is_active=false` (ou remover do listing público). `listPublicPlans` passa a filtrar `price_cents > 0` **exceto** quando existe janela ativa que reintroduz o slug free.
+- `/planos`: mostra só planos pagos por padrão; se houver janela ativa, exibe card free com badge do `reason` + contagem regressiva até `ends_at`.
+- Nova rota admin `/admin/planos-promocionais`: CRUD de janelas com datepicker (shadcn), lista com status (agendada/ativa/expirada), auditoria em `admin_sensitive_audit`.
 
-- `/vendas` refatorada: **dashboard unificado** com filtros por marketplace, período, canal.
-- **Comparação entre marketplaces** — gráfico de barras faturamento/margem por plataforma.
-- **Ranking produtos mais vendidos** (top 20 com filtro por período/plataforma).
-- **Detecção de estoque zerado** — badge vermelho + tela `/estoque-critico`.
-- **Alertas de queda** — server function que compara média móvel 7d vs 30d; envia notificação in-app + Slack se cair >30%.
-- **Cálculo de taxas/frete** — tabela `marketplace_fee_rules` editável no admin (% por plataforma) + coluna `net_profit` calculada.
+## 2. Edição de assinaturas no admin (verificação)
 
----
+- `/admin/assinaturas` já existe e cobre cancel/reativar/trocar plano. Adicionar:
+  - Coluna "Fonte" (assinatura paga vs concedida por janela free).
+  - Ação "Estender manualmente" (+N dias em `current_period_end`, sem Stripe) para casos de campanha.
+  - Melhorar filtro por `environment` (sandbox/live) e por plano.
 
-## Fase 3 — Financeiro e IA (rodada 3)
+## 3. Trilha de auditoria de download offline
 
-- `/relatorios-financeiros` — DRE simplificado (receita, taxas, frete, ads, lucro líquido) exportável CSV/PDF.
-- **Previsão de demanda com IA** via Lovable AI Gateway (`google/gemini-2.5-flash`) — analisa últimos 90d de vendas por SKU, retorna projeção 30d + nível de confiança.
-- **Lucro líquido por pedido** — coluna calculada + drill-down no modal.
+- Extensão de `export_audit_log`: novos valores no enum/CHECK de `status`: `offline_started`, `offline_resumed`, `offline_canceled`, `offline_completed`, `offline_failed`. Novas colunas: `pages_delivered INT`, `pages_expected INT`, `resumed_from_offset INT`, `phase TEXT`.
+- Client `runAuditedExport` + `admin.export-history` emitem eventos a cada transição (não só no fim).
+- Novo painel `/admin/offline-downloads` com filtros (usuário, correlation_id, status, formato, datas), timeline por correlation_id agrupando eventos, e link "Ver trilha completa" abrindo drawer com JSON.
 
----
+## 4. Cache persistente IndexedDB por correlation_id + offset
 
-## Fase 4 — ERP Bling/Tiny + OAuth adicionais (rodada 4)
+- Novo `src/lib/offline-export-cache.ts`: wrapper de IndexedDB (`idb-keyval`).
+- Chave: `${correlationId}::${offset}` → payload da página (linhas normalizadas + hash parcial).
+- Assinatura de filtros (`filterSignature`) armazenada junto para invalidar cache se filtros mudarem.
+- Ao retomar: percorre offsets já cacheados antes de bater no servidor; hidrata `resumeRef` e pula direto para próxima página faltante.
+- TTL 7 dias + purge manual via botão "Limpar cache offline" no painel.
 
-- OAuth real: **Mercado Livre** (fluxo `authorization_code`, refresh token) e **Shopify** (embedded app OAuth).
-- **Integração Bling**: API v3, sync bidirecional produtos/estoque, emissão de NF-e delegada ao Bling (usuário conecta conta Bling → Bling cuida da SEFAZ).
-- OAuth único por conta (armazenado criptografado em `marketplace_connections.credentials`) — refresh automático via cron.
+## 5. Manifesto separado `.manifest.json`
 
----
+- Cada export (CSV/JSON/XLSX) passa a gerar **dois blobs**:
+  1. Arquivo de dados (sem metadados embutidos).
+  2. `<nome>.manifest.json` com: filtros, `total_expected`, `total_delivered`, `sha256_data`, `sha256_manifest`, `generated_at`, `correlation_id`, `schema_version`, `resumed_from`.
+- Download entrega ambos (ZIP quando o usuário pedir, senão dois downloads sequenciais).
+- XLSX mantém aba `manifest` interna **e** manifesto externo para paridade entre formatos.
 
-## O que **NÃO** entra em nenhuma fase (fora de escopo Lovable)
+## 6. Validação automática de link compartilhável
 
-- Certificado digital A1/A3 e homologação SEFAZ direta — inviável sem contrato do usuário com AC/SEFAZ. Solução real = delegar ao ERP (Bling/Tiny) ou provedor SaaS (Focus NFe).
-- Apps oficiais nas lojas de app Shopify/ML — exige revisão do marketplace, contrato jurídico, política de privacidade certificada. O OAuth funciona, mas com "app privado".
+- URL compartilhável ganha campo `sig` = SHA-256 truncado do estado (filtros + `generated_at` do snapshot original).
+- Ao reabrir: refaz consulta com filtros da URL, recomputa `sha256_data` do primeiro chunk, e compara com `sig`.
+- Se diverge: modal "O conjunto mudou desde que este link foi criado" com opções (a) baixar mesmo assim registrando `sha_mismatch` em auditoria, (b) cancelar. Se confere: libera download normal.
 
----
+## 7. Webhook de conclusão via alert_destinations
 
-## Detalhes técnicos da Fase 1
-
-**Adapter pattern:**
-```ts
-// src/lib/marketplaces/types.ts
-export interface MarketplaceAdapter {
-  validate(creds: Record<string,string>): Promise<{ok:boolean; account?:string; error?:string}>;
-  listChannels(creds): Promise<Array<{id:string; name:string}>>;
-  fetchOrders(creds, since:Date): Promise<NormalizedOrder[]>;
-  fetchProducts(creds): Promise<NormalizedProduct[]>;
-  verifyWebhook?(headers, body): boolean;
-}
-```
-
-**WooCommerce (Fase 1 completo):** usa connector gateway existente (`WOOCOMMERCE_API_KEY` já no projeto), endpoints `/products`, `/orders`, webhook HMAC-SHA256.
-
-**Segurança:** credenciais em `marketplace_connections.credentials` (JSONB) — Fase 4 migra para coluna criptografada com `APP_USER_CONNECTION_KEY_SECRET`. Nesta fase permanece como está (RLS + service_role only para leitura server-side).
-
-**RLS pattern:** todas as novas tabelas com `user_id uuid NOT NULL` + policy `auth.uid() = user_id` (admin vê tudo via `has_role`).
+- `alert_destinations` (Slack/webhook genérico) ganha nova categoria `offline_download` selecionável.
+- Ao completar/falhar/cancelar background export, dispara payload:
+  ```
+  { event, correlation_id, user_email, format, status,
+    rows, sha256, filters, duration_ms, admin_url }
+  ```
+- Configuração em `/admin/offline-downloads` → tab "Notificações": escolher destinos ativos e severidade mínima.
+- Reuso do sender atual de alertas Slack (mesma infra de retry/dry-run).
 
 ---
 
-## Aprovação
+## Arquivos afetados
 
-Confirme para eu executar a **Fase 1** agora. As Fases 2-4 você aciona depois com "vamos para a fase 2".
+**Migrações**
+- `promotional_free_windows` (tabela + grants + RLS + trigger updated_at)
+- `export_audit_log`: novos status + colunas
+- `alert_destinations`: nova categoria/coluna filtro
+
+**Backend (`.functions.ts`)**
+- `subscription-plans.functions.ts`: filtro por janela ativa
+- `promotional-windows.functions.ts` (novo): CRUD admin
+- `export-audit.functions.ts`: eventos offline + query agrupada por correlation_id
+- `offline-download-webhook.functions.ts` (novo): dispatch para alert_destinations
+
+**Frontend**
+- `src/routes/planos.tsx`: badge janela ativa
+- `src/routes/_authenticated/admin.planos-promocionais.tsx` (novo)
+- `src/routes/_authenticated/admin.offline-downloads.tsx` (novo)
+- `src/routes/_authenticated/admin.export-history.tsx`: usar cache + manifesto separado + validação de link + emissão de eventos
+- `src/routes/_authenticated/admin.assinaturas.tsx`: coluna fonte + ação estender
+
+**Libs**
+- `src/lib/offline-export-cache.ts` (novo, IndexedDB via `idb-keyval`)
+- `src/lib/export-audit-client.ts`: emitir eventos de transição
+- `src/lib/manifest-signing.ts` (novo): SHA-256 + assinatura de link
+
+**Testes E2E**
+- `e2e/admin-planos-promocionais.spec.ts`
+- `e2e/offline-download-audit-trail.spec.ts`
+- `e2e/offline-download-cache-resume.spec.ts`
+- `e2e/offline-download-manifest-separate.spec.ts`
+- `e2e/offline-download-link-validation.spec.ts`
+- `e2e/offline-download-webhook.spec.ts`
+
+---
+
+## Dependências
+
+- `idb-keyval` (leve, ~600b) — cache IndexedDB
+- Reuso: `jspdf`, `xlsx`, `jszip`, `@supabase/supabase-js` (já instalados)
+
+## Riscos e mitigações
+
+- **Cache stale**: filterSignature + TTL 7 dias + purge manual.
+- **Race entre janelas free**: única janela ativa por `plan_slug` (constraint `EXCLUDE USING gist` com tstzrange).
+- **Webhook loop**: dedupe por `correlation_id + event` em `alert_destinations` sender.
+- **Migração planos**: janela de manutenção curta; usuários com free ativo não são cancelados (só o listing muda).
+
+Se aprovado, implemento tudo em sequência: migrações → backend → frontend → e2e.

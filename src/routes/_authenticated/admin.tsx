@@ -479,7 +479,7 @@ function AdminPage() {
         </CardContent>
       </Card>
 
-      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) { setConfirmDelete(null); setActionReason(""); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir usuário?</AlertDialogTitle>
@@ -489,10 +489,51 @@ function AdminPage() {
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="admin-delete-reason" className="text-xs">Motivo (registrado na auditoria)</Label>
+            <Input
+              id="admin-delete-reason"
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="Ex.: solicitação LGPD, conta duplicada…"
+              maxLength={500}
+              data-testid="admin-recent-user-delete-reason"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete} data-testid="admin-recent-user-delete-confirm">
               Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!confirmBlock} onOpenChange={(o) => { if (!o) { setConfirmBlock(null); setActionReason(""); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bloquear usuário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmBlock
+                ? `${confirmBlock.name} (${confirmBlock.email}) não poderá mais acessar. Você pode desfazer no toast.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="admin-block-reason" className="text-xs">Motivo (registrado na auditoria)</Label>
+            <Input
+              id="admin-block-reason"
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="Ex.: abuso, spam, investigação…"
+              maxLength={500}
+              data-testid="admin-recent-user-block-reason"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBlock} data-testid="admin-recent-user-block-confirm">
+              Bloquear
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

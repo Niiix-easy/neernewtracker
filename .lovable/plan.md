@@ -1,112 +1,54 @@
-## Escopo (baseado nas respostas)
+## Objetivo
+Melhorias em `/admin/audit-sensitive` (indicador de restauração, presets, export por streaming) e novos E2E de a11y do onboarding e de volume determinístico.
 
-Free plan: janela de datas + motivo, controlado no admin.
-Trilha offline: reutilizar `export_audit_log` com novos status.
-Cache: IndexedDB no navegador.
-Webhook conclusão: `alert_destinations` existente.
+## 1. Indicador de restauração de estado (visual + aria-live)
+- Em `src/routes/_authenticated/admin.audit-sensitive.tsx`:
+  - Novo estado `restoring: boolean` iniciado como `true` quando a URL trouxer parâmetros não-default (qualquer entre `q`, `sort`, `dir`, `page`, `size`, `scope`, `bgScope`, `corr`, `sha`, `autoResume`, `cursor`, filtros).
+  - `useEffect` inicial marca `restoring=false` após o primeiro sync `state→URL` (o timeout de 250ms já existente), sinalizando que a hidratação terminou.
+  - Renderizar um banner `data-testid="audit-restoring-banner"` com `role="status"` e `aria-live="polite"` acima do `RateLimitBanner`, ex.: "Restaurando filtros, ordenação e paginação da URL…". Some após ~800ms mesmo se nada estiver pendente, para não vazar em telas limpas.
 
----
+## 2. Presets de filtros/ordenação
+- Novo módulo `src/lib/audit-sensitive-presets.ts`:
+  - Tipo `AuditPreset = { id, name, createdAt, search: Partial<SearchSchema> }`.
+  - `listPresets()`, `savePreset(name, search)`, `deletePreset(id)`, `getPreset(id)` — persistência em `localStorage` chave `neertracker.admin.sensitive.presets.v1`.
+- Novo componente `src/components/admin/audit-preset-menu.tsx`:
+  - Dropdown com "Salvar preset atual" (prompt) + lista de presets + "Excluir".
+  - `data-testid="audit-preset-menu"`, itens `audit-preset-item-<id>`, botões `audit-preset-save`, `audit-preset-delete-<id>`.
+  - Ao carregar preset: chama `navigate({ search: () => preset.search, replace: false })` — mantém persistência via query params (já implementada).
+- Integrar no header, ao lado dos exports.
 
-## 1. Planos: só pago, free sob janela comemorativa
+## 3. Export streaming/chunking em modo "todos filtrados"
+- Novo helper `src/lib/export-streaming.ts`:
+  - `streamJsonExport({ items, chunkSize=1000, buildEntry })` — usa `Blob` incrementais, `TextEncoder`, monta payload por chunks e junta com `new Blob(parts, { type: "application/json" })` para evitar segurar uma string única gigante na heap.
+  - `PAYLOAD_HARD_LIMIT_BYTES = 50 * 1024 * 1024` (50MB). Se o `blob.size` ultrapassar, fallback: aciona `handleExportCsvBackground()` (background CSV com escopo `all`) e retorna `{ status: "fallback-to-bg" }`.
+- `handleExportJson` em `admin.audit-sensitive.tsx`:
+  - No escopo `all-filtered`, delegar para `streamJsonExport`. Toast informa se caiu no fallback ("Payload muito grande — export migrado para modo background CSV").
+  - `page` continua no fluxo síncrono atual (rápido, sem chunking).
+- **Compatibilidade com E2E de volume existente** (`admin-audit-large-volume-export.spec.ts`): o arquivo baixado continua sendo JSON válido com `total/exported/entries` — só a construção é chunked.
 
-- Nova tabela `promotional_free_windows` (admin-only): `id, plan_slug, starts_at, ends_at, reason, active, created_by`. Grants + RLS: SELECT público (anon+authenticated) apenas quando `active AND now() BETWEEN starts_at AND ends_at`; INSERT/UPDATE/DELETE só admin via `has_role`.
-- Migração de dados: marcar planos free existentes em `subscription_plans` como `is_active=false` (ou remover do listing público). `listPublicPlans` passa a filtrar `price_cents > 0` **exceto** quando existe janela ativa que reintroduz o slug free.
-- `/planos`: mostra só planos pagos por padrão; se houver janela ativa, exibe card free com badge do `reason` + contagem regressiva até `ends_at`.
-- Nova rota admin `/admin/planos-promocionais`: CRUD de janelas com datepicker (shadcn), lista com status (agendada/ativa/expirada), auditoria em `admin_sensitive_audit`.
+## 4. Novos E2E
+- `e2e/onboarding-checklist-aria.spec.ts`:
+  - Naveaga por teclado, verifica `aria-selected="true"` no chip atual e `false` nos demais após cada passo.
+  - Confirma foco visível: injeta CSS-check via `expect(el).toBeFocused()` + captura `getComputedStyle` do `:focus-visible` para garantir `outline`/`box-shadow` não vazios.
+- `e2e/admin-audit-restoring-banner.spec.ts`:
+  - Acessa `/admin/audit-sensitive?q=foo&sort=action` — banner `audit-restoring-banner` fica visível brevemente com `role="status"`, e some após alguns ms.
+  - Acessa a rota sem params — banner nunca aparece.
+- `e2e/admin-audit-presets.spec.ts`:
+  - Aplica filtros, salva preset "meu-preset", limpa filtros, carrega preset, valida que URL e inputs voltam ao estado salvo.
+- `e2e/admin-audit-large-volume-export.spec.ts` (**atualizar**):
+  - Semear com `correlation_id` determinístico por linha (ex.: `corr_<i>`).
+  - Após export, escolher **10 amostras aleatórias com seed fixa** (`Math` substituído por PRNG de seed constante) do total; para cada uma, procurar a linha na tabela por `data-corr` e conferir que os campos `action/actorEmail/target/createdAt` batem com o objeto exportado.
+  - Preserva o limite de tempo (< 45s) e o `total ≥ 5000`.
 
-## 2. Edição de assinaturas no admin (verificação)
+## Detalhes técnicos
+- `restoring` é derivado de `search` no primeiro render: `useState(() => hasNonDefault(search))`, `useEffect(()=>setRestoring(false), [])` disparado no fim do primeiro tick.
+- `streamJsonExport` monta cabeçalho `{"total":…,"exported":…,"correlationId":…,"entries":[` como primeiro chunk, cada entry como `JSON.stringify(entry)` separado por vírgula, e fecha com `]}`. Usa `Blob` para não concatenar strings enormes.
+- Fallback do JSON: quando `entries.length * ~800 bytes` estimado excede o hard limit **ou** o blob final ultrapassa, chama `handleExportCsvBackground()` já existente e retorna toast informativo. Sem quebrar o E2E atual (5k entries × ~500B ≈ 2.5MB, muito abaixo do limite).
+- Presets não gravam campos voláteis (`cursor`, `page`, `autoResume`) — só filtros + sort + scope, para serem estáveis entre reloads.
+- Semente do PRNG do E2E de volume: função `mulberry32(seed)` inline no spec.
 
-- `/admin/assinaturas` já existe e cobre cancel/reativar/trocar plano. Adicionar:
-  - Coluna "Fonte" (assinatura paga vs concedida por janela free).
-  - Ação "Estender manualmente" (+N dias em `current_period_end`, sem Stripe) para casos de campanha.
-  - Melhorar filtro por `environment` (sandbox/live) e por plano.
-
-## 3. Trilha de auditoria de download offline
-
-- Extensão de `export_audit_log`: novos valores no enum/CHECK de `status`: `offline_started`, `offline_resumed`, `offline_canceled`, `offline_completed`, `offline_failed`. Novas colunas: `pages_delivered INT`, `pages_expected INT`, `resumed_from_offset INT`, `phase TEXT`.
-- Client `runAuditedExport` + `admin.export-history` emitem eventos a cada transição (não só no fim).
-- Novo painel `/admin/offline-downloads` com filtros (usuário, correlation_id, status, formato, datas), timeline por correlation_id agrupando eventos, e link "Ver trilha completa" abrindo drawer com JSON.
-
-## 4. Cache persistente IndexedDB por correlation_id + offset
-
-- Novo `src/lib/offline-export-cache.ts`: wrapper de IndexedDB (`idb-keyval`).
-- Chave: `${correlationId}::${offset}` → payload da página (linhas normalizadas + hash parcial).
-- Assinatura de filtros (`filterSignature`) armazenada junto para invalidar cache se filtros mudarem.
-- Ao retomar: percorre offsets já cacheados antes de bater no servidor; hidrata `resumeRef` e pula direto para próxima página faltante.
-- TTL 7 dias + purge manual via botão "Limpar cache offline" no painel.
-
-## 5. Manifesto separado `.manifest.json`
-
-- Cada export (CSV/JSON/XLSX) passa a gerar **dois blobs**:
-  1. Arquivo de dados (sem metadados embutidos).
-  2. `<nome>.manifest.json` com: filtros, `total_expected`, `total_delivered`, `sha256_data`, `sha256_manifest`, `generated_at`, `correlation_id`, `schema_version`, `resumed_from`.
-- Download entrega ambos (ZIP quando o usuário pedir, senão dois downloads sequenciais).
-- XLSX mantém aba `manifest` interna **e** manifesto externo para paridade entre formatos.
-
-## 6. Validação automática de link compartilhável
-
-- URL compartilhável ganha campo `sig` = SHA-256 truncado do estado (filtros + `generated_at` do snapshot original).
-- Ao reabrir: refaz consulta com filtros da URL, recomputa `sha256_data` do primeiro chunk, e compara com `sig`.
-- Se diverge: modal "O conjunto mudou desde que este link foi criado" com opções (a) baixar mesmo assim registrando `sha_mismatch` em auditoria, (b) cancelar. Se confere: libera download normal.
-
-## 7. Webhook de conclusão via alert_destinations
-
-- `alert_destinations` (Slack/webhook genérico) ganha nova categoria `offline_download` selecionável.
-- Ao completar/falhar/cancelar background export, dispara payload:
-  ```
-  { event, correlation_id, user_email, format, status,
-    rows, sha256, filters, duration_ms, admin_url }
-  ```
-- Configuração em `/admin/offline-downloads` → tab "Notificações": escolher destinos ativos e severidade mínima.
-- Reuso do sender atual de alertas Slack (mesma infra de retry/dry-run).
-
----
-
-## Arquivos afetados
-
-**Migrações**
-- `promotional_free_windows` (tabela + grants + RLS + trigger updated_at)
-- `export_audit_log`: novos status + colunas
-- `alert_destinations`: nova categoria/coluna filtro
-
-**Backend (`.functions.ts`)**
-- `subscription-plans.functions.ts`: filtro por janela ativa
-- `promotional-windows.functions.ts` (novo): CRUD admin
-- `export-audit.functions.ts`: eventos offline + query agrupada por correlation_id
-- `offline-download-webhook.functions.ts` (novo): dispatch para alert_destinations
-
-**Frontend**
-- `src/routes/planos.tsx`: badge janela ativa
-- `src/routes/_authenticated/admin.planos-promocionais.tsx` (novo)
-- `src/routes/_authenticated/admin.offline-downloads.tsx` (novo)
-- `src/routes/_authenticated/admin.export-history.tsx`: usar cache + manifesto separado + validação de link + emissão de eventos
-- `src/routes/_authenticated/admin.assinaturas.tsx`: coluna fonte + ação estender
-
-**Libs**
-- `src/lib/offline-export-cache.ts` (novo, IndexedDB via `idb-keyval`)
-- `src/lib/export-audit-client.ts`: emitir eventos de transição
-- `src/lib/manifest-signing.ts` (novo): SHA-256 + assinatura de link
-
-**Testes E2E**
-- `e2e/admin-planos-promocionais.spec.ts`
-- `e2e/offline-download-audit-trail.spec.ts`
-- `e2e/offline-download-cache-resume.spec.ts`
-- `e2e/offline-download-manifest-separate.spec.ts`
-- `e2e/offline-download-link-validation.spec.ts`
-- `e2e/offline-download-webhook.spec.ts`
-
----
-
-## Dependências
-
-- `idb-keyval` (leve, ~600b) — cache IndexedDB
-- Reuso: `jspdf`, `xlsx`, `jszip`, `@supabase/supabase-js` (já instalados)
-
-## Riscos e mitigações
-
-- **Cache stale**: filterSignature + TTL 7 dias + purge manual.
-- **Race entre janelas free**: única janela ativa por `plan_slug` (constraint `EXCLUDE USING gist` com tstzrange).
-- **Webhook loop**: dedupe por `correlation_id + event` em `alert_destinations` sender.
-- **Migração planos**: janela de manutenção curta; usuários com free ativo não são cancelados (só o listing muda).
-
-Se aprovado, implemento tudo em sequência: migrações → backend → frontend → e2e.
+## Arquivos
+- Edit: `src/routes/_authenticated/admin.audit-sensitive.tsx`
+- New: `src/lib/audit-sensitive-presets.ts`, `src/components/admin/audit-preset-menu.tsx`, `src/lib/export-streaming.ts`
+- New E2E: `e2e/onboarding-checklist-aria.spec.ts`, `e2e/admin-audit-restoring-banner.spec.ts`, `e2e/admin-audit-presets.spec.ts`
+- Update E2E: `e2e/admin-audit-large-volume-export.spec.ts`

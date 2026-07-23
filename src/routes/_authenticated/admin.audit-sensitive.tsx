@@ -349,6 +349,7 @@ function Page() {
     const incQ = incident.trim().toLowerCase();
     const uQ = userQ.trim().toLowerCase();
     const freeQ = q.trim().toLowerCase();
+    const corrQ = correlationQ.trim().toLowerCase();
     return entries.filter((e) => {
       const t = new Date(e.createdAt).getTime();
       if (fromTs != null && t < fromTs) return false;
@@ -359,13 +360,21 @@ function Page() {
         const hay = `${e.actorEmail ?? ""} ${e.actorId ?? ""}`.toLowerCase();
         if (!hay.includes(uQ)) return false;
       }
+      if (corrQ) {
+        const hay = `${e.details ?? ""} ${e.target ?? ""}`.toLowerCase();
+        if (!hay.includes(corrQ)) return false;
+      }
+      if (shaOnly) {
+        const hay = `${e.details ?? ""} ${e.action} ${e.target ?? ""}`.toLowerCase();
+        if (!hay.includes("sha_mismatch")) return false;
+      }
       if (freeQ) {
         const hay = `${e.target ?? ""} ${e.details ?? ""} ${e.action} ${e.route} ${e.actorEmail ?? ""}`.toLowerCase();
         if (!hay.includes(freeQ)) return false;
       }
       return true;
     });
-  }, [entries, integration, incident, userQ, q, from, to]);
+  }, [entries, integration, incident, userQ, q, from, to, correlationQ, shaOnly]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];

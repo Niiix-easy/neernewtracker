@@ -154,6 +154,32 @@ function Page() {
   const [csvStreamCorrelation, setCsvStreamCorrelation] = useState<string | null>(null);
   const csvStreamAbortRef = useRef<AbortController | null>(null);
   const lastCsvExportRef = useRef<null | (() => void)>(null);
+  // Copy feedback (aria-live) para correlationId nos banners de erro.
+  const [jsonCopyStatus, setJsonCopyStatus] = useState<string>("");
+  const [csvCopyStatus, setCsvCopyStatus] = useState<string>("");
+  const copyCorrelation = useCallback(async (value: string | null, kind: "json" | "csv") => {
+    if (!value) return;
+    const setter = kind === "json" ? setJsonCopyStatus : setCsvCopyStatus;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setter(`correlationId copiado: ${value}`);
+    } catch {
+      setter("Falha ao copiar correlationId");
+    }
+    window.setTimeout(() => setter(""), 3000);
+  }, []);
 
 
   // Background CSV state

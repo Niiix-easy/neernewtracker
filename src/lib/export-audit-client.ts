@@ -1,0 +1,173 @@
+/**
+ * Helper client-side para orquestrar exportações auditadas com:
+ *   - rate limiting (backend via `check_export_rate_limit`),
+ *   - trilha de auditoria (`export_audit_log`),
+ *   - retry com backoff exponencial + jitter para falhas transitórias,
+ *   - "snapshot no-cache": cada clique gera correlationId novo, garantindo
+ *     que o conteúdo servido corresponda ao momento exato do clique.
+ */
+import {
+  beginExportAudit,
+  checkExportRateLimit,
+  finishExportAudit,
+} from "@/lib/export-audit.functions";
+
+export type ExportFormat = "csv" | "json" | "pdf" | "zip" | "other";
+
+export type RunAuditedExportOpts<T> = {
+  format: ExportFormat;
+  route?: string;
+  scope?: string;
+  filters?: Record<string, unknown>;
+  /** Nº máximo de tentativas totais (default 3). */
+  maxAttempts?: number;
+  /** Delay inicial em ms (default 300). */
+  baseDelayMs?: number;
+  /** Delay máximo em ms (default 4000). */
+  maxDelayMs?: number;
+  /** Janela do rate limit em segundos (default 60). */
+  rateWindowSeconds?: number;
+  /** Máximo de tentativas na janela (default 10). */
+  rateMaxAttempts?: number;
+  /** Decide se erro é retentável (default: qualquer Error). */
+  isRetryable?: (err: unknown) => boolean;
+  /** Callback com o snapshot: recebe correlationId e devolve resultado (bytes/rowCount). */
+  perform: (ctx: { correlationId: string; attempt: number }) => Promise<{
+    bytes?: number;
+    rowCount?: number;
+  } | void>;
+  /** Chamado quando rate limit bloqueia. */
+  onRateLimited?: (info: {
+    attempts: number;
+    windowSeconds: number;
+    maxAttempts: number;
+    retryAfterSeconds: number;
+  }) => void;
+  /** Chamado com a última mensagem de erro observada durante backoff. */
+  onRetry?: (info: { attempt: number; delayMs: number; error: string }) => void;
+};
+
+export type RunAuditedExportResult = {
+  status: "success" | "error" | "rate_limited" | "canceled";
+  attempts: number;
+  auditId: string | null;
+  correlationId: string;
+  error?: string | null;
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function genCorrelationId(): string {
+  // Sem dependência de UUID libs — combina tempo + random para unicidade suficiente.
+  const now = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `exp_${now}_${rand}`;
+}
+
+/**
+ * Executa `perform` sob rate limit + trilha de auditoria + retry com backoff.
+ * Garante que apenas UMA execução bem-sucedida é registrada, mesmo com retries.
+ */
+export async function runAuditedExport<T>(
+  opts: RunAuditedExportOpts<T>,
+): Promise<RunAuditedExportResult> {
+  const correlationId = genCorrelationId();
+  const {
+    format,
+    route = typeof window !== "undefined" ? window.location.pathname : "",
+    scope = null,
+    filters = {},
+    maxAttempts = 3,
+    baseDelayMs = 300,
+    maxDelayMs = 4000,
+    rateWindowSeconds = 60,
+    rateMaxAttempts = 10,
+    isRetryable = () => true,
+    perform,
+    onRateLimited,
+    onRetry,
+  } = opts;
+
+  // 1. Rate limit gate.
+  try {
+    const rl = await checkExportRateLimit({
+      data: { format, windowSeconds: rateWindowSeconds, maxAttempts: rateMaxAttempts },
+    });
+    if (!rl.allowed) {
+      onRateLimited?.(rl);
+      return { status: "rate_limited", attempts: 0, auditId: null, correlationId };
+    }
+  } catch {
+    // Se o gate falhar, seguimos (fail-open) — melhor ainda exportar do que travar UX.
+  }
+
+  // 2. Abre linha de auditoria em "pending".
+  let auditId: string | null = null;
+  const startedAt = Date.now();
+  try {
+    const rec = await beginExportAudit({
+      data: {
+        format,
+        route,
+        scope: scope ?? null,
+        filters: filters as Record<string, unknown>,
+        correlationId,
+        attempt: 1,
+      },
+    });
+    auditId = rec.id;
+  } catch {
+    // Sem auditoria a exportação ainda pode ocorrer — apenas registra warning.
+  }
+
+  // 3. Retry com backoff exponencial.
+  let attempts = 0;
+  let lastError: string | null = null;
+  let out: { bytes?: number; rowCount?: number } | void;
+  while (attempts < maxAttempts) {
+    attempts++;
+    try {
+      out = await perform({ correlationId, attempt: attempts });
+      // Sucesso: fecha auditoria e retorna.
+      if (auditId) {
+        await finishExportAudit({
+          data: {
+            id: auditId,
+            status: "success",
+            bytes: out?.bytes ?? null,
+            rowCount: out?.rowCount ?? null,
+            latencyMs: Date.now() - startedAt,
+            attempt: attempts,
+          },
+        }).catch(() => undefined);
+      }
+      return { status: "success", attempts, auditId, correlationId };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      const retryable = isRetryable(err) && attempts < maxAttempts;
+      if (!retryable) {
+        if (auditId) {
+          await finishExportAudit({
+            data: {
+              id: auditId,
+              status: "error",
+              errorMessage: lastError,
+              latencyMs: Date.now() - startedAt,
+              attempt: attempts,
+            },
+          }).catch(() => undefined);
+        }
+        return { status: "error", attempts, auditId, correlationId, error: lastError };
+      }
+      const delayMs =
+        Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempts - 1)) +
+        Math.floor(Math.random() * 200);
+      onRetry?.({ attempt: attempts, delayMs, error: lastError });
+      await sleep(delayMs);
+    }
+  }
+  // Inalcançável.
+  return { status: "error", attempts, auditId, correlationId, error: lastError };
+}

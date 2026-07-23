@@ -144,13 +144,36 @@ async function logHistory(
 
 export const listPublicPlans = createServerFn({ method: "GET" }).handler(async () => {
   const supa = publicClient();
-  const { data, error } = await supa
-    .from("subscription_plans")
-    .select("*")
-    .eq("active", true)
-    .order("sort_order", { ascending: true });
-  if (error) throw new Error(error.message);
-  return data ?? [];
+  const nowIso = new Date().toISOString();
+  const [{ data: plans, error: planErr }, { data: windows, error: winErr }] = await Promise.all([
+    supa.from("subscription_plans").select("*").eq("active", true).order("sort_order", { ascending: true }),
+    supa
+      .from("promotional_free_windows")
+      .select("id, plan_slug, starts_at, ends_at, reason")
+      .eq("active", true)
+      .lte("starts_at", nowIso)
+      .gte("ends_at", nowIso),
+  ]);
+  if (planErr) throw new Error(planErr.message);
+  if (winErr) throw new Error(winErr.message);
+
+  // Somente planos pagos por padrão. Se houver janela ativa para um slug,
+  // reinclui o plano correspondente (mesmo com price_cents=0 ou inactive).
+  const paid = (plans ?? []).filter((p: any) => (p.price_cents ?? 0) > 0);
+  const activeWindows = windows ?? [];
+  if (activeWindows.length > 0) {
+    const slugs = new Set(activeWindows.map((w: any) => w.plan_slug));
+    // Busca planos free correspondentes (inclusive inactive) para reintroduzir na lista.
+    const { data: freePlans } = await supa
+      .from("subscription_plans")
+      .select("*")
+      .in("slug", Array.from(slugs));
+    for (const fp of freePlans ?? []) {
+      const win = activeWindows.find((w: any) => w.plan_slug === fp.slug);
+      paid.unshift({ ...fp, __promo_window: win } as any);
+    }
+  }
+  return paid;
 });
 
 export const listAllPlans = createServerFn({ method: "GET" })

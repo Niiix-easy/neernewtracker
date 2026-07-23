@@ -353,6 +353,25 @@ function AdminPage() {
           title="Catálogo de APIs"
           desc="Todos os endpoints HTTP da aplicação com métodos, auth e copiar URL."
         />
+        <AdminNavCard
+          to="/admin/assinaturas"
+          icon={<Users className="h-5 w-5" />}
+          title="Assinaturas"
+          desc="Cancelar, reativar e trocar de plano de qualquer usuário."
+        />
+        <AdminNavCard
+          to="/admin/planos-promocionais"
+          icon={<Bell className="h-5 w-5" />}
+          title="Planos promocionais"
+          desc="Ative o plano gratuito em janelas de datas comemorativas."
+        />
+        <AdminNavCard
+          to="/admin/offline-downloads"
+          icon={<Download className="h-5 w-5" />}
+          title="Downloads offline"
+          desc="Trilha (iniciado/retomado/cancelado/concluído) e webhooks."
+        />
+
 
       </div>
 

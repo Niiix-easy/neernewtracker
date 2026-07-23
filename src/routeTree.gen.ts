@@ -70,8 +70,10 @@ import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
+import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
+import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
@@ -455,6 +457,12 @@ const AuthenticatedAdminPwaDiagnosticsRoute =
     path: '/pwa-diagnostics',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPlanosPromocionaisRoute =
+  AuthenticatedAdminPlanosPromocionaisRouteImport.update({
+    id: '/planos-promocionais',
+    path: '/planos-promocionais',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
@@ -465,6 +473,12 @@ const AuthenticatedAdminPixelEventsRoute =
   AuthenticatedAdminPixelEventsRouteImport.update({
     id: '/pixel-events',
     path: '/pixel-events',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminOfflineDownloadsRoute =
+  AuthenticatedAdminOfflineDownloadsRouteImport.update({
+    id: '/offline-downloads',
+    path: '/offline-downloads',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminModuleHealthRoute =
@@ -798,8 +812,10 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -908,8 +924,10 @@ export interface FileRoutesByTo {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -1020,8 +1038,10 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -1132,8 +1152,10 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/offline-downloads'
     | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -1242,8 +1264,10 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/offline-downloads'
     | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -1353,8 +1377,10 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
+    | '/_authenticated/admin/offline-downloads'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
+    | '/_authenticated/admin/planos-promocionais'
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
@@ -1870,6 +1896,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPwaDiagnosticsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/planos-promocionais': {
+      id: '/_authenticated/admin/planos-promocionais'
+      path: '/planos-promocionais'
+      fullPath: '/admin/planos-promocionais'
+      preLoaderRoute: typeof AuthenticatedAdminPlanosPromocionaisRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/planos': {
       id: '/_authenticated/admin/planos'
       path: '/planos'
@@ -1882,6 +1915,13 @@ declare module '@tanstack/react-router' {
       path: '/pixel-events'
       fullPath: '/admin/pixel-events'
       preLoaderRoute: typeof AuthenticatedAdminPixelEventsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/offline-downloads': {
+      id: '/_authenticated/admin/offline-downloads'
+      path: '/offline-downloads'
+      fullPath: '/admin/offline-downloads'
+      preLoaderRoute: typeof AuthenticatedAdminOfflineDownloadsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/module-health': {
@@ -2267,8 +2307,10 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
+  AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
+  AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
@@ -2328,8 +2370,12 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
+  AuthenticatedAdminOfflineDownloadsRoute:
+    AuthenticatedAdminOfflineDownloadsRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
+  AuthenticatedAdminPlanosPromocionaisRoute:
+    AuthenticatedAdminPlanosPromocionaisRoute,
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
@@ -2528,13 +2574,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

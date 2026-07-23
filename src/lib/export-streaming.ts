@@ -27,11 +27,18 @@ export type StreamJsonOptions<T, E> = {
   chunkSize?: number;
   filename: string;
   onProgress?: (p: StreamProgress) => void;
+  /** Se acionado, aborta o streaming antes de gerar o Blob/download. */
+  signal?: AbortSignal;
 };
+
+export class StreamAbortError extends Error {
+  constructor() { super("Streaming JSON cancelado pelo usuário"); this.name = "StreamAbortError"; }
+}
 
 export type StreamJsonResult =
   | { status: "success"; bytes: number; chunks: number }
-  | { status: "fallback"; estimatedBytes: number };
+  | { status: "fallback"; estimatedBytes: number }
+  | { status: "cancelled"; processed: number; total: number };
 
 /**
  * Estima bytes com base em amostra (primeiros 32 items × média) — barato e

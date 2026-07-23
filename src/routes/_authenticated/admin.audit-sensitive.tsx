@@ -168,10 +168,8 @@ function Page() {
       message: `Copy correlationId start (${kind})`,
       context: { correlationId: value, scope: scopeLabel, kind },
     });
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
+    const runFallback = (): boolean => {
+      try {
         const ta = document.createElement("textarea");
         ta.value = value;
         ta.setAttribute("readonly", "");
@@ -179,30 +177,65 @@ function Page() {
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        const ok = document.execCommand("copy");
         document.body.removeChild(ta);
+        return !!ok;
+      } catch {
+        return false;
       }
-      setter(`correlationId copiado: ${value}`);
+    };
+    let primaryError: string | null = null;
+    let usedFallback = false;
+    let copied = false;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } else {
+        usedFallback = true;
+        copied = runFallback();
+        if (!copied) primaryError = "execCommand copy retornou false";
+      }
+    } catch (err) {
+      primaryError = err instanceof Error ? err.message : String(err);
+      usedFallback = true;
+      copied = runFallback();
+    }
+    if (copied) {
+      setter(usedFallback
+        ? `correlationId copiado (fallback): ${value}`
+        : `correlationId copiado: ${value}`);
       emitTelemetry({
         event: `export_${kind}_copy_correlation_success`,
         level: "info",
         route: "/admin/audit-sensitive",
-        message: `Copy correlationId success (${kind})`,
-        context: { correlationId: value, scope: scopeLabel, kind },
+        message: `Copy correlationId success (${kind})${usedFallback ? " [fallback]" : ""}`,
+        context: {
+          correlationId: value, scope: scopeLabel, kind,
+          fallback: usedFallback,
+          primaryError: usedFallback ? primaryError : null,
+        },
       });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+    } else {
       setter("Falha ao copiar correlationId");
       emitTelemetry({
         event: `export_${kind}_copy_correlation_failure`,
         level: "error",
         route: "/admin/audit-sensitive",
-        message: `Copy correlationId failure (${kind}): ${msg}`,
-        context: { correlationId: value, scope: scopeLabel, kind, error: msg },
+        message: `Copy correlationId failure (${kind}): ${primaryError ?? "unknown"}`,
+        context: {
+          correlationId: value, scope: scopeLabel, kind,
+          error: primaryError ?? "unknown",
+          fallback: usedFallback,
+        },
       });
     }
     window.setTimeout(() => setter(""), 3000);
   }, []);
+
+  // Refs para propagar o correlationId original em eventos de retry.
+  const retryJsonPrevRef = useRef<string | null>(null);
+  const retryCsvPrevRef = useRef<string | null>(null);
 
 
   // Background CSV state
@@ -608,6 +641,9 @@ function Page() {
         .join(" · ") || "nenhum";
     const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
     const csvCorrelation = `csv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const csvStartedAt = Date.now();
+    const csvOriginalCorrelation = opts?.isRetry ? retryCsvPrevRef.current : null;
+    if (opts?.isRetry) retryCsvPrevRef.current = null;
     setCsvStreamError(null);
     setCsvStreamCorrelation(csvCorrelation);
     emitTelemetry({
@@ -615,7 +651,11 @@ function Page() {
       level: "info",
       route: "/admin/audit-sensitive",
       message: `CSV export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
-      context: { correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+      context: {
+        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length,
+        retry: !!opts?.isRetry,
+        originalCorrelationId: csvOriginalCorrelation,
+      },
     });
     const { runAuditedExport } = await import("@/lib/export-audit-client");
     const res = await runAuditedExport({
@@ -672,7 +712,7 @@ function Page() {
                   level: "warning",
                   route: "/admin/audit-sensitive",
                   message: `CSV export cancelled at ${i}/${rowsToExport.length}`,
-                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: i, total: rowsToExport.length },
+                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: i, total: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
                 });
                 queueMicrotask(() => {
                   document.querySelector<HTMLButtonElement>('[data-testid="audit-export-csv"]')?.focus();
@@ -711,7 +751,7 @@ function Page() {
             level: "info",
             route: "/admin/audit-sensitive",
             message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length },
+            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
           });
           return { bytes: csv.length, rowCount: rowsToExport.length };
         }
@@ -724,7 +764,7 @@ function Page() {
           level: "info",
           route: "/admin/audit-sensitive",
           message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length },
+          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
         });
         return { bytes: csv.length, rowCount: rowsToExport.length };
       },
@@ -751,7 +791,7 @@ function Page() {
           level: "error",
           route: "/admin/audit-sensitive",
           message: `CSV export failure: ${msg}`,
-          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg },
+          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, durationMs: Date.now() - csvStartedAt },
         });
       }
     }
@@ -766,9 +806,10 @@ function Page() {
   }, []);
 
   const retryCsvStream = useCallback(() => {
+    retryCsvPrevRef.current = csvStreamCorrelation;
     setCsvStreamError(null);
     lastCsvExportRef.current?.();
-  }, []);
+  }, [csvStreamCorrelation]);
 
 
   const handleExportJson = useCallback(async (opts?: { isRetry?: boolean }) => {
@@ -778,6 +819,9 @@ function Page() {
     setJsonStreamError(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const jsonStartedAt = Date.now();
+    const jsonOriginalCorrelation = opts?.isRetry ? retryJsonPrevRef.current : null;
+    if (opts?.isRetry) retryJsonPrevRef.current = null;
     setJsonStreamCorrelation(jsonCorrelation);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
@@ -787,7 +831,11 @@ function Page() {
         level: "info",
         route: "/admin/audit-sensitive",
         message: `JSON export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
-        context: { correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+        context: {
+          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length,
+          retry: !!opts?.isRetry,
+          originalCorrelationId: jsonOriginalCorrelation,
+        },
       });
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
@@ -856,7 +904,7 @@ function Page() {
                 level: "error",
                 route: "/admin/audit-sensitive",
                 message: `JSON export failure: ${msg}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, durationMs: Date.now() - jsonStartedAt },
               });
               throw err;
             }
@@ -871,7 +919,7 @@ function Page() {
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON export cancelled at ${stream.processed}/${stream.total}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: stream.processed, total: stream.total },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: stream.processed, total: stream.total, durationMs: Date.now() - jsonStartedAt },
               });
               // Restaura foco ao botão de export para manter navegabilidade por teclado.
               queueMicrotask(() => {
@@ -908,7 +956,7 @@ function Page() {
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON fallback → CSV (~${Math.round(stream.estimatedBytes / 1024 / 1024)}MB)`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
               });
               return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
@@ -917,7 +965,7 @@ function Page() {
               level: "info",
               route: "/admin/audit-sensitive",
               message: `JSON export success (${stream.bytes} bytes, ${rowsToExport.length} rows)`,
-              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length },
+              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
             });
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }
@@ -936,7 +984,7 @@ function Page() {
             level: "info",
             route: "/admin/audit-sensitive",
             message: `JSON export success (page scope, ${rowsToExport.length} rows)`,
-            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length },
+            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
           });
           return { bytes: text.length, rowCount: rowsToExport.length };
         },
@@ -966,9 +1014,10 @@ function Page() {
   }, []);
 
   const retryJsonStream = useCallback(() => {
+    retryJsonPrevRef.current = jsonStreamCorrelation;
     setJsonStreamError(null);
     lastJsonExportRef.current?.();
-  }, []);
+  }, [jsonStreamCorrelation]);
 
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {

@@ -523,7 +523,7 @@ function Page() {
     });
     if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
     else if (res.status === "error") { setLastExportError(res.error ?? "Erro desconhecido"); toast.error("Falha ao exportar CSV", { description: res.error ?? "" }); }
-  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize, correlationQ, shaOnly]);
 
 
   const handleExportJson = useCallback(async () => {

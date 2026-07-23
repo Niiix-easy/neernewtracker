@@ -1006,14 +1006,14 @@ function HistoryPanel({
   useEffect(() => {
     navigate({
       replace: true,
-      search: (prev) => ({
+      search: ((prev: Record<string, unknown>) => ({
         ...prev,
         hstatus: setToCsv(statusSet),
         hviewports: setToCsv(viewportSet),
         hflags: setToCsv(flagSet),
         htags: setToCsv(tagSet),
         hq: textFilter,
-      }),
+      })) as never,
     });
   }, [statusSet, viewportSet, flagSet, tagSet, textFilter, navigate]);
 

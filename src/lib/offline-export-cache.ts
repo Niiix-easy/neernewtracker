@@ -130,3 +130,39 @@ export async function listCachedCorrelations(): Promise<CacheMeta[]> {
   const all = (await entries(metaStore)) as Array<[IDBValidKey, CacheMeta]>;
   return all.map(([, v]) => v).sort((a, b) => b.lastTouchedAt - a.lastTouchedAt);
 }
+
+/** Conta páginas em cache para um correlation_id. */
+export async function countPagesFor(correlationId: string): Promise<number> {
+  const ks = await keys(store);
+  return ks.filter((k) => typeof k === "string" && (k as string).startsWith(`${correlationId}::`)).length;
+}
+
+/** Estatísticas globais de armazenamento (páginas totais e estimativa em bytes). */
+export async function getStorageUsage(): Promise<{
+  totalPages: number;
+  totalBytes: number;
+  maxPages: number;
+  atLimit: boolean;
+}> {
+  const all = (await entries(store)) as Array<[IDBValidKey, CachedPage]>;
+  let totalBytes = 0;
+  for (const [, v] of all) {
+    try { totalBytes += JSON.stringify(v).length; } catch { /* noop */ }
+  }
+  return {
+    totalPages: all.length,
+    totalBytes,
+    maxPages: runtimeConfig.maxPages,
+    atLimit: all.length >= runtimeConfig.maxPages,
+  };
+}
+
+/** Remove páginas mais antigas até atender o limite (LRU por storedAt). */
+export async function enforceStorageLimit(): Promise<number> {
+  const all = (await entries(store)) as Array<[IDBValidKey, CachedPage]>;
+  if (all.length <= runtimeConfig.maxPages) return 0;
+  const sorted = all.sort((a, b) => (a[1].storedAt ?? 0) - (b[1].storedAt ?? 0));
+  const toDrop = sorted.slice(0, all.length - runtimeConfig.maxPages);
+  await Promise.all(toDrop.map(([k]) => del(k, store)));
+  return toDrop.length;
+}

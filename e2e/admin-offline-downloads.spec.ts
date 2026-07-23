@@ -66,9 +66,10 @@ async function mockCfg(page: Page) {
 }
 
 test.describe("Offline downloads admin", () => {
-  test.beforeEach(async ({ page }) => {
-    const attached = await attachMockAuthCookie(page).catch(() => false);
-    test.skip(!attached, "Mock auth indisponível");
+  test.beforeEach(async ({ page, context }) => {
+    test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");
+    await installMockAuthRoutes(context);
+    await seedMockSession(page);
     await mockCfg(page);
   });
 

@@ -70,6 +70,7 @@ import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
+import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
@@ -455,6 +456,12 @@ const AuthenticatedAdminPwaDiagnosticsRoute =
     path: '/pwa-diagnostics',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPlanosPromocionaisRoute =
+  AuthenticatedAdminPlanosPromocionaisRouteImport.update({
+    id: '/planos-promocionais',
+    path: '/planos-promocionais',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminPlanosRoute =
   AuthenticatedAdminPlanosRouteImport.update({
     id: '/planos',
@@ -800,6 +807,7 @@ export interface FileRoutesByFullPath {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -910,6 +918,7 @@ export interface FileRoutesByTo {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -1022,6 +1031,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
+  '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
@@ -1134,6 +1144,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -1244,6 +1255,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/pixel-events'
     | '/admin/planos'
+    | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
@@ -1355,6 +1367,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/module-health'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
+    | '/_authenticated/admin/planos-promocionais'
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
@@ -1870,6 +1883,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPwaDiagnosticsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/planos-promocionais': {
+      id: '/_authenticated/admin/planos-promocionais'
+      path: '/planos-promocionais'
+      fullPath: '/admin/planos-promocionais'
+      preLoaderRoute: typeof AuthenticatedAdminPlanosPromocionaisRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/planos': {
       id: '/_authenticated/admin/planos'
       path: '/planos'
@@ -2269,6 +2289,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
+  AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
@@ -2330,6 +2351,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
+  AuthenticatedAdminPlanosPromocionaisRoute:
+    AuthenticatedAdminPlanosPromocionaisRoute,
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,

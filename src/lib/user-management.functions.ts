@@ -103,8 +103,9 @@ export const setUserRole = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-const userIdSchema = z.object({ userId: z.string().uuid() });
-const banSchema = z.object({ userId: z.string().uuid(), banned: z.boolean() });
+const reasonField = z.string().trim().max(500).optional();
+const userIdSchema = z.object({ userId: z.string().uuid(), reason: reasonField });
+const banSchema = z.object({ userId: z.string().uuid(), banned: z.boolean(), reason: reasonField });
 
 export const setUserBanned = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -116,17 +117,18 @@ export const setUserBanned = createServerFn({ method: "POST" })
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const attrs = data.banned
-      ? ({ ban_duration: "876000h" } as unknown as never) // ~100 anos
+      ? ({ ban_duration: "876000h" } as unknown as never)
       : ({ ban_duration: "none" } as unknown as never);
     const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, attrs);
     if (error) throw new Error(error.message);
+    const reason = data.reason?.trim() || null;
     await supabaseAdmin.from("admin_sensitive_audit").insert({
       actor_id: context.userId,
       action: data.banned ? "user.block" : "user.unblock",
       route: "/admin/usuarios",
       target: data.userId,
-      details: data.banned ? "block" : "unblock",
-      payload: { userId: data.userId, banned: data.banned } as never,
+      details: reason ? `${data.banned ? "block" : "unblock"}: ${reason}` : (data.banned ? "block" : "unblock"),
+      payload: { userId: data.userId, banned: data.banned, reason, at: new Date().toISOString() } as never,
     });
     return { ok: true };
   });
@@ -140,15 +142,17 @@ export const deleteUserById = createServerFn({ method: "POST" })
       throw new Error("Você não pode excluir a si mesmo.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
-    if (error) throw new Error(error.message);
+    const reason = data.reason?.trim() || null;
+    // Registra a intenção ANTES da deleção (o registro sobrevive à remoção do alvo).
     await supabaseAdmin.from("admin_sensitive_audit").insert({
       actor_id: context.userId,
       action: "user.delete",
       route: "/admin/usuarios",
       target: data.userId,
-      details: "delete",
-      payload: { userId: data.userId } as never,
+      details: reason ? `delete: ${reason}` : "delete",
+      payload: { userId: data.userId, reason, at: new Date().toISOString() } as never,
     });
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+    if (error) throw new Error(error.message);
     return { ok: true };
   });

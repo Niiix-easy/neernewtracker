@@ -608,6 +608,7 @@ function Page() {
     if (exporting) return;
     setExporting("json");
     setLastExportError(null);
+    setJsonStreamError(null);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
       const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };

@@ -148,6 +148,9 @@ function Page() {
   const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
   // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
   const [csvPageOnly, setCsvPageOnly] = useState(false);
+  // Estado de exportação (JSON/PDF) para evitar cliques duplicados.
+  const [exporting, setExporting] = useState<null | "json" | "pdf">(null);
+  const [lastExportError, setLastExportError] = useState<string | null>(null);
 
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
   const [notifyOnDone, setNotifyOnDone] = useState<boolean>(() => {
@@ -457,31 +460,47 @@ function Page() {
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
 
-  const handleExportJson = useCallback(() => {
-    const rowsToExport = csvPageOnly ? paged : sorted;
-    const payload = {
-      generatedAt: new Date().toISOString(),
-      filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
-      sort: { key: sortKey, dir: sortDir },
-      pagination: { page: currentPage, pageSize, totalPages },
-      scope: csvPageOnly ? "page" : "all-filtered",
-      total: sorted.length,
-      exported: rowsToExport.length,
-      entries: rowsToExport.map((e) => ({
-        ...e,
-        motivo: e.details ?? "",
-        auditLink: auditLink(e),
-      })),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
-  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
+  const handleExportJson = useCallback(async () => {
+    if (exporting) return;
+    setExporting("json");
+    setLastExportError(null);
+    try {
+      // Hook de teste para simular falha de exportação.
+      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+      if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
+      const rowsToExport = csvPageOnly ? paged : sorted;
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
+        sort: { key: sortKey, dir: sortDir },
+        pagination: { page: currentPage, pageSize, totalPages },
+        scope: csvPageOnly ? "page" : "all-filtered",
+        total: sorted.length,
+        exported: rowsToExport.length,
+        entries: rowsToExport.map((e) => ({
+          ...e,
+          motivo: e.details ?? "",
+          auditLink: auditLink(e),
+        })),
+      };
+      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
+      await new Promise((r) => setTimeout(r, 50));
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastExportError(msg);
+      toast.error("Falha ao exportar JSON", { description: msg });
+    } finally {
+      setExporting(null);
+    }
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
     const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
@@ -800,48 +819,63 @@ function Page() {
   }, [allowed]);
 
 
-  const handleExportPdf = useCallback(() => {
-    const rowsToExport = csvPageOnly ? paged : sorted;
-    const scopeLabel = csvPageOnly
-      ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
-      : `todos filtrados (${sorted.length})`;
-    const doc = new jsPDF({ unit: "pt", format: "a4" });
-    const now = new Date();
-    doc.setFontSize(14);
-    doc.text("NerTracker — Auditoria sensível", 40, 40);
-    doc.setFontSize(9);
-    doc.setTextColor(120);
-    doc.text(
-      `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
-        integration && `integração=${integration}`,
-        incident && `incidente=${incident}`,
-        userQ && `usuário=${userQ}`,
-        actionQ && `ação=${actionQ}`,
-        q && `busca="${q}"`,
-        from && `de=${from}`,
-        to && `até=${to}`,
-      ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
-      40,
-      58,
-    );
-    autoTable(doc, {
-      startY: 74,
-      head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
-      body: rowsToExport.map((e) => [
-        new Date(e.createdAt).toLocaleString("pt-BR"),
-        e.action,
-        e.actorEmail ?? e.actorId ?? "—",
-        e.target ?? "—",
-        (e.details ?? "").slice(0, 140),
-      ]),
-      styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
-      headStyles: { fillColor: [30, 41, 59] },
-      columnStyles: { 4: { cellWidth: 180 } },
-      margin: { left: 40, right: 40 },
-    });
-    doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
-    toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
-  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
+  const handleExportPdf = useCallback(async () => {
+    if (exporting) return;
+    setExporting("pdf");
+    setLastExportError(null);
+    try {
+      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+      if (forced === "pdf") throw new Error("Falha simulada ao gerar PDF");
+      const rowsToExport = csvPageOnly ? paged : sorted;
+      const scopeLabel = csvPageOnly
+        ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
+        : `todos filtrados (${sorted.length})`;
+      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
+      await new Promise((r) => setTimeout(r, 50));
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      const now = new Date();
+      doc.setFontSize(14);
+      doc.text("NerTracker — Auditoria sensível", 40, 40);
+      doc.setFontSize(9);
+      doc.setTextColor(120);
+      doc.text(
+        `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
+          integration && `integração=${integration}`,
+          incident && `incidente=${incident}`,
+          userQ && `usuário=${userQ}`,
+          actionQ && `ação=${actionQ}`,
+          q && `busca="${q}"`,
+          from && `de=${from}`,
+          to && `até=${to}`,
+        ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
+        40,
+        58,
+      );
+      autoTable(doc, {
+        startY: 74,
+        head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
+        body: rowsToExport.map((e) => [
+          new Date(e.createdAt).toLocaleString("pt-BR"),
+          e.action,
+          e.actorEmail ?? e.actorId ?? "—",
+          e.target ?? "—",
+          (e.details ?? "").slice(0, 140),
+        ]),
+        styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+        headStyles: { fillColor: [30, 41, 59] },
+        columnStyles: { 4: { cellWidth: 180 } },
+        margin: { left: 40, right: 40 },
+      });
+      doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+      toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastExportError(msg);
+      toast.error("Falha ao exportar PDF", { description: msg });
+    } finally {
+      setExporting(null);
+    }
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
 
   if (loading || !allowed) return null;
 
@@ -959,18 +993,31 @@ function Page() {
             </Button>
             <Button
               variant="outline" size="sm"
-              onClick={handleExportJson}
+              onClick={() => void handleExportJson()}
+              disabled={exporting !== null}
               data-testid="audit-export-json"
+              data-exporting={exporting === "json" ? "1" : "0"}
             >
-              <FileJson className="h-4 w-4 mr-2" /> JSON
+              <FileJson className="h-4 w-4 mr-2" /> {exporting === "json" ? "Exportando…" : "JSON"}
             </Button>
             <Button
               variant="outline" size="sm"
-              onClick={handleExportPdf}
+              onClick={() => void handleExportPdf()}
+              disabled={exporting !== null}
               data-testid="audit-export-pdf"
+              data-exporting={exporting === "pdf" ? "1" : "0"}
             >
-              <FileText className="h-4 w-4 mr-2" /> PDF
+              <FileText className="h-4 w-4 mr-2" /> {exporting === "pdf" ? "Exportando…" : "PDF"}
             </Button>
+            {lastExportError ? (
+              <span
+                data-testid="audit-export-error"
+                className="text-xs text-destructive"
+                role="alert"
+              >
+                {lastExportError}
+              </span>
+            ) : null}
             <Button
               variant="outline" size="sm"
               onClick={async () => {
@@ -1138,6 +1185,7 @@ function Page() {
                 <TableRow
                   key={e.id}
                   data-testid="audit-row"
+                  data-id={e.id}
                   className="cursor-pointer hover:bg-muted/40"
                   onClick={() => setSelected(e)}
                 >

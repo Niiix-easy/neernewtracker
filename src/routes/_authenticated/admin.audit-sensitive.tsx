@@ -1772,6 +1772,18 @@ function Page() {
           >
             Tentar novamente
           </Button>
+          {csvStreamCorrelation ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-testid="audit-csv-stream-error-copy"
+              aria-label="Copiar correlationId do erro CSV"
+              onClick={() => void copyCorrelation(csvStreamCorrelation, "csv")}
+            >
+              Copiar ID
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -1782,6 +1794,15 @@ function Page() {
           >
             Fechar
           </Button>
+          <span
+            data-testid="audit-csv-stream-copy-status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="sr-only"
+          >
+            {csvCopyStatus}
+          </span>
         </div>
       ) : null}
 

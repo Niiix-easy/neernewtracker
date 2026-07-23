@@ -148,6 +148,9 @@ function Page() {
   const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
   // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
   const [csvPageOnly, setCsvPageOnly] = useState(false);
+  // Estado de exportação (JSON/PDF) para evitar cliques duplicados.
+  const [exporting, setExporting] = useState<null | "json" | "pdf">(null);
+  const [lastExportError, setLastExportError] = useState<string | null>(null);
 
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
   const [notifyOnDone, setNotifyOnDone] = useState<boolean>(() => {

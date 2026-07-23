@@ -819,48 +819,63 @@ function Page() {
   }, [allowed]);
 
 
-  const handleExportPdf = useCallback(() => {
-    const rowsToExport = csvPageOnly ? paged : sorted;
-    const scopeLabel = csvPageOnly
-      ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
-      : `todos filtrados (${sorted.length})`;
-    const doc = new jsPDF({ unit: "pt", format: "a4" });
-    const now = new Date();
-    doc.setFontSize(14);
-    doc.text("NerTracker — Auditoria sensível", 40, 40);
-    doc.setFontSize(9);
-    doc.setTextColor(120);
-    doc.text(
-      `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
-        integration && `integração=${integration}`,
-        incident && `incidente=${incident}`,
-        userQ && `usuário=${userQ}`,
-        actionQ && `ação=${actionQ}`,
-        q && `busca="${q}"`,
-        from && `de=${from}`,
-        to && `até=${to}`,
-      ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
-      40,
-      58,
-    );
-    autoTable(doc, {
-      startY: 74,
-      head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
-      body: rowsToExport.map((e) => [
-        new Date(e.createdAt).toLocaleString("pt-BR"),
-        e.action,
-        e.actorEmail ?? e.actorId ?? "—",
-        e.target ?? "—",
-        (e.details ?? "").slice(0, 140),
-      ]),
-      styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
-      headStyles: { fillColor: [30, 41, 59] },
-      columnStyles: { 4: { cellWidth: 180 } },
-      margin: { left: 40, right: 40 },
-    });
-    doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
-    toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
-  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
+  const handleExportPdf = useCallback(async () => {
+    if (exporting) return;
+    setExporting("pdf");
+    setLastExportError(null);
+    try {
+      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+      if (forced === "pdf") throw new Error("Falha simulada ao gerar PDF");
+      const rowsToExport = csvPageOnly ? paged : sorted;
+      const scopeLabel = csvPageOnly
+        ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
+        : `todos filtrados (${sorted.length})`;
+      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
+      await new Promise((r) => setTimeout(r, 50));
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      const now = new Date();
+      doc.setFontSize(14);
+      doc.text("NerTracker — Auditoria sensível", 40, 40);
+      doc.setFontSize(9);
+      doc.setTextColor(120);
+      doc.text(
+        `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
+          integration && `integração=${integration}`,
+          incident && `incidente=${incident}`,
+          userQ && `usuário=${userQ}`,
+          actionQ && `ação=${actionQ}`,
+          q && `busca="${q}"`,
+          from && `de=${from}`,
+          to && `até=${to}`,
+        ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
+        40,
+        58,
+      );
+      autoTable(doc, {
+        startY: 74,
+        head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
+        body: rowsToExport.map((e) => [
+          new Date(e.createdAt).toLocaleString("pt-BR"),
+          e.action,
+          e.actorEmail ?? e.actorId ?? "—",
+          e.target ?? "—",
+          (e.details ?? "").slice(0, 140),
+        ]),
+        styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+        headStyles: { fillColor: [30, 41, 59] },
+        columnStyles: { 4: { cellWidth: 180 } },
+        margin: { left: 40, right: 40 },
+      });
+      doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+      toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLastExportError(msg);
+      toast.error("Falha ao exportar PDF", { description: msg });
+    } finally {
+      setExporting(null);
+    }
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
 
   if (loading || !allowed) return null;
 

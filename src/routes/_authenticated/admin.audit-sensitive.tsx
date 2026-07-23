@@ -458,13 +458,20 @@ function Page() {
 
 
   const handleExportJson = useCallback(() => {
+    const rowsToExport = csvPageOnly ? paged : sorted;
     const payload = {
       generatedAt: new Date().toISOString(),
-      filters: { integration, incident, user: userQ, q, from, to },
+      filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
       sort: { key: sortKey, dir: sortDir },
-      pagination: { page: currentPage, pageSize },
+      pagination: { page: currentPage, pageSize, totalPages },
+      scope: csvPageOnly ? "page" : "all-filtered",
       total: sorted.length,
-      entries: sorted.map((e) => ({ ...e, auditLink: auditLink(e) })),
+      exported: rowsToExport.length,
+      entries: rowsToExport.map((e) => ({
+        ...e,
+        motivo: e.details ?? "",
+        auditLink: auditLink(e),
+      })),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -473,8 +480,8 @@ function Page() {
     a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`JSON exportado (${sorted.length} registro(s)).`);
-  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, pageSize]);
+    toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
+  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
     const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");

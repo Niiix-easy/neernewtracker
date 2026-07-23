@@ -255,6 +255,13 @@ function AdminPage() {
           title="Security findings"
           desc="Dashboard de achados, PDF de auditoria e re-scan sob demanda."
         />
+        <AdminNavCard
+          to="/admin/api-catalog"
+          icon={<Link2 className="h-5 w-5" />}
+          title="Catálogo de APIs"
+          desc="Todos os endpoints HTTP da aplicação com métodos, auth e copiar URL."
+        />
+
       </div>
 
       <AlertSettingsPanel />

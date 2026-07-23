@@ -1138,6 +1138,7 @@ function Page() {
                 <TableRow
                   key={e.id}
                   data-testid="audit-row"
+                  data-id={e.id}
                   className="cursor-pointer hover:bg-muted/40"
                   onClick={() => setSelected(e)}
                 >

@@ -66,7 +66,13 @@ const searchSchema = z.object({
   page: fallback(z.number().int(), 1).default(1),
   size: fallback(z.number().int(), 25).default(25),
   cursor: fallback(z.string(), "").default(""),
+  scope: fallback(z.string(), "all").default("all"),        // "page" | "all"
+  bgScope: fallback(z.string(), "all").default("all"),       // "filter" | "all"
+  corr: fallback(z.string(), "").default(""),
+  sha: fallback(z.string(), "").default(""),                 // "1" | ""
+  autoResume: fallback(z.string(), "").default(""),          // "1" | ""
 });
+
 
 export const Route = createFileRoute("/_authenticated/admin/audit-sensitive")({
   ssr: false,

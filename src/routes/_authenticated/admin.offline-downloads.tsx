@@ -300,7 +300,7 @@ function Page() {
         <TabsContent value="trail" className="mt-4 space-y-4">
           <Card>
             <CardHeader><CardTitle className="text-base">Filtros</CardTitle></CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-4">
+            <CardContent className="grid gap-3 md:grid-cols-5">
               <div>
                 <Label className="text-xs">Correlation ID</Label>
                 <Input data-testid="filter-correlation" value={correlationId} onChange={(e) => setCorrelationId(e.target.value)} placeholder="exp_..." />
@@ -318,6 +318,20 @@ function Page() {
                 </Select>
               </div>
               <div>
+                <Label className="text-xs">Status</Label>
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger data-testid="filter-status"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="success">Success</SelectItem>
+                    <SelectItem value="error">Error</SelectItem>
+                    <SelectItem value="canceled">Canceled</SelectItem>
+                    <SelectItem value="partial">Partial</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
                 <Label className="text-xs">Email</Label>
                 <Input value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="usuario@..." />
               </div>
@@ -331,20 +345,23 @@ function Page() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">Trilha ({groups.length} grupos)</CardTitle>
-              <div className="flex gap-2">
+              <CardTitle className="text-base">Trilha ({filteredGroups.length} grupos)</CardTitle>
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => exportTrail("csv")} data-testid="export-trail-csv">
                   <Download className="mr-2 h-4 w-4" />CSV
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => exportTrail("json")} data-testid="export-trail-json">
                   <FileJson className="mr-2 h-4 w-4" />JSON
                 </Button>
+                <Button size="sm" variant="outline" onClick={() => exportTrail("xlsx")} data-testid="export-trail-xlsx">
+                  <FileSpreadsheet className="mr-2 h-4 w-4" />XLSX
+                </Button>
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-2">
-              {groups.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">Nenhum download offline registrado ainda.</p>
-              ) : groups.map((g) => (
+              {filteredGroups.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">Nenhum download offline registrado com esses filtros.</p>
+              ) : filteredGroups.map((g) => (
                 <div
                   key={g.correlationId}
                   data-testid={`trail-row-${g.correlationId}`}
@@ -357,7 +374,7 @@ function Page() {
                   <div className="flex-1 min-w-0">
                     <p className="truncate font-mono text-xs">{g.correlationId}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {g.actorEmail ?? "—"} · {g.format} · {g.eventCount} eventos · {g.rowCount ?? "?"} linhas
+                      {g.actorEmail ?? "—"} · {g.format} · {g.eventCount} eventos · {g.rowCount ?? "?"} linhas · status: {g.latestStatus}
                     </p>
                   </div>
                   <div className="text-right text-xs text-muted-foreground">

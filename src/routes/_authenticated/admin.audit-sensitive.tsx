@@ -956,7 +956,7 @@ function Page() {
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON fallback → CSV (~${Math.round(stream.estimatedBytes / 1024 / 1024)}MB)`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
               });
               return { bytes: csvText.length, rowCount: rowsToExport.length };
             }

@@ -1730,6 +1730,14 @@ function Page() {
                 </span>
               </>
             ) : null}
+            {jsonStreamErrorDuration != null ? (
+              <>
+                {" · "}
+                <span data-testid="audit-json-stream-error-duration" className="font-mono opacity-80">
+                  durationMs={jsonStreamErrorDuration}
+                </span>
+              </>
+            ) : null}
           </span>
           <Button
             type="button"

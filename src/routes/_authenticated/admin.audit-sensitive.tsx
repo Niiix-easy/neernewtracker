@@ -794,7 +794,9 @@ function Page() {
       const msg = res.error ?? "Erro desconhecido";
       const isCancel = /cancel/i.test(msg);
       if (!isCancel) {
+        const csvFailDuration = Date.now() - csvStartedAt;
         setCsvStreamError(msg);
+        setCsvStreamErrorDuration(csvFailDuration);
         setLastExportError(msg);
         toast.error("Falha ao exportar CSV", { description: msg });
         emitTelemetry({
@@ -802,7 +804,7 @@ function Page() {
           level: "error",
           route: "/admin/audit-sensitive",
           message: `CSV export failure: ${msg}`,
-          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, durationMs: Date.now() - csvStartedAt },
+          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, rowCount: rowsToExport.length, durationMs: csvFailDuration },
         });
       }
     }

@@ -1555,15 +1555,59 @@ function HistoryPanel({
         </table>
       </div>
 
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">Página {page + 1} de {pageCount}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">Página {page + 1} de {pageCount} · {filtered.length} exec</span>
+          <Label className="text-[10px] uppercase text-muted-foreground">Tamanho</Label>
+          <select
+            className="h-7 rounded border bg-background px-1 text-xs"
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            data-testid="api-catalog-history-page-size"
+            aria-label="Itens por página"
+          >
+            {[20, 50, 100, 200].map((n) => <option key={n} value={n}>{n}/página</option>)}
+          </select>
+        </div>
         <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(window.location.href);
+                toast.success("Link da comparação copiado");
+              } catch { toast.error("Não foi possível copiar"); }
+            }}
+            disabled={!a || !b}
+            data-testid="api-catalog-history-share-link"
+          >
+            Copiar link
+          </Button>
           <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))} data-testid="api-catalog-history-prev">Anterior</Button>
           <Button size="sm" variant="outline" disabled={page + 1 >= pageCount} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))} data-testid="api-catalog-history-next">Próxima</Button>
         </div>
       </div>
 
-      {a && b && <CompareView a={a} b={b} />}
+      {a && b && (
+        <div className="space-y-2">
+          <CompareView a={a} b={b} />
+          {onRerun && (a.changed || a.recovered || b.changed || b.recovered) && (
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => onRerun()}
+                disabled={!!rerunning}
+                data-testid="api-catalog-compare-rerun"
+              >
+                {rerunning ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RotateCw className="mr-1 h-3.5 w-3.5" />}
+                Reexecutar esta rota (changed/recovered)
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {selected.length === 1 && (
         <p className="text-xs text-muted-foreground">Selecione mais uma execução para gerar o diff.</p>
       )}

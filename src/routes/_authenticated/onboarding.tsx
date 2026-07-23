@@ -1,0 +1,286 @@
+/**
+ * Tutorial guiado da plataforma NerTracker.
+ *
+ * Wizard multi-etapas que apresenta o produto e leva o usuário aos caminhos
+ * críticos: conectar marketplace, monitorar vendas, configurar notificações,
+ * assinar plano, explorar o admin. Pode ser retomado a qualquer momento em
+ * `/onboarding` e é acessível pelo header/sidebar após a conclusão.
+ */
+import { useMemo, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  ArrowRight, CheckCircle2, PlayCircle, Rocket, ShoppingBag, Bell,
+  BarChart3, ShieldCheck, Sparkles, X,
+} from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  completeOnboarding, markStep, resetOnboarding, useOnboarding,
+} from "@/lib/onboarding";
+
+export const Route = createFileRoute("/_authenticated/onboarding")({
+  head: () => ({
+    meta: [
+      { title: "Tutorial — NerTracker" },
+      {
+        name: "description",
+        content:
+          "Aprenda em 6 passos como o NerTracker centraliza vendas, notificações e finanças dos seus marketplaces.",
+      },
+    ],
+  }),
+  component: OnboardingPage,
+});
+
+type Step = {
+  id: string;
+  icon: typeof Rocket;
+  title: string;
+  intro: string;
+  bullets: string[];
+  cta?: { label: string; to: string };
+};
+
+const STEPS: Step[] = [
+  {
+    id: "welcome",
+    icon: Rocket,
+    title: "Bem-vindo ao NerTracker",
+    intro:
+      "O NerTracker unifica seus canais de venda em um só painel: vendas, entregas, notificações, finanças e conformidade — tudo com auditoria e trilha de exportação.",
+    bullets: [
+      "Painéis em tempo real de vendas por marketplace",
+      "Automação de alertas e reenvio de notificações",
+      "Trilha de auditoria completa com exportações CSV/JSON/PDF",
+      "Suporte a LGPD, PWA offline e integração com Stripe",
+    ],
+  },
+  {
+    id: "connect",
+    icon: ShoppingBag,
+    title: "Conecte seus marketplaces",
+    intro:
+      "Ligue Mercado Livre, Shopee e outros canais. Após conectar, o NerTracker sincroniza pedidos, produtos e status em background com retentativa automática.",
+    bullets: [
+      "Vá em Integrações → escolha um canal e autorize",
+      "As credenciais ficam criptografadas — nunca em código",
+      "A sincronização inicial roda em segundo plano; acompanhe em Marketplaces",
+    ],
+    cta: { label: "Ir para Integrações", to: "/integracoes" },
+  },
+  {
+    id: "sales",
+    icon: BarChart3,
+    title: "Acompanhe vendas e lucro",
+    intro:
+      "Em Vendas você vê pedidos consolidados, taxas por canal e lucro líquido. Alertas automáticos avisam quedas de performance e o assistente projeta demanda usando IA.",
+    bullets: [
+      "Vendas · Vendas MP · Relatórios financeiros",
+      "Alertas de vendas com regras personalizáveis",
+      "Assistente IA com previsão de demanda (Gemini)",
+    ],
+    cta: { label: "Abrir Vendas", to: "/vendas" },
+  },
+  {
+    id: "notifications",
+    icon: Bell,
+    title: "Configure notificações",
+    intro:
+      "Escolha canais (e-mail, webhook), janela de silêncio e templates. As entregas ficam auditadas — falhas são reenviadas com backoff exponencial e visíveis em tempo real.",
+    bullets: [
+      "Preferências por usuário com timezone e horário de silêncio",
+      "Preview de templates antes de disparar",
+      "Monitor de entregas em /notificacoes",
+    ],
+    cta: { label: "Ir para Notificações", to: "/notificacoes" },
+  },
+  {
+    id: "subscription",
+    icon: ShieldCheck,
+    title: "Escolha um plano",
+    intro:
+      "O NerTracker é pago; datas comemorativas podem liberar janelas gratuitas configuradas pelo admin. Gerencie sua assinatura, pagamentos e timeline em Assinatura.",
+    bullets: [
+      "Checkout seguro via Stripe (embed)",
+      "Timeline com mudanças de plano, invoices e refunds",
+      "Janelas promocionais aparecem automaticamente em /planos",
+    ],
+    cta: { label: "Ver planos", to: "/planos" },
+  },
+  {
+    id: "ready",
+    icon: Sparkles,
+    title: "Pronto para começar",
+    intro:
+      "Você pode revisitar este tutorial a qualquer momento em /onboarding. Comece pelo resumo — é o dashboard principal, com atalhos para cada módulo.",
+    bullets: [
+      "Resumo — visão geral e KPIs",
+      "Configurações — perfil, timezone, API key",
+      "Privacidade — solicitações LGPD",
+      "Admin — auditoria, exports, thresholds (apenas administradores)",
+    ],
+    cta: { label: "Ir para o Resumo", to: "/resumo" },
+  },
+];
+
+function OnboardingPage() {
+  const state = useOnboarding();
+  const navigate = useNavigate();
+  const [step, setStep] = useState<number>(
+    state.completed ? 0 : Math.max(0, state.currentStep ?? 0),
+  );
+  const total = STEPS.length;
+  const current = STEPS[Math.min(step, total - 1)];
+  const Icon = current.icon;
+  const isLast = step >= total - 1;
+  const progress = useMemo(() => Math.round(((step + 1) / total) * 100), [step, total]);
+
+  function next() {
+    const n = Math.min(step + 1, total - 1);
+    setStep(n);
+    markStep(n);
+    if (n === total - 1) completeOnboarding();
+  }
+  function prev() {
+    const p = Math.max(step - 1, 0);
+    setStep(p);
+    markStep(p);
+  }
+  function skip() {
+    completeOnboarding();
+    void navigate({ to: "/resumo" });
+  }
+
+  return (
+    <div data-testid="onboarding-wizard">
+      <PageHeader
+        title="Tutorial da plataforma"
+        description="Um passo a passo pelo NerTracker — leva ~3 minutos."
+        actions={
+          <div className="flex items-center gap-2">
+            {state.completed ? (
+              <Badge variant="secondary" data-testid="onboarding-completed-badge">
+                <CheckCircle2 className="h-3 w-3 mr-1" /> Concluído
+              </Badge>
+            ) : null}
+            <Button
+              variant="ghost" size="sm" onClick={skip}
+              data-testid="onboarding-skip"
+              aria-label="Pular tutorial"
+            >
+              <X className="h-4 w-4 mr-1" /> Pular
+            </Button>
+          </div>
+        }
+      />
+
+      <div
+        className="mb-4 h-2 w-full rounded-full bg-muted overflow-hidden"
+        role="progressbar"
+        aria-valuenow={progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        data-testid="onboarding-progress"
+      >
+        <div
+          className="h-full bg-primary transition-all"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+
+      <Card data-testid="onboarding-step" data-step={current.id} data-step-index={step}>
+        <CardContent className="p-6 md:p-8">
+          <div className="flex items-start gap-4">
+            <div className="rounded-full bg-primary/10 p-3 text-primary shrink-0">
+              <Icon className="h-6 w-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-muted-foreground mb-1">
+                Passo {step + 1} de {total}
+              </div>
+              <h2 className="text-xl font-semibold" data-testid="onboarding-step-title">
+                {current.title}
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {current.intro}
+              </p>
+              <ul className="mt-4 space-y-2 text-sm">
+                {current.bullets.map((b) => (
+                  <li key={b} className="flex items-start gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+              {current.cta ? (
+                <div className="mt-5">
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={current.cta.to} data-testid="onboarding-step-cta">
+                      <PlayCircle className="h-4 w-4 mr-2" /> {current.cta.label}
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="mt-8 flex items-center justify-between gap-2">
+            <Button
+              variant="outline" size="sm"
+              disabled={step === 0}
+              onClick={prev}
+              data-testid="onboarding-prev"
+            >
+              Voltar
+            </Button>
+            <div className="flex items-center gap-2">
+              {!isLast ? (
+                <Button
+                  size="sm" onClick={next} data-testid="onboarding-next"
+                >
+                  Continuar <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="outline" size="sm"
+                    onClick={() => { resetOnboarding(); setStep(0); }}
+                    data-testid="onboarding-restart"
+                  >
+                    Recomeçar
+                  </Button>
+                  <Button asChild size="sm" data-testid="onboarding-finish">
+                    <Link to="/resumo" onClick={completeOnboarding}>
+                      Ir para o Resumo <ArrowRight className="h-4 w-4 ml-1" />
+                    </Link>
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-3 text-sm">
+        <QuickLink to="/integracoes" title="Integrações" desc="Conecte marketplaces" />
+        <QuickLink to="/notificacoes" title="Notificações" desc="Configure alertas" />
+        <QuickLink to="/planos" title="Planos" desc="Assine ou upgrade" />
+      </div>
+    </div>
+  );
+}
+
+function QuickLink({ to, title, desc }: { to: string; title: string; desc: string }) {
+  return (
+    <Link
+      to={to}
+      className="block rounded-md border p-3 hover:bg-accent transition-colors"
+      data-testid={`onboarding-quicklink-${to.slice(1)}`}
+    >
+      <div className="font-medium">{title}</div>
+      <div className="text-xs text-muted-foreground">{desc}</div>
+    </Link>
+  );
+}

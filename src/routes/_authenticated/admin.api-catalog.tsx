@@ -27,6 +27,17 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSvg, downloadPngFromSvg } from "@/lib/chart-export";
+import { generateCompareReport } from "@/lib/api-catalog-compare-pdf";
+import { buildExtendedHistoryCsv } from "@/lib/api-catalog-compare-csv";
+
+// TTL cache leve para o histórico da nuvem (30s). Invalidado ao rodar
+// nova execução ou clicar em "Recarregar nuvem".
+const CLOUD_CACHE_TTL_MS = 30_000;
+const _cloudCache = new Map<string, { ts: number; data: Record<string, HistoryEntry[]> | HistoryEntry[] }>();
+export function invalidateCloudHistoryCache(routeKey?: string) {
+  if (routeKey) _cloudCache.delete(`route:${routeKey}`);
+  else _cloudCache.clear();
+}
 
 export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
   ssr: false,
@@ -417,9 +428,18 @@ function ApiCatalogPage() {
       recovered: !!r.recovered,
       ran_at: new Date(r.ranAt).toISOString(),
     });
+    invalidateCloudHistoryCache(keyOf(entry));
   }
 
-  async function loadCloudHistory(routeKey?: string) {
+  async function loadCloudHistory(routeKey?: string, opts?: { force?: boolean }) {
+    const cacheKey = routeKey ? `route:${routeKey}` : "all";
+    const cached = _cloudCache.get(cacheKey);
+    const now = Date.now();
+    if (!opts?.force && cached && now - cached.ts < CLOUD_CACHE_TTL_MS) {
+      if (routeKey) setCloudHistory((prev) => ({ ...prev, [routeKey]: (cached.data as HistoryEntry[]) ?? [] }));
+      else setCloudHistory(cached.data as Record<string, HistoryEntry[]>);
+      return;
+    }
     setLoadingCloud(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -450,7 +470,13 @@ function ApiCatalogPage() {
           previousStatus: row.previous_status,
         });
       }
-      setCloudHistory((prev) => (routeKey ? { ...prev, [routeKey]: grouped[routeKey] ?? [] } : grouped));
+      if (routeKey) {
+        _cloudCache.set(cacheKey, { ts: now, data: grouped[routeKey] ?? [] });
+        setCloudHistory((prev) => ({ ...prev, [routeKey]: grouped[routeKey] ?? [] }));
+      } else {
+        _cloudCache.set(cacheKey, { ts: now, data: grouped });
+        setCloudHistory(grouped);
+      }
     } catch (err) {
       toast.error("Falha ao carregar histórico da nuvem", { description: (err as Error).message });
     } finally {
@@ -1591,7 +1617,7 @@ function HistoryPanel({
 
       {a && b && (
         <div className="space-y-2">
-          <CompareView a={a} b={b} />
+          <CompareView a={a} b={b} entry={entry} allItems={merged} />
           {onRerun && (a.changed || a.recovered || b.changed || b.recovered) && (
             <div className="flex justify-end">
               <Button
@@ -1653,7 +1679,34 @@ function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boo
   );
 }
 
-function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
+function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEntry; entry?: ApiEntry; allItems?: HistoryEntry[] }) {
+  const downloadBlobLocal = (name: string, mime: string, body: Blob | string) => {
+    const blob = body instanceof Blob ? body : new Blob([body], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = name;
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const exportPdf = () => {
+    if (!entry) return;
+    const blob = generateCompareReport({
+      method: entry.method, path: entry.path, category: entry.category, auth: entry.auth,
+      a: a as never, b: b as never,
+    });
+    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
+    downloadBlobLocal(`compare_${safe}_${Date.now()}.pdf`, "application/pdf", blob);
+  };
+  const exportExtendedCsv = () => {
+    if (!entry) return;
+    const items = (allItems && allItems.length ? allItems : [a, b]) as never[];
+    const csv = buildExtendedHistoryCsv(
+      { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
+      items,
+    );
+    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
+    downloadBlobLocal(`history_${safe}_${Date.now()}.ext.csv`, "text/csv;charset=utf-8", csv);
+  };
   const headerKeys = Array.from(
     new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
   ).sort();
@@ -1676,7 +1729,19 @@ function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
 
   return (
     <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
-      <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
+        {entry && (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={exportPdf} data-testid="api-catalog-compare-export-pdf">
+              <Download className="mr-1 h-3.5 w-3.5" /> PDF
+            </Button>
+            <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
+              <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
+            </Button>
+          </div>
+        )}
+      </div>
       <div className="text-[11px] font-mono" data-testid="api-catalog-compare-viewport-delta">Δ viewport: {viewportDelta}</div>
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="rounded border p-2" data-testid="api-catalog-compare-side-a">

@@ -1,0 +1,12 @@
+{
+  "scanned_at": "2026-07-23T14:03:51Z",
+  "findings": [
+    {
+      "internal_id": "SUPA_authenticated_security_definer_function_executable",
+      "severity": "low",
+      "status": "open",
+      "name": "Signed-In Users Can Execute SECURITY DEFINER Function",
+      "notes": "warn-level; funções admin_* já validam has_role internamente"
+    }
+  ]
+}

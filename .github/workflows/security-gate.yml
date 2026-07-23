@@ -1,0 +1,57 @@
+name: Security Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  security-gate:
+    name: Fail on new high/medium findings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install jq
+        run: sudo apt-get install -y jq
+
+      - name: Generate HTML report
+        run: ./scripts/security-findings-report.sh security-findings-report.html
+
+      - name: Validate allowlist and detect new findings
+        id: gate
+        run: |
+          set -euo pipefail
+          if [ ! -f .security/allowlist.json ]; then
+            echo "::error::Missing .security/allowlist.json"; exit 1
+          fi
+          if [ ! -f .security/last-scan.json ]; then
+            echo "::warning::No previous scan snapshot; skipping delta check"
+            exit 0
+          fi
+          # Estrutura esperada: { "findings":[{"internal_id":"...","severity":"high|medium|low|info","status":"open|ignored|fixed"}] }
+          allow=$(jq -r '.reviewOnly[].internal_id' .security/allowlist.json)
+          new_high_med=$(jq -r --argjson allow "$(jq '[.reviewOnly[].internal_id]' .security/allowlist.json)" '
+            .findings
+            | map(select(.status == "open" and (.severity == "high" or .severity == "medium")))
+            | map(select(.internal_id as $id | ($allow | index($id)) | not))
+            | length
+          ' .security/last-scan.json)
+          echo "new_high_med=$new_high_med" >> "$GITHUB_OUTPUT"
+          if [ "$new_high_med" -gt 0 ]; then
+            echo "::error::$new_high_med new high/medium finding(s) outside allowlist"
+            jq -r '.findings[] | select(.status=="open" and (.severity=="high" or .severity=="medium")) | "- " + .internal_id + " (" + .severity + ")"' .security/last-scan.json
+            exit 1
+          fi
+          echo "OK — sem novos findings high/medium fora do allowlist."
+
+      - name: Upload security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-findings-report
+          path: |
+            security-findings-report.html
+            docs/security/findings-report.md
+            .security/allowlist.json
+          retention-days: 90

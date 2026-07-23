@@ -1,0 +1,15 @@
+{
+  "note": "Allowlist de findings review-only. NÃO usar para high/medium reais. Cada entrada precisa de racional e revisão em PR.",
+  "reviewOnly": [
+    {
+      "internal_id": "pixel_events_no_insert_policy",
+      "rationale": "pixel_events fail-closed: writes via supabaseAdmin em server function; RLS SELECT-only para admin.",
+      "approvedAt": "2026-07-23"
+    },
+    {
+      "internal_id": "realtime_admin_only_tables_exposure_review",
+      "rationale": "Tabelas admin no publication supabase_realtime já são filtradas por policy SELECT admin-only.",
+      "approvedAt": "2026-07-23"
+    }
+  ]
+}

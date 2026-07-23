@@ -177,16 +177,34 @@ function Page() {
 
   const totalBytesFiltered = useMemo(() => filtered.reduce((a, s) => a + s.bytes, 0), [filtered]);
 
-  const exportCsv = () => {
-    if (sorted.length === 0) {
+  const exportCsv = async () => {
+    const rowsToExport = csvScope === "page" ? pageRows : sorted;
+    if (rowsToExport.length === 0) {
       toast.info("Nenhuma linha para exportar com os filtros atuais.");
       return;
     }
-    const ts = new Date().toISOString().replace(/[:.]/g, "-");
-    const qPart = q ? `_q-${q.replace(/[^a-z0-9_-]/gi, "").slice(0, 24)}` : "";
-    const expPart = expireFilter !== "all" ? `_exp-${expireFilter}` : "";
-    downloadCsv(`offline-cache-metrics${qPart}${expPart}_${ts}.csv`, sorted);
-    toast.success(`CSV exportado (${sorted.length} linhas).`);
+    if (csvBlock) {
+      toast.error(`Rate-limit ativo. Aguarde ${csvBlock.remainingSeconds}s.`);
+      return;
+    }
+    const res = await runAuditedExport({
+      format: "csv",
+      route: "/admin/offline-cache-metrics",
+      scope: csvScope,
+      filters: { q, expireFilter, sortKey, sortDir, page: pageClamped, pageSize },
+      perform: async () => {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-");
+        const qPart = q ? `_q-${q.replace(/[^a-z0-9_-]/gi, "").slice(0, 24)}` : "";
+        const expPart = expireFilter !== "all" ? `_exp-${expireFilter}` : "";
+        const scopePart = csvScope === "page" ? `_page-${pageClamped}` : "_all";
+        downloadCsv(`offline-cache-metrics${qPart}${expPart}${scopePart}_${ts}.csv`, rowsToExport);
+        return { rowCount: rowsToExport.length };
+      },
+      onRateLimited: (info) =>
+        toast.error(`Rate-limit: aguarde ${info.retryAfterSeconds}s antes do próximo export.`),
+    });
+    if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} linhas).`);
+    else if (res.status === "error") toast.error(res.error ?? "Falha ao exportar.");
   };
 
   const totalBytes = usage?.totalBytes ?? 0;

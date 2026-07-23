@@ -650,6 +650,8 @@ function Page() {
     const csvOriginalCorrelation = opts?.isRetry ? retryCsvPrevRef.current : null;
     if (opts?.isRetry) retryCsvPrevRef.current = null;
     setCsvStreamError(null);
+    setCsvStreamErrorDuration(null);
+    setCsvExportSuccess(null);
     setCsvStreamCorrelation(csvCorrelation);
     emitTelemetry({
       event: opts?.isRetry ? "export_csv_retry" : "export_csv_start",
@@ -657,7 +659,7 @@ function Page() {
       route: "/admin/audit-sensitive",
       message: `CSV export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
       context: {
-        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length,
+        correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length, rowCount: rowsToExport.length,
         retry: !!opts?.isRetry,
         originalCorrelationId: csvOriginalCorrelation,
       },

@@ -414,6 +414,32 @@ function Page() {
       : <ArrowDown className="h-3 w-3 inline ml-1" />;
   }
 
+  /**
+   * Constrói nome de arquivo determinístico refletindo paginação, ordenação,
+   * escopo (só página vs todos) e filtros ativos no instante da exportação.
+   * Sanitização e ordem canônica garantem estabilidade entre tentativas.
+   */
+  const buildExportFilename = useCallback((ext: "csv" | "json" | "pdf") => {
+    const san = (s: string) => s.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40);
+    const parts: string[] = [
+      "nertracker-audit-sensitive",
+      `p${currentPage}-of-${totalPages}`,
+      `size${pageSize}`,
+      `sort-${san(sortKey)}-${sortDir}`,
+      `scope-${csvPageOnly ? "page" : "all"}`,
+    ];
+    const filters: [string, string][] = [
+      ["integ", integration], ["incid", incident], ["user", userQ],
+      ["act", actionQ], ["q", q], ["from", from], ["to", to],
+    ];
+    for (const [k, v] of filters) {
+      if (v && v.trim()) parts.push(`f-${k}-${san(v)}`);
+    }
+    return `${parts.join("_")}.${ext}`;
+  }, [currentPage, totalPages, pageSize, sortKey, sortDir, csvPageOnly, integration, incident, userQ, actionQ, q, from, to]);
+
+
+
   const handleExportCsv = useCallback(() => {
     const rowsToExport = csvPageOnly ? paged : sorted;
     const scopeLabel = csvPageOnly
@@ -455,7 +481,7 @@ function Page() {
     ].join(","));
 
     const csv = [preamble, header, ...lines].join("\n") + "\n";
-    downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
+    downloadCsv(buildExportFilename("csv"), csv);
     toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
@@ -489,7 +515,7 @@ function Page() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `nertracker-audit-sensitive-${Date.now()}.json`;
+      a.download = buildExportFilename("json");
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
@@ -866,7 +892,7 @@ function Page() {
         columnStyles: { 4: { cellWidth: 180 } },
         margin: { left: 40, right: 40 },
       });
-      doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+      doc.save(buildExportFilename("pdf"));
       toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

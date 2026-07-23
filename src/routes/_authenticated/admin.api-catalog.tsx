@@ -29,6 +29,13 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
   ssr: false,
+  validateSearch: zodValidator(z.object({
+    hstatus: fallback(z.string(), "").default(""),
+    hviewports: fallback(z.string(), "").default(""),
+    hflags: fallback(z.string(), "").default(""),
+    htags: fallback(z.string(), "").default(""),
+    hq: fallback(z.string(), "").default(""),
+  })),
   head: () => ({
     meta: [
       { title: "Catálogo de APIs — Admin" },

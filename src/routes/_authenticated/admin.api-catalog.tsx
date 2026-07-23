@@ -100,6 +100,8 @@ function ApiCatalogPage() {
   useRequireRole("admin", "/resumo");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, { status: number; ok: boolean; expected: string; body: string }>>({});
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -134,6 +136,67 @@ function ApiCatalogPage() {
     } catch {
       toast.error("Não foi possível copiar");
     }
+  }
+
+  /**
+   * Testa autenticação enviando uma requisição real (sem body destrutivo) com
+   * os headers corretos por tipo de auth e comparando com a resposta esperada:
+   *  - public: espera 200/204
+   *  - user: bearer da sessão atual → espera 200/204
+   *  - admin: bearer da sessão atual → 200 se admin, 401/403 caso contrário
+   *  - signed: sem assinatura → espera 401 (prova que o gate HMAC funciona)
+   * GET vai como GET; POST/PATCH/DELETE viram OPTIONS/HEAD equivalente (usamos
+   * OPTIONS) para não disparar side-effects. Path com `:param` é pulado.
+   */
+  async function testAuth(entry: ApiEntry) {
+    if (entry.path.includes(":")) {
+      toast.info("Rota com parâmetro dinâmico — teste manual");
+      return;
+    }
+    const key = `${entry.method}-${entry.path}`;
+    setTesting(key);
+    try {
+      const headers: Record<string, string> = {};
+      let expected = "";
+      if (entry.auth === "user" || entry.auth === "admin") {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) {
+          toast.error("Sem sessão ativa para testar");
+          setTesting(null);
+          return;
+        }
+        headers.Authorization = `Bearer ${token}`;
+        expected = entry.auth === "admin" ? "200 (admin) ou 401/403" : "200/204";
+      } else if (entry.auth === "signed") {
+        expected = "401 (sem HMAC deve ser rejeitado)";
+      } else {
+        expected = "200/204";
+      }
+      const method = entry.method === "GET" ? "GET" : "OPTIONS";
+      const res = await fetch(`${origin}${entry.path}`, { method, headers });
+      const text = await res.text().catch(() => "");
+      const ok = validateExpectation(entry.auth, res.status);
+      setResults((r) => ({
+        ...r,
+        [key]: { status: res.status, ok, expected, body: text.slice(0, 200) },
+      }));
+      toast[ok ? "success" : "error"](`${res.status} · ${entry.path}`, { description: expected });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setResults((r) => ({ ...r, [key]: { status: 0, ok: false, expected: "resposta HTTP", body: msg } }));
+      toast.error("Falha de rede", { description: msg });
+    } finally {
+      setTesting(null);
+    }
+  }
+
+  function validateExpectation(auth: ApiAuth, status: number): boolean {
+    if (auth === "public") return status < 400;
+    if (auth === "user") return status < 400 || status === 405;
+    if (auth === "admin") return status < 400 || status === 401 || status === 403;
+    if (auth === "signed") return status === 401 || status === 403;
+    return false;
   }
 
   return (

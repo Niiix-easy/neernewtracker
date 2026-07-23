@@ -1,0 +1,95 @@
+/**
+ * Export JSON por chunking — evita segurar uma string única gigante na heap.
+ * Estratégia: `JSON.stringify` cada entry individualmente e concatena via
+ * `Blob` para que o navegador possa manter os segmentos em disco/páginas.
+ * Retorna `fallback` se o payload estimado exceder o limite, para o chamador
+ * migrar para background CSV.
+ */
+
+export const PAYLOAD_HARD_LIMIT_BYTES = 50 * 1024 * 1024; // 50MB
+
+export type StreamJsonOptions<T, E> = {
+  items: T[];
+  header: Record<string, unknown>; // metadados (total, exported, correlationId, filters, …)
+  buildEntry: (item: T) => E;
+  chunkSize?: number;
+  filename: string;
+};
+
+export type StreamJsonResult =
+  | { status: "success"; bytes: number; chunks: number }
+  | { status: "fallback"; estimatedBytes: number };
+
+/**
+ * Estima bytes com base em amostra (primeiros 32 items × média) — barato e
+ * conservador. Se estimativa > limite, retorna `fallback` sem alocar mais.
+ */
+function estimatePayloadBytes(sample: unknown[], total: number): number {
+  if (sample.length === 0) return 512;
+  let sum = 0;
+  for (const s of sample) {
+    try { sum += JSON.stringify(s).length; } catch { sum += 512; }
+  }
+  const avg = sum / sample.length;
+  // fator de 1.15 para incluir vírgulas + wrapper + margem.
+  return Math.ceil(avg * total * 1.15) + 2048;
+}
+
+export async function streamJsonExport<T, E>(
+  opts: StreamJsonOptions<T, E>,
+): Promise<StreamJsonResult> {
+  const { items, header, buildEntry, chunkSize = 1000, filename } = opts;
+
+  // Pré-check de tamanho estimado.
+  const sample = items.slice(0, Math.min(32, items.length)).map(buildEntry);
+  const estimated = estimatePayloadBytes(sample, items.length);
+  if (estimated > PAYLOAD_HARD_LIMIT_BYTES) {
+    return { status: "fallback", estimatedBytes: estimated };
+  }
+
+  const parts: BlobPart[] = [];
+  // Abre wrapper { ...header, "entries": [
+  const headerText = JSON.stringify(header);
+  // Remove último `}` para injetar "entries" no mesmo objeto.
+  const openWrapper = headerText.slice(0, -1) + (headerText === "{}" ? '"entries":[' : ',"entries":[');
+  parts.push(openWrapper);
+
+  let first = true;
+  let buf = "";
+  const flush = () => {
+    if (buf.length > 0) {
+      parts.push(buf);
+      buf = "";
+    }
+  };
+
+  for (let i = 0; i < items.length; i++) {
+    const entryJson = JSON.stringify(buildEntry(items[i]));
+    buf += first ? entryJson : "," + entryJson;
+    first = false;
+    if ((i + 1) % chunkSize === 0) {
+      flush();
+      // yield para a UI (mantém a página responsiva em datasets grandes).
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
+  }
+  flush();
+  parts.push("]}");
+
+  const blob = new Blob(parts, { type: "application/json" });
+  if (blob.size > PAYLOAD_HARD_LIMIT_BYTES) {
+    return { status: "fallback", estimatedBytes: blob.size };
+  }
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  return { status: "success", bytes: blob.size, chunks: parts.length };
+}

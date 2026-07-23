@@ -1,0 +1,232 @@
+/**
+ * /admin/api-catalog — catálogo de endpoints HTTP da aplicação.
+ *
+ * Lista todas as rotas /api criadas no projeto para que o usuário logado
+ * consiga usar sua própria API (curl, integrações externas, webhooks).
+ * Inclui método, categoria, descrição, autenticação exigida e botão de
+ * copiar URL absoluta (baseada em `window.location.origin`).
+ */
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { Copy, Search, Check, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useRequireRole } from "@/lib/require-role";
+
+export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "Catálogo de APIs — Admin" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
+  component: ApiCatalogPage,
+});
+
+type ApiAuth = "public" | "signed" | "admin" | "user";
+type ApiEntry = {
+  method: "GET" | "POST" | "PATCH" | "DELETE" | "OPTIONS";
+  path: string;
+  category: "Admin" | "Webhooks" | "Streaming" | "Monitors" | "Hooks" | "PWA" | "Pixel" | "Payments";
+  auth: ApiAuth;
+  description: string;
+};
+
+const ENTRIES: ApiEntry[] = [
+  // Admin
+  { method: "GET", path: "/api/admin", category: "Admin", auth: "admin", description: "Índice das rotas administrativas." },
+  { method: "GET", path: "/api/admin/users", category: "Admin", auth: "admin", description: "Lista usuários." },
+  { method: "PATCH", path: "/api/admin/users", category: "Admin", auth: "admin", description: "Altera role de um usuário." },
+  { method: "GET", path: "/api/admin/audit", category: "Admin", auth: "admin", description: "Log de auditoria paginado." },
+
+  // Webhooks
+  { method: "POST", path: "/api/public/webhooks/:provider", category: "Webhooks", auth: "signed", description: "Ingestão pública (Stripe, etc.) com HMAC + idempotência." },
+  { method: "GET", path: "/api/public/webhooks/:provider", category: "Webhooks", auth: "admin", description: "Inspeção de logs e falhas por provider." },
+  { method: "POST", path: "/api/public/webhooks/:provider?action=reprocess&id=<id>", category: "Webhooks", auth: "admin", description: "Reprocessa entrega falha preservando idempotência." },
+  { method: "POST", path: "/api/public/webhooks/marketplace/:platform", category: "Webhooks", auth: "signed", description: "Webhook por marketplace (Hotmart, Kiwify, Eduzz, etc.)." },
+  { method: "POST", path: "/api/public/payments/webhook", category: "Payments", auth: "signed", description: "Webhook oficial de pagamentos (Stripe)." },
+  { method: "POST", path: "/api/public/payments/webhook-mock", category: "Payments", auth: "signed", description: "Mock para testes em staging." },
+
+  // Streaming (SSE)
+  { method: "GET", path: "/api/public/apis-stream", category: "Streaming", auth: "user", description: "SSE — status agregado das integrações." },
+  { method: "GET", path: "/api/public/audit-stream", category: "Streaming", auth: "admin", description: "SSE — auditoria sensível em tempo real." },
+  { method: "GET", path: "/api/public/marketplace-status-stream", category: "Streaming", auth: "user", description: "SSE — status por marketplace." },
+  { method: "GET", path: "/api/public/module-health-stream", category: "Streaming", auth: "user", description: "SSE — saúde dos módulos (SEFAZ, Slack, Cron)." },
+  { method: "GET", path: "/api/public/plans-sync-stream", category: "Streaming", auth: "admin", description: "SSE — sincronização de planos Stripe." },
+
+  // Monitors
+  { method: "GET", path: "/api/public/monitors/duplicate-rate", category: "Monitors", auth: "signed", description: "Métrica de duplicatas do webhook (Prometheus/JSON)." },
+
+  // Hooks (cron)
+  { method: "POST", path: "/api/public/hooks/evaluate-sales-alerts", category: "Hooks", auth: "signed", description: "Cron — avalia alertas de queda de vendas." },
+  { method: "POST", path: "/api/public/hooks/fiscal-sync", category: "Hooks", auth: "signed", description: "Cron — sincroniza deep-links fiscais (SEFAZ)." },
+  { method: "POST", path: "/api/public/hooks/lgpd-cleanup", category: "Hooks", auth: "signed", description: "Cron — expira requests LGPD antigos." },
+  { method: "POST", path: "/api/public/hooks/marketplace-sync", category: "Hooks", auth: "signed", description: "Cron — sincroniza vendas por marketplace." },
+  { method: "POST", path: "/api/public/hooks/plans-sync", category: "Hooks", auth: "signed", description: "Cron — reconcilia planos com Stripe." },
+  { method: "POST", path: "/api/public/hooks/retention-cleanup", category: "Hooks", auth: "signed", description: "Cron — retenção/limpeza por tabela." },
+  { method: "POST", path: "/api/public/hooks/retry-notifications", category: "Hooks", auth: "signed", description: "Cron — reenvio agendado de notificações falhas." },
+  { method: "POST", path: "/api/public/hooks/security-rescan", category: "Hooks", auth: "signed", description: "Cron — re-scan de segurança." },
+
+  // Pixel
+  { method: "POST", path: "/api/public/pixel", category: "Pixel", auth: "public", description: "Ingestão de eventos do Pixel (UTM, pageviews, cliques)." },
+  { method: "GET", path: "/api/public/pixel", category: "Pixel", auth: "public", description: "Diagnóstico do endpoint do Pixel." },
+
+  // PWA
+  { method: "GET", path: "/api/public/pwa-manifest", category: "PWA", auth: "public", description: "Manifest dinâmico do PWA." },
+];
+
+const AUTH_BADGE: Record<ApiAuth, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  public: { label: "público", variant: "secondary" },
+  signed: { label: "HMAC", variant: "outline" },
+  user: { label: "usuário", variant: "default" },
+  admin: { label: "admin", variant: "destructive" },
+};
+
+const METHOD_COLOR: Record<ApiEntry["method"], string> = {
+  GET: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  POST: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+  PATCH: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  DELETE: "bg-red-500/15 text-red-700 dark:text-red-400",
+  OPTIONS: "bg-muted text-muted-foreground",
+};
+
+function ApiCatalogPage() {
+  useRequireRole("admin", "/resumo");
+  const [query, setQuery] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return ENTRIES;
+    return ENTRIES.filter(
+      (e) =>
+        e.path.toLowerCase().includes(q) ||
+        e.description.toLowerCase().includes(q) ||
+        e.category.toLowerCase().includes(q) ||
+        e.method.toLowerCase().includes(q),
+    );
+  }, [query]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, ApiEntry[]>();
+    for (const e of filtered) {
+      if (!map.has(e.category)) map.set(e.category, []);
+      map.get(e.category)!.push(e);
+    }
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  async function copyUrl(path: string) {
+    const url = `${origin}${path}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(path);
+      toast.success("URL copiada", { description: url });
+      setTimeout(() => setCopied((c) => (c === path ? null : c)), 1500);
+    } catch {
+      toast.error("Não foi possível copiar");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Catálogo de APIs"
+        description="Endpoints HTTP disponíveis na aplicação — use com curl, integrações ou seu próprio backend."
+      />
+
+      <Card>
+        <CardContent className="pt-6">
+          <div className="flex items-center gap-2">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <Input
+              placeholder="Buscar por path, método, categoria…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              data-testid="api-catalog-search"
+            />
+            <Badge variant="secondary">{filtered.length} rotas</Badge>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Base URL: <code className="rounded bg-muted px-1.5 py-0.5">{origin || "(preview)"}</code>
+            {" "}— rotas <code>/api/admin/*</code> exigem token admin;{" "}
+            <code>/api/public/webhooks/*</code> exigem assinatura HMAC.
+          </p>
+        </CardContent>
+      </Card>
+
+      {grouped.map(([category, list]) => (
+        <Card key={category} data-testid={`api-catalog-group-${category}`}>
+          <CardHeader>
+            <CardTitle className="text-base">{category}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs uppercase text-muted-foreground">
+                    <th className="py-2 pr-3">Método</th>
+                    <th className="py-2 pr-3">Path</th>
+                    <th className="py-2 pr-3">Auth</th>
+                    <th className="py-2 pr-3">Descrição</th>
+                    <th className="py-2 pr-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((e) => (
+                    <tr key={`${e.method}-${e.path}`} className="border-b last:border-0">
+                      <td className="py-2 pr-3">
+                        <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[e.method]}`}>
+                          {e.method}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <code className="whitespace-nowrap font-mono text-xs">{e.path}</code>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Badge variant={AUTH_BADGE[e.auth].variant}>{AUTH_BADGE[e.auth].label}</Badge>
+                      </td>
+                      <td className="py-2 pr-3 text-muted-foreground">{e.description}</td>
+                      <td className="py-2 pr-3 text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => copyUrl(e.path)}
+                            data-testid={`api-catalog-copy-${e.method}-${e.path}`}
+                            aria-label={`Copiar URL ${e.method} ${e.path}`}
+                          >
+                            {copied === e.path ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          </Button>
+                          {e.auth === "public" && !e.path.includes(":") && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              asChild
+                              aria-label={`Abrir ${e.path}`}
+                            >
+                              <a href={e.path} target="_blank" rel="noreferrer">
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}

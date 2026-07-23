@@ -24,12 +24,15 @@ export type ExportManifest = {
 };
 
 export async function sha256Hex(input: string | ArrayBuffer | Uint8Array): Promise<string> {
-  const data =
-    typeof input === "string"
-      ? new TextEncoder().encode(input)
-      : input instanceof Uint8Array
-        ? input
-        : new Uint8Array(input);
+  let data: ArrayBuffer;
+  if (typeof input === "string") {
+    const enc = new TextEncoder().encode(input);
+    data = enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength) as ArrayBuffer;
+  } else if (input instanceof Uint8Array) {
+    data = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
+  } else {
+    data = input;
+  }
   const buf = await crypto.subtle.digest("SHA-256", data);
   const bytes = new Uint8Array(buf);
   let hex = "";

@@ -1756,15 +1756,16 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
   }, [chartInput, a.ranAt, b.ranAt]);
 
   // Estado de progresso para downloads e ZIP.
-  type Phase = "idle" | "preparing" | "rendering" | "encoding" | "resizing" | "packing" | "validating" | "downloading" | "done" | "error";
+  type Phase = "idle" | "preparing" | "generating" | "rendering" | "encoding" | "resizing" | "packing" | "validating" | "finalizing" | "downloading" | "done" | "canceled" | "error";
   const [progress, setProgress] = useState<{ phase: Phase; percent: number; message: string }>({ phase: "idle", percent: 0, message: "" });
   const setPhase = (phase: Phase, percent: number, message: string) =>
     setProgress({ phase, percent, message });
   const phaseLabel: Record<Phase, string> = {
-    idle: "", preparing: "Preparando…", rendering: "Renderizando SVG…",
+    idle: "", preparing: "Preparando…", generating: "Gerando…", rendering: "Renderizando SVG…",
     encoding: "Gerando PNG…", resizing: "Ajustando ao limite…",
     packing: "Empacotando…", validating: "Validando integridade…",
-    downloading: "Preparando download…", done: "Concluído", error: "Erro",
+    finalizing: "Finalizando…",
+    downloading: "Preparando download…", done: "Concluído", canceled: "Cancelado", error: "Erro",
   };
 
   const exportPdf = () => {
@@ -1922,6 +1923,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         algorithm: "SHA-256",
         files: manifest,
       }, null, 2));
+      setPhase("finalizing", 96, phaseLabel.finalizing);
       const finalBlob = await zip.generateAsync({ type: "blob" });
       throwIfCanceled();
 
@@ -1934,10 +1936,10 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     } catch (e) {
       const msg = (e as Error).message;
       const canceled = msg === "Exportação cancelada";
-      setPhase(canceled ? "idle" : "error", 100, msg);
+      setPhase(canceled ? "canceled" : "error", 100, msg);
       if (canceled) {
         toast.info("Exportação cancelada");
-        setTimeout(() => setPhase("idle", 0, ""), 500);
+        setTimeout(() => setPhase("idle", 0, ""), 1200);
       } else {
         toast.error("Falha ao gerar ZIP", { description: msg });
       }
@@ -1998,13 +2000,13 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               </Button>
             )}
 
-            <Button size="sm" variant="outline" onClick={exportPdf} data-testid="api-catalog-compare-export-pdf">
+            <Button size="sm" variant="outline" onClick={exportPdf} disabled={bundling} data-testid="api-catalog-compare-export-pdf">
               <Download className="mr-1 h-3.5 w-3.5" /> PDF
             </Button>
-            <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
+            <Button size="sm" variant="outline" onClick={exportExtendedCsv} disabled={bundling} data-testid="api-catalog-compare-export-csv-ext">
               <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
             </Button>
-            <Button size="sm" variant="ghost" onClick={copyCompareLink} data-testid="api-catalog-compare-copy-link">
+            <Button size="sm" variant="ghost" onClick={copyCompareLink} disabled={bundling} data-testid="api-catalog-compare-copy-link">
               <Link2 className="mr-1 h-3.5 w-3.5" /> Copiar link
             </Button>
           </div>
@@ -2104,7 +2106,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Timeline PNG ({scale}x)</div>
               <div className="truncate font-mono" title={previews.tlPng}>{previews.tlPng}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2113,7 +2115,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Timeline SVG</div>
               <div className="truncate font-mono" title={previews.tlSvg}>{previews.tlSvg}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2122,7 +2124,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Heatmap PNG ({scale}x)</div>
               <div className="truncate font-mono" title={previews.hmPng}>{previews.hmPng}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2131,7 +2133,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Heatmap SVG</div>
               <div className="truncate font-mono" title={previews.hmSvg}>{previews.hmSvg}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>

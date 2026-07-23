@@ -74,6 +74,8 @@ function AdminPage() {
   const [usersLoading, setUsersLoading] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ManagedUser | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState<ManagedUser | null>(null);
+  const [actionReason, setActionReason] = useState("");
 
   const refreshRecentUsers = useCallback(async () => {
     if (!allowed) return;
@@ -98,33 +100,41 @@ function AdminPage() {
     void refreshRecentUsers();
   }, [refreshRecentUsers]);
 
-  async function handleBlock(u: ManagedUser) {
+  async function handleBlock() {
+    const u = confirmBlock;
+    if (!u) return;
+    const reason = actionReason.trim();
+    setConfirmBlock(null);
+    setActionReason("");
     if (currentUser?.id === u.id) {
       toast.error("Você não pode bloquear a si mesmo.");
       return;
     }
     setPendingUserId(u.id);
     try {
-      await setUserBanned({ data: { userId: u.id, banned: true } });
+      await setUserBanned({ data: { userId: u.id, banned: true, reason: reason || undefined } });
       toast.success(`${u.name} bloqueado.`, {
         duration: 8000,
+        description: reason ? `Motivo: ${reason}` : undefined,
         action: {
           label: "Desfazer",
           onClick: async () => {
             try {
-              await setUserBanned({ data: { userId: u.id, banned: false } });
+              await setUserBanned({ data: { userId: u.id, banned: false, reason: "unblock via undo" } });
               toast.success(`Bloqueio de ${u.name} desfeito.`);
               void refreshRecentUsers();
             } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Falha ao desfazer.");
+              const msg = err instanceof Error ? err.message : "Falha ao desfazer.";
+              toast.error(msg === "Forbidden" ? "Sem permissão para esta ação." : msg);
             }
           },
         },
       });
       void refreshRecentUsers();
     } catch (e) {
-      toast.error("Falha ao bloquear usuário", {
-        description: e instanceof Error ? e.message : String(e),
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(msg === "Forbidden" ? "Sem permissão para bloquear usuários." : "Falha ao bloquear usuário", {
+        description: msg === "Forbidden" ? undefined : msg,
       });
     } finally {
       setPendingUserId(null);
@@ -134,15 +144,20 @@ function AdminPage() {
   async function handleDelete() {
     const u = confirmDelete;
     if (!u) return;
+    const reason = actionReason.trim();
     setConfirmDelete(null);
+    setActionReason("");
     setPendingUserId(u.id);
     try {
-      await deleteUserById({ data: { userId: u.id } });
-      toast.success(`${u.name} excluído.`);
+      await deleteUserById({ data: { userId: u.id, reason: reason || undefined } });
+      toast.success(`${u.name} excluído.`, {
+        description: reason ? `Motivo: ${reason}` : undefined,
+      });
       void refreshRecentUsers();
     } catch (e) {
-      toast.error("Falha ao excluir usuário", {
-        description: e instanceof Error ? e.message : String(e),
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(msg === "Forbidden" ? "Sem permissão para excluir usuários." : "Falha ao excluir usuário", {
+        description: msg === "Forbidden" ? undefined : msg,
       });
     } finally {
       setPendingUserId(null);
@@ -431,7 +446,7 @@ function AdminPage() {
                             size="sm"
                             variant="outline"
                             disabled={!canAct}
-                            onClick={() => handleBlock(u)}
+                            onClick={() => { setActionReason(""); setConfirmBlock(u); }}
                             data-testid={`admin-recent-user-block-${u.id}`}
                             title={isSelf ? "Não é possível bloquear a si mesmo" : "Bloquear usuário"}
                           >
@@ -446,7 +461,7 @@ function AdminPage() {
                             size="sm"
                             variant="destructive"
                             disabled={!canAct}
-                            onClick={() => setConfirmDelete(u)}
+                            onClick={() => { setActionReason(""); setConfirmDelete(u); }}
                             data-testid={`admin-recent-user-delete-${u.id}`}
                             title={isSelf ? "Não é possível excluir a si mesmo" : "Excluir usuário"}
                           >
@@ -464,7 +479,7 @@ function AdminPage() {
         </CardContent>
       </Card>
 
-      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) { setConfirmDelete(null); setActionReason(""); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir usuário?</AlertDialogTitle>
@@ -474,10 +489,51 @@ function AdminPage() {
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="admin-delete-reason" className="text-xs">Motivo (registrado na auditoria)</Label>
+            <Input
+              id="admin-delete-reason"
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="Ex.: solicitação LGPD, conta duplicada…"
+              maxLength={500}
+              data-testid="admin-recent-user-delete-reason"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete} data-testid="admin-recent-user-delete-confirm">
               Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!confirmBlock} onOpenChange={(o) => { if (!o) { setConfirmBlock(null); setActionReason(""); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bloquear usuário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmBlock
+                ? `${confirmBlock.name} (${confirmBlock.email}) não poderá mais acessar. Você pode desfazer no toast.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="admin-block-reason" className="text-xs">Motivo (registrado na auditoria)</Label>
+            <Input
+              id="admin-block-reason"
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="Ex.: abuso, spam, investigação…"
+              maxLength={500}
+              data-testid="admin-recent-user-block-reason"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBlock} data-testid="admin-recent-user-block-confirm">
+              Bloquear
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

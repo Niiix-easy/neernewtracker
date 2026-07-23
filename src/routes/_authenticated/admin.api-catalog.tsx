@@ -364,7 +364,7 @@ function ApiCatalogPage() {
     setHistory((h) => {
       const prev = h[key] ?? [];
       const next: HistoryEntry[] = [
-        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut, headers: r.headers, body: r.body, expected: r.expected, source: "local" },
+        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut, headers: r.headers, body: r.body, expected: r.expected, source: "local" as const },
         ...prev,
       ].slice(0, MAX_HISTORY);
       return { ...h, [key]: next };

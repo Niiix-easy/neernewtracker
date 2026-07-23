@@ -1000,12 +1000,14 @@ function Page() {
           a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
+          const jsonPageDur = Date.now() - jsonStartedAt;
+          setJsonExportSuccess({ durationMs: jsonPageDur, rowCount: rowsToExport.length, bytes: text.length, correlationId: jsonCorrelation, kind: "success" });
           emitTelemetry({
             event: "export_json_success",
             level: "info",
             route: "/admin/audit-sensitive",
             message: `JSON export success (page scope, ${rowsToExport.length} rows)`,
-            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length, durationMs: jsonPageDur },
           });
           return { bytes: text.length, rowCount: rowsToExport.length };
         },

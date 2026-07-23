@@ -1286,7 +1286,7 @@ function HistoryPanel({
               const isSel = selected.includes(id);
               const isExp = expanded.has(id);
               return (
-                <FragmentRow key={id}>
+                <Fragment key={id}>
                 <tr className={`border-b align-top ${isSel ? "bg-primary/5" : ""}`}>
 
                   <td className="px-1 py-1">
@@ -1368,7 +1368,7 @@ function HistoryPanel({
                     </td>
                   </tr>
                 )}
-                </FragmentRow>
+                </Fragment>
               );
             })}
             {pageItems.length === 0 && (

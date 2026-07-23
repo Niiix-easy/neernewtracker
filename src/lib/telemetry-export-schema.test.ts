@@ -86,7 +86,7 @@ describe("telemetria de export JSON — esquema/payload", () => {
   it("emite todos os eventos com correlationId, scope e level esperados", () => {
     const corr = "json-fixture-abc";
     emitFixtures(corr, "all-filtered", JSON_EVENTS);
-    const buf = w().__nertrackerTelemetry ?? [];
+    const buf = bufferFor(corr);
     expect(buf.map((e) => e.event)).toEqual([...JSON_EVENTS]);
     for (const entry of buf) {
       expect(entry.route).toBe("/admin/audit-sensitive");
@@ -100,7 +100,7 @@ describe("telemetria de export JSON — esquema/payload", () => {
 
   it("progress inclui processed/total/pct como números", () => {
     emitFixtures("json-p", "all-filtered", ["export_json_progress"]);
-    const p = (w().__nertrackerTelemetry ?? []).find((e) => e.event === "export_json_progress");
+    const p = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_progress");
     expect(typeof p?.context?.processed).toBe("number");
     expect(typeof p?.context?.total).toBe("number");
     expect(typeof p?.context?.pct).toBe("number");
@@ -108,14 +108,14 @@ describe("telemetria de export JSON — esquema/payload", () => {
 
   it("failure inclui error string e level=error", () => {
     emitFixtures("json-f", "all-filtered", ["export_json_failure"]);
-    const f = (w().__nertrackerTelemetry ?? []).find((e) => e.event === "export_json_failure");
+    const f = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_failure");
     expect(f?.level).toBe("error");
     expect(typeof f?.context?.error).toBe("string");
   });
 
   it("fallback inclui estimatedBytes e level=warning", () => {
     emitFixtures("json-fb", "all-filtered", ["export_json_fallback"]);
-    const fb = (w().__nertrackerTelemetry ?? []).find((e) => e.event === "export_json_fallback");
+    const fb = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_fallback");
     expect(fb?.level).toBe("warning");
     expect(typeof fb?.context?.estimatedBytes).toBe("number");
   });
@@ -125,7 +125,7 @@ describe("telemetria de export CSV — esquema/payload", () => {
   it("emite todos os eventos com correlationId e scope consistentes", () => {
     const corr = "csv-fixture-xyz";
     emitFixtures(corr, "all-filtered", CSV_EVENTS);
-    const buf = w().__nertrackerTelemetry ?? [];
+    const buf = bufferFor(corr);
     expect(buf.map((e) => e.event)).toEqual([...CSV_EVENTS]);
     for (const entry of buf) {
       expect(entry.context?.correlationId).toBe(corr);
@@ -136,7 +136,7 @@ describe("telemetria de export CSV — esquema/payload", () => {
 
   it("cancel tem level=warning e inclui processed/total", () => {
     emitFixtures("csv-c", "all-filtered", ["export_csv_cancel"]);
-    const c = (w().__nertrackerTelemetry ?? []).find((e) => e.event === "export_csv_cancel");
+    const c = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_csv_cancel");
     expect(c?.level).toBe("warning");
     expect(typeof c?.context?.processed).toBe("number");
     expect(typeof c?.context?.total).toBe("number");

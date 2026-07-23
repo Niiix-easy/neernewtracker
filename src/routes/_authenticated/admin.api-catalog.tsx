@@ -1884,11 +1884,21 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
       </div>
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold">Heatmap de erros/timeouts por viewport</h3>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">Heatmap de erros/timeouts por viewport</h3>
+          <div className="flex gap-1">
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportHeatmap("png")} data-testid="api-catalog-heatmap-png">
+              <ImageIcon className="mr-1 h-3 w-3" /> PNG
+            </Button>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportHeatmap("svg")} data-testid="api-catalog-heatmap-svg">
+              SVG
+            </Button>
+          </div>
+        </div>
         {viewports.length === 0 || days.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">Sem falhas registradas no filtro atual.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" ref={heatmapRef}>
             <table className="w-full border-collapse text-[10px]" role="table" aria-label="Heatmap de falhas por viewport e dia">
               <thead>
                 <tr>

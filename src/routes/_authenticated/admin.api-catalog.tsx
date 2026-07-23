@@ -1666,3 +1666,126 @@ function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
     </div>
   );
 }
+
+/**
+ * Timeline (linhas) + Heatmap por viewport, bucketizado por dia local (YYYY-MM-DD).
+ * Usa apenas o conjunto `items` já filtrado — permite ver tendências de erro/timeout
+ * e evolução de changed/recovered coerentes com os filtros ativos.
+ */
+function HistoryCharts({ items }: { items: HistoryEntry[] }) {
+  const { series, heatmap, viewports, days, maxErr } = useMemo(() => {
+    const dayKey = (ts: number) => {
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const byDay = new Map<string, { changed: number; recovered: number; timeout: number; error: number; total: number }>();
+    const heat = new Map<string, Map<string, number>>();
+    const vps = new Set<string>();
+    for (const h of items) {
+      const k = dayKey(h.ranAt);
+      const b = byDay.get(k) ?? { changed: 0, recovered: 0, timeout: 0, error: 0, total: 0 };
+      b.total++;
+      if (h.changed) b.changed++;
+      if (h.recovered) b.recovered++;
+      if (h.timedOut) b.timeout++;
+      if (!h.ok) b.error++;
+      byDay.set(k, b);
+      vps.add(h.viewport);
+      if (!h.ok || h.timedOut) {
+        const row = heat.get(h.viewport) ?? new Map<string, number>();
+        row.set(k, (row.get(k) ?? 0) + 1);
+        heat.set(h.viewport, row);
+      }
+    }
+    const daysSorted = Array.from(byDay.keys()).sort();
+    const series = daysSorted.map((d) => ({ day: d, ...(byDay.get(d) as object) }));
+    const viewportsSorted = Array.from(vps).sort();
+    let maxErr = 0;
+    for (const row of heat.values()) for (const v of row.values()) if (v > maxErr) maxErr = v;
+    const heatmap = viewportsSorted.map((vp) => ({
+      viewport: vp,
+      cells: daysSorted.map((d) => ({ day: d, count: heat.get(vp)?.get(d) ?? 0 })),
+    }));
+    return { series, heatmap, viewports: viewportsSorted, days: daysSorted, maxErr };
+  }, [items]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="space-y-3 rounded border bg-background/40 p-3" data-testid="api-catalog-history-charts">
+      <div>
+        <h3 className="mb-1 text-xs font-semibold">Timeline (por dia)</h3>
+        {series.length === 0 ? (
+          <p className="text-[11px] text-muted-foreground">Sem dados para plotar.</p>
+        ) : (
+          <div className="h-52">
+            <ResponsiveContainer>
+              <LineChart data={series} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                <XAxis dataKey="day" tick={{ fontSize: 10 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                <RTooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="changed" stroke="#d97706" dot={false} />
+                <Line type="monotone" dataKey="recovered" stroke="#10b981" dot={false} />
+                <Line type="monotone" dataKey="timeout" stroke="#f97316" dot={false} />
+                <Line type="monotone" dataKey="error" stroke="#dc2626" dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <h3 className="mb-1 text-xs font-semibold">Heatmap de erros/timeouts por viewport</h3>
+        {viewports.length === 0 || days.length === 0 ? (
+          <p className="text-[11px] text-muted-foreground">Sem falhas registradas no filtro atual.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-[10px]" role="table" aria-label="Heatmap de falhas por viewport e dia">
+              <thead>
+                <tr>
+                  <th className="sticky left-0 bg-background px-1 py-0.5 text-left">Viewport</th>
+                  {days.map((d) => (
+                    <th key={d} className="px-1 py-0.5 font-mono text-[9px]" title={d}>
+                      {d.slice(5)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {heatmap.map((row) => (
+                  <tr key={row.viewport}>
+                    <td className="sticky left-0 bg-background px-1 py-0.5 font-mono">{row.viewport}</td>
+                    {row.cells.map((c) => {
+                      const ratio = maxErr === 0 ? 0 : c.count / maxErr;
+                      const bg = c.count === 0 ? "transparent" : `rgba(220,38,38,${0.15 + ratio * 0.75})`;
+                      return (
+                        <td
+                          key={c.day}
+                          className="border border-border/30 px-1 py-0.5 text-center font-mono"
+                          style={{ background: bg, color: ratio > 0.5 ? "#fff" : undefined }}
+                          title={`${row.viewport} · ${c.day} · ${c.count} falhas`}
+                          data-testid={`api-catalog-heatmap-${row.viewport}-${c.day}`}
+                        >
+                          {c.count || ""}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
+              <span>menos</span>
+              <span className="inline-block h-3 w-4" style={{ background: "rgba(220,38,38,0.2)" }} />
+              <span className="inline-block h-3 w-4" style={{ background: "rgba(220,38,38,0.5)" }} />
+              <span className="inline-block h-3 w-4" style={{ background: "rgba(220,38,38,0.9)" }} />
+              <span>mais falhas (max = {maxErr})</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -819,6 +819,9 @@ function Page() {
     setJsonStreamError(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const jsonStartedAt = Date.now();
+    const jsonOriginalCorrelation = opts?.isRetry ? retryJsonPrevRef.current : null;
+    if (opts?.isRetry) retryJsonPrevRef.current = null;
     setJsonStreamCorrelation(jsonCorrelation);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
@@ -828,7 +831,11 @@ function Page() {
         level: "info",
         route: "/admin/audit-sensitive",
         message: `JSON export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
-        context: { correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+        context: {
+          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length,
+          retry: !!opts?.isRetry,
+          originalCorrelationId: jsonOriginalCorrelation,
+        },
       });
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({

@@ -189,10 +189,13 @@ function OnboardingPage() {
             <Button
               variant="ghost" size="sm" onClick={skip}
               data-testid="onboarding-skip"
-              aria-label="Pular tutorial"
+              aria-label="Pular tutorial e ir para o Resumo"
+              title="Pular tutorial (Esc)"
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); skip(); } }}
             >
-              <X className="h-4 w-4 mr-1" /> Pular tutorial
+              <X className="h-4 w-4 mr-1" aria-hidden="true" /> Pular tutorial
             </Button>
+
           </div>
         }
       />

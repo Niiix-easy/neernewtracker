@@ -129,6 +129,10 @@ function Page() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [correlationQ, setCorrelationQ] = useState("");
   const [shaOnly, setShaOnly] = useState(false);
+  const csvBlock = useExportBlock("csv");
+  const jsonBlock = useExportBlock("json");
+  const pdfBlock = useExportBlock("pdf");
+
 
   // Sync state -> URL (debounced)
   useEffect(() => {

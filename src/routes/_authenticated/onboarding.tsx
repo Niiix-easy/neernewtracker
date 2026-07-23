@@ -215,32 +215,55 @@ function OnboardingPage() {
         {doneCount} de {total} passos concluídos
       </div>
 
-      {/* Checklist visual */}
+      {/* Checklist visual — roving tabindex + arrow keys (a11y) */}
       <ol
         className="mb-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2"
         data-testid="onboarding-checklist"
+        role="tablist"
+        aria-label={`Progresso do tutorial: ${doneCount} de ${total} passos concluídos`}
+        onKeyDown={(e) => {
+          const key = e.key;
+          if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+          e.preventDefault();
+          const buttons = Array.from(
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-testid^="onboarding-check-"]'),
+          );
+          const activeIdx = buttons.findIndex((b) => b === document.activeElement);
+          const cur = activeIdx >= 0 ? activeIdx : step;
+          let nextIdx = cur;
+          if (key === "ArrowRight" || key === "ArrowDown") nextIdx = (cur + 1) % buttons.length;
+          else if (key === "ArrowLeft" || key === "ArrowUp") nextIdx = (cur - 1 + buttons.length) % buttons.length;
+          else if (key === "Home") nextIdx = 0;
+          else if (key === "End") nextIdx = buttons.length - 1;
+          buttons[nextIdx]?.focus();
+        }}
       >
         {STEPS.map((s, i) => {
           const isDone = done.has(s.id);
           const isCurrent = i === step;
           return (
-            <li key={s.id}>
+            <li key={s.id} role="presentation">
               <button
                 type="button"
                 onClick={() => goTo(i)}
                 data-testid={`onboarding-check-${s.id}`}
                 data-done={isDone ? "true" : "false"}
                 data-current={isCurrent ? "true" : "false"}
+                role="tab"
+                aria-selected={isCurrent}
                 aria-current={isCurrent ? "step" : undefined}
+                aria-label={`Passo ${i + 1} de ${total}: ${s.title}${isDone ? " (concluído)" : ""}${isCurrent ? " (atual)" : ""}`}
+                tabIndex={isCurrent ? 0 : -1}
                 className={
                   "w-full text-left rounded-md border p-2 text-xs transition-colors " +
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 " +
                   (isCurrent ? "border-primary bg-primary/5 " : "hover:bg-accent ") +
                   (isDone ? "opacity-100" : "opacity-90")
                 }
               >
                 <div className="flex items-center gap-2">
                   {isDone ? (
-                    <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
                   ) : (
                     <span
                       className="h-4 w-4 rounded-full border border-muted-foreground/40 shrink-0 inline-block"
@@ -253,6 +276,7 @@ function OnboardingPage() {
             </li>
           );
         })}
+
       </ol>
 
       <Card data-testid="onboarding-step" data-step={current.id} data-step-index={step}>

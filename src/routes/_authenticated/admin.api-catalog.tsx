@@ -55,9 +55,20 @@ type TestResult = {
   previouslyFailed?: boolean;
   recovered?: boolean;
   timedOut?: boolean;
+  changed?: boolean;
+  previousStatus?: number;
 };
 
-type HistoryEntry = Pick<TestResult, "status" | "ok" | "ranAt" | "durationMs" | "attempts" | "viewport" | "timedOut">;
+type HistoryEntry = Pick<
+  TestResult,
+  "status" | "ok" | "ranAt" | "durationMs" | "attempts" | "viewport" | "timedOut"
+> & {
+  id?: string;
+  source?: "local" | "cloud";
+  headers?: Record<string, string>;
+  body?: string;
+  expected?: string;
+};
 
 const ENTRIES: ApiEntry[] = [
   { method: "GET", path: "/api/admin", category: "Admin", auth: "admin", description: "Índice das rotas administrativas." },

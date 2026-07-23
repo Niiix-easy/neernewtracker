@@ -12,7 +12,7 @@ import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive } from "lucide-react";
+import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive, ImageIcon, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid,
@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
+import { downloadSvg, downloadPngFromSvg } from "@/lib/chart-export";
 
 export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
   ssr: false,
@@ -35,6 +36,8 @@ export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
     hflags: fallback(z.string(), "").default(""),
     htags: fallback(z.string(), "").default(""),
     hq: fallback(z.string(), "").default(""),
+    cmpA: fallback(z.string(), "").default(""),
+    cmpB: fallback(z.string(), "").default(""),
   })),
   head: () => ({
     meta: [
@@ -578,6 +581,15 @@ function ApiCatalogPage() {
         </CardContent>
       </Card>
 
+      <RouteSummaryCard
+        entries={ENTRIES}
+        cloudHistory={cloudHistory}
+        localHistory={history}
+        runningBatch={runningBatch}
+        onRerun={(entry) => testAuth(entry)}
+        onOpenHistory={(key) => setHistoryKey(key)}
+      />
+
       {grouped.map(([category, list]) => (
         <Card key={category} data-testid={`api-catalog-group-${category}`}>
           <CardHeader>
@@ -700,6 +712,8 @@ function ApiCatalogPage() {
               cloudItems={cloudHistory[keyOf(historyEntry)] ?? []}
               loadingCloud={loadingCloud}
               onReloadCloud={() => loadCloudHistory(keyOf(historyEntry))}
+              onRerun={() => testAuth(historyEntry)}
+              rerunning={testing === keyOf(historyEntry)}
               onClear={() => {
                 setHistory((h) => {
                   const { [keyOf(historyEntry)]: _, ...rest } = h;
@@ -955,7 +969,7 @@ function summarize(items: HistoryEntry[]): DiffSummary {
 }
 
 function HistoryPanel({
-  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
+  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear, onRerun, rerunning,
 }: {
   entry: ApiEntry;
   localItems: HistoryEntry[];
@@ -963,6 +977,8 @@ function HistoryPanel({
   loadingCloud: boolean;
   onReloadCloud: () => void;
   onClear: () => void;
+  onRerun?: () => void | Promise<unknown>;
+  rerunning?: boolean;
 }) {
   const merged = useMemo(() => {
     const seen = new Set<number>();
@@ -986,7 +1002,8 @@ function HistoryPanel({
   const [sortKey, setSortKey] = useState<SortKey>("ranAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState<number>(20);
+
 
   // Auto-refresh
   const [autoRefreshSec, setAutoRefreshSec] = useState(0); // 0 = off
@@ -1090,8 +1107,16 @@ function HistoryPanel({
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageItems = filtered.slice(page * pageSize, page * pageSize + pageSize);
 
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => [search.cmpA, search.cmpB].filter(Boolean));
   const idOf = (h: HistoryEntry) => h.id ?? `local-${h.ranAt}`;
+
+  // Persist compare pair na URL para links compartilháveis.
+  useEffect(() => {
+    navigate({
+      replace: true,
+      search: ((prev: Record<string, unknown>) => ({ ...prev, cmpA: selected[0] ?? "", cmpB: selected[1] ?? "" })) as never,
+    });
+  }, [selected, navigate]);
 
   function toggle(id: string) {
     setSelected((cur) => {
@@ -1530,15 +1555,59 @@ function HistoryPanel({
         </table>
       </div>
 
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">Página {page + 1} de {pageCount}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">Página {page + 1} de {pageCount} · {filtered.length} exec</span>
+          <Label className="text-[10px] uppercase text-muted-foreground">Tamanho</Label>
+          <select
+            className="h-7 rounded border bg-background px-1 text-xs"
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            data-testid="api-catalog-history-page-size"
+            aria-label="Itens por página"
+          >
+            {[20, 50, 100, 200].map((n) => <option key={n} value={n}>{n}/página</option>)}
+          </select>
+        </div>
         <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(window.location.href);
+                toast.success("Link da comparação copiado");
+              } catch { toast.error("Não foi possível copiar"); }
+            }}
+            disabled={!a || !b}
+            data-testid="api-catalog-history-share-link"
+          >
+            Copiar link
+          </Button>
           <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))} data-testid="api-catalog-history-prev">Anterior</Button>
           <Button size="sm" variant="outline" disabled={page + 1 >= pageCount} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))} data-testid="api-catalog-history-next">Próxima</Button>
         </div>
       </div>
 
-      {a && b && <CompareView a={a} b={b} />}
+      {a && b && (
+        <div className="space-y-2">
+          <CompareView a={a} b={b} />
+          {onRerun && (a.changed || a.recovered || b.changed || b.recovered) && (
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => onRerun()}
+                disabled={!!rerunning}
+                data-testid="api-catalog-compare-rerun"
+              >
+                {rerunning ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RotateCw className="mr-1 h-3.5 w-3.5" />}
+                Reexecutar esta rota (changed/recovered)
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {selected.length === 1 && (
         <p className="text-xs text-muted-foreground">Selecione mais uma execução para gerar o diff.</p>
       )}
@@ -1728,16 +1797,75 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
     return { series, heatmap, viewports: viewportsSorted, days: daysSorted, maxErr };
   }, [items]);
 
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const heatmapRef = useRef<HTMLDivElement | null>(null);
+
+  const exportTimeline = useCallback((kind: "png" | "svg") => {
+    const svg = timelineRef.current?.querySelector("svg");
+    if (!svg) { toast.error("Gráfico não disponível"); return; }
+    const name = `timeline_${Date.now()}.${kind}`;
+    if (kind === "svg") downloadSvg(name, svg as SVGSVGElement);
+    else downloadPngFromSvg(name, svg as SVGSVGElement, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
+  }, []);
+
+  const exportHeatmap = useCallback((kind: "png" | "svg") => {
+    if (viewports.length === 0 || days.length === 0) { toast.error("Sem dados"); return; }
+    const cellW = 32, cellH = 20, headerH = 22, labelW = 90;
+    const w = labelW + days.length * cellW + 12;
+    const h = headerH + viewports.length * cellH + 12;
+    const parts: string[] = [];
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="ui-sans-serif, system-ui" font-size="10">`);
+    parts.push(`<rect width="${w}" height="${h}" fill="#ffffff"/>`);
+    days.forEach((d, i) => {
+      parts.push(`<text x="${labelW + i * cellW + cellW / 2}" y="${headerH - 6}" text-anchor="middle" fill="#374151">${d.slice(5)}</text>`);
+    });
+    heatmap.forEach((row, r) => {
+      const y = headerH + r * cellH;
+      parts.push(`<text x="4" y="${y + cellH / 2 + 3}" fill="#374151">${row.viewport}</text>`);
+      row.cells.forEach((c, i) => {
+        const ratio = maxErr === 0 ? 0 : c.count / maxErr;
+        const bg = c.count === 0 ? "#ffffff" : `rgba(220,38,38,${(0.15 + ratio * 0.75).toFixed(3)})`;
+        const fg = ratio > 0.5 ? "#ffffff" : "#111827";
+        parts.push(`<rect x="${labelW + i * cellW}" y="${y}" width="${cellW - 1}" height="${cellH - 1}" fill="${bg}" stroke="#e5e7eb"/>`);
+        if (c.count) parts.push(`<text x="${labelW + i * cellW + cellW / 2}" y="${y + cellH / 2 + 3}" text-anchor="middle" fill="${fg}">${c.count}</text>`);
+      });
+    });
+    parts.push(`</svg>`);
+    const svgStr = parts.join("");
+    const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+    if (kind === "svg") {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `heatmap_${Date.now()}.svg`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    // PNG: usa a mesma raster do downloadPngFromSvg via SVG temporário.
+    const parser = new DOMParser();
+    const svgEl = parser.parseFromString(svgStr, "image/svg+xml").documentElement as unknown as SVGSVGElement;
+    downloadPngFromSvg(`heatmap_${Date.now()}.png`, svgEl, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
+  }, [heatmap, days, viewports, maxErr]);
+
   if (items.length === 0) return null;
 
   return (
     <div className="space-y-3 rounded border bg-background/40 p-3" data-testid="api-catalog-history-charts">
       <div>
-        <h3 className="mb-1 text-xs font-semibold">Timeline (por dia)</h3>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">Timeline (por dia)</h3>
+          <div className="flex gap-1">
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportTimeline("png")} data-testid="api-catalog-timeline-png">
+              <ImageIcon className="mr-1 h-3 w-3" /> PNG
+            </Button>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportTimeline("svg")} data-testid="api-catalog-timeline-svg">
+              SVG
+            </Button>
+          </div>
+        </div>
         {series.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">Sem dados para plotar.</p>
         ) : (
-          <div className="h-52">
+          <div className="h-52" ref={timelineRef}>
             <ResponsiveContainer>
               <LineChart data={series} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
@@ -1756,11 +1884,21 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
       </div>
 
       <div>
-        <h3 className="mb-1 text-xs font-semibold">Heatmap de erros/timeouts por viewport</h3>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">Heatmap de erros/timeouts por viewport</h3>
+          <div className="flex gap-1">
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportHeatmap("png")} data-testid="api-catalog-heatmap-png">
+              <ImageIcon className="mr-1 h-3 w-3" /> PNG
+            </Button>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => exportHeatmap("svg")} data-testid="api-catalog-heatmap-svg">
+              SVG
+            </Button>
+          </div>
+        </div>
         {viewports.length === 0 || days.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">Sem falhas registradas no filtro atual.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" ref={heatmapRef}>
             <table className="w-full border-collapse text-[10px]" role="table" aria-label="Heatmap de falhas por viewport e dia">
               <thead>
                 <tr>
@@ -1806,5 +1944,193 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Resumo agrupado por rota — taxa de changed/recovered e top offenders.
+ * Usa histórico local + nuvem já carregado para inferir onde está piorando
+ * e permite reexecutar direto da tabela.
+ */
+function RouteSummaryCard({
+  entries,
+  cloudHistory,
+  localHistory,
+  runningBatch,
+  onRerun,
+  onOpenHistory,
+}: {
+  entries: ApiEntry[];
+  cloudHistory: Record<string, HistoryEntry[]>;
+  localHistory: Record<string, HistoryEntry[]>;
+  runningBatch: "none" | "all" | "failures" | "changed";
+  onRerun: (entry: ApiEntry) => void | Promise<unknown>;
+  onOpenHistory: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const [showOnlyOffenders, setShowOnlyOffenders] = useState(true);
+  const [reRunKey, setReRunKey] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    return entries.map((e) => {
+      const k = keyOf(e);
+      const seen = new Set<number>();
+      const cloud = cloudHistory[k] ?? [];
+      const local = localHistory[k] ?? [];
+      const merged: HistoryEntry[] = [];
+      for (const it of cloud) { seen.add(Math.floor(it.ranAt / 1000)); merged.push(it); }
+      for (const it of local) if (!seen.has(Math.floor(it.ranAt / 1000))) merged.push(it);
+      const total = merged.length;
+      const changed = merged.filter((h) => h.changed).length;
+      const recovered = merged.filter((h) => h.recovered).length;
+      const errors = merged.filter((h) => !h.ok).length;
+      const timeouts = merged.filter((h) => h.timedOut).length;
+      const lastRunAt = merged.reduce((mx, h) => Math.max(mx, h.ranAt), 0);
+      const rate = total === 0 ? 0 : (changed + errors + timeouts) / total;
+      return { entry: e, key: k, total, changed, recovered, errors, timeouts, lastRunAt, rate };
+    });
+  }, [entries, cloudHistory, localHistory]);
+
+  const filteredRows = useMemo(
+    () => showOnlyOffenders ? rows.filter((r) => r.changed + r.errors + r.timeouts > 0) : rows,
+    [rows, showOnlyOffenders],
+  );
+
+  const sorted = useMemo(() => [...filteredRows].sort((a, b) => b.rate - a.rate || b.errors - a.errors), [filteredRows]);
+  const offenders = sorted.slice(0, 5);
+  const totals = useMemo(() => {
+    return rows.reduce((acc, r) => ({
+      total: acc.total + r.total,
+      changed: acc.changed + r.changed,
+      recovered: acc.recovered + r.recovered,
+      errors: acc.errors + r.errors,
+      timeouts: acc.timeouts + r.timeouts,
+    }), { total: 0, changed: 0, recovered: 0, errors: 0, timeouts: 0 });
+  }, [rows]);
+
+  async function rerunOne(e: ApiEntry) {
+    setReRunKey(keyOf(e));
+    try { await onRerun(e); } finally { setReRunKey(null); }
+  }
+
+  const pct = (n: number, d: number) => (d === 0 ? "—" : `${((n / d) * 100).toFixed(1)}%`);
+
+  return (
+    <Card data-testid="api-catalog-route-summary">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+        <div>
+          <CardTitle className="text-base">Resumo por rota</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Taxa de changed/recovered/erro/timeout e top ofensores — combina histórico local e em nuvem.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-xs">
+            <input
+              type="checkbox"
+              checked={showOnlyOffenders}
+              onChange={(e) => setShowOnlyOffenders(e.target.checked)}
+              data-testid="api-catalog-summary-offenders-only"
+            />
+            só ofensores
+          </label>
+          <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {open ? "Recolher" : "Expandir"}
+          </Button>
+        </div>
+      </CardHeader>
+      {open && (
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge variant="secondary">total {totals.total}</Badge>
+            <Badge variant="outline" className="text-amber-600">changed {totals.changed}</Badge>
+            <Badge variant="outline" className="text-emerald-600">recovered {totals.recovered}</Badge>
+            <Badge variant="outline" className="text-red-600">error {totals.errors}</Badge>
+            <Badge variant="outline" className="text-orange-600">timeout {totals.timeouts}</Badge>
+          </div>
+
+          {offenders.length > 0 && (
+            <div className="rounded border bg-muted/30 p-2">
+              <div className="mb-1 text-[10px] font-semibold uppercase text-muted-foreground">Top ofensores</div>
+              <div className="flex flex-wrap gap-1">
+                {offenders.map((o) => (
+                  <button
+                    key={o.key}
+                    onClick={() => onOpenHistory(o.key)}
+                    className="rounded border bg-background px-2 py-0.5 text-[10px] hover:bg-muted"
+                    data-testid={`api-catalog-summary-offender-${o.key}`}
+                    title={`${o.entry.method} ${o.entry.path}`}
+                  >
+                    <code className="font-mono">{o.entry.path}</code>{" "}
+                    <span className="text-red-600">{pct(o.errors + o.timeouts + o.changed, o.total)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-xs">
+              <thead>
+                <tr className="border-b bg-muted/50 text-left">
+                  <th className="px-2 py-1">Rota</th>
+                  <th className="px-2 py-1 text-right">Exec</th>
+                  <th className="px-2 py-1 text-right">Changed</th>
+                  <th className="px-2 py-1 text-right">Recovered</th>
+                  <th className="px-2 py-1 text-right">Erros</th>
+                  <th className="px-2 py-1 text-right">Timeout</th>
+                  <th className="px-2 py-1 text-right">Último</th>
+                  <th className="px-2 py-1 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.length === 0 && (
+                  <tr><td colSpan={8} className="px-2 py-3 text-center text-muted-foreground">Nenhuma rota com atividade recente.</td></tr>
+                )}
+                {sorted.map((r) => (
+                  <tr key={r.key} className="border-b last:border-0">
+                    <td className="px-2 py-1">
+                      <span className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[10px] ${METHOD_COLOR[r.entry.method]}`}>{r.entry.method}</span>
+                      <code className="font-mono">{r.entry.path}</code>
+                    </td>
+                    <td className="px-2 py-1 text-right font-mono">{r.total}</td>
+                    <td className="px-2 py-1 text-right font-mono text-amber-600">{r.changed} <span className="text-muted-foreground">({pct(r.changed, r.total)})</span></td>
+                    <td className="px-2 py-1 text-right font-mono text-emerald-600">{r.recovered} <span className="text-muted-foreground">({pct(r.recovered, r.total)})</span></td>
+                    <td className="px-2 py-1 text-right font-mono text-red-600">{r.errors}</td>
+                    <td className="px-2 py-1 text-right font-mono text-orange-600">{r.timeouts}</td>
+                    <td className="px-2 py-1 text-right font-mono text-[10px]">{r.lastRunAt ? new Date(r.lastRunAt).toLocaleString() : "—"}</td>
+                    <td className="px-2 py-1 text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => onOpenHistory(r.key)}
+                          disabled={r.total === 0}
+                        >
+                          <History className="mr-1 h-3 w-3" /> Histórico
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px]"
+                          disabled={r.entry.path.includes(":") || runningBatch !== "none" || reRunKey === r.key}
+                          onClick={() => rerunOne(r.entry)}
+                          data-testid={`api-catalog-summary-rerun-${r.key}`}
+                        >
+                          {reRunKey === r.key ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RotateCw className="mr-1 h-3 w-3" />}
+                          Rerun
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      )}
+    </Card>
   );
 }

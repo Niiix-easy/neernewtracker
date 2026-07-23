@@ -443,7 +443,7 @@ function Page() {
             <Button
               variant="outline"
               onClick={() => void exportCsv()}
-              disabled={offlineExporting}
+              disabled={offline.phase === "generating"}
               data-testid="eh-export-csv"
             >
               <FileDown className="h-4 w-4 mr-2" /> Exportar CSV
@@ -451,10 +451,19 @@ function Page() {
             <Button
               variant="outline"
               onClick={() => void exportJson()}
-              disabled={offlineExporting}
+              disabled={offline.phase === "generating"}
               data-testid="eh-export-json"
             >
               <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSchemaOpen(true)}
+              data-testid="eh-schema-open"
+              title="Detalhes do arquivo / esquema JSON"
+            >
+              <Info className="h-4 w-4 mr-2" /> Detalhes do arquivo
             </Button>
 
             <div className="flex items-center gap-2 pl-3 ml-1 border-l">

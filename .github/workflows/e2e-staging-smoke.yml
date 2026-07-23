@@ -73,6 +73,16 @@ jobs:
       - name: Rodar smoke E2E
         run: bunx playwright test ${{ github.event.inputs.pattern }} --reporter=github,html
 
+      - name: Rodar smoke CORE (falha CSV/JSON, sequência CSV→JSON, zero records)
+        if: ${{ github.event.inputs.run_core_smoke == 'true' }}
+        run: |
+          bunx playwright test \
+            e2e/admin-audit-export-failure-banner-duration-telemetry.spec.ts \
+            e2e/admin-audit-export-sequential-unique-correlation.spec.ts \
+            e2e/admin-audit-export-zero-records.spec.ts \
+            e2e/admin-audit-export-json-fallback-zero-records.spec.ts \
+            --reporter=github,html
+
       - name: Upload report + traces
         if: always()
         uses: actions/upload-artifact@v4

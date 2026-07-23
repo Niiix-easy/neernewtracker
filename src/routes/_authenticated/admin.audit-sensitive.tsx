@@ -759,7 +759,7 @@ function Page() {
         // Fluxo simples (page ou datasets pequenos).
         const lines = rowsToExport.map(buildLine);
         const csv = [preamble, header, ...lines].join("\n") + "\n";
-        downloadCsv(buildExportFilename("csv"), csv);
+        downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
         emitTelemetry({
           event: "export_csv_success",
           level: "info",

@@ -620,7 +620,7 @@ function Page() {
         perform: async ({ correlationId }) => {
           const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
           if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
-          const payload = {
+          const header = {
             generatedAt: new Date().toISOString(),
             correlationId,
             filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
@@ -629,19 +629,42 @@ function Page() {
             scope: csvPageOnly ? "page" : "all-filtered",
             total: sorted.length,
             exported: rowsToExport.length,
-            entries: rowsToExport.map((e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) })),
           };
+          const filename = buildExportFilename("json");
+          // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
+          if (!csvPageOnly) {
+            const stream = await streamJsonExport({
+              items: rowsToExport,
+              header,
+              buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
+              chunkSize: 1000,
+              filename,
+            });
+            if (stream.status === "fallback") {
+              toast.warning("Payload muito grande — export migrado para modo background CSV.", {
+                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB.`,
+              });
+              // Aciona background CSV em escopo "all" e sinaliza sucesso do handler.
+              const prev = bgScopeCurrent;
+              setBgScopeCurrent(false);
+              try { await handleExportCsvBackground(); } finally { setBgScopeCurrent(prev); }
+              return { bytes: 0, rowCount: rowsToExport.length };
+            }
+            return { bytes: stream.bytes, rowCount: rowsToExport.length };
+          }
+          // Escopo "página atual": mantém fluxo simples e rápido.
           await new Promise((r) => setTimeout(r, 50));
-          const text = JSON.stringify(payload, null, 2);
+          const text = JSON.stringify({ ...header, entries: rowsToExport.map((e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) })) }, null, 2);
           const blob = new Blob([text], { type: "application/json" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
-          a.download = buildExportFilename("json");
+          a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           return { bytes: text.length, rowCount: rowsToExport.length };
         },
+
         onRateLimited: (info) => {
           setLastExportError(`Rate limit: aguarde ${info.retryAfterSeconds}s antes de exportar JSON novamente.`);
           toast.error("Limite de exportações atingido", { description: `Aguarde ${info.retryAfterSeconds}s.` });

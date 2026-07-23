@@ -791,7 +791,7 @@ function Page() {
           level: "error",
           route: "/admin/audit-sensitive",
           message: `CSV export failure: ${msg}`,
-          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg },
+          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg, durationMs: Date.now() - csvStartedAt },
         });
       }
     }

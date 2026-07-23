@@ -145,13 +145,17 @@ function Page() {
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const [jsonStreamErrorDuration, setJsonStreamErrorDuration] = useState<number | null>(null);
   const [jsonStreamCorrelation, setJsonStreamCorrelation] = useState<string | null>(null);
+  const [jsonExportSuccess, setJsonExportSuccess] = useState<{ durationMs: number; rowCount: number; bytes: number; correlationId: string; kind: "success" | "fallback" } | null>(null);
   const jsonStreamAbortRef = useRef<AbortController | null>(null);
   const lastJsonExportRef = useRef<null | (() => void)>(null);
   // CSV streaming (all-filtered): cancel/retry + telemetria, espelhando JSON.
   const [csvStreamProgress, setCsvStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [csvStreamError, setCsvStreamError] = useState<string | null>(null);
+  const [csvStreamErrorDuration, setCsvStreamErrorDuration] = useState<number | null>(null);
   const [csvStreamCorrelation, setCsvStreamCorrelation] = useState<string | null>(null);
+  const [csvExportSuccess, setCsvExportSuccess] = useState<{ durationMs: number; rowCount: number; bytes: number; correlationId: string } | null>(null);
   const csvStreamAbortRef = useRef<AbortController | null>(null);
   const lastCsvExportRef = useRef<null | (() => void)>(null);
   // Copy feedback (aria-live) para correlationId nos banners de erro.

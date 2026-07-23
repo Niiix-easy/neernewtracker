@@ -9,7 +9,19 @@ import { get, set, del, keys, entries, createStore } from "idb-keyval";
 const store = createStore("nertracker-offline-export", "pages");
 const metaStore = createStore("nertracker-offline-export", "meta");
 
-const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_PAGES = 500;
+
+type RuntimeConfig = { ttlMs: number; maxPages: number };
+let runtimeConfig: RuntimeConfig = { ttlMs: DEFAULT_TTL_MS, maxPages: DEFAULT_MAX_PAGES };
+
+export function configureCache(cfg: Partial<RuntimeConfig>): void {
+  runtimeConfig = { ...runtimeConfig, ...cfg };
+}
+export function getCacheConfig(): RuntimeConfig {
+  return { ...runtimeConfig };
+}
+const TTL_MS = () => runtimeConfig.ttlMs;
 
 export type CachedPage<T = unknown> = {
   correlationId: string;

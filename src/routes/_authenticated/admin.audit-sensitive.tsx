@@ -634,22 +634,40 @@ function Page() {
           const filename = buildExportFilename("json");
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
+            setJsonStreamProgress({ processed: 0, total: rowsToExport.length });
             const stream = await streamJsonExport({
               items: rowsToExport,
               header,
               buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
-              chunkSize: 1000,
+              chunkSize: 500,
               filename,
+              onProgress: (p) => setJsonStreamProgress(p),
             });
+            setJsonStreamProgress(null);
             if (stream.status === "fallback") {
-              toast.warning("Payload muito grande — export migrado para modo background CSV.", {
-                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB.`,
+              // Fallback síncrono: gera CSV com EXATAMENTE as mesmas linhas
+              // (sorted/filtered/all-filtered) e faz download imediato.
+              const csvHeader = ["timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link"]
+                .map(esc).join(",");
+              const csvLines = rowsToExport.map((e) => [
+                esc(e.createdAt), esc(e.action),
+                esc(e.actorEmail ?? e.actorId ?? ""),
+                esc(e.target ?? ""), esc(e.details ?? ""),
+                esc(e.route), esc(auditLink(e)),
+              ].join(","));
+              const preamble = [
+                `# NerTracker — Auditoria sensível (fallback JSON→CSV)`,
+                `# Gerado em: ${new Date().toISOString()}`,
+                `# Correlation: ${correlationId}`,
+                `# Escopo: todos filtrados (${rowsToExport.length}) — payload estimado ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB`,
+              ].map((l) => esc(l)).join("\n");
+              const csvText = [preamble, csvHeader, ...csvLines].join("\n") + "\n";
+              const fallbackName = filename.replace(/\.json$/, ".fallback.csv");
+              downloadCsv(fallbackName, csvText);
+              toast.warning("Payload muito grande — export migrado para CSV síncrono.", {
+                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB · ${rowsToExport.length} linhas.`,
               });
-              // Aciona background CSV em escopo "all" e sinaliza sucesso do handler.
-              const prev = bgScopeCurrent;
-              setBgScopeCurrent(false);
-              try { await handleExportCsvBackground(); } finally { setBgScopeCurrent(prev); }
-              return { bytes: 0, rowCount: rowsToExport.length };
+              return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }

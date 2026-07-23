@@ -14,7 +14,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight, Info, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,8 +26,10 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
-import { listExportAudit } from "@/lib/export-audit.functions";
+import { listExportAudit, EXPORT_AUDIT_JSON_SCHEMA } from "@/lib/export-audit.functions";
 import { checkExportHealthAndAlert } from "@/lib/export-alerts.functions";
 
 type Row = {

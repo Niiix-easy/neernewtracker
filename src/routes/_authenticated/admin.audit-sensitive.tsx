@@ -1269,13 +1269,37 @@ function Page() {
             >
               <Trash2 className="h-4 w-4 mr-2" /> Limpar tudo
             </Button>
+            <AuditPresetMenu
+              currentSearch={{
+                integration, incident, user: userQ, action: actionQ, q, from, to,
+                sort: sortKey, dir: sortDir, size: pageSize,
+                scope: csvPageOnly ? "page" : "all",
+                bgScope: bgScopeCurrent ? "filter" : "all",
+                corr: correlationQ,
+                sha: shaOnly ? "1" : "",
+              }}
+              onLoad={handleLoadPreset}
+            />
           </div>
         }
       />
 
+      {restoring ? (
+        <div
+          data-testid="audit-restoring-banner"
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary flex items-center gap-2"
+        >
+          <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+          Restaurando filtros, ordenação e paginação da URL…
+        </div>
+      ) : null}
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />
+
 
 
 

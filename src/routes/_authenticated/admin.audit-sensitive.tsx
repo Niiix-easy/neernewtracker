@@ -125,6 +125,8 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
+  const [correlationQ, setCorrelationQ] = useState("");
+  const [shaOnly, setShaOnly] = useState(false);
 
   // Sync state -> URL (debounced)
   useEffect(() => {

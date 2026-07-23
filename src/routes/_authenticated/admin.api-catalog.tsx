@@ -1923,6 +1923,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         algorithm: "SHA-256",
         files: manifest,
       }, null, 2));
+      setPhase("finalizing", 96, phaseLabel.finalizing);
       const finalBlob = await zip.generateAsync({ type: "blob" });
       throwIfCanceled();
 
@@ -1935,10 +1936,10 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     } catch (e) {
       const msg = (e as Error).message;
       const canceled = msg === "Exportação cancelada";
-      setPhase(canceled ? "idle" : "error", 100, msg);
+      setPhase(canceled ? "canceled" : "error", 100, msg);
       if (canceled) {
         toast.info("Exportação cancelada");
-        setTimeout(() => setPhase("idle", 0, ""), 500);
+        setTimeout(() => setPhase("idle", 0, ""), 1200);
       } else {
         toast.error("Falha ao gerar ZIP", { description: msg });
       }

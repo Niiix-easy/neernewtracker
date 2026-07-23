@@ -889,58 +889,74 @@ function Page() {
     setExporting("pdf");
     setLastExportError(null);
     try {
-      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
-      if (forced === "pdf") throw new Error("Falha simulada ao gerar PDF");
       const rowsToExport = csvPageOnly ? paged : sorted;
       const scopeLabel = csvPageOnly
         ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
         : `todos filtrados (${sorted.length})`;
-      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
-      await new Promise((r) => setTimeout(r, 50));
-      const doc = new jsPDF({ unit: "pt", format: "a4" });
-      const now = new Date();
-      doc.setFontSize(14);
-      doc.text("NerTracker — Auditoria sensível", 40, 40);
-      doc.setFontSize(9);
-      doc.setTextColor(120);
-      doc.text(
-        `Gerado em ${now.toLocaleString("pt-BR")} · Filtros: ${[
-          integration && `integração=${integration}`,
-          incident && `incidente=${incident}`,
-          userQ && `usuário=${userQ}`,
-          actionQ && `ação=${actionQ}`,
-          q && `busca="${q}"`,
-          from && `de=${from}`,
-          to && `até=${to}`,
-        ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
-        40,
-        58,
-      );
-      autoTable(doc, {
-        startY: 74,
-        head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
-        body: rowsToExport.map((e) => [
-          new Date(e.createdAt).toLocaleString("pt-BR"),
-          e.action,
-          e.actorEmail ?? e.actorId ?? "—",
-          e.target ?? "—",
-          (e.details ?? "").slice(0, 140),
-        ]),
-        styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
-        headStyles: { fillColor: [30, 41, 59] },
-        columnStyles: { 4: { cellWidth: 180 } },
-        margin: { left: 40, right: 40 },
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const { runAuditedExport } = await import("@/lib/export-audit-client");
+      const res = await runAuditedExport({
+        format: "pdf",
+        route: "/admin/audit-sensitive",
+        scope: csvPageOnly ? "page" : "all-filtered",
+        filters: filtersForAudit,
+        isRetryable: (err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          return !/forbidden|401|403|limit exceeded/i.test(msg);
+        },
+        perform: async ({ correlationId }) => {
+          const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+          if (forced === "pdf") throw new Error("Falha simulada ao gerar PDF");
+          await new Promise((r) => setTimeout(r, 50));
+          const doc = new jsPDF({ unit: "pt", format: "a4" });
+          const now = new Date();
+          doc.setFontSize(14);
+          doc.text("NerTracker — Auditoria sensível", 40, 40);
+          doc.setFontSize(9);
+          doc.setTextColor(120);
+          doc.text(
+            `Gerado em ${now.toLocaleString("pt-BR")} · Correlation: ${correlationId} · Filtros: ${[
+              integration && `integração=${integration}`,
+              incident && `incidente=${incident}`,
+              userQ && `usuário=${userQ}`,
+              actionQ && `ação=${actionQ}`,
+              q && `busca="${q}"`,
+              from && `de=${from}`,
+              to && `até=${to}`,
+            ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
+            40,
+            58,
+          );
+          autoTable(doc, {
+            startY: 74,
+            head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
+            body: rowsToExport.map((e) => [
+              new Date(e.createdAt).toLocaleString("pt-BR"),
+              e.action,
+              e.actorEmail ?? e.actorId ?? "—",
+              e.target ?? "—",
+              (e.details ?? "").slice(0, 140),
+            ]),
+            styles: { fontSize: 8, cellPadding: 4, overflow: "linebreak" },
+            headStyles: { fillColor: [30, 41, 59] },
+            columnStyles: { 4: { cellWidth: 180 } },
+            margin: { left: 40, right: 40 },
+          });
+          doc.save(buildExportFilename("pdf"));
+          return { rowCount: rowsToExport.length };
+        },
+        onRateLimited: (info) => {
+          setLastExportError(`Rate limit: aguarde ${info.retryAfterSeconds}s antes de exportar PDF novamente.`);
+          toast.error("Limite de exportações atingido", { description: `Aguarde ${info.retryAfterSeconds}s.` });
+        },
+        onRetry: (info) => toast.warning(`Retry ${info.attempt} em ${info.delayMs}ms`, { description: info.error }),
       });
-      doc.save(buildExportFilename("pdf"));
-      toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setLastExportError(msg);
-      toast.error("Falha ao exportar PDF", { description: msg });
+      if (res.status === "success") toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
+      else if (res.status === "error") { setLastExportError(res.error ?? ""); toast.error("Falha ao exportar PDF", { description: res.error ?? "" }); }
     } finally {
       setExporting(null);
     }
-  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
   if (loading || !allowed) return null;
 

@@ -262,6 +262,63 @@ function renderHtml(data: { generatedAt: string; totalFailures: number; failures
     a.href = url; a.download = 'mobile-scan-filtered.json'; a.click();
     URL.revokeObjectURL(url);
   }
+  function slugify(s) { return String(s || 'unknown').replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'root'; }
+  function dataUrlToUint8(u) {
+    const base64 = String(u).split(',')[1] || '';
+    const bin = atob(base64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+  async function exportFilteredZip() {
+    if (typeof JSZip === 'undefined') { alert('Falha ao carregar JSZip (offline?)'); return; }
+    const list = visibleFailures();
+    if (!list.length) { alert('Nada para exportar.'); return; }
+    const zip = new JSZip();
+    // CSV/JSON no root
+    const csvHeader = ['route','viewport','scrollWidth','offenders','screenshotEmbedded','sourceFile','firstOffenderTag','firstOffenderText'];
+    const csvLines = [csvHeader.join(',')];
+    for (const f of list) {
+      const first = (f.offenders || [])[0] || {};
+      csvLines.push([f.route, f.innerWidth ?? '', f.scrollWidth ?? '', (f.offenders||[]).length,
+        f.screenshot ? 'yes' : 'no', f.sourceFile || '', first.tag || '', first.text || ''].map(csvEscape).join(','));
+    }
+    zip.file('mobile-scan-filtered.csv', '\ufeff' + csvLines.join('\n'));
+    zip.file('mobile-scan-filtered.json', JSON.stringify({
+      generatedAt: new Date().toISOString(), total: list.length,
+      failures: list.map(f => ({ route: f.route, viewport: f.innerWidth, scrollWidth: f.scrollWidth,
+        offenders: f.offenders, sourceFile: f.sourceFile,
+        screenshotFile: f.screenshot ? ('routes/' + slugify(f.route) + '/' + (f.innerWidth||0) + 'px/screenshot.png') : null })),
+    }, null, 2));
+    // Estrutura de pastas: routes/<route>/<viewport>/{screenshot.png, offenders.json}
+    for (const f of list) {
+      const dir = 'routes/' + slugify(f.route) + '/' + (f.innerWidth || 0) + 'px';
+      zip.file(dir + '/offenders.json', JSON.stringify({
+        route: f.route, viewport: f.innerWidth, scrollWidth: f.scrollWidth,
+        offenders: f.offenders ?? [], sourceFile: f.sourceFile,
+      }, null, 2));
+      if (f.screenshot) {
+        try { zip.file(dir + '/screenshot.png', dataUrlToUint8(f.screenshot)); }
+        catch (e) { console.warn('screenshot decode failed for', f.route, e); }
+      }
+    }
+    zip.file('README.txt', [
+      'Relatório de varredura mobile — NerTracker',
+      'Gerado em: ' + new Date().toISOString(),
+      'Total de falhas: ' + list.length,
+      '',
+      'Estrutura:',
+      '  mobile-scan-filtered.csv   — resumo tabular',
+      '  mobile-scan-filtered.json  — dados completos + caminho da screenshot',
+      '  routes/<rota>/<viewport>/screenshot.png',
+      '  routes/<rota>/<viewport>/offenders.json',
+    ].join('\n'));
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'mobile-scan-filtered.zip'; a.click();
+    URL.revokeObjectURL(url);
+  }
 
   (function initIndex(){
     const table = document.getElementById('index');

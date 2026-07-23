@@ -62,15 +62,29 @@ function subscribe(cb: () => void): () => void {
   return () => { listeners.delete(cb); };
 }
 
+// Snapshot cache para manter identidade estável entre renders quando nada muda.
+const snapCache = new Map<string, (ExportBlock & { remainingSeconds: number }) | null>();
+function readSnap(format: string) {
+  const cur = getExportBlock(format);
+  const prev = snapCache.get(format) ?? null;
+  if (
+    (cur === null && prev === null) ||
+    (cur && prev && cur.correlationId === prev.correlationId && cur.remainingSeconds === prev.remainingSeconds)
+  ) {
+    return prev;
+  }
+  snapCache.set(format, cur);
+  return cur;
+}
+
 /**
  * Hook React: retorna o bloqueio ativo para o formato (com `remainingSeconds`)
  * ou `null`. Usa `useSyncExternalStore` para permanecer estável em SSR.
  */
 export function useExportBlock(format: string) {
-  const snap = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribe,
-    () => getExportBlock(format),
+    () => readSnap(format),
     () => null,
   );
-  return snap;
 }

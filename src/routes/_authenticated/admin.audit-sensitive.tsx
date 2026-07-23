@@ -167,9 +167,10 @@ function Page() {
   const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);
   const bgCancelRef = useRef(false);
   const [bgHistoryKey, setBgHistoryKey] = useState(0);
-  const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
+  const [bgScopeCurrent, setBgScopeCurrent] = useState(search.bgScope === "filter"); // exportar somente registros já carregados (filtro atual)
   // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
-  const [csvPageOnly, setCsvPageOnly] = useState(false);
+  const [csvPageOnly, setCsvPageOnly] = useState(search.scope === "page");
+
   // Estado de exportação (JSON/PDF) para evitar cliques duplicados.
   const [exporting, setExporting] = useState<null | "json" | "pdf">(null);
   const [lastExportError, setLastExportError] = useState<string | null>(null);

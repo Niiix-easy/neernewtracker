@@ -1252,9 +1252,9 @@ function Page() {
             </Select>
           </div>
           <div className="md:col-span-6 flex items-center justify-between">
-            <div className="text-xs text-muted-foreground flex items-center gap-2">
+            <div className="text-xs text-muted-foreground flex items-center gap-2" data-testid="audit-filtered-count">
               <Search className="h-3 w-3" />
-              {sorted.length} de {entries.length} registro(s) · página {currentPage}/{totalPages}
+              <span data-testid="audit-filtered-count-value">{sorted.length}</span> de {entries.length} registro(s) · página {currentPage}/{totalPages}
             </div>
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               <X className="h-4 w-4 mr-1" /> Limpar filtros

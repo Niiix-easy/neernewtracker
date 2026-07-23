@@ -1,21 +1,23 @@
 /**
  * /admin/api-catalog — catálogo de endpoints HTTP da aplicação.
  *
- * Lista todas as rotas /api criadas no projeto para que o usuário logado
- * consiga usar sua própria API (curl, integrações externas, webhooks).
- * Inclui método, categoria, descrição, autenticação exigida, botão de
- * copiar URL absoluta e um painel de detalhes por endpoint (status,
- * headers de resposta e exemplo cURL pronto para colar).
+ * Novidades desta iteração:
+ *  - Persistência dos resultados de "Testar autenticação" em localStorage,
+ *    com histórico das últimas execuções por rota+viewport (comparação
+ *    entre execuções e destaque de mudança de status).
+ *  - Timeout configurável e política de retry com backoff exponencial
+ *    (evita travar o painel em requisições lentas / intermitentes).
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
-import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
@@ -47,9 +49,15 @@ type TestResult = {
   body: string;
   headers: Record<string, string>;
   ranAt: number;
+  durationMs: number;
+  attempts: number;
+  viewport: string;
   previouslyFailed?: boolean;
   recovered?: boolean;
+  timedOut?: boolean;
 };
+
+type HistoryEntry = Pick<TestResult, "status" | "ok" | "ranAt" | "durationMs" | "attempts" | "viewport" | "timedOut">;
 
 const ENTRIES: ApiEntry[] = [
   { method: "GET", path: "/api/admin", category: "Admin", auth: "admin", description: "Índice das rotas administrativas." },
@@ -96,8 +104,18 @@ const METHOD_COLOR: Record<ApiEntry["method"], string> = {
   OPTIONS: "bg-muted text-muted-foreground",
 };
 
+const CACHE_KEY = "nertracker.apiCatalog.results.v2";
+const HISTORY_KEY = "nertracker.apiCatalog.history.v2";
+const OPTS_KEY = "nertracker.apiCatalog.opts.v1";
+const MAX_HISTORY = 10;
+
 function keyOf(e: ApiEntry) {
   return `${e.method}-${e.path}`;
+}
+
+function viewportTag(): string {
+  if (typeof window === "undefined") return "ssr";
+  return `${window.innerWidth}x${window.innerHeight}`;
 }
 
 function validateExpectation(auth: ApiAuth, status: number): boolean {
@@ -125,15 +143,54 @@ function buildCurl(entry: ApiEntry, origin: string, token: string | null): strin
   return parts.join(" \\\n");
 }
 
+function loadJSON<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key: string, value: unknown) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* quota */
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 function ApiCatalogPage() {
   useRequireRole("admin", "/resumo");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
-  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const [results, setResults] = useState<Record<string, TestResult>>(() => loadJSON(CACHE_KEY, {}));
+  const [history, setHistory] = useState<Record<string, HistoryEntry[]>>(() => loadJSON(HISTORY_KEY, {}));
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [runningBatch, setRunningBatch] = useState<"none" | "all" | "failures">("none");
   const cancelBatch = useRef(false);
+
+  const initialOpts = loadJSON<{ timeoutMs: number; retries: number }>(OPTS_KEY, { timeoutMs: 8000, retries: 1 });
+  const [timeoutMs, setTimeoutMs] = useState(initialOpts.timeoutMs);
+  const [retries, setRetries] = useState(initialOpts.retries);
+
+  useEffect(() => saveJSON(CACHE_KEY, results), [results]);
+  useEffect(() => saveJSON(HISTORY_KEY, history), [history]);
+  useEffect(() => saveJSON(OPTS_KEY, { timeoutMs, retries }), [timeoutMs, retries]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -162,6 +219,10 @@ function ApiCatalogPage() {
     () => (detailKey ? ENTRIES.find((e) => keyOf(e) === detailKey) ?? null : null),
     [detailKey],
   );
+  const historyEntry = useMemo(
+    () => (historyKey ? ENTRIES.find((e) => keyOf(e) === historyKey) ?? null : null),
+    [historyKey],
+  );
 
   async function copyText(text: string, label: string, tag?: string) {
     try {
@@ -183,6 +244,8 @@ function ApiCatalogPage() {
     }
     const key = keyOf(entry);
     setTesting(key);
+    const startedAt = Date.now();
+    const vp = viewportTag();
     try {
       const headers: Record<string, string> = {};
       let expected = "";
@@ -201,14 +264,57 @@ function ApiCatalogPage() {
         expected = "200/204";
       }
       const method = entry.method === "GET" ? "GET" : "OPTIONS";
-      const res = await fetch(`${origin}${entry.path}`, { method, headers });
+
+      let attempt = 0;
+      let lastErr: unknown = null;
+      let res: Response | null = null;
+      let timedOut = false;
+      const maxAttempts = Math.max(1, retries + 1);
+      while (attempt < maxAttempts) {
+        attempt++;
+        try {
+          res = await fetchWithTimeout(`${origin}${entry.path}`, { method, headers }, timeoutMs);
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          timedOut = (err as { name?: string })?.name === "AbortError";
+          if (attempt < maxAttempts) {
+            const backoff = Math.min(2000, 250 * 2 ** (attempt - 1));
+            await new Promise((r) => setTimeout(r, backoff));
+          }
+        }
+      }
+
+      const prev = results[key];
+      if (!res) {
+        const msg = timedOut ? `Timeout após ${timeoutMs}ms` : lastErr instanceof Error ? lastErr.message : String(lastErr);
+        const result: TestResult = {
+          status: 0,
+          ok: false,
+          expected,
+          body: msg,
+          headers: {},
+          ranAt: Date.now(),
+          durationMs: Date.now() - startedAt,
+          attempts: attempt,
+          viewport: vp,
+          timedOut,
+          previouslyFailed: prev ? !prev.ok : false,
+          recovered: false,
+        };
+        setResults((r) => ({ ...r, [key]: result }));
+        pushHistory(key, result);
+        toast.error(timedOut ? "Timeout" : "Falha de rede", { description: `${attempt} tentativa(s) — ${msg}` });
+        return result;
+      }
+
       const text = await res.text().catch(() => "");
       const respHeaders: Record<string, string> = {};
       res.headers.forEach((v, k) => {
         respHeaders[k] = v;
       });
       const ok = validateExpectation(entry.auth, res.status);
-      const prev = results[key];
       const result: TestResult = {
         status: res.status,
         ok,
@@ -216,32 +322,43 @@ function ApiCatalogPage() {
         body: text.slice(0, 400),
         headers: respHeaders,
         ranAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        attempts: attempt,
+        viewport: vp,
         previouslyFailed: prev ? !prev.ok : false,
         recovered: prev ? !prev.ok && ok : false,
       };
       setResults((r) => ({ ...r, [key]: result }));
+      pushHistory(key, result);
+      const statusChanged = prev && prev.status !== res.status;
       if (result.recovered) {
-        toast.success(`✓ Recuperado: ${entry.path}`, { description: `Status ${res.status}` });
+        toast.success(`✓ Recuperado: ${entry.path}`, { description: `Status ${res.status} · ${attempt} tentativa(s)` });
+      } else if (statusChanged) {
+        toast.message(`${res.status} · ${entry.path}`, { description: `mudou de ${prev!.status} para ${res.status}` });
       } else {
         toast[ok ? "success" : "error"](`${res.status} · ${entry.path}`, { description: expected });
       }
       return result;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const result: TestResult = {
-        status: 0,
-        ok: false,
-        expected: "resposta HTTP",
-        body: msg,
-        headers: {},
-        ranAt: Date.now(),
-      };
-      setResults((r) => ({ ...r, [key]: result }));
-      toast.error("Falha de rede", { description: msg });
-      return result;
     } finally {
       setTesting(null);
     }
+  }
+
+  function pushHistory(key: string, r: TestResult) {
+    setHistory((h) => {
+      const prev = h[key] ?? [];
+      const next: HistoryEntry[] = [
+        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut },
+        ...prev,
+      ].slice(0, MAX_HISTORY);
+      return { ...h, [key]: next };
+    });
+  }
+
+  function clearAll() {
+    setResults({});
+    setHistory({});
+    toast.success("Cache e histórico limpos");
   }
 
   async function runBatch(mode: "all" | "failures") {
@@ -304,43 +421,44 @@ function ApiCatalogPage() {
                 {failuresCount} falha(s)
               </Badge>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="api-catalog-test-all"
-              disabled={runningBatch !== "none"}
-              onClick={() => runBatch("all")}
-            >
+            <Button size="sm" variant="outline" data-testid="api-catalog-test-all"
+              disabled={runningBatch !== "none"} onClick={() => runBatch("all")}>
               {runningBatch === "all" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
               Testar todos
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="api-catalog-test-failures"
-              disabled={runningBatch !== "none" || failuresCount === 0}
-              onClick={() => runBatch("failures")}
-            >
+            <Button size="sm" variant="outline" data-testid="api-catalog-test-failures"
+              disabled={runningBatch !== "none" || failuresCount === 0} onClick={() => runBatch("failures")}>
               {runningBatch === "failures" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
               Testar apenas falhas
             </Button>
             {runningBatch !== "none" && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  cancelBatch.current = true;
-                }}
-              >
+              <Button size="sm" variant="ghost" onClick={() => { cancelBatch.current = true; }}>
                 Cancelar
               </Button>
             )}
+            <Button size="sm" variant="ghost" onClick={clearAll} data-testid="api-catalog-clear-cache">
+              <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar cache
+            </Button>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Base URL: <code className="rounded bg-muted px-1.5 py-0.5">{origin || "(preview)"}</code>
-            {" "}— rotas <code>/api/admin/*</code> exigem token admin;{" "}
-            <code>/api/public/webhooks/*</code> exigem assinatura HMAC.
-          </p>
+
+          <div className="mt-3 flex flex-wrap items-end gap-4 text-xs">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="cat-timeout" className="text-[11px] text-muted-foreground">Timeout (ms)</Label>
+              <Input id="cat-timeout" type="number" min={500} max={60000} step={500}
+                value={timeoutMs} onChange={(e) => setTimeoutMs(Math.max(500, Number(e.target.value) || 8000))}
+                data-testid="api-catalog-timeout" className="h-8 w-28" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="cat-retries" className="text-[11px] text-muted-foreground">Retries (backoff)</Label>
+              <Input id="cat-retries" type="number" min={0} max={5} step={1}
+                value={retries} onChange={(e) => setRetries(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
+                data-testid="api-catalog-retries" className="h-8 w-20" />
+            </div>
+            <p className="ml-auto max-w-md text-[11px] text-muted-foreground">
+              Base URL: <code className="rounded bg-muted px-1.5 py-0.5">{origin || "(preview)"}</code> — resultados
+              e histórico são persistidos em <code>localStorage</code> por rota + viewport ({viewportTag()}).
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -365,6 +483,8 @@ function ApiCatalogPage() {
                   {list.map((e) => {
                     const key = keyOf(e);
                     const result = results[key];
+                    const hist = history[key] ?? [];
+                    const changed = hist.length >= 2 && hist[0].status !== hist[1].status;
                     return (
                     <tr key={key} className="border-b last:border-0">
                       <td className="py-2 pr-3">
@@ -379,8 +499,10 @@ function ApiCatalogPage() {
                             data-testid={`api-catalog-result-${key}`}
                             className={`mt-1 text-[10px] font-mono ${result.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}
                           >
-                            → {result.status || "ERR"} · esperado: {result.expected}
+                            → {result.status || "ERR"} · {result.durationMs}ms · {result.attempts}x
+                            {result.timedOut && <span className="ml-1 rounded bg-amber-500/20 px-1">timeout</span>}
                             {result.recovered && <span className="ml-1 rounded bg-emerald-500/20 px-1">recuperado</span>}
+                            {changed && !result.recovered && <span className="ml-1 rounded bg-blue-500/20 px-1">mudou</span>}
                           </div>
                         )}
                       </td>
@@ -390,47 +512,31 @@ function ApiCatalogPage() {
                       <td className="py-2 pr-3 text-muted-foreground">{e.description}</td>
                       <td className="py-2 pr-3 text-right">
                         <div className="flex justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => testAuth(e)}
+                          <Button size="sm" variant="ghost" onClick={() => testAuth(e)}
                             disabled={testing === key || e.path.includes(":")}
                             data-testid={`api-catalog-test-${key}`}
-                            aria-label={`Testar autenticação ${e.method} ${e.path}`}
-                            title="Testar autenticação"
-                          >
-                            {testing === key ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                            )}
+                            aria-label={`Testar autenticação ${e.method} ${e.path}`} title="Testar autenticação">
+                            {testing === key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDetailKey(key)}
+                          <Button size="sm" variant="ghost" onClick={() => setHistoryKey(key)}
+                            disabled={hist.length === 0}
+                            data-testid={`api-catalog-history-${key}`}
+                            aria-label={`Histórico ${e.method} ${e.path}`} title="Histórico de execuções">
+                            <History className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setDetailKey(key)}
                             data-testid={`api-catalog-detail-${key}`}
-                            aria-label={`Detalhes ${e.method} ${e.path}`}
-                            title="Ver detalhes / cURL"
-                          >
+                            aria-label={`Detalhes ${e.method} ${e.path}`} title="Ver detalhes / cURL">
                             <Info className="h-3.5 w-3.5" />
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
+                          <Button size="sm" variant="ghost"
                             onClick={() => copyText(`${origin}${e.path}`, "URL copiada", e.path)}
                             data-testid={`api-catalog-copy-${key}`}
-                            aria-label={`Copiar URL ${e.method} ${e.path}`}
-                          >
+                            aria-label={`Copiar URL ${e.method} ${e.path}`}>
                             {copied === e.path ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                           </Button>
                           {e.auth === "public" && !e.path.includes(":") && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              asChild
-                              aria-label={`Abrir ${e.path}`}
-                            >
+                            <Button size="sm" variant="ghost" asChild aria-label={`Abrir ${e.path}`}>
                               <a href={e.path} target="_blank" rel="noreferrer">
                                 <ExternalLink className="h-3.5 w-3.5" />
                               </a>
@@ -462,17 +568,30 @@ function ApiCatalogPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Sheet open={!!historyKey} onOpenChange={(o) => !o && setHistoryKey(null)}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-lg" data-testid="api-catalog-history-panel">
+          {historyEntry && (
+            <HistoryPanel
+              entry={historyEntry}
+              items={history[keyOf(historyEntry)] ?? []}
+              onClear={() => {
+                setHistory((h) => {
+                  const { [keyOf(historyEntry)]: _, ...rest } = h;
+                  return rest;
+                });
+                setHistoryKey(null);
+              }}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
 
 function DetailPanel({
-  entry,
-  result,
-  origin,
-  onCopy,
-  onTest,
-  testing,
+  entry, result, origin, onCopy, onTest, testing,
 }: {
   entry: ApiEntry;
   result: TestResult | null;
@@ -482,7 +601,7 @@ function DetailPanel({
   testing: boolean;
 }) {
   const [token, setToken] = useState<string | null>(null);
-  useMemo(() => {
+  useEffect(() => {
     if (entry.auth === "user" || entry.auth === "admin") {
       supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? null));
     }
@@ -518,8 +637,11 @@ function DetailPanel({
             <div className={result.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
               <strong>Status:</strong> {result.status || "ERR"} — esperado {result.expected}
               {result.recovered && <span className="ml-2 rounded bg-emerald-500/20 px-1.5 py-0.5">recuperado</span>}
+              {result.timedOut && <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5">timeout</span>}
             </div>
-            <div className="mt-1 text-muted-foreground">Rodado em {new Date(result.ranAt).toLocaleString()}</div>
+            <div className="mt-1 text-muted-foreground">
+              {new Date(result.ranAt).toLocaleString()} · {result.durationMs}ms · {result.attempts} tentativa(s) · viewport {result.viewport}
+            </div>
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">Nenhum teste executado ainda.</p>
@@ -556,18 +678,74 @@ function DetailPanel({
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Exemplo cURL</h3>
-          <Button
-            size="sm"
-            variant="ghost"
+          <Button size="sm" variant="ghost"
             onClick={() => onCopy(curl, "cURL copiado", `curl-${keyOf(entry)}`)}
-            data-testid="api-catalog-detail-copy-curl"
-          >
+            data-testid="api-catalog-detail-copy-curl">
             <Copy className="mr-1 h-3.5 w-3.5" /> Copiar
           </Button>
         </div>
         <pre className="overflow-auto rounded border bg-muted/40 p-2 text-[11px]" data-testid="api-catalog-detail-curl">
 {curl}
         </pre>
+      </div>
+    </div>
+  );
+}
+
+function HistoryPanel({
+  entry, items, onClear,
+}: {
+  entry: ApiEntry;
+  items: HistoryEntry[];
+  onClear: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <SheetHeader>
+        <SheetTitle className="flex items-center gap-2">
+          <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[entry.method]}`}>{entry.method}</span>
+          <code className="text-sm">{entry.path}</code>
+        </SheetTitle>
+        <SheetDescription>Últimas {MAX_HISTORY} execuções (mais recente primeiro).</SheetDescription>
+      </SheetHeader>
+
+      <div className="flex justify-end">
+        <Button size="sm" variant="ghost" onClick={onClear} data-testid="api-catalog-history-clear">
+          <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar histórico
+        </Button>
+      </div>
+
+      <div className="overflow-auto rounded border">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b bg-muted/50 text-left">
+              <th className="px-2 py-1">Quando</th>
+              <th className="px-2 py-1">Status</th>
+              <th className="px-2 py-1">Duração</th>
+              <th className="px-2 py-1">Tentativas</th>
+              <th className="px-2 py-1">Viewport</th>
+              <th className="px-2 py-1">Δ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((h, i) => {
+              const prev = items[i + 1];
+              const delta = prev ? (h.status === prev.status ? "=" : `${prev.status} → ${h.status}`) : "—";
+              return (
+                <tr key={`${h.ranAt}-${i}`} className="border-b last:border-0">
+                  <td className="px-2 py-1 font-mono">{new Date(h.ranAt).toLocaleString()}</td>
+                  <td className={`px-2 py-1 font-mono ${h.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+                    {h.status || "ERR"}{h.timedOut && " ⏱"}
+                  </td>
+                  <td className="px-2 py-1 font-mono">{h.durationMs}ms</td>
+                  <td className="px-2 py-1 font-mono">{h.attempts}</td>
+                  <td className="px-2 py-1 font-mono">{h.viewport}</td>
+                  <td className={`px-2 py-1 font-mono ${delta !== "=" && delta !== "—" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>{delta}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

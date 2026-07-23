@@ -40,6 +40,14 @@ import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
 import { listExportAudit, EXPORT_AUDIT_JSON_SCHEMA } from "@/lib/export-audit.functions";
 import { checkExportHealthAndAlert } from "@/lib/export-alerts.functions";
+import { recordOfflineEvent } from "@/lib/offline-download-events.functions";
+import {
+  savePage as cacheSavePage,
+  loadAllPages as cacheLoadAllPages,
+  purgeCorrelation as cachePurgeCorrelation,
+} from "@/lib/offline-export-cache";
+import { signShareState, verifyShareState } from "@/lib/manifest-signing";
+
 
 type Row = {
   id: string;
@@ -188,21 +196,43 @@ function Page() {
   );
   const currentSignature = useMemo(() => filtersSignature(filters), [filters]);
 
+  const [shareLinkValid, setShareLinkValid] = useState<null | boolean>(null);
+
   // Hidrata estado a partir da URL (link compartilhável).
+  // Se houver `sig=`, valida o SHA truncado antes de aplicar os filtros —
+  // um link adulterado é ignorado e um toast informa o usuário.
   useEffect(() => {
     if (typeof window === "undefined" || urlHydrated.current) return;
     const p = new URLSearchParams(window.location.search);
-    if (p.get("q")) setQ(p.get("q")!);
-    if (p.get("format")) setFormat(p.get("format")!);
-    if (p.get("status")) setStatus(p.get("status")!);
-    if (p.get("from")) setFrom(p.get("from")!);
-    if (p.get("to")) setTo(p.get("to")!);
-    const pg = Number(p.get("page") ?? "0");
-    if (Number.isFinite(pg) && pg > 0) setPage(pg);
-    urlHydrated.current = true;
+    const incoming: Record<string, string | null> = {
+      q: p.get("q"), format: p.get("format"), status: p.get("status"),
+      from: p.get("from"), to: p.get("to"), page: p.get("page"),
+    };
+    const sig = p.get("sig");
+    (async () => {
+      if (sig) {
+        const ok = await verifyShareState(incoming, sig);
+        setShareLinkValid(ok);
+        if (!ok) {
+          toast.error("Link compartilhável inválido", {
+            description: "Assinatura (sha256/manifest) não confere. Filtros ignorados.",
+          });
+          urlHydrated.current = true;
+          return;
+        }
+      }
+      if (incoming.q) setQ(incoming.q);
+      if (incoming.format) setFormat(incoming.format);
+      if (incoming.status) setStatus(incoming.status);
+      if (incoming.from) setFrom(incoming.from);
+      if (incoming.to) setTo(incoming.to);
+      const pg = Number(incoming.page ?? "0");
+      if (Number.isFinite(pg) && pg > 0) setPage(pg);
+      urlHydrated.current = true;
+    })();
   }, []);
 
-  // Persiste estado atual na URL (sem recarregar).
+  // Persiste estado atual na URL (sem recarregar), sempre acompanhado da `sig`.
   useEffect(() => {
     if (typeof window === "undefined" || !urlHydrated.current) return;
     const p = new URLSearchParams();
@@ -212,10 +242,19 @@ function Page() {
     if (filters.from) p.set("from", filters.from);
     if (filters.to) p.set("to", filters.to);
     if (page > 0) p.set("page", String(page));
-    const next = p.toString();
-    const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
-    window.history.replaceState(null, "", url);
+    const state: Record<string, string | null> = {
+      q: filters.q ?? null, format: filters.format ?? null, status: filters.status ?? null,
+      from: filters.from ?? null, to: filters.to ?? null,
+      page: page > 0 ? String(page) : null,
+    };
+    void signShareState(state).then((sig) => {
+      p.set("sig", sig);
+      const next = p.toString();
+      const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
+      window.history.replaceState(null, "", url);
+    });
   }, [filters, page]);
+
 
   // Invalida retomada quando filtros mudam.
   useEffect(() => {
@@ -297,6 +336,7 @@ function Page() {
    * Atualiza `resumeRef` a cada chunk para permitir retomada posterior.
    */
   const fetchAllForOfflineExport = useCallback(async (
+    correlationId: string,
     onProgress: (fetched: number, expected: number) => void,
     isCanceled: () => boolean,
     resume?: { rows: Row[]; pages: { offset: number; count: number }[]; nextOffset: number; expectedTotal: number },
@@ -310,23 +350,29 @@ function Page() {
   }> => {
     const filtersSnapshot: ListFilters = { ...filters };
     const signature = filtersSignature(filtersSnapshot);
-    const all: Row[] = resume ? [...resume.rows] : [];
-    const pages: { offset: number; count: number }[] = resume ? [...resume.pages] : [];
-    let offset = resume?.nextOffset ?? 0;
+    // Seed inicial: pega páginas já persistidas no IndexedDB para acelerar retomadas
+    // (mesmo após reload da aba). Se `resume` (in-memory) tiver mais dados, ele vence.
+    let all: Row[] = resume ? [...resume.rows] : [];
+    let pages: { offset: number; count: number }[] = resume ? [...resume.pages] : [];
+    if (!resume) {
+      try {
+        const cached = await cacheLoadAllPages<Row>(correlationId, signature);
+        if (cached.length > 0) {
+          for (const p of cached) {
+            all.push(...p.rows);
+            pages.push({ offset: p.offset, count: p.rows.length });
+          }
+        }
+      } catch { /* cache best-effort */ }
+    }
+    let offset = resume?.nextOffset ?? (pages.length > 0 ? pages[pages.length - 1].offset + pages[pages.length - 1].count : 0);
     let expectedTotal = resume?.expectedTotal ?? 0;
-    const resumedFrom = resume ? all.length : 0;
+    const resumedFrom = all.length;
     let truncated = false;
 
     for (let i = 0; i < 400; i++) {
       if (isCanceled()) {
-        // Salva estado parcial para permitir retomada.
-        resumeRef.current = {
-          signature,
-          rows: all,
-          pages,
-          nextOffset: offset,
-          expectedTotal,
-        };
+        resumeRef.current = { signature, rows: all, pages, nextOffset: offset, expectedTotal };
         throw new Error("__canceled__");
       }
       const res = await listExportAudit({
@@ -336,29 +382,30 @@ function Page() {
       if (expectedTotal === 0) expectedTotal = res.total;
       all.push(...chunk);
       pages.push({ offset, count: chunk.length });
+      // Persiste página no IndexedDB (best-effort).
+      try {
+        await cacheSavePage<Row>({
+          correlationId,
+          offset,
+          rows: chunk,
+          storedAt: Date.now(),
+          filterSignature: signature,
+        });
+      } catch { /* ignore */ }
       onProgress(all.length, expectedTotal);
-      // Atualiza checkpoint contínuo para permitir retomada mesmo após crash.
-      resumeRef.current = {
-        signature,
-        rows: all,
-        pages,
-        nextOffset: offset + chunk.length,
-        expectedTotal,
-      };
+      resumeRef.current = { signature, rows: all, pages, nextOffset: offset + chunk.length, expectedTotal };
       if (chunk.length < OFFLINE_CHUNK_SIZE) break;
       if (all.length >= OFFLINE_EXPORT_HARD_CAP) {
         truncated = true;
-        toast.warning(
-          `Limite de exportação atingido: ${OFFLINE_EXPORT_HARD_CAP} registros. Refine os filtros para exportar o restante.`,
-        );
+        toast.warning(`Limite atingido: ${OFFLINE_EXPORT_HARD_CAP}. Refine filtros.`);
         break;
       }
       offset += OFFLINE_CHUNK_SIZE;
     }
-    // Sucesso: limpa retomada.
     resumeRef.current = null;
     return { rows: all, expectedTotal, pages, truncated, filtersSnapshot, resumedFrom };
   }, [filters]);
+
 
   const downloadBlob = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -393,6 +440,11 @@ function Page() {
     resumed_from: result.resumedFrom,
   });
 
+  // correlationId persistente por "operação de exportação" (mesmo através de retomadas).
+  const activeCorrelationRef = useRef<string | null>(null);
+  const genCorrelation = () =>
+    `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
   const runOfflineExport = useCallback(async (fmt: OfflineFormat, opts?: { resume?: boolean }) => {
     offlineCancelRef.current = false;
     const canResumeNow =
@@ -400,6 +452,13 @@ function Page() {
       resumeRef.current &&
       resumeRef.current.signature === currentSignature;
     const resumeState = canResumeNow ? resumeRef.current! : undefined;
+
+    // Novo correlationId por operação; em retomada, reutiliza o anterior.
+    const correlationId =
+      opts?.resume && activeCorrelationRef.current
+        ? activeCorrelationRef.current
+        : genCorrelation();
+    activeCorrelationRef.current = correlationId;
 
     setOffline({
       phase: "generating",
@@ -411,8 +470,21 @@ function Page() {
       background: false,
     });
     const started = Date.now();
+    // Emite evento started/resumed (best-effort, não bloqueia UX).
+    void recordOfflineEvent({
+      data: {
+        correlationId,
+        format: fmt,
+        phase: opts?.resume ? "offline_resumed" : "offline_started",
+        route: "/admin/export-history",
+        filters: filters as Record<string, unknown>,
+        resumedFromOffset: resumeState?.rows.length ?? 0,
+      },
+    }).catch(() => undefined);
+
     try {
       const result = await fetchAllForOfflineExport(
+        correlationId,
         (fetched, expected) => {
           const elapsed = Date.now() - started;
           const done = fetched - (resumeState?.rows.length ?? 0);
@@ -426,14 +498,14 @@ function Page() {
         resumeState,
       );
 
-      // Serializa payload de rows canônico para hash — mesma ordem/JSON usada nos arquivos.
       const rowsCanonical = JSON.stringify(result.rows);
       const sha256 = await sha256Hex(rowsCanonical);
-      const manifest = buildManifest(result, fmt, sha256);
+      const manifest = { ...buildManifest(result, fmt, sha256), correlation_id: correlationId };
 
       let blob: Blob;
       let filename: string;
       const dateStamp = new Date().toISOString().slice(0, 10);
+      const baseName = `export-history-${dateStamp}-${correlationId.slice(0, 12)}`;
 
       if (fmt === "csv") {
         const header = [
@@ -454,33 +526,24 @@ function Page() {
           ["\ufeff" + [...manifestLines, header.join(","), ...lines].join("\n") + "\n"],
           { type: "text/csv;charset=utf-8" },
         );
-        filename = `export-history-${dateStamp}.csv`;
+        filename = `${baseName}.csv`;
       } else if (fmt === "json") {
         const payload = { ...manifest, rows: result.rows };
         blob = new Blob([JSON.stringify(payload, null, 2)], {
           type: "application/json;charset=utf-8",
         });
-        filename = `export-history-${dateStamp}.json`;
+        filename = `${baseName}.json`;
       } else {
-        // XLSX: 2 abas — `manifest` e `rows` — para preservar a mesma fonte de
-        // filtros e o mesmo manifesto de consistência dos demais formatos.
         const wb = XLSX.utils.book_new();
         const manifestRows = Object.entries(manifest).map(([k, v]) => ({
           field: k,
           value: typeof v === "string" ? v : JSON.stringify(v),
         }));
-        XLSX.utils.book_append_sheet(
-          wb,
-          XLSX.utils.json_to_sheet(manifestRows),
-          "manifest",
-        );
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(manifestRows), "manifest");
         XLSX.utils.book_append_sheet(
           wb,
           XLSX.utils.json_to_sheet(
-            result.rows.map((r) => ({
-              ...r,
-              filters: JSON.stringify(r.filters ?? {}),
-            })),
+            result.rows.map((r) => ({ ...r, filters: JSON.stringify(r.filters ?? {}) })),
           ),
           "rows",
         );
@@ -488,21 +551,35 @@ function Page() {
         blob = new Blob([wbout], {
           type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         });
-        filename = `export-history-${dateStamp}.xlsx`;
+        filename = `${baseName}.xlsx`;
       }
 
-      // Verificação anti-corrupção: rehash do payload canônico (mesma
-      // string usada no manifesto) e compara com o valor gravado.
       const verifyHash = await sha256Hex(rowsCanonical);
       const verified = verifyHash === sha256;
       if (!verified) {
         setOffline((s) => ({ ...s, phase: "error", error: "SHA-256 divergente — download bloqueado.", sha256, verified: false }));
-        toast.error("Integridade falhou", { description: "SHA-256 divergente. Download bloqueado." });
+        toast.error("Integridade falhou", { description: "SHA-256 divergente." });
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "sha_mismatch",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            shaHash: sha256, errorMessage: "sha256 mismatch",
+          },
+        }).catch(() => undefined);
         return;
       }
 
+      // Baixa o arquivo principal + o `.manifest.json` separado.
       downloadBlob(blob, filename);
+      const manifestBlob = new Blob([JSON.stringify(manifest, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      downloadBlob(manifestBlob, `${baseName}.manifest.json`);
+
+      // Limpa cache IndexedDB desse correlationId — export concluído.
+      void cachePurgeCorrelation(correlationId).catch(() => undefined);
       setCanResume(false);
+      activeCorrelationRef.current = null;
       setOffline({
         phase: "success",
         format: fmt,
@@ -513,23 +590,43 @@ function Page() {
         resumedFrom: result.resumedFrom,
       });
       toast.success(
-        `${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`,
+        `${fmt.toUpperCase()} + manifest exportados (${result.rows.length}/${result.expectedTotal}).`,
         { description: `SHA-256: ${sha256.slice(0, 12)}…` },
       );
+      void recordOfflineEvent({
+        data: {
+          correlationId, format: fmt, phase: "offline_completed",
+          route: "/admin/export-history", filters: filters as Record<string, unknown>,
+          rowCount: result.rows.length, bytes: blob.size, shaHash: sha256,
+        },
+      }).catch(() => undefined);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === "__canceled__") {
         setCanResume(!!resumeRef.current);
         setOffline((s) => ({ ...s, phase: "canceled" }));
-        toast.info("Exportação cancelada. Retomada disponível.", {
-          description: "Reabra a exportação para continuar do último bloco.",
-        });
+        toast.info("Exportação cancelada. Retomada disponível.");
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "offline_canceled",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            resumedFromOffset: resumeRef.current?.rows.length ?? 0,
+          },
+        }).catch(() => undefined);
       } else {
         setOffline((s) => ({ ...s, phase: "error", error: msg }));
         toast.error(`Falha ao exportar ${fmt.toUpperCase()}`, { description: msg });
+        void recordOfflineEvent({
+          data: {
+            correlationId, format: fmt, phase: "offline_failed",
+            route: "/admin/export-history", filters: filters as Record<string, unknown>,
+            errorMessage: msg,
+          },
+        }).catch(() => undefined);
+
       }
     }
-  }, [fetchAllForOfflineExport, currentSignature]);
+  }, [fetchAllForOfflineExport, currentSignature, filters]);
 
   const exportCsv = useCallback(() => void runOfflineExport("csv"), [runOfflineExport]);
   const exportJson = useCallback(() => void runOfflineExport("json"), [runOfflineExport]);

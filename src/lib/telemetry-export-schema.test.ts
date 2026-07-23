@@ -100,7 +100,7 @@ describe("telemetria de export JSON — esquema/payload", () => {
 
   it("progress inclui processed/total/pct como números", () => {
     emitFixtures("json-p", "all-filtered", ["export_json_progress"]);
-    const p = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_progress");
+    const p = bufferFor("json-p").find((e) => e.event === "export_json_progress");
     expect(typeof p?.context?.processed).toBe("number");
     expect(typeof p?.context?.total).toBe("number");
     expect(typeof p?.context?.pct).toBe("number");
@@ -108,14 +108,14 @@ describe("telemetria de export JSON — esquema/payload", () => {
 
   it("failure inclui error string e level=error", () => {
     emitFixtures("json-f", "all-filtered", ["export_json_failure"]);
-    const f = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_failure");
+    const f = bufferFor("json-f").find((e) => e.event === "export_json_failure");
     expect(f?.level).toBe("error");
     expect(typeof f?.context?.error).toBe("string");
   });
 
   it("fallback inclui estimatedBytes e level=warning", () => {
     emitFixtures("json-fb", "all-filtered", ["export_json_fallback"]);
-    const fb = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_json_fallback");
+    const fb = bufferFor("json-fb").find((e) => e.event === "export_json_fallback");
     expect(fb?.level).toBe("warning");
     expect(typeof fb?.context?.estimatedBytes).toBe("number");
   });
@@ -136,7 +136,7 @@ describe("telemetria de export CSV — esquema/payload", () => {
 
   it("cancel tem level=warning e inclui processed/total", () => {
     emitFixtures("csv-c", "all-filtered", ["export_csv_cancel"]);
-    const c = bufferFor(arguments.length ? "" : "").find((e) => e.event === "export_csv_cancel");
+    const c = bufferFor("csv-c").find((e) => e.event === "export_csv_cancel");
     expect(c?.level).toBe("warning");
     expect(typeof c?.context?.processed).toBe("number");
     expect(typeof c?.context?.total).toBe("number");

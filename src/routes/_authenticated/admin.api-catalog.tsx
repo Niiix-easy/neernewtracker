@@ -906,6 +906,34 @@ function buildHistoryCSV(entry: ApiEntry, items: HistoryEntry[]): string {
   return "\ufeff" + [head, ...lines].join("\n") + "\n";
 }
 
+function buildHistoryJSON(entry: ApiEntry, items: HistoryEntry[]): string {
+  return JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    route: { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
+    count: items.length,
+    items: items.map((h) => ({
+      ranAt: new Date(h.ranAt).toISOString(),
+      source: h.source ?? "local",
+      status: h.status,
+      ok: h.ok,
+      durationMs: h.durationMs,
+      attempts: h.attempts,
+      viewport: h.viewport,
+      flags: {
+        timedOut: !!h.timedOut,
+        changed: !!h.changed,
+        recovered: !!h.recovered,
+      },
+      previousStatus: h.previousStatus ?? null,
+      expected: h.expected ?? null,
+      notes: h.notes ?? "",
+      tags: h.tags ?? [],
+      headers: h.headers ?? {},
+      body: (h.body ?? "").slice(0, 4000),
+    })),
+  }, null, 2);
+}
+
 type DiffSummary = {
   perViewport: Record<string, { changed: number; recovered: number; timeout: number; error: number; total: number }>;
   totals: { changed: number; recovered: number; timeout: number; error: number; total: number };

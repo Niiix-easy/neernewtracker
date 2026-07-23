@@ -244,8 +244,11 @@ function ApiCatalogPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.map((e) => (
-                    <tr key={`${e.method}-${e.path}`} className="border-b last:border-0">
+                  {list.map((e) => {
+                    const key = `${e.method}-${e.path}`;
+                    const result = results[key];
+                    return (
+                    <tr key={key} className="border-b last:border-0">
                       <td className="py-2 pr-3">
                         <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[e.method]}`}>
                           {e.method}
@@ -253,6 +256,15 @@ function ApiCatalogPage() {
                       </td>
                       <td className="py-2 pr-3">
                         <code className="whitespace-nowrap font-mono text-xs">{e.path}</code>
+                        {result && (
+                          <div
+                            data-testid={`api-catalog-result-${key}`}
+                            className={`mt-1 text-[10px] font-mono ${result.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}
+                          >
+                            → {result.status || "ERR"} · esperado: {result.expected}
+                            {result.body && <div className="mt-0.5 truncate text-muted-foreground" title={result.body}>{result.body}</div>}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 pr-3">
                         <Badge variant={AUTH_BADGE[e.auth].variant}>{AUTH_BADGE[e.auth].label}</Badge>
@@ -263,8 +275,23 @@ function ApiCatalogPage() {
                           <Button
                             size="sm"
                             variant="ghost"
+                            onClick={() => testAuth(e)}
+                            disabled={testing === key || e.path.includes(":")}
+                            data-testid={`api-catalog-test-${key}`}
+                            aria-label={`Testar autenticação ${e.method} ${e.path}`}
+                            title="Testar autenticação"
+                          >
+                            {testing === key ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
                             onClick={() => copyUrl(e.path)}
-                            data-testid={`api-catalog-copy-${e.method}-${e.path}`}
+                            data-testid={`api-catalog-copy-${key}`}
                             aria-label={`Copiar URL ${e.method} ${e.path}`}
                           >
                             {copied === e.path ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -284,7 +311,8 @@ function ApiCatalogPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

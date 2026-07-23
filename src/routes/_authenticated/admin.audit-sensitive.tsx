@@ -746,7 +746,7 @@ function Page() {
             setCsvStreamProgress(null);
           }
           const csv = [preamble, header, ...lines].join("\n") + "\n";
-          downloadCsv(buildExportFilename("csv"), csv);
+          downloadCsv(buildExportFilename("csv", csvCorrelation), csv);
           emitTelemetry({
             event: "export_csv_success",
             level: "info",

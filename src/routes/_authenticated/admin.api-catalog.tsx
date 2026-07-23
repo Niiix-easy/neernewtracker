@@ -2013,10 +2013,50 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
             <option value="4">4x (máx.)</option>
           </select>
         </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">DPI (opcional)</Label>
+          <Input
+            type="number" min={72} max={600} step={24}
+            value={dpi || ""}
+            placeholder="—"
+            onChange={(e) => updateSearch({ cmpDpi: e.target.value })}
+            className="h-7 w-24 text-xs"
+            data-testid="api-catalog-compare-dpi-input"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">Máx. por imagem (KB)</Label>
+          <Input
+            type="number" min={0} step={100}
+            value={maxKb || ""}
+            placeholder="—"
+            onChange={(e) => updateSearch({ cmpMaxKb: e.target.value })}
+            className="h-7 w-24 text-xs"
+            data-testid="api-catalog-compare-maxkb-input"
+          />
+        </div>
         <div className="ml-auto text-[10px] text-muted-foreground">
-          cmpA={a.ranAt} · cmpB={b.ranAt}
+          cmpA={a.ranAt} · cmpB={b.ranAt} · efetivo {effectiveScale.toFixed(2)}x
         </div>
       </div>
+
+      {progress.phase !== "idle" && (
+        <div
+          className="rounded border bg-muted/20 p-2 text-[11px]"
+          role="status"
+          aria-live="polite"
+          data-testid="api-catalog-compare-progress"
+          data-phase={progress.phase}
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-medium">{phaseLabel[progress.phase]}</span>
+            <span className="text-muted-foreground">{progress.percent}%</span>
+          </div>
+          <Progress value={progress.percent} className="h-1.5" />
+          {progress.message && <div className="mt-1 truncate text-muted-foreground" title={progress.message}>{progress.message}</div>}
+        </div>
+      )}
+
 
       {/* Prévia dos nomes de arquivo antes de baixar */}
       <div className="rounded border bg-muted/20 p-2 text-[11px]" data-testid="api-catalog-compare-filename-preview">

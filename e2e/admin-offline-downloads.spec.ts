@@ -150,8 +150,39 @@ test.describe("Offline downloads admin", () => {
 
     await page.getByTestId("purge-cid_seed_1").click();
     await expect(page.getByTestId("purge-confirm-pages")).toHaveText("2");
+    // Dry-run first: nada deve ser apagado
+    await page.getByTestId("purge-confirm").click();
+    await expect(page.getByTestId("cache-row-cid_seed_1")).toBeVisible();
+
+    // Agora executa de verdade (desmarca dry-run)
+    await page.getByTestId("purge-cid_seed_1").click();
+    await page.getByTestId("purge-dry-run").click();
     await page.getByTestId("purge-confirm").click();
     await expect(page.getByTestId("cache-row-cid_seed_1")).toHaveCount(0);
+  });
+
+  test("filtro por status + export XLSX", async ({ page }) => {
+    const groups = [
+      group(CID_A, "offline_completed", [ev(CID_A, "offline_completed")]),
+      group(CID_B, "offline_failed", [ev(CID_B, "offline_failed", { error_message: "boom" })]),
+    ];
+    await mockList(page, groups);
+    await page.goto("/admin/offline-downloads");
+
+    await expect(page.getByTestId(`trail-row-${CID_A}`)).toBeVisible();
+    await expect(page.getByTestId(`trail-row-${CID_B}`)).toBeVisible();
+
+    // Filtrar por status=error (só CID_B)
+    await page.getByTestId("filter-status").click();
+    await page.getByRole("option", { name: "Error" }).click();
+    await expect(page.getByTestId(`trail-row-${CID_A}`)).toHaveCount(0);
+    await expect(page.getByTestId(`trail-row-${CID_B}`)).toBeVisible();
+
+    const [xlsx] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("export-trail-xlsx").click(),
+    ]);
+    expect(xlsx.suggestedFilename()).toMatch(/^offline-trail_.*st-error.*\.xlsx$/);
   });
 
   test("config: salva TTL e limite", async ({ page }) => {

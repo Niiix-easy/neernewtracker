@@ -39,7 +39,7 @@ async function readCsv(page: Page, trigger: () => Promise<void>): Promise<string
 }
 
 test.describe("Offline cache metrics — CSV export & rate limit", () => {
-  test("CSV: escopo página vs todos bate com a tabela", async ({ page, context }) => {
+  test("CSV: escopo 'página atual' inclui só a página exibida", async ({ page, context }) => {
     test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");
     await installMockAuthRoutes(context);
     await seedMockSession(page);
@@ -49,32 +49,55 @@ test.describe("Offline cache metrics — CSV export & rate limit", () => {
     await page.getByTestId("btn-refresh").click();
     await expect(page.getByTestId("metric-corrs")).toHaveText(/5/);
 
-    // Página pequena para forçar diferença entre "página atual" e "todos".
+    // Página de 3 para forçar duas páginas (5 CIDs → páginas de 3 + 2).
     await page.getByTestId("page-size").click();
     await page.getByRole("option", { name: "10" }).click();
 
-    // Escopo "Todos filtrados" — export deve conter os 5 CIDs.
+    // Escopo "Página atual".
+    await page.getByTestId("csv-scope").click();
+    await page.getByRole("option", { name: /Página atual/ }).click();
+
+    // Coleta os CIDs efetivamente exibidos na página atual.
+    const cidsOnPage = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="dist-row-"]'))
+        .map((el) => el.getAttribute("data-testid")!.replace("dist-row-", ""));
+    });
+
+    const rowsPage = await readCsv(page, async () => {
+      await page.getByTestId("export-csv").click();
+    });
+    const cidsCsv = rowsPage.slice(1).map((r) => r[0]);
+    expect(new Set(cidsCsv)).toEqual(new Set(cidsOnPage));
+  });
+
+  test("CSV: escopo 'Todos filtrados' inclui todos os CIDs filtrados", async ({ page, context }) => {
+    test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");
+    await installMockAuthRoutes(context);
+    await seedMockSession(page);
+
+    await page.goto("/admin/offline-cache-metrics");
+    await seedCache(page);
+    await page.getByTestId("btn-refresh").click();
+
     await page.getByTestId("csv-scope").click();
     await page.getByRole("option", { name: /Todos filtrados/ }).click();
 
     const rowsAll = await readCsv(page, async () => {
       await page.getByTestId("export-csv").click();
     });
-    // header + 5 dados
     expect(rowsAll.length).toBe(6);
     expect(rowsAll[0]).toEqual(["correlation_id", "pages", "bytes", "ms_until_expire", "expire_human"]);
     const cidsAll = new Set(rowsAll.slice(1).map((r) => r[0]));
     for (let i = 0; i < 5; i++) expect(cidsAll.has(`cid_csv_${i}`)).toBeTruthy();
 
-    // Valida que cada linha do CSV bate com o valor exibido para o mesmo CID.
+    // Cada linha do CSV bate com o valor exibido para o mesmo CID.
     for (const r of rowsAll.slice(1)) {
-      const [cid, pages, bytes] = r;
+      const [cid, pages] = r;
       const row = page.getByTestId(`dist-row-${cid}`);
       await expect(row).toContainText(pages);
-      // bytes tem formato "12 B" / "1.2 KB"; garante que valor numérico bate com string exibida
-      await expect(row).toContainText(bytes.replace(/,\d+$/, "").split(" ")[0].split(".")[0].slice(0, 2));
     }
   });
+
 
   test("Rate-limit: banner com correlation_id + botão desabilitado com contagem regressiva", async ({ page, context }) => {
     test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");

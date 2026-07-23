@@ -1756,15 +1756,16 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
   }, [chartInput, a.ranAt, b.ranAt]);
 
   // Estado de progresso para downloads e ZIP.
-  type Phase = "idle" | "preparing" | "rendering" | "encoding" | "resizing" | "packing" | "validating" | "downloading" | "done" | "error";
+  type Phase = "idle" | "preparing" | "generating" | "rendering" | "encoding" | "resizing" | "packing" | "validating" | "finalizing" | "downloading" | "done" | "canceled" | "error";
   const [progress, setProgress] = useState<{ phase: Phase; percent: number; message: string }>({ phase: "idle", percent: 0, message: "" });
   const setPhase = (phase: Phase, percent: number, message: string) =>
     setProgress({ phase, percent, message });
   const phaseLabel: Record<Phase, string> = {
-    idle: "", preparing: "Preparando…", rendering: "Renderizando SVG…",
+    idle: "", preparing: "Preparando…", generating: "Gerando…", rendering: "Renderizando SVG…",
     encoding: "Gerando PNG…", resizing: "Ajustando ao limite…",
     packing: "Empacotando…", validating: "Validando integridade…",
-    downloading: "Preparando download…", done: "Concluído", error: "Erro",
+    finalizing: "Finalizando…",
+    downloading: "Preparando download…", done: "Concluído", canceled: "Cancelado", error: "Erro",
   };
 
   const exportPdf = () => {

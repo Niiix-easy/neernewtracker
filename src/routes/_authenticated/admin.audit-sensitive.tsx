@@ -55,6 +55,7 @@ const searchSchema = z.object({
   integration: fallback(z.string(), "").default(""),
   incident: fallback(z.string(), "").default(""),
   user: fallback(z.string(), "").default(""),
+  action: fallback(z.string(), "").default(""),
   q: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),

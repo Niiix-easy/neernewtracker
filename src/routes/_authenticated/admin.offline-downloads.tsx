@@ -384,7 +384,18 @@ function Page() {
                         <Button
                           size="sm" variant="ghost"
                           data-testid={`purge-${m.correlationId}`}
-                          onClick={() => setPurgeTarget({ correlationId: m.correlationId, pages })}
+                          onClick={async () => {
+                            const impact = await estimatePurgeImpact(m.correlationId);
+                            setPurgeTarget({
+                              correlationId: m.correlationId,
+                              pages: impact.pages,
+                              bytes: impact.bytes,
+                              rows: impact.rowsTotal,
+                              oldestAt: impact.oldestStoredAt,
+                              newestAt: impact.newestStoredAt,
+                              dryRun: true,
+                            });
+                          }}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>

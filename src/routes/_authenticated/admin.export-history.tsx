@@ -305,6 +305,7 @@ function Page() {
    * Atualiza `resumeRef` a cada chunk para permitir retomada posterior.
    */
   const fetchAllForOfflineExport = useCallback(async (
+    correlationId: string,
     onProgress: (fetched: number, expected: number) => void,
     isCanceled: () => boolean,
     resume?: { rows: Row[]; pages: { offset: number; count: number }[]; nextOffset: number; expectedTotal: number },
@@ -318,23 +319,29 @@ function Page() {
   }> => {
     const filtersSnapshot: ListFilters = { ...filters };
     const signature = filtersSignature(filtersSnapshot);
-    const all: Row[] = resume ? [...resume.rows] : [];
-    const pages: { offset: number; count: number }[] = resume ? [...resume.pages] : [];
-    let offset = resume?.nextOffset ?? 0;
+    // Seed inicial: pega páginas já persistidas no IndexedDB para acelerar retomadas
+    // (mesmo após reload da aba). Se `resume` (in-memory) tiver mais dados, ele vence.
+    let all: Row[] = resume ? [...resume.rows] : [];
+    let pages: { offset: number; count: number }[] = resume ? [...resume.pages] : [];
+    if (!resume) {
+      try {
+        const cached = await cacheLoadAllPages<Row>(correlationId, signature);
+        if (cached.length > 0) {
+          for (const p of cached) {
+            all.push(...p.rows);
+            pages.push({ offset: p.offset, count: p.rows.length });
+          }
+        }
+      } catch { /* cache best-effort */ }
+    }
+    let offset = resume?.nextOffset ?? (pages.length > 0 ? pages[pages.length - 1].offset + pages[pages.length - 1].count : 0);
     let expectedTotal = resume?.expectedTotal ?? 0;
-    const resumedFrom = resume ? all.length : 0;
+    const resumedFrom = all.length;
     let truncated = false;
 
     for (let i = 0; i < 400; i++) {
       if (isCanceled()) {
-        // Salva estado parcial para permitir retomada.
-        resumeRef.current = {
-          signature,
-          rows: all,
-          pages,
-          nextOffset: offset,
-          expectedTotal,
-        };
+        resumeRef.current = { signature, rows: all, pages, nextOffset: offset, expectedTotal };
         throw new Error("__canceled__");
       }
       const res = await listExportAudit({
@@ -344,29 +351,30 @@ function Page() {
       if (expectedTotal === 0) expectedTotal = res.total;
       all.push(...chunk);
       pages.push({ offset, count: chunk.length });
+      // Persiste página no IndexedDB (best-effort).
+      try {
+        await cacheSavePage<Row>({
+          correlationId,
+          offset,
+          rows: chunk,
+          storedAt: Date.now(),
+          filterSignature: signature,
+        });
+      } catch { /* ignore */ }
       onProgress(all.length, expectedTotal);
-      // Atualiza checkpoint contínuo para permitir retomada mesmo após crash.
-      resumeRef.current = {
-        signature,
-        rows: all,
-        pages,
-        nextOffset: offset + chunk.length,
-        expectedTotal,
-      };
+      resumeRef.current = { signature, rows: all, pages, nextOffset: offset + chunk.length, expectedTotal };
       if (chunk.length < OFFLINE_CHUNK_SIZE) break;
       if (all.length >= OFFLINE_EXPORT_HARD_CAP) {
         truncated = true;
-        toast.warning(
-          `Limite de exportação atingido: ${OFFLINE_EXPORT_HARD_CAP} registros. Refine os filtros para exportar o restante.`,
-        );
+        toast.warning(`Limite atingido: ${OFFLINE_EXPORT_HARD_CAP}. Refine filtros.`);
         break;
       }
       offset += OFFLINE_CHUNK_SIZE;
     }
-    // Sucesso: limpa retomada.
     resumeRef.current = null;
     return { rows: all, expectedTotal, pages, truncated, filtersSnapshot, resumedFrom };
   }, [filters]);
+
 
   const downloadBlob = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);

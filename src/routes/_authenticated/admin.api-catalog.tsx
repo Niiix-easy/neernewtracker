@@ -27,6 +27,17 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSvg, downloadPngFromSvg } from "@/lib/chart-export";
+import { generateCompareReport } from "@/lib/api-catalog-compare-pdf";
+import { buildExtendedHistoryCsv } from "@/lib/api-catalog-compare-csv";
+
+// TTL cache leve para o histórico da nuvem (30s). Invalidado ao rodar
+// nova execução ou clicar em "Recarregar nuvem".
+const CLOUD_CACHE_TTL_MS = 30_000;
+const _cloudCache = new Map<string, { ts: number; data: Record<string, HistoryEntry[]> | HistoryEntry[] }>();
+export function invalidateCloudHistoryCache(routeKey?: string) {
+  if (routeKey) _cloudCache.delete(`route:${routeKey}`);
+  else _cloudCache.clear();
+}
 
 export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
   ssr: false,

@@ -67,9 +67,9 @@ export const beginExportAudit = createServerFn({ method: "POST" })
     const { data: rows, error } = await context.supabase.rpc("claim_export_audit", {
       _format: data.format,
       _route: data.route,
-      _scope: data.scope ?? null,
+      _scope: (data.scope ?? null) as never,
       _filters: (data.filters ?? {}) as never,
-      _correlation_id: data.correlationId ?? null,
+      _correlation_id: (data.correlationId ?? null) as never,
       _attempt: data.attempt,
     });
     if (error) throw new Error(error.message);

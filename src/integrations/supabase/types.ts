@@ -270,6 +270,75 @@ export type Database = {
         }
         Relationships: []
       }
+      api_catalog_test_runs: {
+        Row: {
+          attempts: number
+          auth_kind: string
+          body_snippet: string | null
+          changed: boolean
+          created_at: string
+          duration_ms: number
+          expected: string | null
+          headers: Json
+          id: string
+          method: string
+          ok: boolean
+          path: string
+          previous_status: number | null
+          ran_at: string
+          recovered: boolean
+          route_key: string
+          status: number
+          timed_out: boolean
+          user_id: string
+          viewport: string
+        }
+        Insert: {
+          attempts?: number
+          auth_kind: string
+          body_snippet?: string | null
+          changed?: boolean
+          created_at?: string
+          duration_ms?: number
+          expected?: string | null
+          headers?: Json
+          id?: string
+          method: string
+          ok: boolean
+          path: string
+          previous_status?: number | null
+          ran_at?: string
+          recovered?: boolean
+          route_key: string
+          status: number
+          timed_out?: boolean
+          user_id: string
+          viewport: string
+        }
+        Update: {
+          attempts?: number
+          auth_kind?: string
+          body_snippet?: string | null
+          changed?: boolean
+          created_at?: string
+          duration_ms?: number
+          expected?: string | null
+          headers?: Json
+          id?: string
+          method?: string
+          ok?: boolean
+          path?: string
+          previous_status?: number | null
+          ran_at?: string
+          recovered?: boolean
+          route_key?: string
+          status?: number
+          timed_out?: boolean
+          user_id?: string
+          viewport?: string
+        }
+        Relationships: []
+      }
       api_status_history: {
         Row: {
           detail: string | null

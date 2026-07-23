@@ -1256,44 +1256,88 @@ function HistoryPanel({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <div>
-          <Label className="text-[10px] uppercase">Status</Label>
-          <select
-            className="w-full rounded border bg-background px-2 py-1 text-xs"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            data-testid="api-catalog-filter-status"
-          >
-            <option value="all">todos</option>
-            <option value="changed">changed</option>
-            <option value="recovered">recovered</option>
-            <option value="timeout">timeout</option>
-            <option value="error">erro</option>
-            <option value="ok">ok</option>
-          </select>
+      <div className="space-y-2 rounded border bg-background/40 p-2" data-testid="api-catalog-history-filters">
+        <div className="flex flex-wrap items-center gap-2">
+          <Label className="text-[10px] uppercase text-muted-foreground">Status</Label>
+          {(["changed", "recovered", "timeout", "error", "ok"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => toggleSetItem(setStatusSet, s)}
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${statusSet.has(s) ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted"}`}
+              data-testid={`api-catalog-filter-status-${s}`}
+              aria-pressed={statusSet.has(s)}
+            >
+              {s}
+            </button>
+          ))}
         </div>
-        <div>
-          <Label className="text-[10px] uppercase">Viewport</Label>
-          <select
-            className="w-full rounded border bg-background px-2 py-1 text-xs"
-            value={viewportFilter}
-            onChange={(e) => setViewportFilter(e.target.value)}
-            data-testid="api-catalog-filter-viewport"
-          >
-            <option value="all">todos</option>
-            {viewports.map((v) => <option key={v} value={v}>{v}</option>)}
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Label className="text-[10px] uppercase text-muted-foreground">Flags</Label>
+          {(["changed", "recovered", "timeout", "error"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => toggleSetItem(setFlagSet, f)}
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${flagSet.has(f) ? "border-amber-600 bg-amber-600 text-white" : "border-border bg-background hover:bg-muted"}`}
+              data-testid={`api-catalog-filter-flag-${f}`}
+              aria-pressed={flagSet.has(f)}
+            >
+              {f}
+            </button>
+          ))}
         </div>
-        <div>
-          <Label className="text-[10px] uppercase">Texto</Label>
-          <Input value={textFilter} onChange={(e) => setTextFilter(e.target.value)} placeholder="notas, corpo..." className="h-7 text-xs" />
-        </div>
-        <div>
-          <Label className="text-[10px] uppercase">Tag</Label>
-          <Input value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} placeholder="ex: prod, incidente" className="h-7 text-xs" />
+        {viewports.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="text-[10px] uppercase text-muted-foreground">Viewport</Label>
+            {viewports.map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => toggleSetItem(setViewportSet, v)}
+                className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${viewportSet.has(v) ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted"}`}
+                data-testid={`api-catalog-filter-viewport-${v}`}
+                aria-pressed={viewportSet.has(v)}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+        {allTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="text-[10px] uppercase text-muted-foreground">Tags</Label>
+            {allTags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => toggleSetItem(setTagSet, t)}
+                className={`rounded border px-2 py-0.5 text-[10px] transition ${tagSet.has(t) ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted"}`}
+                data-testid={`api-catalog-filter-tag-${t}`}
+                aria-pressed={tagSet.has(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Label className="text-[10px] uppercase text-muted-foreground">Busca</Label>
+          <Input
+            value={textFilter}
+            onChange={(e) => setTextFilter(e.target.value)}
+            placeholder="notas, corpo, esperado, tags..."
+            className="h-7 flex-1 text-xs"
+            data-testid="api-catalog-filter-text"
+          />
+          <Button size="sm" variant="ghost" onClick={clearAllFilters} data-testid="api-catalog-filter-clear">
+            Limpar filtros
+          </Button>
         </div>
       </div>
+
+      <HistoryCharts items={filtered} />
+
 
       <div className="flex flex-wrap items-end justify-end gap-2">
         <div className="flex flex-col gap-1">

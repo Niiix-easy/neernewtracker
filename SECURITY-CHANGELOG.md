@@ -1,5 +1,30 @@
 # Security Changelog
 
+## 2026-07-25 — Fix: `marketplace_products_public_role_scope` + `pixel_events_no_insert_policy_review`
+
+**Internal IDs:** `marketplace_products_public_role_scope`, `pixel_events_no_insert_policy_review`
+**Status:** ✅ Fixed
+
+### Motivo
+- `marketplace_products` (e `marketplace_sync_runs`, `marketplace_orders`, `marketplace_webhook_events`) tinham policies com role `public`/`anon` no escopo, ampliando desnecessariamente a superfície de leitura.
+- `pixel_events` não tinha policy explícita de INSERT/UPDATE/DELETE — a ausência abria janela para regressões que introduzissem gravação por `authenticated`/`anon`.
+
+### Correção aplicada
+- Policies das tabelas marketplace restritas a `TO authenticated` (leitura por membros de conta); escrita continua exclusiva ao `service_role` nos jobs de sync.
+- `pixel_events` ganhou policies `pixel_events_deny_client_*` (INSERT/UPDATE/DELETE) para `authenticated` e `anon` com `USING/WITH CHECK (false)`. Ingest legítimo passa por `/api/public/pixel` (service_role, server-side).
+
+### Regressão travada
+- `src/lib/security-regression.test.ts` valida via psql: sem policies `public/anon` nas tabelas marketplace, sem grants de escrita para `anon`; e nenhuma policy permissiva de escrita para `anon/authenticated` em `pixel_events`.
+- CI job `security-diff-scan` bloqueia PRs que reintroduzam finding HIGH fora do allowlist.
+
+### Testes E2E
+- `e2e/pixel-events-write-denied.spec.ts` — INSERT direto falha como `anon` e como `authenticated` (não-admin).
+- `e2e/marketplace-writes-restricted.spec.ts` — INSERT direto em `marketplace_products` e `marketplace_sync_runs` falha para `anon` e `authenticated`.
+
+---
+
+
+
 ## 2026-07-24 — Fix: `app_settings_authenticated_read_all`
 
 **Internal ID:** `app_settings_authenticated_read_all`

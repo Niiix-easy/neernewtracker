@@ -751,7 +751,7 @@ function Page() {
             level: "info",
             route: "/admin/audit-sensitive",
             message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
-            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length },
+            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length, durationMs: Date.now() - csvStartedAt },
           });
           return { bytes: csv.length, rowCount: rowsToExport.length };
         }

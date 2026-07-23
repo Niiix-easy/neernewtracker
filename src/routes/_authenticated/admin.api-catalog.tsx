@@ -1368,7 +1368,7 @@ function HistoryPanel({
                     </td>
                   </tr>
                 )}
-                </>
+                </FragmentRow>
               );
             })}
             {pageItems.length === 0 && (

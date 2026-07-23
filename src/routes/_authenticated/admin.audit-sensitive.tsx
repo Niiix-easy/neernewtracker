@@ -412,12 +412,17 @@ function Page() {
   }
 
   const handleExportCsv = useCallback(() => {
+    const rowsToExport = csvPageOnly ? paged : sorted;
+    const scopeLabel = csvPageOnly
+      ? `página atual ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
+      : `todos filtrados (${sorted.length})`;
     // Preamble com filtros/paginação — paridade com PDF.
     const filterSummary =
       [
         integration && `integração=${integration}`,
         incident && `incidente=${incident}`,
         userQ && `usuário=${userQ}`,
+        actionQ && `ação=${actionQ}`,
         q && `busca=${q}`,
         from && `de=${from}`,
         to && `até=${to}`,
@@ -429,24 +434,23 @@ function Page() {
       `# Gerado em: ${new Date().toISOString()}`,
       `# Filtros: ${filterSummary}`,
       `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
+      `# Escopo do export: ${scopeLabel}`,
     ]
       .map((l) => esc(l))
       .join("\n");
     const header = [
-      "timestamp", "integracao", "incidente", "usuario",
-      "alvo", "detalhes", "acao", "rota", "audit_link",
+      "timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link",
     ].map(esc).join(",");
-    const lines = sorted.map((e) => [
+    const lines = rowsToExport.map((e) => [
       esc(e.createdAt),
-      esc(e.target ?? ""),
-      esc(e.details ?? ""),
+      esc(e.action),
       esc(e.actorEmail ?? e.actorId ?? ""),
       esc(e.target ?? ""),
       esc(e.details ?? ""),
-      esc(e.action),
       esc(e.route),
       esc(auditLink(e)),
     ].join(","));
+
     const csv = [preamble, header, ...lines].join("\n") + "\n";
     downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
     toast.success(`CSV exportado (${sorted.length} registro(s)).`);

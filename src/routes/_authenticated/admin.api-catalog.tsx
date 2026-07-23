@@ -1107,8 +1107,16 @@ function HistoryPanel({
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageItems = filtered.slice(page * pageSize, page * pageSize + pageSize);
 
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => [search.cmpA, search.cmpB].filter(Boolean));
   const idOf = (h: HistoryEntry) => h.id ?? `local-${h.ranAt}`;
+
+  // Persist compare pair na URL para links compartilháveis.
+  useEffect(() => {
+    navigate({
+      replace: true,
+      search: ((prev: Record<string, unknown>) => ({ ...prev, cmpA: selected[0] ?? "", cmpB: selected[1] ?? "" })) as never,
+    });
+  }, [selected, navigate]);
 
   function toggle(id: string) {
     setSelected((cur) => {

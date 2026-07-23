@@ -144,6 +144,9 @@ function Page() {
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const jsonStreamAbortRef = useRef<AbortController | null>(null);
+  const lastJsonExportRef = useRef<null | (() => void)>(null);
 
 
   // Background CSV state

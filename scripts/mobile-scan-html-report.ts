@@ -221,6 +221,46 @@ function renderHtml(data: { generatedAt: string; totalFailures: number; failures
     a.href = url; a.download = 'mobile-scan-report.json'; a.click();
     URL.revokeObjectURL(url);
   }
+  function visibleFailures() {
+    const raw = JSON.parse(document.getElementById('report-json').textContent);
+    const rows = Array.from(document.querySelectorAll('#index tbody tr'));
+    const keep = new Set(rows.filter(r => !r.classList.contains('hidden')).map(r => r.dataset.route + '|' + r.dataset.viewport));
+    return raw.failures.filter(f => keep.has(f.route + '|' + (f.innerWidth ?? 0)));
+  }
+  function csvEscape(v) {
+    if (v == null) return '';
+    const s = String(v);
+    return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function exportFilteredCsv() {
+    const list = visibleFailures();
+    const header = ['route','viewport','scrollWidth','offenders','screenshotEmbedded','sourceFile','firstOffenderTag','firstOffenderText'];
+    const lines = [header.join(',')];
+    for (const f of list) {
+      const first = (f.offenders || [])[0] || {};
+      lines.push([
+        f.route, f.innerWidth ?? '', f.scrollWidth ?? '', (f.offenders || []).length,
+        f.screenshot ? 'yes' : 'no', f.sourceFile || '', first.tag || '', first.text || ''
+      ].map(csvEscape).join(','));
+    }
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'mobile-scan-filtered.csv'; a.click();
+    URL.revokeObjectURL(url);
+  }
+  function exportFilteredJson() {
+    const list = visibleFailures().map(f => ({
+      route: f.route, viewport: f.innerWidth, scrollWidth: f.scrollWidth,
+      offenders: f.offenders, screenshot: f.screenshot, sourceFile: f.sourceFile,
+    }));
+    const blob = new Blob([JSON.stringify({ generatedAt: new Date().toISOString(), total: list.length, failures: list }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'mobile-scan-filtered.json'; a.click();
+    URL.revokeObjectURL(url);
+  }
+
   (function initIndex(){
     const table = document.getElementById('index');
     if (!table) return;

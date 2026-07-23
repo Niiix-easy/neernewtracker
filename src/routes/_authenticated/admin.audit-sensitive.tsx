@@ -55,6 +55,7 @@ const searchSchema = z.object({
   integration: fallback(z.string(), "").default(""),
   incident: fallback(z.string(), "").default(""),
   user: fallback(z.string(), "").default(""),
+  action: fallback(z.string(), "").default(""),
   q: fallback(z.string(), "").default(""),
   from: fallback(z.string(), "").default(""),
   to: fallback(z.string(), "").default(""),
@@ -113,6 +114,7 @@ function Page() {
   const [integration, setIntegration] = useState(search.integration);
   const [incident, setIncident] = useState(search.incident);
   const [userQ, setUserQ] = useState(search.user);
+  const [actionQ, setActionQ] = useState(search.action);
   const [q, setQ] = useState(search.q);
   const [from, setFrom] = useState(search.from);
   const [to, setTo] = useState(search.to);
@@ -129,7 +131,7 @@ function Page() {
     const t = setTimeout(() => {
       navigate({
         search: () => ({
-          integration, incident, user: userQ, q, from, to,
+          integration, incident, user: userQ, action: actionQ, q, from, to,
           sort: sortKey, dir: sortDir, page, size: pageSize,
           cursor: encodeCursor(nextCursor),
         }),
@@ -137,7 +139,7 @@ function Page() {
       });
     }, 250);
     return () => clearTimeout(t);
-  }, [integration, incident, userQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
 
   // Background CSV state
   const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);
@@ -173,6 +175,7 @@ function Page() {
         cursor: null,
         target: integration.trim() || undefined,
         actorEmail: userQ.trim() || undefined,
+        action: (actionQ || undefined) as SensitiveAuditEntry["action"] | undefined,
         from: from || undefined,
         to: to || undefined,
       });
@@ -186,7 +189,7 @@ function Page() {
     } catch {
       /* silencioso: RLS ou offline */
     }
-  }, [integration, userQ, from, to]);
+  }, [integration, userQ, actionQ, from, to]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -197,6 +200,7 @@ function Page() {
         cursor: nextCursor,
         target: integration.trim() || undefined,
         actorEmail: userQ.trim() || undefined,
+        action: (actionQ || undefined) as SensitiveAuditEntry["action"] | undefined,
         from: from || undefined,
         to: to || undefined,
       });
@@ -214,7 +218,8 @@ function Page() {
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, loadingMore, integration, userQ, from, to]);
+  }, [nextCursor, loadingMore, integration, userQ, actionQ, from, to]);
+
 
   useEffect(() => {
     if (!allowed) return;
@@ -380,7 +385,7 @@ function Page() {
     [sorted, currentPage, pageSize],
   );
 
-  useEffect(() => { setPage(1); }, [integration, incident, userQ, q, from, to, pageSize]);
+  useEffect(() => { setPage(1); }, [integration, incident, userQ, actionQ, q, from, to, pageSize]);
 
   const integrations = useMemo(
     () => Array.from(new Set(entries.map((e) => e.target).filter(Boolean))) as string[],
@@ -388,7 +393,7 @@ function Page() {
   );
 
   function clearFilters() {
-    setIntegration(""); setIncident(""); setUserQ(""); setQ(""); setFrom(""); setTo("");
+    setIntegration(""); setIncident(""); setUserQ(""); setActionQ(""); setQ(""); setFrom(""); setTo("");
   }
 
   function toggleSort(k: SortKey) {
@@ -1019,6 +1024,22 @@ function Page() {
               placeholder="neersoftwarebr@…"
               data-testid="audit-filter-user"
             />
+          </div>
+          <div>
+            <Label className="text-xs">Ação</Label>
+            <Select value={actionQ || "__all"} onValueChange={(v) => setActionQ(v === "__all" ? "" : v)}>
+              <SelectTrigger data-testid="audit-filter-action"><SelectValue placeholder="Todas" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">Todas</SelectItem>
+                <SelectItem value="resend_notification">resend_notification</SelectItem>
+                <SelectItem value="export_csv">export_csv</SelectItem>
+                <SelectItem value="export_json">export_json</SelectItem>
+                <SelectItem value="cross_user_access">cross_user_access</SelectItem>
+                <SelectItem value="manual_replay">manual_replay</SelectItem>
+                <SelectItem value="plan_change">plan_change</SelectItem>
+                <SelectItem value="deep_link_rejected">deep_link_rejected</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label className="text-xs">De</Label>

@@ -428,6 +428,7 @@ function ApiCatalogPage() {
       recovered: !!r.recovered,
       ran_at: new Date(r.ranAt).toISOString(),
     });
+    invalidateCloudHistoryCache(keyOf(entry));
   }
 
   async function loadCloudHistory(routeKey?: string, opts?: { force?: boolean }) {

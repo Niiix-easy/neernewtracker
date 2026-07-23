@@ -595,7 +595,7 @@ function Page() {
 
       }
     }
-  }, [fetchAllForOfflineExport, currentSignature]);
+  }, [fetchAllForOfflineExport, currentSignature, filters]);
 
   const exportCsv = useCallback(() => void runOfflineExport("csv"), [runOfflineExport]);
   const exportJson = useCallback(() => void runOfflineExport("json"), [runOfflineExport]);

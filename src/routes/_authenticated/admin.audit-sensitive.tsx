@@ -1489,6 +1489,13 @@ function Page() {
             variant="outline"
             data-testid="audit-json-stream-retry"
             aria-label="Tentar novamente export JSON em streaming"
+            aria-describedby="audit-json-stream-error-desc"
+            ref={(el) => {
+              if (el && !el.dataset.autofocused) {
+                el.dataset.autofocused = "1";
+                queueMicrotask(() => el.focus());
+              }
+            }}
             onClick={retryJsonStream}
           >
             Tentar novamente

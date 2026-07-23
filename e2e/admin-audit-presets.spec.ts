@@ -18,10 +18,11 @@ test("salvar/carregar/excluir preset restaura filtros e URL", async ({ page }) =
   await page.getByTestId("audit-csv-page-only").check();
   await page.waitForTimeout(400);
 
-  // Salva preset via prompt.
-  page.once("dialog", (d) => d.accept("meu-preset"));
+  // Salva preset via dialog.
   await page.getByTestId("audit-preset-menu").click();
   await page.getByTestId("audit-preset-save").click();
+  await page.getByTestId("audit-preset-save-name-input").fill("meu-preset");
+  await page.getByTestId("audit-preset-save-confirm").click();
 
   // Confirma persistência.
   const stored = await page.evaluate(

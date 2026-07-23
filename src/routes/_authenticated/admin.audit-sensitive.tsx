@@ -892,7 +892,7 @@ function Page() {
         columnStyles: { 4: { cellWidth: 180 } },
         margin: { left: 40, right: 40 },
       });
-      doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
+      doc.save(buildExportFilename("pdf"));
       toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

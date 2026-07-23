@@ -1711,6 +1711,82 @@ function Page() {
         );
       })() : null}
 
+      {jsonExportSuccess ? (
+        <div
+          data-testid="audit-json-stream-success"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-describedby="audit-json-stream-success-desc"
+          className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2"
+        >
+          <span id="audit-json-stream-success-desc" className="flex-1">
+            {jsonExportSuccess.kind === "fallback"
+              ? "Export JSON migrado para CSV (fallback)"
+              : "Export JSON concluído"}
+            {" · "}
+            <span data-testid="audit-json-stream-success-rows" className="font-mono opacity-80">
+              rowCount={jsonExportSuccess.rowCount}
+            </span>
+            {" · "}
+            <span data-testid="audit-json-stream-success-duration" className="font-mono opacity-80">
+              durationMs={jsonExportSuccess.durationMs}
+            </span>
+            {" · "}
+            <span data-testid="audit-json-stream-success-correlation" className="font-mono opacity-80">
+              correlationId={jsonExportSuccess.correlationId}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-json-stream-success-dismiss"
+            aria-label="Fechar mensagem de sucesso"
+            onClick={() => setJsonExportSuccess(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
+      {csvExportSuccess ? (
+        <div
+          data-testid="audit-csv-stream-success"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-describedby="audit-csv-stream-success-desc"
+          className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2"
+        >
+          <span id="audit-csv-stream-success-desc" className="flex-1">
+            Export CSV concluído
+            {" · "}
+            <span data-testid="audit-csv-stream-success-rows" className="font-mono opacity-80">
+              rowCount={csvExportSuccess.rowCount}
+            </span>
+            {" · "}
+            <span data-testid="audit-csv-stream-success-duration" className="font-mono opacity-80">
+              durationMs={csvExportSuccess.durationMs}
+            </span>
+            {" · "}
+            <span data-testid="audit-csv-stream-success-correlation" className="font-mono opacity-80">
+              correlationId={csvExportSuccess.correlationId}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-csv-stream-success-dismiss"
+            aria-label="Fechar mensagem de sucesso"
+            onClick={() => setCsvExportSuccess(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
       {jsonStreamError ? (
         <div
           data-testid="audit-json-stream-error"

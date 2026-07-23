@@ -641,15 +641,24 @@ function Page() {
             setJsonStreamError(null);
             const ac = new AbortController();
             jsonStreamAbortRef.current = ac;
-            const stream = await streamJsonExport({
-              items: rowsToExport,
-              header,
-              buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
-              chunkSize: 500,
-              filename,
-              onProgress: (p) => setJsonStreamProgress(p),
-              signal: ac.signal,
-            });
+            let stream: Awaited<ReturnType<typeof streamJsonExport>>;
+            try {
+              stream = await streamJsonExport({
+                items: rowsToExport,
+                header,
+                buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
+                chunkSize: 500,
+                filename,
+                onProgress: (p) => setJsonStreamProgress(p),
+                signal: ac.signal,
+              });
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              setJsonStreamError(msg);
+              setJsonStreamProgress(null);
+              jsonStreamAbortRef.current = null;
+              throw err;
+            }
             setJsonStreamProgress(null);
             jsonStreamAbortRef.current = null;
             if (stream.status === "cancelled") {

@@ -904,7 +904,7 @@ function Page() {
                 level: "error",
                 route: "/admin/audit-sensitive",
                 message: `JSON export failure: ${msg}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, durationMs: Date.now() - jsonStartedAt },
               });
               throw err;
             }

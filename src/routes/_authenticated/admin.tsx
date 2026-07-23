@@ -62,11 +62,9 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 
-const users = [
-  { name: "Ana Souza", email: "ana@exemplo.com", plan: "pro", projects: 2, joined: "2026-06-04" },
-  { name: "Bruno Lima", email: "bruno@exemplo.com", plan: "free", projects: 1, joined: "2026-06-22" },
-  { name: "Carla Nunes", email: "carla@exemplo.com", plan: "pro", projects: 3, joined: "2026-07-08" },
-];
+import { listAllUsers, setUserBanned, deleteUserById, type ManagedUser } from "@/lib/user-management.functions";
+import { useAuth } from "@/lib/mock-auth";
+
 
 function AdminPage() {
   // Guard client-side — a proteção real virá de `has_role(auth.uid(), 'admin')`.

@@ -729,6 +729,7 @@ function Page() {
     setJsonStreamError(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    setJsonStreamCorrelation(jsonCorrelation);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
       const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };

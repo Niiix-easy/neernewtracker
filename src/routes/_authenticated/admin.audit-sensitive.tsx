@@ -1219,6 +1219,25 @@ function Page() {
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} data-testid="audit-filter-to" />
           </div>
           <div>
+            <Label className="text-xs">Correlation ID</Label>
+            <Input
+              value={correlationQ}
+              onChange={(e) => setCorrelationQ(e.target.value)}
+              placeholder="exp_..."
+              data-testid="audit-filter-correlation"
+            />
+          </div>
+          <div className="flex items-end">
+            <label className="flex items-center gap-2 text-xs">
+              <Checkbox
+                checked={shaOnly}
+                onCheckedChange={(v) => setShaOnly(v === true)}
+                data-testid="audit-filter-sha-only"
+              />
+              Somente <code>sha_mismatch</code>
+            </label>
+          </div>
+          <div>
             <Label className="text-xs">Por página</Label>
             <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
               <SelectTrigger data-testid="audit-page-size"><SelectValue /></SelectTrigger>

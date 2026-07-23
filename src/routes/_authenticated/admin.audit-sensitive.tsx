@@ -1097,20 +1097,22 @@ function Page() {
             <Button
               variant="outline" size="sm"
               onClick={() => void handleExportJson()}
-              disabled={exporting !== null}
+              disabled={exporting !== null || !!jsonBlock}
               data-testid="audit-export-json"
               data-exporting={exporting === "json" ? "1" : "0"}
+              data-blocked={jsonBlock ? "1" : "0"}
             >
-              <FileJson className="h-4 w-4 mr-2" /> {exporting === "json" ? "Exportando…" : "JSON"}
+              <FileJson className="h-4 w-4 mr-2" /> {jsonBlock ? `JSON (aguarde ${jsonBlock.remainingSeconds}s)` : (exporting === "json" ? "Exportando…" : "JSON")}
             </Button>
             <Button
               variant="outline" size="sm"
               onClick={() => void handleExportPdf()}
-              disabled={exporting !== null}
+              disabled={exporting !== null || !!pdfBlock}
               data-testid="audit-export-pdf"
               data-exporting={exporting === "pdf" ? "1" : "0"}
+              data-blocked={pdfBlock ? "1" : "0"}
             >
-              <FileText className="h-4 w-4 mr-2" /> {exporting === "pdf" ? "Exportando…" : "PDF"}
+              <FileText className="h-4 w-4 mr-2" /> {pdfBlock ? `PDF (aguarde ${pdfBlock.remainingSeconds}s)` : (exporting === "pdf" ? "Exportando…" : "PDF")}
             </Button>
             {lastExportError ? (
               <span

@@ -2106,7 +2106,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Timeline PNG ({scale}x)</div>
               <div className="truncate font-mono" title={previews.tlPng}>{previews.tlPng}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2115,7 +2115,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Timeline SVG</div>
               <div className="truncate font-mono" title={previews.tlSvg}>{previews.tlSvg}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2124,7 +2124,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Heatmap PNG ({scale}x)</div>
               <div className="truncate font-mono" title={previews.hmPng}>{previews.hmPng}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -2133,7 +2133,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               <div className="text-muted-foreground">Heatmap SVG</div>
               <div className="truncate font-mono" title={previews.hmSvg}>{previews.hmSvg}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
+            <Button size="sm" variant="ghost" disabled={bundling} onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
               <Download className="h-3.5 w-3.5" />
             </Button>
           </div>

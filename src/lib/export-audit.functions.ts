@@ -106,7 +106,7 @@ export const finishExportAudit = createServerFn({ method: "POST" })
     if (data.attempt != null) patch.attempt_count = data.attempt;
     const { error } = await context.supabase
       .from("export_audit_log")
-      .update(patch)
+      .update(patch as never)
       .eq("id", data.id)
       .eq("user_id", context.userId);
     if (error) throw new Error(error.message);

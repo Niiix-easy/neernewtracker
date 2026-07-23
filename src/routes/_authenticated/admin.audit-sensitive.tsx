@@ -1405,6 +1405,8 @@ function Page() {
         onResume={async (j) => { await runBgCsv({ resumeFrom: j }); }}
       />
 
+      <AppSettingsReadPanel />
+
       <BackfillHistorySection />
 
       <DetailsDialog entry={selected} onClose={() => setSelected(null)} />

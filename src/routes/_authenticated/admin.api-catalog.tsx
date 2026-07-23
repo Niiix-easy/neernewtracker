@@ -1135,7 +1135,14 @@ function HistoryPanel({
     if (!filtered.length) { toast.info("Nada para exportar"); return; }
     const safe = entry.path.replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
     downloadBlob(`history_${safe}_${Date.now()}.csv`, "text/csv;charset=utf-8", buildHistoryCSV(entry, filtered));
-    toast.success(`Exportadas ${filtered.length} execuções`);
+    toast.success(`Exportadas ${filtered.length} execuções (CSV)`);
+  }
+
+  function exportHistoryJSON() {
+    if (!filtered.length) { toast.info("Nada para exportar"); return; }
+    const safe = entry.path.replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+    downloadBlob(`history_${safe}_${Date.now()}.json`, "application/json", buildHistoryJSON(entry, filtered));
+    toast.success(`Exportadas ${filtered.length} execuções (JSON)`);
   }
 
   const cloudRow = (h: HistoryEntry) => h.source === "cloud" && h.id;

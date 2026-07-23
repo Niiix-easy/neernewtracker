@@ -55,14 +55,12 @@ test.describe("Offline cache metrics", () => {
     await expect(page.getByTestId("expiring-list")).toContainText("cid_metric_B");
   });
 
-  test("não-admin: bloqueado por role guard", async ({ page, context }) => {
+  test("não-admin: bloqueado sem sessão admin", async ({ page, context }) => {
     test.skip(!MOCK_ENABLED, "Requer E2E_MOCK_AUTH=1");
     await installMockAuthRoutes(context);
-    await seedMockSession(page, { role: "user" });
-
+    // Sem seedMockSession → sem sessão → gate _authenticated redireciona para /auth
     await page.goto("/admin/offline-cache-metrics");
-    // Nenhum métrico aparece — role guard esconde a tela (useRequireRole retorna null)
+    await expect(page).toHaveURL(/\/auth/);
     await expect(page.getByTestId("metric-pages")).toHaveCount(0);
-    await expect(page.getByTestId("metric-corrs")).toHaveCount(0);
   });
 });

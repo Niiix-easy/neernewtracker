@@ -40,6 +40,14 @@ import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
 import { listExportAudit, EXPORT_AUDIT_JSON_SCHEMA } from "@/lib/export-audit.functions";
 import { checkExportHealthAndAlert } from "@/lib/export-alerts.functions";
+import { recordOfflineEvent } from "@/lib/offline-download-events.functions";
+import {
+  savePage as cacheSavePage,
+  loadAllPages as cacheLoadAllPages,
+  purgeCorrelation as cachePurgeCorrelation,
+} from "@/lib/offline-export-cache";
+import { signShareState, verifyShareState } from "@/lib/manifest-signing";
+
 
 type Row = {
   id: string;

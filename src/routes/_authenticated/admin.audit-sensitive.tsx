@@ -806,9 +806,10 @@ function Page() {
   }, []);
 
   const retryCsvStream = useCallback(() => {
+    retryCsvPrevRef.current = csvStreamCorrelation;
     setCsvStreamError(null);
     lastCsvExportRef.current?.();
-  }, []);
+  }, [csvStreamCorrelation]);
 
 
   const handleExportJson = useCallback(async (opts?: { isRetry?: boolean }) => {

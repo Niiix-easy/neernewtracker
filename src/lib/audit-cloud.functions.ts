@@ -78,6 +78,7 @@ export const listSensitiveAuditPage = createServerFn({ method: "GET" })
         cursor: z.object({ createdAt: z.string(), id: z.string() }).nullable().optional(),
         target: z.string().trim().max(200).optional(),
         actorEmail: z.string().trim().max(200).optional(),
+        action: ActionEnum.optional(),
         from: z.string().optional(),
         to: z.string().optional(),
       })
@@ -92,6 +93,7 @@ export const listSensitiveAuditPage = createServerFn({ method: "GET" })
       .limit(data.limit + 1); // +1 sentinela para detectar próxima página
     if (data.target) query = query.ilike("target", `%${data.target}%`);
     if (data.actorEmail) query = query.ilike("actor_email", `%${data.actorEmail}%`);
+    if (data.action) query = query.eq("action", data.action);
     if (data.from) query = query.gte("created_at", new Date(`${data.from}T00:00:00`).toISOString());
     if (data.to) query = query.lte("created_at", new Date(`${data.to}T23:59:59.999`).toISOString());
     if (data.cursor) {

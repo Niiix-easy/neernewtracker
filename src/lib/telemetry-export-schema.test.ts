@@ -74,9 +74,12 @@ function emitFixtures(correlation: string, scope: "page" | "all-filtered", event
   }
 }
 
+function bufferFor(corr: string) {
+  return (w().__nertrackerTelemetry ?? []).filter((e) => e.context?.correlationId === corr);
+}
+
 beforeEach(() => {
-  // Reset do buffer global usado pela UI/E2E.
-  (globalThis as unknown as { __nertrackerTelemetry?: TelemetryBuf }).__nertrackerTelemetry = [];
+  // Nada — o buffer é singleton no módulo; filtramos por correlationId único.
 });
 
 describe("telemetria de export JSON — esquema/payload", () => {

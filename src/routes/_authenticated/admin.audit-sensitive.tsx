@@ -911,7 +911,9 @@ function Page() {
               });
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);
+              const jsonFailDur = Date.now() - jsonStartedAt;
               setJsonStreamError(msg);
+              setJsonStreamErrorDuration(jsonFailDur);
               setJsonStreamProgress(null);
               jsonStreamAbortRef.current = null;
               emitTelemetry({
@@ -919,7 +921,7 @@ function Page() {
                 level: "error",
                 route: "/admin/audit-sensitive",
                 message: `JSON export failure: ${msg}`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, durationMs: Date.now() - jsonStartedAt },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg, rowCount: rowsToExport.length, durationMs: jsonFailDur },
               });
               throw err;
             }

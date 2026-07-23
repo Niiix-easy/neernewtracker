@@ -144,6 +144,9 @@ function Page() {
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const jsonStreamAbortRef = useRef<AbortController | null>(null);
+  const lastJsonExportRef = useRef<null | (() => void)>(null);
 
 
   // Background CSV state
@@ -605,6 +608,7 @@ function Page() {
     if (exporting) return;
     setExporting("json");
     setLastExportError(null);
+    setJsonStreamError(null);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
       const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
@@ -635,15 +639,35 @@ function Page() {
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
             setJsonStreamProgress({ processed: 0, total: rowsToExport.length });
-            const stream = await streamJsonExport({
-              items: rowsToExport,
-              header,
-              buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
-              chunkSize: 500,
-              filename,
-              onProgress: (p) => setJsonStreamProgress(p),
-            });
+            setJsonStreamError(null);
+            const ac = new AbortController();
+            jsonStreamAbortRef.current = ac;
+            let stream: Awaited<ReturnType<typeof streamJsonExport>>;
+            try {
+              stream = await streamJsonExport({
+                items: rowsToExport,
+                header,
+                buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
+                chunkSize: 500,
+                filename,
+                onProgress: (p) => setJsonStreamProgress(p),
+                signal: ac.signal,
+              });
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              setJsonStreamError(msg);
+              setJsonStreamProgress(null);
+              jsonStreamAbortRef.current = null;
+              throw err;
+            }
             setJsonStreamProgress(null);
+            jsonStreamAbortRef.current = null;
+            if (stream.status === "cancelled") {
+              toast.warning("Export JSON cancelado.", {
+                description: `${stream.processed}/${stream.total} processados antes do cancelamento.`,
+              });
+              return { bytes: 0, rowCount: 0, cancelled: true };
+            }
             if (stream.status === "fallback") {
               // Fallback síncrono: gera CSV com EXATAMENTE as mesmas linhas
               // (sorted/filtered/all-filtered) e faz download imediato.
@@ -698,6 +722,20 @@ function Page() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages, bgScopeCurrent]);
+
+  // Mantém o retry handler sempre apontando para a última versão do exportador JSON.
+  useEffect(() => {
+    lastJsonExportRef.current = () => { void handleExportJson(); };
+  }, [handleExportJson]);
+
+  const cancelJsonStream = useCallback(() => {
+    jsonStreamAbortRef.current?.abort();
+  }, []);
+
+  const retryJsonStream = useCallback(() => {
+    setJsonStreamError(null);
+    lastJsonExportRef.current?.();
+  }, []);
 
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
@@ -1307,12 +1345,16 @@ function Page() {
       {restoring ? (
         <div
           data-testid="audit-restoring-banner"
+          id="audit-restoring-banner"
           role="status"
           aria-live="polite"
+          aria-atomic="true"
           className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary flex items-center gap-2"
         >
           <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-          Restaurando filtros, ordenação e paginação da URL…
+          <span id="audit-restoring-banner-desc">
+            Restaurando filtros, ordenação e paginação da URL…
+          </span>
         </div>
       ) : null}
 
@@ -1327,15 +1369,31 @@ function Page() {
             data-pct={pct}
             role="progressbar"
             aria-live="polite"
+            aria-atomic="true"
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={processed}
-            aria-label={`Exportando JSON em streaming: ${processed} de ${total} (${pct}%)`}
+            aria-valuetext={`${processed} de ${total} (${pct}%)`}
+            aria-label="Progresso do export JSON em streaming"
+            aria-describedby="audit-json-stream-progress-desc"
             className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
           >
             <div className="flex items-center gap-2 mb-1">
               <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-              <span>Exportando JSON em streaming — {processed}/{total} ({pct}%)</span>
+              <span id="audit-json-stream-progress-desc">
+                Exportando JSON em streaming — {processed}/{total} ({pct}%). A navegação continua disponível.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto h-6 px-2"
+                data-testid="audit-json-stream-cancel"
+                aria-label="Cancelar streaming do export JSON"
+                onClick={cancelJsonStream}
+              >
+                Cancelar
+              </Button>
             </div>
             <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
               <div
@@ -1348,9 +1406,45 @@ function Page() {
         );
       })() : null}
 
+      {jsonStreamError ? (
+        <div
+          data-testid="audit-json-stream-error"
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          aria-describedby="audit-json-stream-error-desc"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive flex items-center gap-2"
+        >
+          <span id="audit-json-stream-error-desc" className="flex-1">
+            Falha ao gerar o JSON antes do download: {jsonStreamError}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="audit-json-stream-retry"
+            aria-label="Tentar novamente export JSON em streaming"
+            onClick={retryJsonStream}
+          >
+            Tentar novamente
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-json-stream-error-dismiss"
+            aria-label="Fechar mensagem de erro"
+            onClick={() => setJsonStreamError(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />
+
 
 
 

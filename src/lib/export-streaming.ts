@@ -27,11 +27,18 @@ export type StreamJsonOptions<T, E> = {
   chunkSize?: number;
   filename: string;
   onProgress?: (p: StreamProgress) => void;
+  /** Se acionado, aborta o streaming antes de gerar o Blob/download. */
+  signal?: AbortSignal;
 };
+
+export class StreamAbortError extends Error {
+  constructor() { super("Streaming JSON cancelado pelo usuário"); this.name = "StreamAbortError"; }
+}
 
 export type StreamJsonResult =
   | { status: "success"; bytes: number; chunks: number }
-  | { status: "fallback"; estimatedBytes: number };
+  | { status: "fallback"; estimatedBytes: number }
+  | { status: "cancelled"; processed: number; total: number };
 
 /**
  * Estima bytes com base em amostra (primeiros 32 items × média) — barato e
@@ -51,8 +58,15 @@ function estimatePayloadBytes(sample: unknown[], total: number): number {
 export async function streamJsonExport<T, E>(
   opts: StreamJsonOptions<T, E>,
 ): Promise<StreamJsonResult> {
-  const { items, header, buildEntry, chunkSize = 1000, filename, onProgress } = opts;
+  const { items, header, buildEntry, chunkSize = 1000, filename, onProgress, signal } = opts;
   const limitBytes = getPayloadLimitBytes();
+
+  const checkAborted = (processed: number): StreamJsonResult | null => {
+    if (signal?.aborted) return { status: "cancelled", processed, total: items.length };
+    return null;
+  };
+  const aborted0 = checkAborted(0);
+  if (aborted0) return aborted0;
 
   // Pré-check de tamanho estimado.
   const sample = items.slice(0, Math.min(32, items.length)).map(buildEntry);
@@ -86,11 +100,16 @@ export async function streamJsonExport<T, E>(
       // yield para a UI (mantém a página responsiva em datasets grandes).
       // eslint-disable-next-line no-await-in-loop
       await new Promise<void>((r) => setTimeout(r, 0));
+      const aborted = checkAborted(i + 1);
+      if (aborted) return aborted;
     }
   }
   flush();
   parts.push("]}");
   onProgress?.({ processed: items.length, total: items.length });
+
+  const abortedFinal = checkAborted(items.length);
+  if (abortedFinal) return abortedFinal;
 
   const blob = new Blob(parts, { type: "application/json" });
   if (blob.size > limitBytes) {

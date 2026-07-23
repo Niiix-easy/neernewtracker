@@ -198,19 +198,40 @@ function Page() {
   }, []);
 
   // Busca todas as páginas do filtro corrente (bounded) para exportação offline.
-  const fetchAllForOfflineExport = useCallback(async (): Promise<Row[]> => {
+  // Reporta progresso via `onProgress(fetched, expected)`. Também retorna
+  // `expectedTotal` do primeiro chunk e `pages` (contagem por página) para
+  // permitir validação auditável: o consumidor deve garantir que o resultado
+  // final tem exatamente `expectedTotal` linhas quando abaixo do hard cap.
+  const fetchAllForOfflineExport = useCallback(async (
+    onProgress: (fetched: number, expected: number) => void,
+    isCanceled: () => boolean,
+  ): Promise<{
+    rows: Row[];
+    expectedTotal: number;
+    pages: { offset: number; count: number }[];
+    truncated: boolean;
+    filtersSnapshot: ListFilters;
+  }> => {
+    const filtersSnapshot: ListFilters = { ...filters };
     const all: Row[] = [];
+    const pages: { offset: number; count: number }[] = [];
     const pageSize = 500;
     let offset = 0;
-    // Loop bounded pelo total real + cap defensivo.
+    let expectedTotal = 0;
+    let truncated = false;
     for (let i = 0; i < 200; i++) {
+      if (isCanceled()) throw new Error("__canceled__");
       const res = await listExportAudit({
-        data: { limit: pageSize, offset, ...filters },
+        data: { limit: pageSize, offset, ...filtersSnapshot },
       });
       const chunk = res.rows as Row[];
+      if (i === 0) expectedTotal = res.total;
       all.push(...chunk);
+      pages.push({ offset, count: chunk.length });
+      onProgress(all.length, expectedTotal);
       if (chunk.length < pageSize) break;
       if (all.length >= OFFLINE_EXPORT_HARD_CAP) {
+        truncated = true;
         toast.warning(
           `Limite de exportação atingido: ${OFFLINE_EXPORT_HARD_CAP} registros. Refine os filtros para exportar o restante.`,
         );
@@ -218,7 +239,7 @@ function Page() {
       }
       offset += pageSize;
     }
-    return all;
+    return { rows: all, expectedTotal, pages, truncated, filtersSnapshot };
   }, [filters]);
 
   const downloadBlob = (blob: Blob, filename: string) => {
@@ -232,61 +253,93 @@ function Page() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const exportCsv = useCallback(async () => {
-    setOfflineExporting(true);
+  // Manifesto embutido no dump — permite auditoria offline (total, por página,
+  // filtros aplicados, schema referenciado, se foi truncado).
+  const buildManifest = (
+    result: Awaited<ReturnType<typeof fetchAllForOfflineExport>>,
+    fmt: "csv" | "json",
+  ) => ({
+    generated_at: new Date().toISOString(),
+    format: fmt,
+    filters: result.filtersSnapshot,
+    total_expected: result.expectedTotal,
+    total_delivered: result.rows.length,
+    truncated: result.truncated,
+    hard_cap: OFFLINE_EXPORT_HARD_CAP,
+    pages: result.pages,
+    schema: "ExportAuditOfflineDump@1",
+    consistent: !result.truncated && result.rows.length === result.expectedTotal,
+  });
+
+  const runOfflineExport = useCallback(async (fmt: "csv" | "json") => {
+    offlineCancelRef.current = false;
+    setOffline({ phase: "generating", format: fmt, fetched: 0, expected: 0, startedAt: Date.now() });
     try {
-      const data = await fetchAllForOfflineExport();
-      const header = [
-        "started_at","finished_at","user_id","actor_email","format","status","attempts",
-        "latency_ms","bytes","row_count","route","scope","correlation_id","filters","error_message",
-      ];
-      const esc = (v: unknown) => {
-        const s = v == null ? "" : String(v);
-        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-      };
-      const lines = data.map((r) => [
-        r.started_at, r.finished_at, r.user_id, r.actor_email, r.format, r.status,
-        r.attempt_count, r.latency_ms, r.bytes, r.row_count, r.route, r.scope,
-        r.correlation_id, JSON.stringify(r.filters ?? {}), r.error_message,
-      ].map(esc).join(","));
-      const blob = new Blob(
-        ["\ufeff" + [header.join(","), ...lines].join("\n") + "\n"],
-        { type: "text/csv;charset=utf-8" },
+      const result = await fetchAllForOfflineExport(
+        (fetched, expected) =>
+          setOffline((s) => ({ ...s, fetched, expected })),
+        () => offlineCancelRef.current,
       );
-      downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.csv`);
-      toast.success(`CSV exportado (${data.length} registros).`);
-    } catch (err) {
-      toast.error("Falha ao exportar CSV", {
-        description: err instanceof Error ? err.message : String(err),
+      const manifest = buildManifest(result, fmt);
+      if (fmt === "csv") {
+        const header = [
+          "started_at","finished_at","user_id","actor_email","format","status","attempts",
+          "latency_ms","bytes","row_count","route","scope","correlation_id","filters","error_message",
+        ];
+        const esc = (v: unknown) => {
+          const s = v == null ? "" : String(v);
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const lines = result.rows.map((r) => [
+          r.started_at, r.finished_at, r.user_id, r.actor_email, r.format, r.status,
+          r.attempt_count, r.latency_ms, r.bytes, r.row_count, r.route, r.scope,
+          r.correlation_id, JSON.stringify(r.filters ?? {}), r.error_message,
+        ].map(esc).join(","));
+        // Manifesto vai como comentário no topo (linhas iniciadas por `#`) para
+        // preservar CSV canônico ao mesmo tempo em que audita o arquivo.
+        const manifestLines = JSON.stringify(manifest)
+          .split("\n")
+          .map((l) => `# ${l}`);
+        const blob = new Blob(
+          ["\ufeff" + [...manifestLines, header.join(","), ...lines].join("\n") + "\n"],
+          { type: "text/csv;charset=utf-8" },
+        );
+        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.csv`);
+      } else {
+        const payload = {
+          ...manifest,
+          rows: result.rows,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.json`);
+      }
+      setOffline({
+        phase: "success",
+        format: fmt,
+        fetched: result.rows.length,
+        expected: result.expectedTotal,
       });
-    } finally {
-      setOfflineExporting(false);
+      toast.success(`${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "__canceled__") {
+        setOffline((s) => ({ ...s, phase: "canceled" }));
+        toast.info("Exportação cancelada.");
+      } else {
+        setOffline((s) => ({ ...s, phase: "error", error: msg }));
+        toast.error(`Falha ao exportar ${fmt.toUpperCase()}`, { description: msg });
+      }
     }
   }, [fetchAllForOfflineExport]);
 
-  const exportJson = useCallback(async () => {
-    setOfflineExporting(true);
-    try {
-      const data = await fetchAllForOfflineExport();
-      const payload = {
-        generated_at: new Date().toISOString(),
-        filters,
-        total: data.length,
-        rows: data,
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: "application/json;charset=utf-8",
-      });
-      downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.json`);
-      toast.success(`JSON exportado (${data.length} registros).`);
-    } catch (err) {
-      toast.error("Falha ao exportar JSON", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOfflineExporting(false);
-    }
-  }, [fetchAllForOfflineExport, filters]);
+  const exportCsv = useCallback(() => void runOfflineExport("csv"), [runOfflineExport]);
+  const exportJson = useCallback(() => void runOfflineExport("json"), [runOfflineExport]);
+  const cancelOfflineExport = useCallback(() => {
+    offlineCancelRef.current = true;
+  }, []);
+
 
   const runAlertCheck = useCallback(async () => {
     setAlerting(true);

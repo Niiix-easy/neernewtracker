@@ -1014,9 +1014,10 @@ function Page() {
   }, []);
 
   const retryJsonStream = useCallback(() => {
+    retryJsonPrevRef.current = jsonStreamCorrelation;
     setJsonStreamError(null);
     lastJsonExportRef.current?.();
-  }, []);
+  }, [jsonStreamCorrelation]);
 
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {

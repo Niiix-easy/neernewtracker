@@ -225,16 +225,35 @@ function Page() {
         title="Métricas do cache offline"
         description="Ocupação do IndexedDB, distribuição por correlação e expirações previstas."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <Label className="text-xs">Escopo CSV</Label>
+              <Select value={csvScope} onValueChange={(v) => setCsvScope(v as "page" | "all")}>
+                <SelectTrigger data-testid="csv-scope" className="h-9 w-40"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos filtrados ({sorted.length})</SelectItem>
+                  <SelectItem value="page">Página atual ({pageRows.length})</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Button variant="outline" size="sm" onClick={load} data-testid="btn-refresh">
               <RefreshCw className="mr-2 h-4 w-4" />Atualizar
             </Button>
-            <Button size="sm" onClick={exportCsv} data-testid="export-csv" disabled={sorted.length === 0}>
-              <Download className="mr-2 h-4 w-4" />Exportar CSV
+            <Button
+              size="sm"
+              onClick={exportCsv}
+              data-testid="export-csv"
+              disabled={sorted.length === 0 || !!csvBlock}
+              aria-disabled={sorted.length === 0 || !!csvBlock}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {csvBlock ? `Aguarde ${csvBlock.remainingSeconds}s` : "Exportar CSV"}
             </Button>
           </div>
         }
       />
+
+      <RateLimitBanner format="csv" />
 
       <div className="grid gap-4 md:grid-cols-4">
         <Card><CardHeader><CardTitle className="text-sm">Páginas</CardTitle></CardHeader>

@@ -62,11 +62,8 @@ export function MetricCard({
 }
 
 export function MockNotice() {
-  return (
-    <div className="mb-6 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning-foreground">
-      <span className="font-medium text-warning">Modo demo:</span> os dados
-      abaixo são mockados. Serão substituídos por dados reais quando o Lovable
-      Cloud for ativado.
-    </div>
-  );
+  // Lovable Cloud está ativado — dados vêm do backend real.
+  // Mantido como no-op para preservar imports nos módulos legados.
+  return null;
 }
+

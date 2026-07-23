@@ -830,6 +830,8 @@ function Page() {
     setExporting("json");
     setLastExportError(null);
     setJsonStreamError(null);
+    setJsonStreamErrorDuration(null);
+    setJsonExportSuccess(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const jsonStartedAt = Date.now();
@@ -845,7 +847,7 @@ function Page() {
         route: "/admin/audit-sensitive",
         message: `JSON export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
         context: {
-          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length,
+          correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length, rowCount: rowsToExport.length,
           retry: !!opts?.isRetry,
           originalCorrelationId: jsonOriginalCorrelation,
         },

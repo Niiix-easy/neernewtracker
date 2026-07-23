@@ -23,41 +23,87 @@ jobs:
       - name: Load baseline (main)
         id: baseline
         run: |
-          git show origin/${{ github.base_ref }}:.security/last-scan.json > /tmp/baseline.json 2>/dev/null || echo '{"findings":[]}' > /tmp/baseline.json
-          echo "baseline_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' /tmp/baseline.json)" >> "$GITHUB_OUTPUT"
+          mkdir -p /tmp/security
+          git show origin/${{ github.base_ref }}:.security/last-scan.json > /tmp/security/baseline.json 2>/dev/null || echo '{"findings":[]}' > /tmp/security/baseline.json
+          echo "baseline_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' /tmp/security/baseline.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Read current snapshot
+      - name: Copy current snapshot
         id: current
         run: |
-          if [ ! -f .security/last-scan.json ]; then
-            echo "current_high=0" >> "$GITHUB_OUTPUT"; exit 0
+          mkdir -p /tmp/security
+          if [ -f .security/last-scan.json ]; then
+            cp .security/last-scan.json /tmp/security/current.json
+          else
+            echo '{"findings":[]}' > /tmp/security/current.json
           fi
-          echo "current_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' .security/last-scan.json)" >> "$GITHUB_OUTPUT"
+          cp .security/allowlist.json /tmp/security/allowlist.json 2>/dev/null || echo '{"reviewOnly":[]}' > /tmp/security/allowlist.json
+          echo "current_high=$(jq '[.findings[]|select(.severity=="high" and .status=="open")]|length' /tmp/security/current.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Build diff report
+        run: |
+          set -euo pipefail
+          jq -n \
+            --slurpfile base /tmp/security/baseline.json \
+            --slurpfile cur  /tmp/security/current.json \
+            --slurpfile allow /tmp/security/allowlist.json \
+            '{
+              generatedAt: (now|todate),
+              baseRef: "${{ github.base_ref }}",
+              headRef: "${{ github.head_ref }}",
+              pr: ${{ github.event.pull_request.number || 0 }},
+              baseline: { count: ($base[0].findings|length) },
+              current:  { count: ($cur[0].findings|length) },
+              added: [
+                ($cur[0].findings // [])[] as $c
+                | select(
+                    ([($base[0].findings // [])[].internal_id] | index($c.internal_id)) | not
+                  )
+                | $c + { allowlisted: (($allow[0].reviewOnly // []) | map(.internal_id) | index($c.internal_id) != null) }
+              ],
+              removed: [
+                ($base[0].findings // [])[] as $b
+                | select(
+                    ([($cur[0].findings // [])[].internal_id] | index($b.internal_id)) | not
+                  )
+                | $b
+              ]
+            }' > /tmp/security/security-scan-diff.json
+          echo "== Diff summary =="
+          jq '{added: (.added|length), removed: (.removed|length)}' /tmp/security/security-scan-diff.json
 
       - name: Compare severities (allowlist-aware)
         run: |
           set -euo pipefail
-          allow=$(jq '[.reviewOnly[].internal_id]' .security/allowlist.json)
+          allow=$(jq '[.reviewOnly[].internal_id]' /tmp/security/allowlist.json)
           new_high=$(jq --argjson allow "$allow" '
-            [.findings[]
+            [.added[]
               | select(.severity=="high" and .status=="open")
               | select((.internal_id as $id | $allow | index($id)) | not)]
             | length
-          ' .security/last-scan.json 2>/dev/null || echo 0)
+          ' /tmp/security/security-scan-diff.json)
           echo "New HIGH findings outside allowlist: $new_high"
           if [ "$new_high" -gt 0 ]; then
             echo "::error::PR introduces $new_high new HIGH severity finding(s)."
-            jq -r '.findings[]|select(.severity=="high" and .status=="open")|"- "+.internal_id+" ("+.name+")"' .security/last-scan.json
+            jq -r '.added[]|select(.severity=="high" and .status=="open")|"- "+.internal_id+" ("+(.name//"")+")"' /tmp/security/security-scan-diff.json
             exit 1
           fi
 
-      - name: Upload diff report
+      - name: Upload security scan artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: security-diff-scan
+          name: security-scan
           path: |
-            .security/last-scan.json
-            .security/allowlist.json
-            /tmp/baseline.json
+            /tmp/security/security-scan-diff.json
+            /tmp/security/current.json
+            /tmp/security/baseline.json
+            /tmp/security/allowlist.json
+          retention-days: 30
+
+      - name: Upload security-scan.json (standalone)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-scan-json
+          path: /tmp/security/current.json
           retention-days: 30

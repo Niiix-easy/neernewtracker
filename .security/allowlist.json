@@ -1,5 +1,5 @@
 {
-  "note": "Allowlist de findings review-only. NÃO usar para high/medium reais. Cada entrada precisa de racional e revisão em PR.",
+  "note": "Allowlist de findings review-only. NÃO usar para high/medium reais. Cada entrada precisa de racional e revisão em PR. Estes findings são aceitos como WARN esperados pelo linter do Supabase e estão documentados em SECURITY-CHANGELOG.md.",
   "reviewOnly": [
     {
       "internal_id": "pixel_events_no_insert_policy",
@@ -13,13 +13,19 @@
     },
     {
       "internal_id": "SUPA_authenticated_security_definer_has_role",
-      "rationale": "has_role/has_account_role/is_account_member/has_active_subscription precisam ser EXECUTE por authenticated pois são invocadas dentro de policies RLS via auth.uid(). Retornam apenas boolean para o próprio usuário.",
-      "approvedAt": "2026-07-23"
+      "linter_code": "0029_authenticated_security_definer_function_executable",
+      "functions": ["public.has_role", "public.has_account_role", "public.is_account_member", "public.has_active_subscription"],
+      "rationale": "has_role/has_account_role/is_account_member/has_active_subscription precisam ser EXECUTE por authenticated pois são invocadas dentro de policies RLS via auth.uid(). Retornam apenas boolean para o próprio usuário — não vazam dados de terceiros. Marcar SECURITY INVOKER quebraria a leitura de user_roles (RLS bloqueia). Auditado em SECURITY-CHANGELOG.md#warns-aceitos.",
+      "approvedAt": "2026-07-23",
+      "reviewBy": "2026-10-23"
     },
     {
       "internal_id": "SUPA_extension_in_public_pg_trgm",
-      "rationale": "pg_trgm instalado no schema public por padrão; usado em GIN indexes de várias tabelas. Migrar de schema exigiria rebuild de índices — risco > benefício.",
-      "approvedAt": "2026-07-23"
+      "linter_code": "0014_extension_in_public",
+      "extensions": ["pg_trgm", "pgcrypto"],
+      "rationale": "Extensões instaladas no schema public por padrão; usadas em GIN indexes de várias tabelas (pg_trgm) e em RPCs (pgcrypto/gen_random_uuid). Migrar de schema exigiria rebuild de índices e alteração de referências em migrations históricas — risco > benefício. Documentado em SECURITY-CHANGELOG.md#warns-aceitos.",
+      "approvedAt": "2026-07-23",
+      "reviewBy": "2026-10-23"
     }
   ]
 }

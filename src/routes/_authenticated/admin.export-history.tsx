@@ -491,8 +491,77 @@ function Page() {
               Página {page + 1} de {totalPages} · {total} registros no filtro
             </span>
           </div>
+
+          {offline.phase !== "idle" && (
+            <div
+              className="mt-4 rounded-md border p-3 space-y-2"
+              role="status"
+              aria-live="polite"
+              data-testid="eh-offline-progress"
+              data-phase={offline.phase}
+              data-format={offline.format ?? ""}
+              data-fetched={offline.fetched}
+              data-expected={offline.expected}
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium">
+                  Download offline · {offline.format?.toUpperCase() ?? ""} ·{" "}
+                  <span data-testid="eh-offline-phase">{offline.phase}</span>
+                </span>
+                <span className="font-mono">
+                  {offline.fetched}
+                  {offline.expected ? ` / ${offline.expected}` : ""} registros
+                </span>
+              </div>
+              <Progress
+                value={
+                  offline.expected > 0
+                    ? Math.min(100, Math.round((offline.fetched / offline.expected) * 100))
+                    : offline.phase === "success"
+                      ? 100
+                      : 0
+                }
+                aria-label="Progresso do download offline"
+              />
+              <div className="flex items-center gap-2">
+                {offline.phase === "generating" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={cancelOfflineExport}
+                    data-testid="eh-offline-cancel"
+                  >
+                    <X className="h-3.5 w-3.5 mr-1" /> Cancelar
+                  </Button>
+                )}
+                {offline.phase !== "generating" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setOffline({ phase: "idle", format: null, fetched: 0, expected: 0 })
+                    }
+                    data-testid="eh-offline-dismiss"
+                  >
+                    Fechar
+                  </Button>
+                )}
+                {offline.phase === "error" && offline.error && (
+                  <span className="text-xs text-destructive" data-testid="eh-offline-error">
+                    {offline.error}
+                  </span>
+                )}
+                {offline.phase === "success" && offline.fetched !== offline.expected && (
+                  <span className="text-xs text-amber-600" data-testid="eh-offline-truncated">
+                    Truncado — entregues {offline.fetched} de {offline.expected}.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
 
       <Card>
         <CardContent className="pt-6">

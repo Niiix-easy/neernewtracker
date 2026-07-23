@@ -386,68 +386,103 @@ function AdminPage() {
               <TableRow>
                 <TableHead>Nome</TableHead>
                 <TableHead>E-mail</TableHead>
-                <TableHead>Plano</TableHead>
-                <TableHead className="text-right">Projetos</TableHead>
+                <TableHead>Role</TableHead>
                 <TableHead className="text-right">Cadastro</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {users.map((u) => (
-                <TableRow key={u.email}>
-                  <TableCell className="font-medium">{u.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                  <TableCell>
-                    <Badge className={u.plan === "pro" ? "bg-primary/15 text-primary" : "bg-muted"}>
-                      {u.plan}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">{u.projects}</TableCell>
-                  <TableCell className="text-right text-xs text-muted-foreground">
-                    {new Date(u.joined).toLocaleDateString("pt-BR")}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          toast.info("Abrindo gerenciamento de usuários", {
-                            description: `Use /admin/usuarios para bloquear ${u.name}.`,
-                            action: {
-                              label: "Abrir",
-                              onClick: () => window.location.assign("/admin/usuarios"),
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 className="mr-1 h-3 w-3 rotate-90" />
-                        Bloquear
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() =>
-                          toast.warning("Confirme em /admin/usuarios", {
-                            description: `A exclusão de ${u.name} exige confirmação com janela de desfazer.`,
-                            action: {
-                              label: "Abrir",
-                              onClick: () => window.location.assign("/admin/usuarios"),
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 className="mr-1 h-3 w-3" />
-                        Excluir
-                      </Button>
-                    </div>
+            <TableBody data-testid="admin-recent-users-body">
+              {usersLoading && recentUsers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                    <Loader2 className="mx-auto h-4 w-4 animate-spin" />
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : recentUsers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                    Nenhum usuário encontrado.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                recentUsers.map((u) => {
+                  const isSelf = currentUser?.id === u.id;
+                  const canAct = allowed && !isSelf && pendingUserId !== u.id;
+                  return (
+                    <TableRow key={u.id} data-testid={`admin-recent-user-row-${u.id}`}>
+                      <TableCell className="font-medium">
+                        {u.name}
+                        {isSelf && (
+                          <Badge variant="outline" className="ml-2 text-[10px]">você</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                      <TableCell>
+                        <Badge className={u.role === "admin" ? "bg-primary/15 text-primary" : "bg-muted"}>
+                          {u.role}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground">
+                        {new Date(u.createdAt).toLocaleDateString("pt-BR")}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!canAct}
+                            onClick={() => handleBlock(u)}
+                            data-testid={`admin-recent-user-block-${u.id}`}
+                            title={isSelf ? "Não é possível bloquear a si mesmo" : "Bloquear usuário"}
+                          >
+                            {pendingUserId === u.id ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="mr-1 h-3 w-3 rotate-90" />
+                            )}
+                            Bloquear
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={!canAct}
+                            onClick={() => setConfirmDelete(u)}
+                            data-testid={`admin-recent-user-delete-${u.id}`}
+                            title={isSelf ? "Não é possível excluir a si mesmo" : "Excluir usuário"}
+                          >
+                            <Trash2 className="mr-1 h-3 w-3" />
+                            Excluir
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir usuário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete
+                ? `Esta ação removerá permanentemente ${confirmDelete.name} (${confirmDelete.email}) e não pode ser desfeita.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} data-testid="admin-recent-user-delete-confirm">
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
 
     </div>
   );

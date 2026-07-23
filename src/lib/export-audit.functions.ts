@@ -150,5 +150,73 @@ export const listExportAudit = createServerFn({ method: "POST" })
     }
     const { data: rows, error, count } = await query;
     if (error) throw new Error(error.message);
-    return { rows: rows ?? [], total: count ?? 0 };
+    return {
+      rows: rows ?? [],
+      total: count ?? 0,
+      pageCount: rows?.length ?? 0,
+      limit: data.limit,
+      offset: data.offset,
+      filters: {
+        format: data.format ?? null,
+        status: data.status ?? null,
+        from: data.from ?? null,
+        to: data.to ?? null,
+        q: data.q ?? null,
+      },
+      generatedAt: new Date().toISOString(),
+    };
   });
+
+/**
+ * Schema formal do JSON offline. Exposto na UI ("Detalhes do arquivo") para
+ * auditoria — documenta campos, tipos e formato de datas do dump.
+ */
+export const EXPORT_AUDIT_JSON_SCHEMA = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  title: "ExportAuditOfflineDump",
+  type: "object",
+  required: ["generated_at", "filters", "total", "rows"],
+  properties: {
+    generated_at: { type: "string", format: "date-time", description: "ISO 8601 UTC" },
+    filters: {
+      type: "object",
+      properties: {
+        format: { type: ["string", "null"] },
+        status: { type: ["string", "null"] },
+        from: { type: ["string", "null"], description: "YYYY-MM-DD" },
+        to: { type: ["string", "null"], description: "YYYY-MM-DD" },
+        q: { type: ["string", "null"] },
+      },
+    },
+    total: { type: "integer", minimum: 0 },
+    rows: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "user_id", "format", "status", "started_at", "attempt_count"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          user_id: { type: "string", format: "uuid" },
+          actor_email: { type: ["string", "null"] },
+          route: { type: "string" },
+          format: { type: "string", enum: ["csv", "json", "pdf", "zip", "other"] },
+          scope: { type: ["string", "null"] },
+          filters: { type: "object" },
+          correlation_id: { type: ["string", "null"] },
+          status: {
+            type: "string",
+            enum: ["pending", "success", "error", "canceled", "rate_limited", "partial"],
+          },
+          attempt_count: { type: "integer", minimum: 1 },
+          bytes: { type: ["integer", "null"], minimum: 0 },
+          row_count: { type: ["integer", "null"], minimum: 0 },
+          latency_ms: { type: ["integer", "null"], minimum: 0 },
+          error_message: { type: ["string", "null"] },
+          started_at: { type: "string", format: "date-time" },
+          finished_at: { type: ["string", "null"], format: "date-time" },
+        },
+      },
+    },
+  },
+} as const;
+

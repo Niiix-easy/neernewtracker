@@ -14,7 +14,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, FileDown, Bell, Copy, FileJson, ChevronLeft, ChevronRight, Info, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,8 +26,10 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
-import { listExportAudit } from "@/lib/export-audit.functions";
+import { listExportAudit, EXPORT_AUDIT_JSON_SCHEMA } from "@/lib/export-audit.functions";
 import { checkExportHealthAndAlert } from "@/lib/export-alerts.functions";
 
 type Row = {
@@ -95,10 +97,26 @@ function Page() {
   const [detail, setDetail] = useState<Row | null>(null);
   const [alerting, setAlerting] = useState(false);
   const [dryRun, setDryRun] = useState(false);
-  const [offlineExporting, setOfflineExporting] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const requestSeq = useRef(0);
+  const lastAppliedSeq = useRef(0);
+
+  // Estado do download offline (CSV/JSON) — separado do busy da listagem para
+  // não travar a UI durante consultas grandes.
+  type OfflinePhase = "idle" | "generating" | "success" | "error" | "canceled";
+  const [offline, setOffline] = useState<{
+    phase: OfflinePhase;
+    format: "csv" | "json" | null;
+    fetched: number;
+    expected: number;
+    error?: string;
+    startedAt?: number;
+  }>({ phase: "idle", format: null, fetched: 0, expected: 0 });
+  const offlineCancelRef = useRef(false);
+
+  const [schemaOpen, setSchemaOpen] = useState(false);
 
   const debouncedQ = useDebounced(q, 300);
 
@@ -114,6 +132,7 @@ function Page() {
   );
 
   const load = useCallback(async (pageIndex: number) => {
+    const seq = ++requestSeq.current;
     setBusy(true);
     try {
       const res = await listExportAudit({
@@ -123,14 +142,19 @@ function Page() {
           ...filters,
         },
       });
+      // Cancelamento lógico: só aplica se este é o request mais recente.
+      // Requisições anteriores em voo (busca por termos antigos) são descartadas.
+      if (seq < lastAppliedSeq.current) return;
+      lastAppliedSeq.current = seq;
       setRows(res.rows as Row[]);
       setTotal(res.total);
     } catch (err) {
+      if (seq < lastAppliedSeq.current) return;
       toast.error("Falha ao carregar histórico", {
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      if (seq === requestSeq.current) setBusy(false);
     }
   }, [filters]);
 
@@ -174,19 +198,40 @@ function Page() {
   }, []);
 
   // Busca todas as páginas do filtro corrente (bounded) para exportação offline.
-  const fetchAllForOfflineExport = useCallback(async (): Promise<Row[]> => {
+  // Reporta progresso via `onProgress(fetched, expected)`. Também retorna
+  // `expectedTotal` do primeiro chunk e `pages` (contagem por página) para
+  // permitir validação auditável: o consumidor deve garantir que o resultado
+  // final tem exatamente `expectedTotal` linhas quando abaixo do hard cap.
+  const fetchAllForOfflineExport = useCallback(async (
+    onProgress: (fetched: number, expected: number) => void,
+    isCanceled: () => boolean,
+  ): Promise<{
+    rows: Row[];
+    expectedTotal: number;
+    pages: { offset: number; count: number }[];
+    truncated: boolean;
+    filtersSnapshot: ListFilters;
+  }> => {
+    const filtersSnapshot: ListFilters = { ...filters };
     const all: Row[] = [];
+    const pages: { offset: number; count: number }[] = [];
     const pageSize = 500;
     let offset = 0;
-    // Loop bounded pelo total real + cap defensivo.
+    let expectedTotal = 0;
+    let truncated = false;
     for (let i = 0; i < 200; i++) {
+      if (isCanceled()) throw new Error("__canceled__");
       const res = await listExportAudit({
-        data: { limit: pageSize, offset, ...filters },
+        data: { limit: pageSize, offset, ...filtersSnapshot },
       });
       const chunk = res.rows as Row[];
+      if (i === 0) expectedTotal = res.total;
       all.push(...chunk);
+      pages.push({ offset, count: chunk.length });
+      onProgress(all.length, expectedTotal);
       if (chunk.length < pageSize) break;
       if (all.length >= OFFLINE_EXPORT_HARD_CAP) {
+        truncated = true;
         toast.warning(
           `Limite de exportação atingido: ${OFFLINE_EXPORT_HARD_CAP} registros. Refine os filtros para exportar o restante.`,
         );
@@ -194,7 +239,7 @@ function Page() {
       }
       offset += pageSize;
     }
-    return all;
+    return { rows: all, expectedTotal, pages, truncated, filtersSnapshot };
   }, [filters]);
 
   const downloadBlob = (blob: Blob, filename: string) => {
@@ -208,61 +253,93 @@ function Page() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const exportCsv = useCallback(async () => {
-    setOfflineExporting(true);
+  // Manifesto embutido no dump — permite auditoria offline (total, por página,
+  // filtros aplicados, schema referenciado, se foi truncado).
+  const buildManifest = (
+    result: Awaited<ReturnType<typeof fetchAllForOfflineExport>>,
+    fmt: "csv" | "json",
+  ) => ({
+    generated_at: new Date().toISOString(),
+    format: fmt,
+    filters: result.filtersSnapshot,
+    total_expected: result.expectedTotal,
+    total_delivered: result.rows.length,
+    truncated: result.truncated,
+    hard_cap: OFFLINE_EXPORT_HARD_CAP,
+    pages: result.pages,
+    schema: "ExportAuditOfflineDump@1",
+    consistent: !result.truncated && result.rows.length === result.expectedTotal,
+  });
+
+  const runOfflineExport = useCallback(async (fmt: "csv" | "json") => {
+    offlineCancelRef.current = false;
+    setOffline({ phase: "generating", format: fmt, fetched: 0, expected: 0, startedAt: Date.now() });
     try {
-      const data = await fetchAllForOfflineExport();
-      const header = [
-        "started_at","finished_at","user_id","actor_email","format","status","attempts",
-        "latency_ms","bytes","row_count","route","scope","correlation_id","filters","error_message",
-      ];
-      const esc = (v: unknown) => {
-        const s = v == null ? "" : String(v);
-        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-      };
-      const lines = data.map((r) => [
-        r.started_at, r.finished_at, r.user_id, r.actor_email, r.format, r.status,
-        r.attempt_count, r.latency_ms, r.bytes, r.row_count, r.route, r.scope,
-        r.correlation_id, JSON.stringify(r.filters ?? {}), r.error_message,
-      ].map(esc).join(","));
-      const blob = new Blob(
-        ["\ufeff" + [header.join(","), ...lines].join("\n") + "\n"],
-        { type: "text/csv;charset=utf-8" },
+      const result = await fetchAllForOfflineExport(
+        (fetched, expected) =>
+          setOffline((s) => ({ ...s, fetched, expected })),
+        () => offlineCancelRef.current,
       );
-      downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.csv`);
-      toast.success(`CSV exportado (${data.length} registros).`);
-    } catch (err) {
-      toast.error("Falha ao exportar CSV", {
-        description: err instanceof Error ? err.message : String(err),
+      const manifest = buildManifest(result, fmt);
+      if (fmt === "csv") {
+        const header = [
+          "started_at","finished_at","user_id","actor_email","format","status","attempts",
+          "latency_ms","bytes","row_count","route","scope","correlation_id","filters","error_message",
+        ];
+        const esc = (v: unknown) => {
+          const s = v == null ? "" : String(v);
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const lines = result.rows.map((r) => [
+          r.started_at, r.finished_at, r.user_id, r.actor_email, r.format, r.status,
+          r.attempt_count, r.latency_ms, r.bytes, r.row_count, r.route, r.scope,
+          r.correlation_id, JSON.stringify(r.filters ?? {}), r.error_message,
+        ].map(esc).join(","));
+        // Manifesto vai como comentário no topo (linhas iniciadas por `#`) para
+        // preservar CSV canônico ao mesmo tempo em que audita o arquivo.
+        const manifestLines = JSON.stringify(manifest)
+          .split("\n")
+          .map((l) => `# ${l}`);
+        const blob = new Blob(
+          ["\ufeff" + [...manifestLines, header.join(","), ...lines].join("\n") + "\n"],
+          { type: "text/csv;charset=utf-8" },
+        );
+        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.csv`);
+      } else {
+        const payload = {
+          ...manifest,
+          rows: result.rows,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.json`);
+      }
+      setOffline({
+        phase: "success",
+        format: fmt,
+        fetched: result.rows.length,
+        expected: result.expectedTotal,
       });
-    } finally {
-      setOfflineExporting(false);
+      toast.success(`${fmt.toUpperCase()} exportado (${result.rows.length}/${result.expectedTotal}).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "__canceled__") {
+        setOffline((s) => ({ ...s, phase: "canceled" }));
+        toast.info("Exportação cancelada.");
+      } else {
+        setOffline((s) => ({ ...s, phase: "error", error: msg }));
+        toast.error(`Falha ao exportar ${fmt.toUpperCase()}`, { description: msg });
+      }
     }
   }, [fetchAllForOfflineExport]);
 
-  const exportJson = useCallback(async () => {
-    setOfflineExporting(true);
-    try {
-      const data = await fetchAllForOfflineExport();
-      const payload = {
-        generated_at: new Date().toISOString(),
-        filters,
-        total: data.length,
-        rows: data,
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: "application/json;charset=utf-8",
-      });
-      downloadBlob(blob, `export-history-${new Date().toISOString().slice(0, 10)}.json`);
-      toast.success(`JSON exportado (${data.length} registros).`);
-    } catch (err) {
-      toast.error("Falha ao exportar JSON", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOfflineExporting(false);
-    }
-  }, [fetchAllForOfflineExport, filters]);
+  const exportCsv = useCallback(() => void runOfflineExport("csv"), [runOfflineExport]);
+  const exportJson = useCallback(() => void runOfflineExport("json"), [runOfflineExport]);
+  const cancelOfflineExport = useCallback(() => {
+    offlineCancelRef.current = true;
+  }, []);
+
 
   const runAlertCheck = useCallback(async () => {
     setAlerting(true);
@@ -366,7 +443,7 @@ function Page() {
             <Button
               variant="outline"
               onClick={() => void exportCsv()}
-              disabled={offlineExporting}
+              disabled={offline.phase === "generating"}
               data-testid="eh-export-csv"
             >
               <FileDown className="h-4 w-4 mr-2" /> Exportar CSV
@@ -374,10 +451,19 @@ function Page() {
             <Button
               variant="outline"
               onClick={() => void exportJson()}
-              disabled={offlineExporting}
+              disabled={offline.phase === "generating"}
               data-testid="eh-export-json"
             >
               <FileJson className="h-4 w-4 mr-2" /> Exportar JSON
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSchemaOpen(true)}
+              data-testid="eh-schema-open"
+              title="Detalhes do arquivo / esquema JSON"
+            >
+              <Info className="h-4 w-4 mr-2" /> Detalhes do arquivo
             </Button>
 
             <div className="flex items-center gap-2 pl-3 ml-1 border-l">
@@ -405,8 +491,77 @@ function Page() {
               Página {page + 1} de {totalPages} · {total} registros no filtro
             </span>
           </div>
+
+          {offline.phase !== "idle" && (
+            <div
+              className="mt-4 rounded-md border p-3 space-y-2"
+              role="status"
+              aria-live="polite"
+              data-testid="eh-offline-progress"
+              data-phase={offline.phase}
+              data-format={offline.format ?? ""}
+              data-fetched={offline.fetched}
+              data-expected={offline.expected}
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium">
+                  Download offline · {offline.format?.toUpperCase() ?? ""} ·{" "}
+                  <span data-testid="eh-offline-phase">{offline.phase}</span>
+                </span>
+                <span className="font-mono">
+                  {offline.fetched}
+                  {offline.expected ? ` / ${offline.expected}` : ""} registros
+                </span>
+              </div>
+              <Progress
+                value={
+                  offline.expected > 0
+                    ? Math.min(100, Math.round((offline.fetched / offline.expected) * 100))
+                    : offline.phase === "success"
+                      ? 100
+                      : 0
+                }
+                aria-label="Progresso do download offline"
+              />
+              <div className="flex items-center gap-2">
+                {offline.phase === "generating" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={cancelOfflineExport}
+                    data-testid="eh-offline-cancel"
+                  >
+                    <X className="h-3.5 w-3.5 mr-1" /> Cancelar
+                  </Button>
+                )}
+                {offline.phase !== "generating" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setOffline({ phase: "idle", format: null, fetched: 0, expected: 0 })
+                    }
+                    data-testid="eh-offline-dismiss"
+                  >
+                    Fechar
+                  </Button>
+                )}
+                {offline.phase === "error" && offline.error && (
+                  <span className="text-xs text-destructive" data-testid="eh-offline-error">
+                    {offline.error}
+                  </span>
+                )}
+                {offline.phase === "success" && offline.fetched !== offline.expected && (
+                  <span className="text-xs text-amber-600" data-testid="eh-offline-truncated">
+                    Truncado — entregues {offline.fetched} de {offline.expected}.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
 
       <Card>
         <CardContent className="pt-6">
@@ -589,6 +744,33 @@ function Page() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog open={schemaOpen} onOpenChange={setSchemaOpen}>
+        <DialogContent className="max-w-2xl" data-testid="eh-schema-dialog">
+          <DialogHeader>
+            <DialogTitle>Detalhes do arquivo — esquema JSON</DialogTitle>
+            <DialogDescription>
+              Formato canônico do dump offline para auditoria. Datas em ISO 8601 (UTC).
+              Cada arquivo inclui manifesto (<code>total_expected</code>,{" "}
+              <code>total_delivered</code>, <code>pages</code>, <code>consistent</code>)
+              para verificação independente do conjunto entregue vs. filtrado no servidor.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="rounded-md border p-3 bg-muted/50">
+              <div className="text-xs text-muted-foreground mb-1">Versão do schema</div>
+              <code className="text-xs">ExportAuditOfflineDump@1</code>
+            </div>
+            <pre
+              className="bg-muted p-3 rounded text-xs overflow-auto max-h-[420px]"
+              data-testid="eh-schema-json"
+            >
+              {JSON.stringify(EXPORT_AUDIT_JSON_SCHEMA, null, 2)}
+            </pre>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+

@@ -13,6 +13,10 @@ on:
         description: "Glob de specs (padrão: streaming de export)"
         required: false
         default: "e2e/admin-audit-json-stream-*.spec.ts e2e/admin-audit-csv-stream-*.spec.ts e2e/admin-audit-export-correlation-*.spec.ts"
+      run_core_smoke:
+        description: "Rodar smoke core (falha CSV/JSON, sequência CSV→JSON, zero records)"
+        required: false
+        default: "true"
 
 jobs:
   smoke:

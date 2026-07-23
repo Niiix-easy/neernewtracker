@@ -453,8 +453,9 @@ function Page() {
 
     const csv = [preamble, header, ...lines].join("\n") + "\n";
     downloadCsv(`nertracker-audit-sensitive-${Date.now()}.csv`, csv);
-    toast.success(`CSV exportado (${sorted.length} registro(s)).`);
-  }, [sorted, integration, incident, userQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+    toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
+  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+
 
   const handleExportJson = useCallback(() => {
     const payload = {

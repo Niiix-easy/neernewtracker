@@ -68,6 +68,11 @@ type HistoryEntry = Pick<
   headers?: Record<string, string>;
   body?: string;
   expected?: string;
+  notes?: string;
+  tags?: string[];
+  changed?: boolean;
+  recovered?: boolean;
+  previousStatus?: number | null;
 };
 
 const ENTRIES: ApiEntry[] = [
@@ -423,6 +428,11 @@ function ApiCatalogPage() {
           headers: row.headers ?? {},
           body: row.body_snippet ?? "",
           expected: row.expected ?? "",
+          notes: row.notes ?? "",
+          tags: row.tags ?? [],
+          changed: !!row.changed,
+          recovered: !!row.recovered,
+          previousStatus: row.previous_status,
         });
       }
       setCloudHistory((prev) => (routeKey ? { ...prev, [routeKey]: grouped[routeKey] ?? [] } : grouped));
@@ -795,6 +805,76 @@ function DetailPanel({
   );
 }
 
+type StatusFilter = "all" | "changed" | "recovered" | "timeout" | "error" | "ok";
+type SortKey = "ranAt" | "status" | "durationMs" | "attempts" | "viewport";
+type SortDir = "asc" | "desc";
+
+function statusMatches(h: HistoryEntry, f: StatusFilter): boolean {
+  switch (f) {
+    case "all": return true;
+    case "changed": return !!h.changed;
+    case "recovered": return !!h.recovered;
+    case "timeout": return !!h.timedOut;
+    case "error": return !h.ok;
+    case "ok": return !!h.ok;
+  }
+}
+
+function downloadBlob(name: string, mime: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5_000);
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+}
+
+function buildCompareJSON(entry: ApiEntry, a: HistoryEntry, b: HistoryEntry) {
+  const headerKeys = Array.from(new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})])).sort();
+  const headerDiff = headerKeys.map((k) => {
+    const va = a.headers?.[k] ?? ""; const vb = b.headers?.[k] ?? "";
+    const state = va === vb ? "=" : !vb ? "add" : !va ? "remove" : "change";
+    return { key: k, previous: vb, current: va, state };
+  });
+  return {
+    route: { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
+    current: { ranAt: new Date(a.ranAt).toISOString(), viewport: a.viewport, status: a.status, ok: a.ok, durationMs: a.durationMs, body: a.body ?? "", notes: a.notes ?? "", tags: a.tags ?? [] },
+    previous: { ranAt: new Date(b.ranAt).toISOString(), viewport: b.viewport, status: b.status, ok: b.ok, durationMs: b.durationMs, body: b.body ?? "", notes: b.notes ?? "", tags: b.tags ?? [] },
+    statusDelta: a.status === b.status ? null : { from: b.status, to: a.status },
+    headerDiff,
+    bodyChanged: (a.body ?? "") !== (b.body ?? ""),
+  };
+}
+
+function buildCompareHTML(entry: ApiEntry, a: HistoryEntry, b: HistoryEntry): string {
+  const j = buildCompareJSON(entry, a, b);
+  const headerRows = j.headerDiff.map((h) => `<tr><td><code>${escapeHtml(h.key)}</code></td><td>${escapeHtml(h.previous || "—")}</td><td>${escapeHtml(h.current || "—")}</td><td class="s-${h.state}">${h.state}</td></tr>`).join("");
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comparação — ${escapeHtml(entry.method)} ${escapeHtml(entry.path)}</title>
+<style>body{font-family:-apple-system,Segoe UI,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#111}
+h1{margin:.2rem 0}.meta{color:#6b7280;font-size:.85rem}
+table{border-collapse:collapse;width:100%;margin:.5rem 0;font-size:13px}
+th,td{border:1px solid #e5e7eb;padding:.4rem .6rem;text-align:left;vertical-align:top}
+th{background:#f3f4f6}.s-add{color:#059669}.s-remove{color:#dc2626}.s-change{color:#d97706}.s-\\==color:#6b7280
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}pre{background:#f9fafb;padding:.5rem;overflow:auto;font-size:12px;max-height:280px}
+.delta{font-weight:600}</style></head><body>
+<h1>Comparação de execuções</h1>
+<p class="meta"><code>${escapeHtml(entry.method)} ${escapeHtml(entry.path)}</code> · gerado em ${new Date().toISOString()}</p>
+<h2>Δ Status</h2>
+<p class="delta">${j.statusDelta ? `${j.statusDelta.from} → ${j.statusDelta.to}` : `= sem mudança (${j.current.status})`}</p>
+<h2>Execuções</h2>
+<div class="grid">
+<div><h3>Anterior</h3><p class="meta">${j.previous.ranAt} · viewport ${escapeHtml(j.previous.viewport)}</p><p>status <b>${j.previous.status}</b> · ${j.previous.durationMs}ms</p>${j.previous.notes ? `<p><i>${escapeHtml(j.previous.notes)}</i></p>` : ""}${(j.previous.tags||[]).length ? `<p>tags: ${(j.previous.tags||[]).map((t: string) => `<code>${escapeHtml(t)}</code>`).join(" ")}</p>` : ""}</div>
+<div><h3>Atual</h3><p class="meta">${j.current.ranAt} · viewport ${escapeHtml(j.current.viewport)}</p><p>status <b>${j.current.status}</b> · ${j.current.durationMs}ms</p>${j.current.notes ? `<p><i>${escapeHtml(j.current.notes)}</i></p>` : ""}${(j.current.tags||[]).length ? `<p>tags: ${(j.current.tags||[]).map((t: string) => `<code>${escapeHtml(t)}</code>`).join(" ")}</p>` : ""}</div>
+</div>
+<h2>Δ Headers</h2>
+<table><thead><tr><th>Header</th><th>Anterior</th><th>Atual</th><th>Δ</th></tr></thead><tbody>${headerRows || `<tr><td colspan="4">nenhum</td></tr>`}</tbody></table>
+<h2>Δ Corpo</h2>
+${j.bodyChanged ? `<div class="grid"><pre>${escapeHtml(j.previous.body || "(vazio)")}</pre><pre>${escapeHtml(j.current.body || "(vazio)")}</pre></div>` : `<p class="meta">= corpo idêntico</p>`}
+</body></html>`;
+}
+
 function HistoryPanel({
   entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
 }: {
@@ -805,15 +885,58 @@ function HistoryPanel({
   onReloadCloud: () => void;
   onClear: () => void;
 }) {
-  // Merge: cloud first (mais autoritativo entre dispositivos) + locais que não estão na nuvem
   const merged = useMemo(() => {
     const seen = new Set<number>();
     const all: HistoryEntry[] = [];
     for (const it of cloudItems) { seen.add(Math.floor(it.ranAt / 1000)); all.push(it); }
     for (const it of localItems) if (!seen.has(Math.floor(it.ranAt / 1000))) all.push(it);
-    all.sort((a, b) => b.ranAt - a.ranAt);
     return all;
   }, [cloudItems, localItems]);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [viewportFilter, setViewportFilter] = useState<string>("all");
+  const [textFilter, setTextFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("ranAt");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
+
+  const viewports = useMemo(() => {
+    const set = new Set<string>();
+    merged.forEach((h) => set.add(h.viewport));
+    return Array.from(set).sort();
+  }, [merged]);
+
+  const filtered = useMemo(() => {
+    const txt = textFilter.trim().toLowerCase();
+    const tagQ = tagFilter.trim().toLowerCase();
+    const arr = merged.filter((h) => {
+      if (!statusMatches(h, statusFilter)) return false;
+      if (viewportFilter !== "all" && h.viewport !== viewportFilter) return false;
+      if (txt) {
+        const hay = `${h.notes ?? ""} ${h.body ?? ""} ${h.expected ?? ""}`.toLowerCase();
+        if (!hay.includes(txt)) return false;
+      }
+      if (tagQ) {
+        if (!(h.tags ?? []).some((t) => t.toLowerCase().includes(tagQ))) return false;
+      }
+      return true;
+    });
+    arr.sort((x, y) => {
+      const dir = sortDir === "asc" ? 1 : -1;
+      const va = (x as unknown as Record<string, unknown>)[sortKey] as string | number;
+      const vb = (y as unknown as Record<string, unknown>)[sortKey] as string | number;
+      if (va === vb) return 0;
+      return (va > vb ? 1 : -1) * dir;
+    });
+    return arr;
+  }, [merged, statusFilter, viewportFilter, textFilter, tagFilter, sortKey, sortDir]);
+
+  useEffect(() => { setPage(0); }, [statusFilter, viewportFilter, textFilter, tagFilter, sortKey, sortDir]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice(page * pageSize, page * pageSize + pageSize);
 
   const [selected, setSelected] = useState<string[]>([]);
   const idOf = (h: HistoryEntry) => h.id ?? `local-${h.ranAt}`;
@@ -832,6 +955,41 @@ function HistoryPanel({
     return [sel[0], sel[1]] as [HistoryEntry | undefined, HistoryEntry | undefined];
   }, [selected, merged]);
 
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else { setSortKey(key); setSortDir("desc"); }
+  }
+
+  function exportCompareJSON() {
+    if (!a || !b) return;
+    const safe = entry.path.replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+    downloadBlob(`compare_${safe}_${a.ranAt}.json`, "application/json", JSON.stringify(buildCompareJSON(entry, a, b), null, 2));
+  }
+  function exportCompareHTML() {
+    if (!a || !b) return;
+    const safe = entry.path.replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+    downloadBlob(`compare_${safe}_${a.ranAt}.html`, "text/html", buildCompareHTML(entry, a, b));
+  }
+
+  const cloudRow = (h: HistoryEntry) => h.source === "cloud" && h.id;
+
+  async function saveMeta(h: HistoryEntry, patch: { notes?: string; tags?: string[] }) {
+    if (!cloudRow(h)) {
+      toast.error("Apenas execuções em nuvem podem receber notas/tags");
+      return;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any)
+      .from("api_catalog_test_runs")
+      .update(patch)
+      .eq("id", h.id);
+    if (error) { toast.error("Falha ao salvar", { description: error.message }); return; }
+    toast.success("Nota/tags salvas");
+    onReloadCloud();
+  }
+
+  const sortArrow = (k: SortKey) => sortKey === k ? (sortDir === "asc" ? " ▲" : " ▼") : "";
+
   return (
     <div className="space-y-4">
       <SheetHeader>
@@ -840,10 +998,48 @@ function HistoryPanel({
           <code className="text-sm">{entry.path}</code>
         </SheetTitle>
         <SheetDescription>
-          {merged.length} execução(ões) — nuvem ({cloudItems.length}) + local ({localItems.length}).
-          Selecione até 2 para comparar.
+          {filtered.length}/{merged.length} exec — nuvem ({cloudItems.length}) · local ({localItems.length}). Selecione até 2 para comparar.
         </SheetDescription>
       </SheetHeader>
+
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div>
+          <Label className="text-[10px] uppercase">Status</Label>
+          <select
+            className="w-full rounded border bg-background px-2 py-1 text-xs"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            data-testid="api-catalog-filter-status"
+          >
+            <option value="all">todos</option>
+            <option value="changed">changed</option>
+            <option value="recovered">recovered</option>
+            <option value="timeout">timeout</option>
+            <option value="error">erro</option>
+            <option value="ok">ok</option>
+          </select>
+        </div>
+        <div>
+          <Label className="text-[10px] uppercase">Viewport</Label>
+          <select
+            className="w-full rounded border bg-background px-2 py-1 text-xs"
+            value={viewportFilter}
+            onChange={(e) => setViewportFilter(e.target.value)}
+            data-testid="api-catalog-filter-viewport"
+          >
+            <option value="all">todos</option>
+            {viewports.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+        <div>
+          <Label className="text-[10px] uppercase">Texto</Label>
+          <Input value={textFilter} onChange={(e) => setTextFilter(e.target.value)} placeholder="notas, corpo..." className="h-7 text-xs" />
+        </div>
+        <div>
+          <Label className="text-[10px] uppercase">Tag</Label>
+          <Input value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} placeholder="ex: prod, incidente" className="h-7 text-xs" />
+        </div>
+      </div>
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onReloadCloud} disabled={loadingCloud} data-testid="api-catalog-history-reload">
@@ -852,6 +1048,12 @@ function HistoryPanel({
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setSelected([])} disabled={selected.length === 0}>
           Limpar seleção
+        </Button>
+        <Button size="sm" variant="secondary" onClick={exportCompareJSON} disabled={!a || !b} data-testid="api-catalog-export-compare-json">
+          Exportar diff JSON
+        </Button>
+        <Button size="sm" variant="secondary" onClick={exportCompareHTML} disabled={!a || !b} data-testid="api-catalog-export-compare-html">
+          Exportar diff HTML
         </Button>
         <Button size="sm" variant="ghost" onClick={onClear} data-testid="api-catalog-history-clear">
           <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar local
@@ -863,37 +1065,34 @@ function HistoryPanel({
           <thead>
             <tr className="border-b bg-muted/50 text-left">
               <th className="px-2 py-1"><span className="sr-only">Selecionar</span></th>
-              <th className="px-2 py-1">Quando</th>
+              <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("ranAt")}>Quando{sortArrow("ranAt")}</th>
               <th className="px-2 py-1">Origem</th>
-              <th className="px-2 py-1">Status</th>
-              <th className="px-2 py-1">Duração</th>
-              <th className="px-2 py-1">Tent.</th>
-              <th className="px-2 py-1">Viewport</th>
-              <th className="px-2 py-1">Δ</th>
+              <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("status")}>Status{sortArrow("status")}</th>
+              <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("durationMs")}>Duração{sortArrow("durationMs")}</th>
+              <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("attempts")}>Tent.{sortArrow("attempts")}</th>
+              <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("viewport")}>Viewport{sortArrow("viewport")}</th>
+              <th className="px-2 py-1">Flags</th>
+              <th className="px-2 py-1">Notas/Tags</th>
             </tr>
           </thead>
           <tbody>
-            {merged.map((h, i) => {
-              const prev = merged[i + 1];
-              const delta = prev ? (h.status === prev.status ? "=" : `${prev.status} → ${h.status}`) : "—";
+            {pageItems.map((h) => {
               const id = idOf(h);
               const isSel = selected.includes(id);
               return (
-                <tr key={id} className={`border-b last:border-0 ${isSel ? "bg-primary/5" : ""}`}>
+                <tr key={id} className={`border-b last:border-0 align-top ${isSel ? "bg-primary/5" : ""}`}>
                   <td className="px-2 py-1">
                     <input
                       type="checkbox"
                       checked={isSel}
                       onChange={() => toggle(id)}
                       aria-label={`Selecionar execução ${new Date(h.ranAt).toLocaleString()}`}
-                      data-testid={`api-catalog-history-pick-${i}`}
+                      data-testid={`api-catalog-history-pick-${id}`}
                     />
                   </td>
                   <td className="px-2 py-1 font-mono">{new Date(h.ranAt).toLocaleString()}</td>
                   <td className="px-2 py-1">
-                    <Badge variant={h.source === "cloud" ? "default" : "secondary"} className="text-[10px]">
-                      {h.source ?? "local"}
-                    </Badge>
+                    <Badge variant={h.source === "cloud" ? "default" : "secondary"} className="text-[10px]">{h.source ?? "local"}</Badge>
                   </td>
                   <td className={`px-2 py-1 font-mono ${h.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
                     {h.status || "ERR"}{h.timedOut && " ⏱"}
@@ -901,12 +1100,30 @@ function HistoryPanel({
                   <td className="px-2 py-1 font-mono">{h.durationMs}ms</td>
                   <td className="px-2 py-1 font-mono">{h.attempts}</td>
                   <td className="px-2 py-1 font-mono">{h.viewport}</td>
-                  <td className={`px-2 py-1 font-mono ${delta !== "=" && delta !== "—" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>{delta}</td>
+                  <td className="px-2 py-1">
+                    {h.changed && <Badge variant="outline" className="mr-1 text-[10px] text-amber-600">changed</Badge>}
+                    {h.recovered && <Badge variant="outline" className="mr-1 text-[10px] text-emerald-600">recovered</Badge>}
+                    {h.timedOut && <Badge variant="outline" className="text-[10px] text-red-600">timeout</Badge>}
+                  </td>
+                  <td className="min-w-[220px] px-2 py-1">
+                    <NoteTagEditor h={h} disabled={!cloudRow(h)} onSave={(patch) => saveMeta(h, patch)} />
+                  </td>
                 </tr>
               );
             })}
+            {pageItems.length === 0 && (
+              <tr><td colSpan={9} className="px-2 py-4 text-center text-muted-foreground">Nada casa com os filtros atuais.</td></tr>
+            )}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-muted-foreground">Página {page + 1} de {pageCount}</span>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))} data-testid="api-catalog-history-prev">Anterior</Button>
+          <Button size="sm" variant="outline" disabled={page + 1 >= pageCount} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))} data-testid="api-catalog-history-next">Próxima</Button>
+        </div>
       </div>
 
       {a && b && <CompareView a={a} b={b} />}
@@ -917,8 +1134,44 @@ function HistoryPanel({
   );
 }
 
+function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boolean; onSave: (patch: { notes?: string; tags?: string[] }) => void | Promise<void> }) {
+  const [notes, setNotes] = useState(h.notes ?? "");
+  const [tagsRaw, setTagsRaw] = useState((h.tags ?? []).join(", "));
+  const dirty = notes !== (h.notes ?? "") || tagsRaw !== (h.tags ?? []).join(", ");
+  return (
+    <div className="space-y-1">
+      <Input
+        value={notes}
+        disabled={disabled}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder={disabled ? "somente em execuções cloud" : "nota..."}
+        className="h-6 text-[11px]"
+        aria-label="Nota da execução"
+      />
+      <Input
+        value={tagsRaw}
+        disabled={disabled}
+        onChange={(e) => setTagsRaw(e.target.value)}
+        placeholder="tag1, tag2"
+        className="h-6 text-[11px]"
+        aria-label="Tags da execução"
+      />
+      {!disabled && dirty && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-6 text-[10px]"
+          onClick={() => onSave({ notes, tags: tagsRaw.split(",").map((t) => t.trim()).filter(Boolean) })}
+          data-testid="api-catalog-save-meta"
+        >
+          Salvar
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
-  // a = mais recente, b = mais antiga
   const headerKeys = Array.from(
     new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
   ).sort();

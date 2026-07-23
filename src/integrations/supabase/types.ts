@@ -282,6 +282,7 @@ export type Database = {
           headers: Json
           id: string
           method: string
+          notes: string | null
           ok: boolean
           path: string
           previous_status: number | null
@@ -289,6 +290,7 @@ export type Database = {
           recovered: boolean
           route_key: string
           status: number
+          tags: string[]
           timed_out: boolean
           user_id: string
           viewport: string
@@ -304,6 +306,7 @@ export type Database = {
           headers?: Json
           id?: string
           method: string
+          notes?: string | null
           ok: boolean
           path: string
           previous_status?: number | null
@@ -311,6 +314,7 @@ export type Database = {
           recovered?: boolean
           route_key: string
           status: number
+          tags?: string[]
           timed_out?: boolean
           user_id: string
           viewport: string
@@ -326,6 +330,7 @@ export type Database = {
           headers?: Json
           id?: string
           method?: string
+          notes?: string | null
           ok?: boolean
           path?: string
           previous_status?: number | null
@@ -333,6 +338,7 @@ export type Database = {
           recovered?: boolean
           route_key?: string
           status?: number
+          tags?: string[]
           timed_out?: boolean
           user_id?: string
           viewport?: string
@@ -2771,6 +2777,8 @@ export type Database = {
         Args: { _account_id: string; _user_id: string }
         Returns: boolean
       }
+      show_limit: { Args: never; Returns: number }
+      show_trgm: { Args: { "": string }; Returns: string[] }
     }
     Enums: {
       account_role: "owner" | "admin" | "member"

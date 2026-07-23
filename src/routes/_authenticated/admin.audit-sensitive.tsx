@@ -694,6 +694,7 @@ function Page() {
       else if (res.status === "error") { setLastExportError(res.error ?? ""); toast.error("Falha ao exportar JSON", { description: res.error ?? "" }); }
     } finally {
       setExporting(null);
+      setJsonStreamProgress(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages, bgScopeCurrent]);

@@ -344,32 +344,28 @@ function AdminNavCard({
 }) {
   const navigate = useNavigate();
   const handleClick = (e: React.MouseEvent) => {
-    // Telemetria de clique — permite identificar rapidamente rotas quebradas.
+    // Deixa cmd/ctrl/middle-click abrir em nova aba via <Link>.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e as unknown as { button: number }).button === 1) {
+      return;
+    }
+    // Força a navegação programática para evitar casos em que o <Link>
+    // não dispara (hydratação parcial, overlays interceptando o click).
+    e.preventDefault();
     try {
-      console.info("[admin-nav] click", { to, title, ts: new Date().toISOString() });
+      console.info("[admin-nav] click", { to, title });
     } catch {}
-    // Fallback: se por algum motivo o <Link> não responder (ex.: erro de
-    // hydratação), forçamos navegação programática e mostramos toast.
-    if (e.defaultPrevented) return;
-    // watchdog: se após 800ms a URL não mudou, tentar navegação manual.
-    const before = typeof window !== "undefined" ? window.location.pathname : "";
-    window.setTimeout(() => {
-      if (typeof window === "undefined") return;
-      if (window.location.pathname === before) {
-        console.warn("[admin-nav] Link não navegou, tentando fallback", { to });
-        try {
-          navigate({ to });
-        } catch (err) {
-          toast.error("Não foi possível abrir o módulo", {
-            description: `${title} (${to}): ${(err as Error).message}`,
-          });
-        }
-      }
-    }, 800);
+    try {
+      navigate({ to: to as never });
+    } catch (err) {
+      // Fallback final: full page reload.
+      toast.error("Abrindo módulo…", { description: `${title} (${to})` });
+      window.location.assign(to);
+      void err;
+    }
   };
   return (
     <Link
-      to={to}
+      to={to as never}
       onClick={handleClick}
       data-testid={`admin-nav-${to.replace(/^\/+/, "").replace(/\//g, "-")}`}
       className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -391,6 +387,7 @@ function AdminNavCard({
     </Link>
   );
 }
+
 
 type RetentionState = Awaited<ReturnType<typeof getRetentionStatus>>;
 

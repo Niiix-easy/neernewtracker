@@ -972,10 +972,17 @@ function HistoryPanel({
     return all;
   }, [cloudItems, localItems]);
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [viewportFilter, setViewportFilter] = useState<string>("all");
-  const [textFilter, setTextFilter] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
+  // Filtros persistidos na URL (compartilháveis). status/viewports/flags/tags como CSV.
+  const search = useSearch({ from: "/_authenticated/admin/api-catalog" });
+  const navigate = useNavigate({ from: "/_authenticated/admin/api-catalog" });
+
+  const csvToSet = (s: string) => new Set(s.split(",").map((x) => x.trim()).filter(Boolean));
+  const [statusSet, setStatusSet] = useState<Set<string>>(() => csvToSet(search.hstatus));
+  const [viewportSet, setViewportSet] = useState<Set<string>>(() => csvToSet(search.hviewports));
+  const [flagSet, setFlagSet] = useState<Set<string>>(() => csvToSet(search.hflags));
+  const [tagSet, setTagSet] = useState<Set<string>>(() => csvToSet(search.htags));
+  const [textFilter, setTextFilter] = useState(search.hq);
+
   const [sortKey, setSortKey] = useState<SortKey>("ranAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
@@ -994,24 +1001,61 @@ function HistoryPanel({
     return () => clearInterval(id);
   }, [autoRefreshSec, onReloadCloud]);
 
+  const setToCsv = (s: Set<string>) => Array.from(s).join(",");
+  // Sync filtros -> URL (replace, para não poluir histórico)
+  useEffect(() => {
+    navigate({
+      replace: true,
+      search: (prev) => ({
+        ...prev,
+        hstatus: setToCsv(statusSet),
+        hviewports: setToCsv(viewportSet),
+        hflags: setToCsv(flagSet),
+        htags: setToCsv(tagSet),
+        hq: textFilter,
+      }),
+    });
+  }, [statusSet, viewportSet, flagSet, tagSet, textFilter, navigate]);
+
   const viewports = useMemo(() => {
     const set = new Set<string>();
     merged.forEach((h) => set.add(h.viewport));
     return Array.from(set).sort();
   }, [merged]);
 
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    merged.forEach((h) => (h.tags ?? []).forEach((t) => set.add(t)));
+    return Array.from(set).sort();
+  }, [merged]);
+
+  const matchStatus = (h: HistoryEntry) => {
+    if (statusSet.size === 0) return true;
+    return Array.from(statusSet).some((s) => statusMatches(h, s as StatusFilter));
+  };
+  const matchFlags = (h: HistoryEntry) => {
+    if (flagSet.size === 0) return true;
+    if (flagSet.has("changed") && !h.changed) return false;
+    if (flagSet.has("recovered") && !h.recovered) return false;
+    if (flagSet.has("timeout") && !h.timedOut) return false;
+    if (flagSet.has("error") && h.ok) return false;
+    return true;
+  };
+
   const filtered = useMemo(() => {
     const txt = textFilter.trim().toLowerCase();
-    const tagQ = tagFilter.trim().toLowerCase();
     const arr = merged.filter((h) => {
-      if (!statusMatches(h, statusFilter)) return false;
-      if (viewportFilter !== "all" && h.viewport !== viewportFilter) return false;
-      if (txt) {
-        const hay = `${h.notes ?? ""} ${h.body ?? ""} ${h.expected ?? ""}`.toLowerCase();
-        if (!hay.includes(txt)) return false;
+      if (!matchStatus(h)) return false;
+      if (viewportSet.size > 0 && !viewportSet.has(h.viewport)) return false;
+      if (!matchFlags(h)) return false;
+      if (tagSet.size > 0) {
+        const hs = (h.tags ?? []).map((t) => t.toLowerCase());
+        const wanted = Array.from(tagSet).map((t) => t.toLowerCase());
+        if (!wanted.some((w) => hs.some((t) => t.includes(w)))) return false;
       }
-      if (tagQ) {
-        if (!(h.tags ?? []).some((t) => t.toLowerCase().includes(tagQ))) return false;
+      if (txt) {
+        const hay = `${h.notes ?? ""} ${h.body ?? ""} ${h.expected ?? ""} ${(h.tags ?? []).join(" ")}`.toLowerCase();
+        if (!hay.includes(txt)) return false;
       }
       return true;
     });
@@ -1023,9 +1067,23 @@ function HistoryPanel({
       return (va > vb ? 1 : -1) * dir;
     });
     return arr;
-  }, [merged, statusFilter, viewportFilter, textFilter, tagFilter, sortKey, sortDir]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [merged, statusSet, viewportSet, flagSet, tagSet, textFilter, sortKey, sortDir]);
 
-  useEffect(() => { setPage(0); }, [statusFilter, viewportFilter, textFilter, tagFilter, sortKey, sortDir]);
+  useEffect(() => { setPage(0); }, [statusSet, viewportSet, flagSet, tagSet, textFilter, sortKey, sortDir]);
+
+  const toggleSetItem = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, val: string) => {
+    setter((cur) => {
+      const next = new Set(cur);
+      if (next.has(val)) next.delete(val); else next.add(val);
+      return next;
+    });
+  };
+
+  const clearAllFilters = () => {
+    setStatusSet(new Set()); setViewportSet(new Set()); setFlagSet(new Set());
+    setTagSet(new Set()); setTextFilter("");
+  };
 
   const summary = useMemo(() => summarize(filtered), [filtered]);
 

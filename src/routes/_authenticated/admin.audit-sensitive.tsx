@@ -1166,7 +1166,19 @@ function Page() {
               >
                 {lastExportError}
               </span>
-            ) : null}
+            <label
+              className="flex items-center gap-1 text-xs text-muted-foreground"
+              title="Ao terminar o cooldown do rate-limit, o export é retomado automaticamente sem precisar recarregar."
+            >
+              <Checkbox
+                checked={autoResume}
+                onCheckedChange={(v) => setAutoResume(!!v)}
+                data-testid="audit-auto-resume"
+                aria-label="Retomar automaticamente após o cooldown do rate-limit"
+              />
+              <span>Retomar após cooldown</span>
+            </label>
+
             <Button
               variant="outline" size="sm"
               onClick={async () => {

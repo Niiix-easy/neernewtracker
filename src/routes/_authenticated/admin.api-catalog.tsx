@@ -328,6 +328,7 @@ function ApiCatalogPage() {
         respHeaders[k] = v;
       });
       const ok = validateExpectation(entry.auth, res.status);
+      const statusChanged = !!(prev && prev.status !== res.status);
       const result: TestResult = {
         status: res.status,
         ok,
@@ -340,10 +341,12 @@ function ApiCatalogPage() {
         viewport: vp,
         previouslyFailed: prev ? !prev.ok : false,
         recovered: prev ? !prev.ok && ok : false,
+        changed: statusChanged,
+        previousStatus: prev?.status,
       };
       setResults((r) => ({ ...r, [key]: result }));
       pushHistory(key, result);
-      const statusChanged = prev && prev.status !== res.status;
+      persistCloud(entry, result).catch(() => {});
       if (result.recovered) {
         toast.success(`✓ Recuperado: ${entry.path}`, { description: `Status ${res.status} · ${attempt} tentativa(s)` });
       } else if (statusChanged) {

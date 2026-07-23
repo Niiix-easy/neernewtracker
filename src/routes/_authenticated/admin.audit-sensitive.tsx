@@ -532,7 +532,7 @@ function Page() {
     setLastExportError(null);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
-      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
         format: "json",

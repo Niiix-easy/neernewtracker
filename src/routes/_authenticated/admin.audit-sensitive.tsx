@@ -604,14 +604,23 @@ function Page() {
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize, correlationQ, shaOnly]);
 
 
-  const handleExportJson = useCallback(async () => {
+  const handleExportJson = useCallback(async (opts?: { isRetry?: boolean }) => {
     if (exporting) return;
     setExporting("json");
     setLastExportError(null);
     setJsonStreamError(null);
+    const scopeLabel = csvPageOnly ? "page" : "all-filtered";
+    const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
       const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
+      emitTelemetry({
+        event: opts?.isRetry ? "export_json_retry" : "export_json_start",
+        level: "info",
+        route: "/admin/audit-sensitive",
+        message: `JSON export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
+        context: { correlationId: jsonCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+      });
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
         format: "json",
@@ -642,6 +651,7 @@ function Page() {
             setJsonStreamError(null);
             const ac = new AbortController();
             jsonStreamAbortRef.current = ac;
+            let lastEmittedPct = -1;
             let stream: Awaited<ReturnType<typeof streamJsonExport>>;
             try {
               stream = await streamJsonExport({
@@ -650,7 +660,22 @@ function Page() {
                 buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
                 chunkSize: 500,
                 filename,
-                onProgress: (p) => setJsonStreamProgress(p),
+                onProgress: (p) => {
+                  setJsonStreamProgress(p);
+                  const pct = p.total > 0 ? Math.floor((p.processed / p.total) * 100) : 0;
+                  // Emite telemetria em degraus de 25% para evitar flood.
+                  const bucket = Math.floor(pct / 25) * 25;
+                  if (bucket !== lastEmittedPct && bucket > 0) {
+                    lastEmittedPct = bucket;
+                    emitTelemetry({
+                      event: "export_json_progress",
+                      level: "info",
+                      route: "/admin/audit-sensitive",
+                      message: `JSON progress ${pct}% (${p.processed}/${p.total})`,
+                      context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, pct: bucket, processed: p.processed, total: p.total },
+                    });
+                  }
+                },
                 signal: ac.signal,
               });
             } catch (err) {
@@ -658,6 +683,13 @@ function Page() {
               setJsonStreamError(msg);
               setJsonStreamProgress(null);
               jsonStreamAbortRef.current = null;
+              emitTelemetry({
+                event: "export_json_failure",
+                level: "error",
+                route: "/admin/audit-sensitive",
+                message: `JSON export failure: ${msg}`,
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, error: msg },
+              });
               throw err;
             }
             setJsonStreamProgress(null);
@@ -665,6 +697,18 @@ function Page() {
             if (stream.status === "cancelled") {
               toast.warning("Export JSON cancelado.", {
                 description: `${stream.processed}/${stream.total} processados antes do cancelamento.`,
+              });
+              emitTelemetry({
+                event: "export_json_cancel",
+                level: "warning",
+                route: "/admin/audit-sensitive",
+                message: `JSON export cancelled at ${stream.processed}/${stream.total}`,
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: stream.processed, total: stream.total },
+              });
+              // Restaura foco ao botão de export para manter navegabilidade por teclado.
+              queueMicrotask(() => {
+                const btn = document.querySelector<HTMLButtonElement>('[data-testid="audit-export-json"]');
+                btn?.focus();
               });
               return { bytes: 0, rowCount: 0, cancelled: true };
             }
@@ -691,8 +735,22 @@ function Page() {
               toast.warning("Payload muito grande — export migrado para CSV síncrono.", {
                 description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB · ${rowsToExport.length} linhas.`,
               });
+              emitTelemetry({
+                event: "export_json_fallback",
+                level: "warning",
+                route: "/admin/audit-sensitive",
+                message: `JSON fallback → CSV (~${Math.round(stream.estimatedBytes / 1024 / 1024)}MB)`,
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length },
+              });
               return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
+            emitTelemetry({
+              event: "export_json_success",
+              level: "info",
+              route: "/admin/audit-sensitive",
+              message: `JSON export success (${stream.bytes} bytes, ${rowsToExport.length} rows)`,
+              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length },
+            });
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }
           // Escopo "página atual": mantém fluxo simples e rápido.
@@ -705,6 +763,13 @@ function Page() {
           a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
+          emitTelemetry({
+            event: "export_json_success",
+            level: "info",
+            route: "/admin/audit-sensitive",
+            message: `JSON export success (page scope, ${rowsToExport.length} rows)`,
+            context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: text.length, rowCount: rowsToExport.length },
+          });
           return { bytes: text.length, rowCount: rowsToExport.length };
         },
 
@@ -725,7 +790,7 @@ function Page() {
 
   // Mantém o retry handler sempre apontando para a última versão do exportador JSON.
   useEffect(() => {
-    lastJsonExportRef.current = () => { void handleExportJson(); };
+    lastJsonExportRef.current = () => { void handleExportJson({ isRetry: true }); };
   }, [handleExportJson]);
 
   const cancelJsonStream = useCallback(() => {
@@ -1424,6 +1489,13 @@ function Page() {
             variant="outline"
             data-testid="audit-json-stream-retry"
             aria-label="Tentar novamente export JSON em streaming"
+            aria-describedby="audit-json-stream-error-desc"
+            ref={(el) => {
+              if (el && !el.dataset.autofocused) {
+                el.dataset.autofocused = "1";
+                queueMicrotask(() => el.focus());
+              }
+            }}
             onClick={retryJsonStream}
           >
             Tentar novamente

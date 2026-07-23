@@ -1137,6 +1137,12 @@ function Page() {
         }
       />
 
+      <RateLimitBanner format="csv" />
+      <RateLimitBanner format="json" />
+      <RateLimitBanner format="pdf" />
+
+
+
       {(sseStatus === "polling" || sseStatus === "reconnecting") && (
         <div
           data-testid="audit-sse-fallback-banner"

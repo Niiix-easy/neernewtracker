@@ -8,12 +8,25 @@
 
 export const PAYLOAD_HARD_LIMIT_BYTES = 50 * 1024 * 1024; // 50MB
 
+/**
+ * Retorna o limite efetivo em bytes. Pode ser sobrescrito por
+ * `globalThis.__auditStreamPayloadLimit` para forçar fallback em testes E2E.
+ */
+export function getPayloadLimitBytes(): number {
+  const override = (globalThis as { __auditStreamPayloadLimit?: number })
+    .__auditStreamPayloadLimit;
+  return typeof override === "number" && override > 0 ? override : PAYLOAD_HARD_LIMIT_BYTES;
+}
+
+export type StreamProgress = { processed: number; total: number };
+
 export type StreamJsonOptions<T, E> = {
   items: T[];
   header: Record<string, unknown>; // metadados (total, exported, correlationId, filters, …)
   buildEntry: (item: T) => E;
   chunkSize?: number;
   filename: string;
+  onProgress?: (p: StreamProgress) => void;
 };
 
 export type StreamJsonResult =

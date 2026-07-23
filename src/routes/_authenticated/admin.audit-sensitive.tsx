@@ -1601,6 +1601,14 @@ function Page() {
         >
           <span id="audit-json-stream-error-desc" className="flex-1">
             Falha ao gerar o JSON antes do download: {jsonStreamError}
+            {jsonStreamCorrelation ? (
+              <>
+                {" · "}
+                <span data-testid="audit-json-stream-error-correlation" className="font-mono opacity-80">
+                  correlationId={jsonStreamCorrelation}
+                </span>
+              </>
+            ) : null}
           </span>
           <Button
             type="button"

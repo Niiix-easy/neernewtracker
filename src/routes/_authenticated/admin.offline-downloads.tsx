@@ -186,29 +186,76 @@ function Page() {
 
   const overLimit = !!(usage && usage.atLimit);
 
-  const exportTrail = useCallback((format: "csv" | "json") => {
-    if (groups.length === 0) { toast.info("Nada para exportar."); return; }
+  const filteredGroups = useMemo(() => {
+    if (status === "all") return groups;
+    return groups.filter((g) => g.latestStatus === status);
+  }, [groups, status]);
+
+  const exportTrail = useCallback((format: "csv" | "json" | "xlsx") => {
+    const data = filteredGroups;
+    if (data.length === 0) { toast.info("Nada para exportar."); return; }
     const filterTag = [
       correlationId.trim() && `cid-${correlationId.trim().slice(0, 12)}`,
       phase !== "all" && phase,
+      status !== "all" && `st-${status}`,
       userEmail.trim() && "email",
     ].filter(Boolean).join("_") || "all";
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const base = `offline-trail_${filterTag}_${stamp}`;
     if (format === "csv") {
-      download(`offline-trail_${filterTag}_${stamp}.csv`, "text/csv;charset=utf-8", groupsToCsv(groups));
+      download(`${base}.csv`, "text/csv;charset=utf-8", groupsToCsv(data));
+    } else if (format === "json") {
+      download(`${base}.json`, "application/json", JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        filters: { correlationId: correlationId || null, phase, status, userEmail: userEmail || null },
+        groups: data,
+      }, null, 2));
     } else {
-      download(
-        `offline-trail_${filterTag}_${stamp}.json`,
-        "application/json",
-        JSON.stringify({
-          exportedAt: new Date().toISOString(),
-          filters: { correlationId: correlationId || null, phase, userEmail: userEmail || null },
-          groups,
-        }, null, 2),
-      );
+      // XLSX: aba "Grupos" + aba "Eventos"
+      const groupsRows = data.map((g) => ({
+        correlation_id: g.correlationId,
+        latest_phase: g.latestPhase,
+        latest_status: g.latestStatus,
+        started_at: g.startedAt,
+        latest_at: g.latestAt,
+        format: g.format,
+        actor_email: g.actorEmail ?? "",
+        event_count: g.eventCount,
+        row_count: g.rowCount ?? "",
+      }));
+      const eventRows: Record<string, unknown>[] = [];
+      for (const g of data) {
+        for (const e of (g.events as any[])) {
+          eventRows.push({
+            correlation_id: g.correlationId,
+            event_id: e.id,
+            phase: e.phase,
+            status: e.status,
+            started_at: e.started_at,
+            pages_delivered: e.pages_delivered ?? "",
+            pages_expected: e.pages_expected ?? "",
+            resumed_from_offset: e.resumed_from_offset ?? "",
+            row_count: e.row_count ?? "",
+            bytes: e.bytes ?? "",
+            error_message: e.error_message ?? "",
+          });
+        }
+      }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(groupsRows), "Grupos");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(eventRows), "Eventos");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
+        { key: "correlation_id", value: correlationId || "(todos)" },
+        { key: "phase", value: phase },
+        { key: "status", value: status },
+        { key: "user_email", value: userEmail || "(todos)" },
+        { key: "exported_at", value: new Date().toISOString() },
+        { key: "record_count", value: data.length },
+      ]), "Filtros");
+      XLSX.writeFile(wb, `${base}.xlsx`);
     }
     toast.success(`Trilha exportada (${format.toUpperCase()})`);
-  }, [groups, correlationId, phase, userEmail]);
+  }, [filteredGroups, correlationId, phase, status, userEmail]);
 
   const saveCfg = useCallback(async () => {
     setCfgSaving(true);

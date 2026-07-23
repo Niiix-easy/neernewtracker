@@ -8,7 +8,7 @@
  *  - Configuração: TTL/limite salvam e mensagem de limite aparece
  */
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { attachMockAuthCookie } from "./support/mock-auth";
+import { installMockAuthRoutes, seedMockSession, MOCK_ENABLED } from "./support/mock-auth";
 
 const CID_A = "exp_test_resume_A";
 const CID_B = "exp_test_resume_B";

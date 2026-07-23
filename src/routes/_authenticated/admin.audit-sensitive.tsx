@@ -517,38 +517,51 @@ function Page() {
     setExporting("json");
     setLastExportError(null);
     try {
-      // Hook de teste para simular falha de exportação.
-      const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
-      if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
       const rowsToExport = csvPageOnly ? paged : sorted;
-      const payload = {
-        generatedAt: new Date().toISOString(),
-        filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
-        sort: { key: sortKey, dir: sortDir },
-        pagination: { page: currentPage, pageSize, totalPages },
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const { runAuditedExport } = await import("@/lib/export-audit-client");
+      const res = await runAuditedExport({
+        format: "json",
+        route: "/admin/audit-sensitive",
         scope: csvPageOnly ? "page" : "all-filtered",
-        total: sorted.length,
-        exported: rowsToExport.length,
-        entries: rowsToExport.map((e) => ({
-          ...e,
-          motivo: e.details ?? "",
-          auditLink: auditLink(e),
-        })),
-      };
-      // Pequeno delay para permitir observar o estado disabled em testes rápidos.
-      await new Promise((r) => setTimeout(r, 50));
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = buildExportFilename("json");
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setLastExportError(msg);
-      toast.error("Falha ao exportar JSON", { description: msg });
+        filters: filtersForAudit,
+        isRetryable: (err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          return !/forbidden|401|403|limit exceeded/i.test(msg);
+        },
+        perform: async ({ correlationId }) => {
+          const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+          if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
+          const payload = {
+            generatedAt: new Date().toISOString(),
+            correlationId,
+            filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
+            sort: { key: sortKey, dir: sortDir },
+            pagination: { page: currentPage, pageSize, totalPages },
+            scope: csvPageOnly ? "page" : "all-filtered",
+            total: sorted.length,
+            exported: rowsToExport.length,
+            entries: rowsToExport.map((e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) })),
+          };
+          await new Promise((r) => setTimeout(r, 50));
+          const text = JSON.stringify(payload, null, 2);
+          const blob = new Blob([text], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = buildExportFilename("json");
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          return { bytes: text.length, rowCount: rowsToExport.length };
+        },
+        onRateLimited: (info) => {
+          setLastExportError(`Rate limit: aguarde ${info.retryAfterSeconds}s antes de exportar JSON novamente.`);
+          toast.error("Limite de exportações atingido", { description: `Aguarde ${info.retryAfterSeconds}s.` });
+        },
+        onRetry: (info) => toast.warning(`Retry ${info.attempt} em ${info.delayMs}ms`, { description: info.error }),
+      });
+      if (res.status === "success") toast.success(`JSON exportado (${rowsToExport.length} registro(s)).`);
+      else if (res.status === "error") { setLastExportError(res.error ?? ""); toast.error("Falha ao exportar JSON", { description: res.error ?? "" }); }
     } finally {
       setExporting(null);
     }

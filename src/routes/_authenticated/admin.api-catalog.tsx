@@ -1602,7 +1602,7 @@ function HistoryPanel({
 
       {a && b && (
         <div className="space-y-2">
-          <CompareView a={a} b={b} />
+          <CompareView a={a} b={b} entry={entry} allItems={merged} />
           {onRerun && (a.changed || a.recovered || b.changed || b.recovered) && (
             <div className="flex justify-end">
               <Button
@@ -1664,7 +1664,34 @@ function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boo
   );
 }
 
-function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
+function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEntry; entry?: ApiEntry; allItems?: HistoryEntry[] }) {
+  const downloadBlobLocal = (name: string, mime: string, body: Blob | string) => {
+    const blob = body instanceof Blob ? body : new Blob([body], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = name;
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const exportPdf = () => {
+    if (!entry) return;
+    const blob = generateCompareReport({
+      method: entry.method, path: entry.path, category: entry.category, auth: entry.auth,
+      a: a as never, b: b as never,
+    });
+    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
+    downloadBlobLocal(`compare_${safe}_${Date.now()}.pdf`, "application/pdf", blob);
+  };
+  const exportExtendedCsv = () => {
+    if (!entry) return;
+    const items = (allItems && allItems.length ? allItems : [a, b]) as never[];
+    const csv = buildExtendedHistoryCsv(
+      { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
+      items,
+    );
+    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
+    downloadBlobLocal(`history_${safe}_${Date.now()}.ext.csv`, "text/csv;charset=utf-8", csv);
+  };
   const headerKeys = Array.from(
     new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
   ).sort();

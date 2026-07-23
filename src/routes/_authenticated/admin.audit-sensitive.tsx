@@ -146,6 +146,9 @@ function Page() {
   const bgCancelRef = useRef(false);
   const [bgHistoryKey, setBgHistoryKey] = useState(0);
   const [bgScopeCurrent, setBgScopeCurrent] = useState(false); // exportar somente registros já carregados (filtro atual)
+  // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
+  const [csvPageOnly, setCsvPageOnly] = useState(false);
+
   const [resumable, setResumable] = useState<BgCsvJob | null>(null);
   const [notifyOnDone, setNotifyOnDone] = useState<boolean>(() => {
     try { return localStorage.getItem("bg-csv-notify-email") === "1"; } catch { return false; }

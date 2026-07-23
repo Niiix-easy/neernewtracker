@@ -1,0 +1,91 @@
+name: E2E Staging Smoke
+
+# Smoke E2E autenticado contra o ambiente de staging.
+# Requer aprovação manual via GitHub Environments ("staging-smoke").
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "E2E_BASE_URL alvo (padrão: preview staging)"
+        required: false
+        default: "https://id-preview--11647e07-0e3c-4691-9fd1-51b68391c870.lovable.app"
+      pattern:
+        description: "Glob de specs (padrão: streaming de export)"
+        required: false
+        default: "e2e/admin-audit-json-stream-*.spec.ts e2e/admin-audit-csv-stream-*.spec.ts e2e/admin-audit-export-correlation-*.spec.ts"
+
+jobs:
+  smoke:
+    name: Playwright smoke (staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging-smoke
+      url: ${{ github.event.inputs.base_url }}
+    env:
+      E2E_BASE_URL: ${{ github.event.inputs.base_url }}
+      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
+      E2E_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+      E2E_ADMIN_PASS: ${{ secrets.TEST_ADMIN_PASSWORD }}
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+
+      - name: Preflight — validar secrets e URL
+        run: |
+          missing=()
+          [[ -z "${TEST_ADMIN_EMAIL}"    ]] && missing+=("TEST_ADMIN_EMAIL")
+          [[ -z "${TEST_ADMIN_PASSWORD}" ]] && missing+=("TEST_ADMIN_PASSWORD")
+          [[ -z "${E2E_BASE_URL}"        ]] && missing+=("E2E_BASE_URL (input)")
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Faltam: ${missing[*]}"; exit 2
+          fi
+          if [[ ! "${E2E_BASE_URL}" =~ ^https?:// ]]; then
+            echo "::error::E2E_BASE_URL deve começar com http(s)://"; exit 2
+          fi
+          echo "Alvo: ${E2E_BASE_URL}"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Playwright browsers
+        run: bunx playwright install --with-deps chromium
+
+      - name: Aquecer staging (health check)
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sfI "${E2E_BASE_URL}" >/dev/null; then
+              echo "staging ok"; exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::staging não respondeu em ${E2E_BASE_URL}"; exit 1
+
+      - name: Rodar smoke E2E
+        run: bunx playwright test ${{ github.event.inputs.pattern }} --reporter=github,html
+
+      - name: Upload report + traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-smoke-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Resumo no step summary
+        if: always()
+        run: |
+          {
+            echo "## E2E Staging Smoke"
+            echo ""
+            echo "- Alvo: \`${E2E_BASE_URL}\`"
+            echo "- Pattern: \`${{ github.event.inputs.pattern }}\`"
+            echo "- Status: **${{ job.status }}**"
+          } >> "$GITHUB_STEP_SUMMARY"

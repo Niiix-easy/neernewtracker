@@ -200,6 +200,7 @@ export type Database = {
       }
       alert_destinations: {
         Row: {
+          category: string
           cooldown_minutes: number
           email_to: string | null
           enabled: boolean
@@ -211,6 +212,7 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          category?: string
           cooldown_minutes?: number
           email_to?: string | null
           enabled?: boolean
@@ -222,6 +224,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          category?: string
           cooldown_minutes?: number
           email_to?: string | null
           enabled?: boolean
@@ -535,6 +538,10 @@ export type Database = {
           format: string
           id: string
           latency_ms: number | null
+          pages_delivered: number | null
+          pages_expected: number | null
+          phase: string | null
+          resumed_from_offset: number | null
           route: string
           row_count: number | null
           scope: string | null
@@ -554,6 +561,10 @@ export type Database = {
           format: string
           id?: string
           latency_ms?: number | null
+          pages_delivered?: number | null
+          pages_expected?: number | null
+          phase?: string | null
+          resumed_from_offset?: number | null
           route?: string
           row_count?: number | null
           scope?: string | null
@@ -573,6 +584,10 @@ export type Database = {
           format?: string
           id?: string
           latency_ms?: number | null
+          pages_delivered?: number | null
+          pages_expected?: number | null
+          phase?: string | null
+          resumed_from_offset?: number | null
           route?: string
           row_count?: number | null
           scope?: string | null
@@ -1783,6 +1798,42 @@ export type Database = {
           locked_at?: string | null
           locked_by?: string | null
           status?: string
+        }
+        Relationships: []
+      }
+      promotional_free_windows: {
+        Row: {
+          active: boolean
+          created_at: string
+          created_by: string | null
+          ends_at: string
+          id: string
+          plan_slug: string
+          reason: string
+          starts_at: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          ends_at: string
+          id?: string
+          plan_slug: string
+          reason: string
+          starts_at: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string
+          id?: string
+          plan_slug?: string
+          reason?: string
+          starts_at?: string
+          updated_at?: string
         }
         Relationships: []
       }

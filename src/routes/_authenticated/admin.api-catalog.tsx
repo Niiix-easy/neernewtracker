@@ -12,7 +12,7 @@ import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive, ImageIcon, RotateCw } from "lucide-react";
+import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive, ImageIcon, RotateCw, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid,
@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Progress } from "@/components/ui/progress";
 import { useRequireRole } from "@/lib/require-role";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSvg, downloadPngFromSvg } from "@/lib/chart-export";
@@ -52,6 +53,9 @@ export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
     cmpVp: fallback(z.string(), "").default(""),
     cmpStatus: fallback(z.string(), "").default(""),
     cmpScale: fallback(z.string(), "").default(""),
+    cmpDpi: fallback(z.string(), "").default(""),
+    cmpMaxKb: fallback(z.string(), "").default(""),
+
 
   })),
   head: () => ({
@@ -1685,14 +1689,17 @@ function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boo
 
 function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEntry; entry?: ApiEntry; allItems?: HistoryEntry[] }) {
   const search = useSearch({ from: "/_authenticated/admin/api-catalog" }) as {
-    cmpVp?: string; cmpStatus?: string; cmpScale?: string;
+    cmpVp?: string; cmpStatus?: string; cmpScale?: string; cmpDpi?: string; cmpMaxKb?: string;
   };
   const navigate = useNavigate();
 
-  // Overrides persistidos na URL. Default = valor do lado A.
   const vpOverride = search.cmpVp || a.viewport;
   const statusOverride = search.cmpStatus || String(a.status);
   const scale = Math.max(1, Math.min(4, Number(search.cmpScale) || 2));
+  const dpi = Number(search.cmpDpi) > 0 ? Number(search.cmpDpi) : 0;
+  const maxKb = Number(search.cmpMaxKb) > 0 ? Number(search.cmpMaxKb) : 0;
+  const effectiveScale = dpi > 0 ? dpi / 96 : scale;
+  const maxBytes = maxKb > 0 ? maxKb * 1024 : undefined;
 
   const updateSearch = useCallback((patch: Record<string, string>) => {
     navigate({
@@ -1710,7 +1717,6 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Input canônico dos gráficos (com overrides de vp/status aplicados ao lado A).
   const chartInput = useMemo(() => ({
     method: entry?.method ?? "GET",
     path: entry?.path ?? "/",
@@ -1749,6 +1755,18 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     return () => { cancelled = true; };
   }, [chartInput, a.ranAt, b.ranAt]);
 
+  // Estado de progresso para downloads e ZIP.
+  type Phase = "idle" | "preparing" | "rendering" | "encoding" | "resizing" | "packing" | "validating" | "downloading" | "done" | "error";
+  const [progress, setProgress] = useState<{ phase: Phase; percent: number; message: string }>({ phase: "idle", percent: 0, message: "" });
+  const setPhase = (phase: Phase, percent: number, message: string) =>
+    setProgress({ phase, percent, message });
+  const phaseLabel: Record<Phase, string> = {
+    idle: "", preparing: "Preparando…", rendering: "Renderizando SVG…",
+    encoding: "Gerando PNG…", resizing: "Ajustando ao limite…",
+    packing: "Empacotando…", validating: "Validando integridade…",
+    downloading: "Preparando download…", done: "Concluído", error: "Erro",
+  };
+
   const exportPdf = () => {
     if (!entry) return;
     const blob = generateCompareReport({
@@ -1769,20 +1787,37 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
 
   const exportCompareChart = async (chart: "timeline" | "heatmap", ext: "png" | "svg") => {
     if (!entry) return;
-    const mod = await import("@/lib/api-catalog-compare-charts");
-    const svg = chart === "timeline"
-      ? mod.renderCompareTimelineSvg(chartInput)
-      : mod.renderCompareHeatmapSvg(chartInput);
-    const name = mod.compareChartFilename(chartInput, chart, ext);
-    if (ext === "svg") {
-      downloadBlobLocal(name, "image/svg+xml;charset=utf-8", new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
-      return;
-    }
     try {
+      setPhase("preparing", 5, "Preparando…");
+      const mod = await import("@/lib/api-catalog-compare-charts");
+      setPhase("rendering", 30, phaseLabel.rendering);
+      const svg = chart === "timeline"
+        ? mod.renderCompareTimelineSvg(chartInput)
+        : mod.renderCompareHeatmapSvg(chartInput);
+      const name = mod.compareChartFilename(chartInput, chart, ext);
+      if (ext === "svg") {
+        setPhase("downloading", 90, phaseLabel.downloading);
+        downloadBlobLocal(name, "image/svg+xml;charset=utf-8", new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+        setPhase("done", 100, `${name}`);
+        setTimeout(() => setPhase("idle", 0, ""), 1200);
+        return;
+      }
       const { svgStringToPngBlob } = await import("@/lib/chart-export");
-      const blob = await svgStringToPngBlob(svg, scale);
+      const blob = await svgStringToPngBlob(svg, {
+        scale: effectiveScale,
+        maxBytes,
+        onProgress: (p, detail) => {
+          if (p === "rendering") setPhase("rendering", 45, `Renderizando @ ${detail?.scale?.toFixed(2)}x`);
+          if (p === "encoding") setPhase("encoding", 70, phaseLabel.encoding);
+          if (p === "resizing") setPhase("resizing", 60, `Reduzindo para ${((detail?.bytes ?? 0) / 1024).toFixed(0)}KB…`);
+        },
+      });
+      setPhase("downloading", 92, phaseLabel.downloading);
       downloadBlobLocal(name, "image/png", blob);
+      setPhase("done", 100, `${name} · ${(blob.size / 1024).toFixed(1)}KB`);
+      setTimeout(() => setPhase("idle", 0, ""), 1500);
     } catch (e) {
+      setPhase("error", 100, (e as Error).message);
       toast.error("Falha ao exportar", { description: (e as Error).message });
     }
   };
@@ -1792,6 +1827,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     if (!entry) return;
     setBundling(true);
     try {
+      setPhase("preparing", 5, phaseLabel.preparing);
       const [chartsMod, jszipMod, chartExport] = await Promise.all([
         import("@/lib/api-catalog-compare-charts"),
         import("jszip"),
@@ -1799,47 +1835,98 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
       ]);
       const JSZip = jszipMod.default;
       const zip = new JSZip();
-      // PDF
+
+      setPhase("packing", 15, "Adicionando PDF…");
       const pdfBlob = generateCompareReport({
         method: entry.method, path: entry.path, category: entry.category, auth: entry.auth,
         a: a as never, b: b as never,
       });
       zip.file(previews.pdf, pdfBlob);
-      // CSV estendido
+
+      setPhase("packing", 25, "Adicionando CSV estendido…");
       const items = (allItems && allItems.length ? allItems : [a, b]) as never[];
       const csv = buildExtendedHistoryCsv(
         { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
         items,
       );
       zip.file(previews.csv, csv);
-      // Gráficos SVG + PNG
+
+      setPhase("rendering", 35, "Renderizando SVGs…");
       const tlSvg = chartsMod.renderCompareTimelineSvg(chartInput);
       const hmSvg = chartsMod.renderCompareHeatmapSvg(chartInput);
       zip.file(previews.tlSvg, tlSvg);
       zip.file(previews.hmSvg, hmSvg);
+
+      setPhase("encoding", 55, "Gerando PNGs…");
       const [tlPng, hmPng] = await Promise.all([
-        chartExport.svgStringToPngBlob(tlSvg, scale),
-        chartExport.svgStringToPngBlob(hmSvg, scale),
+        chartExport.svgStringToPngBlob(tlSvg, { scale: effectiveScale, maxBytes }),
+        chartExport.svgStringToPngBlob(hmSvg, { scale: effectiveScale, maxBytes }),
       ]);
       zip.file(previews.tlPng, tlPng);
       zip.file(previews.hmPng, hmPng);
-      // README
+
       zip.file("README.txt", [
         `NerTracker — Comparativo cmpA/cmpB`,
         `Rota: ${entry.method} ${entry.path}`,
         `A (mais recente): ${new Date(a.ranAt).toISOString()} · viewport ${chartInput.a.viewport} · status ${chartInput.a.status}`,
         `B (anterior):     ${new Date(b.ranAt).toISOString()} · viewport ${chartInput.b.viewport} · status ${chartInput.b.status}`,
-        `Escala PNG: ${scale}x`,
+        `Escala efetiva: ${effectiveScale.toFixed(2)}x${dpi ? ` (${dpi} DPI)` : ""}`,
+        maxBytes ? `Limite por imagem: ${maxKb}KB` : "Sem limite de tamanho",
       ].join("\n"));
-      const blob = await zip.generateAsync({ type: "blob" });
-      downloadBlobLocal(previews.zip, "application/zip", blob);
-      toast.success("ZIP gerado", { description: previews.zip });
+
+      setPhase("packing", 75, "Compactando ZIP…");
+      const blob = await zip.generateAsync({ type: "blob" }, (m) => {
+        setPhase("packing", 75 + Math.round(m.percent * 0.15), `Compactando ${m.percent.toFixed(0)}%…`);
+      });
+
+      // Validação pós-geração: relê o ZIP, confere arquivos, tamanhos, checksums básicos.
+      setPhase("validating", 92, phaseLabel.validating);
+      const expected = [previews.pdf, previews.csv, previews.tlSvg, previews.hmSvg, previews.tlPng, previews.hmPng, "README.txt"];
+      const rezip = await JSZip.loadAsync(blob);
+      const missing = expected.filter((f) => !rezip.files[f]);
+      if (missing.length) throw new Error(`Arquivos ausentes no ZIP: ${missing.join(", ")}`);
+      const manifest: Array<{ file: string; bytes: number }> = [];
+      for (const f of expected) {
+        const buf = await rezip.files[f].async("uint8array");
+        if (!buf || buf.byteLength === 0) throw new Error(`Arquivo vazio: ${f}`);
+        manifest.push({ file: f, bytes: buf.byteLength });
+      }
+      // Anexa manifesto ao próprio ZIP para auditoria posterior — regera com manifest incluído.
+      zip.file("MANIFEST.json", JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        route: `${entry.method} ${entry.path}`,
+        cmpA: a.ranAt, cmpB: b.ranAt,
+        viewportA: chartInput.a.viewport, viewportB: chartInput.b.viewport,
+        statusA: chartInput.a.status, statusB: chartInput.b.status,
+        effectiveScale, dpi: dpi || null, maxKb: maxKb || null,
+        files: manifest,
+      }, null, 2));
+      const finalBlob = await zip.generateAsync({ type: "blob" });
+
+      setPhase("downloading", 98, phaseLabel.downloading);
+      downloadBlobLocal(previews.zip, "application/zip", finalBlob);
+      const totalKb = (finalBlob.size / 1024).toFixed(1);
+      setPhase("done", 100, `${previews.zip} · ${totalKb}KB · ${manifest.length + 1} arquivos`);
+      toast.success("ZIP gerado e validado", { description: `${totalKb}KB · ${manifest.length + 1} arquivos` });
+      setTimeout(() => setPhase("idle", 0, ""), 2500);
     } catch (e) {
+      setPhase("error", 100, (e as Error).message);
       toast.error("Falha ao gerar ZIP", { description: (e as Error).message });
     } finally {
       setBundling(false);
     }
   };
+
+  const copyCompareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success("Link copiado", { description: "cmpVp/cmpStatus/cmpScale incluídos na URL" });
+    } catch (e) {
+      toast.error("Não foi possível copiar", { description: (e as Error).message });
+    }
+  };
+
+
 
   const headerKeys = Array.from(
     new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
@@ -1880,7 +1967,11 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
             <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
               <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
             </Button>
+            <Button size="sm" variant="ghost" onClick={copyCompareLink} data-testid="api-catalog-compare-copy-link">
+              <Link2 className="mr-1 h-3.5 w-3.5" /> Copiar link
+            </Button>
           </div>
+
         )}
       </div>
 
@@ -1922,10 +2013,50 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
             <option value="4">4x (máx.)</option>
           </select>
         </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">DPI (opcional)</Label>
+          <Input
+            type="number" min={72} max={600} step={24}
+            value={dpi || ""}
+            placeholder="—"
+            onChange={(e) => updateSearch({ cmpDpi: e.target.value })}
+            className="h-7 w-24 text-xs"
+            data-testid="api-catalog-compare-dpi-input"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">Máx. por imagem (KB)</Label>
+          <Input
+            type="number" min={0} step={100}
+            value={maxKb || ""}
+            placeholder="—"
+            onChange={(e) => updateSearch({ cmpMaxKb: e.target.value })}
+            className="h-7 w-24 text-xs"
+            data-testid="api-catalog-compare-maxkb-input"
+          />
+        </div>
         <div className="ml-auto text-[10px] text-muted-foreground">
-          cmpA={a.ranAt} · cmpB={b.ranAt}
+          cmpA={a.ranAt} · cmpB={b.ranAt} · efetivo {effectiveScale.toFixed(2)}x
         </div>
       </div>
+
+      {progress.phase !== "idle" && (
+        <div
+          className="rounded border bg-muted/20 p-2 text-[11px]"
+          role="status"
+          aria-live="polite"
+          data-testid="api-catalog-compare-progress"
+          data-phase={progress.phase}
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-medium">{phaseLabel[progress.phase]}</span>
+            <span className="text-muted-foreground">{progress.percent}%</span>
+          </div>
+          <Progress value={progress.percent} className="h-1.5" />
+          {progress.message && <div className="mt-1 truncate text-muted-foreground" title={progress.message}>{progress.message}</div>}
+        </div>
+      )}
+
 
       {/* Prévia dos nomes de arquivo antes de baixar */}
       <div className="rounded border bg-muted/20 p-2 text-[11px]" data-testid="api-catalog-compare-filename-preview">

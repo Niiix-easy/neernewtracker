@@ -1992,6 +1992,12 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
               {bundling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Archive className="mr-1 h-3.5 w-3.5" />}
               Exportar tudo (ZIP)
             </Button>
+            {bundling && (
+              <Button size="sm" variant="ghost" onClick={() => { cancelBundle.current = true; }} data-testid="api-catalog-compare-cancel-zip">
+                Cancelar
+              </Button>
+            )}
+
             <Button size="sm" variant="outline" onClick={exportPdf} data-testid="api-catalog-compare-export-pdf">
               <Download className="mr-1 h-3.5 w-3.5" /> PDF
             </Button>

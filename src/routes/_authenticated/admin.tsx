@@ -371,6 +371,12 @@ function AdminPage() {
           title="Downloads offline"
           desc="Trilha (iniciado/retomado/cancelado/concluído) e webhooks."
         />
+        <AdminNavCard
+          to="/admin/offline-cache-metrics"
+          icon={<Download className="h-5 w-5" />}
+          title="Métricas de cache offline"
+          desc="Uso do IndexedDB por correlação, bytes e itens que vão expirar por TTL."
+        />
 
 
       </div>

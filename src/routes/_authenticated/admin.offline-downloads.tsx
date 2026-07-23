@@ -10,7 +10,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Download, FileJson, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileJson, FileSpreadsheet, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { PageHeader } from "@/components/page-parts";
 import { useRequireRole } from "@/lib/require-role";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -27,10 +29,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { listOfflineDownloads } from "@/lib/offline-download-events.functions";
+import { listOfflineDownloads, recordOfflineEvent } from "@/lib/offline-download-events.functions";
 import {
-  configureCache, countPagesFor, enforceStorageLimit, getStorageUsage,
-  listCachedCorrelations, purgeAll, purgeCorrelation,
+  configureCache, countPagesFor, enforceStorageLimit, estimatePurgeImpact,
+  getStorageUsage, listCachedCorrelations, purgeAll, purgeCorrelation,
 } from "@/lib/offline-export-cache";
 import {
   DEFAULT_OFFLINE_CACHE_CONFIG, getOfflineCacheConfig, setOfflineCacheConfig,
@@ -114,7 +116,16 @@ function Page() {
   const [cachedCorrs, setCachedCorrs] = useState<Awaited<ReturnType<typeof listCachedCorrelations>>>([]);
   const [pageCounts, setPageCounts] = useState<Record<string, number>>({});
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof getStorageUsage>> | null>(null);
-  const [purgeTarget, setPurgeTarget] = useState<{ correlationId: string; pages: number } | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<{
+    correlationId: string;
+    pages: number;
+    bytes: number;
+    rows: number;
+    oldestAt: number | null;
+    newestAt: number | null;
+    dryRun: boolean;
+  } | null>(null);
+  const [status, setStatus] = useState<string>("all");
 
   // Config UI state
   const [cfgTtlDays, setCfgTtlDays] = useState<number>(DEFAULT_OFFLINE_CACHE_CONFIG.ttlDays);
@@ -175,29 +186,76 @@ function Page() {
 
   const overLimit = !!(usage && usage.atLimit);
 
-  const exportTrail = useCallback((format: "csv" | "json") => {
-    if (groups.length === 0) { toast.info("Nada para exportar."); return; }
+  const filteredGroups = useMemo(() => {
+    if (status === "all") return groups;
+    return groups.filter((g) => g.latestStatus === status);
+  }, [groups, status]);
+
+  const exportTrail = useCallback((format: "csv" | "json" | "xlsx") => {
+    const data = filteredGroups;
+    if (data.length === 0) { toast.info("Nada para exportar."); return; }
     const filterTag = [
       correlationId.trim() && `cid-${correlationId.trim().slice(0, 12)}`,
       phase !== "all" && phase,
+      status !== "all" && `st-${status}`,
       userEmail.trim() && "email",
     ].filter(Boolean).join("_") || "all";
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const base = `offline-trail_${filterTag}_${stamp}`;
     if (format === "csv") {
-      download(`offline-trail_${filterTag}_${stamp}.csv`, "text/csv;charset=utf-8", groupsToCsv(groups));
+      download(`${base}.csv`, "text/csv;charset=utf-8", groupsToCsv(data));
+    } else if (format === "json") {
+      download(`${base}.json`, "application/json", JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        filters: { correlationId: correlationId || null, phase, status, userEmail: userEmail || null },
+        groups: data,
+      }, null, 2));
     } else {
-      download(
-        `offline-trail_${filterTag}_${stamp}.json`,
-        "application/json",
-        JSON.stringify({
-          exportedAt: new Date().toISOString(),
-          filters: { correlationId: correlationId || null, phase, userEmail: userEmail || null },
-          groups,
-        }, null, 2),
-      );
+      // XLSX: aba "Grupos" + aba "Eventos"
+      const groupsRows = data.map((g) => ({
+        correlation_id: g.correlationId,
+        latest_phase: g.latestPhase,
+        latest_status: g.latestStatus,
+        started_at: g.startedAt,
+        latest_at: g.latestAt,
+        format: g.format,
+        actor_email: g.actorEmail ?? "",
+        event_count: g.eventCount,
+        row_count: g.rowCount ?? "",
+      }));
+      const eventRows: Record<string, unknown>[] = [];
+      for (const g of data) {
+        for (const e of (g.events as any[])) {
+          eventRows.push({
+            correlation_id: g.correlationId,
+            event_id: e.id,
+            phase: e.phase,
+            status: e.status,
+            started_at: e.started_at,
+            pages_delivered: e.pages_delivered ?? "",
+            pages_expected: e.pages_expected ?? "",
+            resumed_from_offset: e.resumed_from_offset ?? "",
+            row_count: e.row_count ?? "",
+            bytes: e.bytes ?? "",
+            error_message: e.error_message ?? "",
+          });
+        }
+      }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(groupsRows), "Grupos");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(eventRows), "Eventos");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
+        { key: "correlation_id", value: correlationId || "(todos)" },
+        { key: "phase", value: phase },
+        { key: "status", value: status },
+        { key: "user_email", value: userEmail || "(todos)" },
+        { key: "exported_at", value: new Date().toISOString() },
+        { key: "record_count", value: data.length },
+      ]), "Filtros");
+      XLSX.writeFile(wb, `${base}.xlsx`);
     }
     toast.success(`Trilha exportada (${format.toUpperCase()})`);
-  }, [groups, correlationId, phase, userEmail]);
+  }, [filteredGroups, correlationId, phase, status, userEmail]);
 
   const saveCfg = useCallback(async () => {
     setCfgSaving(true);
@@ -242,7 +300,7 @@ function Page() {
         <TabsContent value="trail" className="mt-4 space-y-4">
           <Card>
             <CardHeader><CardTitle className="text-base">Filtros</CardTitle></CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-4">
+            <CardContent className="grid gap-3 md:grid-cols-5">
               <div>
                 <Label className="text-xs">Correlation ID</Label>
                 <Input data-testid="filter-correlation" value={correlationId} onChange={(e) => setCorrelationId(e.target.value)} placeholder="exp_..." />
@@ -260,6 +318,20 @@ function Page() {
                 </Select>
               </div>
               <div>
+                <Label className="text-xs">Status</Label>
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger data-testid="filter-status"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="success">Success</SelectItem>
+                    <SelectItem value="error">Error</SelectItem>
+                    <SelectItem value="canceled">Canceled</SelectItem>
+                    <SelectItem value="partial">Partial</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
                 <Label className="text-xs">Email</Label>
                 <Input value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="usuario@..." />
               </div>
@@ -273,20 +345,23 @@ function Page() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">Trilha ({groups.length} grupos)</CardTitle>
-              <div className="flex gap-2">
+              <CardTitle className="text-base">Trilha ({filteredGroups.length} grupos)</CardTitle>
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => exportTrail("csv")} data-testid="export-trail-csv">
                   <Download className="mr-2 h-4 w-4" />CSV
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => exportTrail("json")} data-testid="export-trail-json">
                   <FileJson className="mr-2 h-4 w-4" />JSON
                 </Button>
+                <Button size="sm" variant="outline" onClick={() => exportTrail("xlsx")} data-testid="export-trail-xlsx">
+                  <FileSpreadsheet className="mr-2 h-4 w-4" />XLSX
+                </Button>
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-2">
-              {groups.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">Nenhum download offline registrado ainda.</p>
-              ) : groups.map((g) => (
+              {filteredGroups.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">Nenhum download offline registrado com esses filtros.</p>
+              ) : filteredGroups.map((g) => (
                 <div
                   key={g.correlationId}
                   data-testid={`trail-row-${g.correlationId}`}
@@ -299,7 +374,7 @@ function Page() {
                   <div className="flex-1 min-w-0">
                     <p className="truncate font-mono text-xs">{g.correlationId}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {g.actorEmail ?? "—"} · {g.format} · {g.eventCount} eventos · {g.rowCount ?? "?"} linhas
+                      {g.actorEmail ?? "—"} · {g.format} · {g.eventCount} eventos · {g.rowCount ?? "?"} linhas · status: {g.latestStatus}
                     </p>
                   </div>
                   <div className="text-right text-xs text-muted-foreground">
@@ -373,7 +448,18 @@ function Page() {
                         <Button
                           size="sm" variant="ghost"
                           data-testid={`purge-${m.correlationId}`}
-                          onClick={() => setPurgeTarget({ correlationId: m.correlationId, pages })}
+                          onClick={async () => {
+                            const impact = await estimatePurgeImpact(m.correlationId);
+                            setPurgeTarget({
+                              correlationId: m.correlationId,
+                              pages: impact.pages,
+                              bytes: impact.bytes,
+                              rows: impact.rowsTotal,
+                              oldestAt: impact.oldestStoredAt,
+                              newestAt: impact.newestStoredAt,
+                              dryRun: true,
+                            });
+                          }}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
@@ -432,15 +518,36 @@ function Page() {
       <AlertDialog open={!!purgeTarget} onOpenChange={(o) => !o && setPurgeTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Limpar cache desta exportação?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {purgeTarget && (
-                <>
-                  <span className="font-mono">{purgeTarget.correlationId}</span> possui{" "}
-                  <b data-testid="purge-confirm-pages">{purgeTarget.pages}</b> páginas em cache.
-                  Esta ação é irreversível — futuras retomadas terão que re-baixar do início.
-                </>
-              )}
+            <AlertDialogTitle>
+              {purgeTarget?.dryRun ? "Simulação (dry-run) — Limpar cache" : "Confirmar limpeza do cache"}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                {purgeTarget && (
+                  <>
+                    <p><span className="font-mono">{purgeTarget.correlationId}</span></p>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      <li>Páginas em cache: <b data-testid="purge-confirm-pages">{purgeTarget.pages}</b></li>
+                      <li>Linhas cacheadas: <b>{purgeTarget.rows}</b></li>
+                      <li>Bytes estimados: <b data-testid="purge-confirm-bytes">{purgeTarget.bytes.toLocaleString("pt-BR")}</b></li>
+                      <li>Mais antiga: {purgeTarget.oldestAt ? new Date(purgeTarget.oldestAt).toLocaleString("pt-BR") : "—"}</li>
+                      <li>Mais recente: {purgeTarget.newestAt ? new Date(purgeTarget.newestAt).toLocaleString("pt-BR") : "—"}</li>
+                    </ul>
+                    <p className="rounded bg-muted p-2 text-xs">
+                      Impacto: uma retomada futura precisará re-baixar {purgeTarget.pages} páginas
+                      (~{Math.ceil(purgeTarget.bytes / 1024)} KB) do backend.
+                    </p>
+                    <label className="flex items-center gap-2 text-xs">
+                      <Checkbox
+                        data-testid="purge-dry-run"
+                        checked={purgeTarget.dryRun}
+                        onCheckedChange={(v) => setPurgeTarget({ ...purgeTarget, dryRun: v === true })}
+                      />
+                      Modo dry-run (não executa a exclusão)
+                    </label>
+                  </>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -449,13 +556,18 @@ function Page() {
               data-testid="purge-confirm"
               onClick={async () => {
                 if (!purgeTarget) return;
+                if (purgeTarget.dryRun) {
+                  toast.info(`Dry-run: nada foi apagado. ${purgeTarget.pages} páginas seriam removidas.`);
+                  setPurgeTarget(null);
+                  return;
+                }
                 await purgeCorrelation(purgeTarget.correlationId);
                 toast.success(`Cache removido (${purgeTarget.pages} páginas)`);
                 setPurgeTarget(null);
                 await refreshCache();
               }}
             >
-              Limpar
+              {purgeTarget?.dryRun ? "Confirmar dry-run" : "Limpar agora"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

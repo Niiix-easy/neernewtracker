@@ -968,21 +968,25 @@ function Page() {
               toast.warning("Payload muito grande — export migrado para CSV síncrono.", {
                 description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB · ${rowsToExport.length} linhas.`,
               });
+              const jsonFbDur = Date.now() - jsonStartedAt;
+              setJsonExportSuccess({ durationMs: jsonFbDur, rowCount: rowsToExport.length, bytes: csvText.length, correlationId: jsonCorrelation, kind: "fallback" });
               emitTelemetry({
                 event: "export_json_fallback",
                 level: "warning",
                 route: "/admin/audit-sensitive",
                 message: `JSON fallback → CSV (~${Math.round(stream.estimatedBytes / 1024 / 1024)}MB)`,
-                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+                context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, estimatedBytes: stream.estimatedBytes, rowCount: rowsToExport.length, durationMs: jsonFbDur },
               });
               return { bytes: csvText.length, rowCount: rowsToExport.length };
             }
+            const jsonOkDur = Date.now() - jsonStartedAt;
+            setJsonExportSuccess({ durationMs: jsonOkDur, rowCount: rowsToExport.length, bytes: stream.bytes, correlationId: jsonCorrelation, kind: "success" });
             emitTelemetry({
               event: "export_json_success",
               level: "info",
               route: "/admin/audit-sensitive",
               message: `JSON export success (${stream.bytes} bytes, ${rowsToExport.length} rows)`,
-              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length, durationMs: Date.now() - jsonStartedAt },
+              context: { correlationId: jsonCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: stream.bytes, rowCount: rowsToExport.length, durationMs: jsonOkDur },
             });
             return { bytes: stream.bytes, rowCount: rowsToExport.length };
           }

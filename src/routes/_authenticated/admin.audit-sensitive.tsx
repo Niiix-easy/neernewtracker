@@ -114,6 +114,7 @@ function Page() {
   const [integration, setIntegration] = useState(search.integration);
   const [incident, setIncident] = useState(search.incident);
   const [userQ, setUserQ] = useState(search.user);
+  const [actionQ, setActionQ] = useState(search.action);
   const [q, setQ] = useState(search.q);
   const [from, setFrom] = useState(search.from);
   const [to, setTo] = useState(search.to);

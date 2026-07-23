@@ -1946,3 +1946,191 @@ function HistoryCharts({ items }: { items: HistoryEntry[] }) {
     </div>
   );
 }
+
+/**
+ * Resumo agrupado por rota — taxa de changed/recovered e top offenders.
+ * Usa histórico local + nuvem já carregado para inferir onde está piorando
+ * e permite reexecutar direto da tabela.
+ */
+function RouteSummaryCard({
+  entries,
+  cloudHistory,
+  localHistory,
+  runningBatch,
+  onRerun,
+  onOpenHistory,
+}: {
+  entries: ApiEntry[];
+  cloudHistory: Record<string, HistoryEntry[]>;
+  localHistory: Record<string, HistoryEntry[]>;
+  runningBatch: "none" | "all" | "failures" | "changed";
+  onRerun: (entry: ApiEntry) => void | Promise<unknown>;
+  onOpenHistory: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const [showOnlyOffenders, setShowOnlyOffenders] = useState(true);
+  const [reRunKey, setReRunKey] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    return entries.map((e) => {
+      const k = keyOf(e);
+      const seen = new Set<number>();
+      const cloud = cloudHistory[k] ?? [];
+      const local = localHistory[k] ?? [];
+      const merged: HistoryEntry[] = [];
+      for (const it of cloud) { seen.add(Math.floor(it.ranAt / 1000)); merged.push(it); }
+      for (const it of local) if (!seen.has(Math.floor(it.ranAt / 1000))) merged.push(it);
+      const total = merged.length;
+      const changed = merged.filter((h) => h.changed).length;
+      const recovered = merged.filter((h) => h.recovered).length;
+      const errors = merged.filter((h) => !h.ok).length;
+      const timeouts = merged.filter((h) => h.timedOut).length;
+      const lastRunAt = merged.reduce((mx, h) => Math.max(mx, h.ranAt), 0);
+      const rate = total === 0 ? 0 : (changed + errors + timeouts) / total;
+      return { entry: e, key: k, total, changed, recovered, errors, timeouts, lastRunAt, rate };
+    });
+  }, [entries, cloudHistory, localHistory]);
+
+  const filteredRows = useMemo(
+    () => showOnlyOffenders ? rows.filter((r) => r.changed + r.errors + r.timeouts > 0) : rows,
+    [rows, showOnlyOffenders],
+  );
+
+  const sorted = useMemo(() => [...filteredRows].sort((a, b) => b.rate - a.rate || b.errors - a.errors), [filteredRows]);
+  const offenders = sorted.slice(0, 5);
+  const totals = useMemo(() => {
+    return rows.reduce((acc, r) => ({
+      total: acc.total + r.total,
+      changed: acc.changed + r.changed,
+      recovered: acc.recovered + r.recovered,
+      errors: acc.errors + r.errors,
+      timeouts: acc.timeouts + r.timeouts,
+    }), { total: 0, changed: 0, recovered: 0, errors: 0, timeouts: 0 });
+  }, [rows]);
+
+  async function rerunOne(e: ApiEntry) {
+    setReRunKey(keyOf(e));
+    try { await onRerun(e); } finally { setReRunKey(null); }
+  }
+
+  const pct = (n: number, d: number) => (d === 0 ? "—" : `${((n / d) * 100).toFixed(1)}%`);
+
+  return (
+    <Card data-testid="api-catalog-route-summary">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+        <div>
+          <CardTitle className="text-base">Resumo por rota</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Taxa de changed/recovered/erro/timeout e top ofensores — combina histórico local e em nuvem.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-xs">
+            <input
+              type="checkbox"
+              checked={showOnlyOffenders}
+              onChange={(e) => setShowOnlyOffenders(e.target.checked)}
+              data-testid="api-catalog-summary-offenders-only"
+            />
+            só ofensores
+          </label>
+          <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {open ? "Recolher" : "Expandir"}
+          </Button>
+        </div>
+      </CardHeader>
+      {open && (
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge variant="secondary">total {totals.total}</Badge>
+            <Badge variant="outline" className="text-amber-600">changed {totals.changed}</Badge>
+            <Badge variant="outline" className="text-emerald-600">recovered {totals.recovered}</Badge>
+            <Badge variant="outline" className="text-red-600">error {totals.errors}</Badge>
+            <Badge variant="outline" className="text-orange-600">timeout {totals.timeouts}</Badge>
+          </div>
+
+          {offenders.length > 0 && (
+            <div className="rounded border bg-muted/30 p-2">
+              <div className="mb-1 text-[10px] font-semibold uppercase text-muted-foreground">Top ofensores</div>
+              <div className="flex flex-wrap gap-1">
+                {offenders.map((o) => (
+                  <button
+                    key={o.key}
+                    onClick={() => onOpenHistory(o.key)}
+                    className="rounded border bg-background px-2 py-0.5 text-[10px] hover:bg-muted"
+                    data-testid={`api-catalog-summary-offender-${o.key}`}
+                    title={`${o.entry.method} ${o.entry.path}`}
+                  >
+                    <code className="font-mono">{o.entry.path}</code>{" "}
+                    <span className="text-red-600">{pct(o.errors + o.timeouts + o.changed, o.total)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-xs">
+              <thead>
+                <tr className="border-b bg-muted/50 text-left">
+                  <th className="px-2 py-1">Rota</th>
+                  <th className="px-2 py-1 text-right">Exec</th>
+                  <th className="px-2 py-1 text-right">Changed</th>
+                  <th className="px-2 py-1 text-right">Recovered</th>
+                  <th className="px-2 py-1 text-right">Erros</th>
+                  <th className="px-2 py-1 text-right">Timeout</th>
+                  <th className="px-2 py-1 text-right">Último</th>
+                  <th className="px-2 py-1 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.length === 0 && (
+                  <tr><td colSpan={8} className="px-2 py-3 text-center text-muted-foreground">Nenhuma rota com atividade recente.</td></tr>
+                )}
+                {sorted.map((r) => (
+                  <tr key={r.key} className="border-b last:border-0">
+                    <td className="px-2 py-1">
+                      <span className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[10px] ${METHOD_COLOR[r.entry.method]}`}>{r.entry.method}</span>
+                      <code className="font-mono">{r.entry.path}</code>
+                    </td>
+                    <td className="px-2 py-1 text-right font-mono">{r.total}</td>
+                    <td className="px-2 py-1 text-right font-mono text-amber-600">{r.changed} <span className="text-muted-foreground">({pct(r.changed, r.total)})</span></td>
+                    <td className="px-2 py-1 text-right font-mono text-emerald-600">{r.recovered} <span className="text-muted-foreground">({pct(r.recovered, r.total)})</span></td>
+                    <td className="px-2 py-1 text-right font-mono text-red-600">{r.errors}</td>
+                    <td className="px-2 py-1 text-right font-mono text-orange-600">{r.timeouts}</td>
+                    <td className="px-2 py-1 text-right font-mono text-[10px]">{r.lastRunAt ? new Date(r.lastRunAt).toLocaleString() : "—"}</td>
+                    <td className="px-2 py-1 text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[10px]"
+                          onClick={() => onOpenHistory(r.key)}
+                          disabled={r.total === 0}
+                        >
+                          <History className="mr-1 h-3 w-3" /> Histórico
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[10px]"
+                          disabled={r.entry.path.includes(":") || runningBatch !== "none" || reRunKey === r.key}
+                          onClick={() => rerunOne(r.entry)}
+                          data-testid={`api-catalog-summary-rerun-${r.key}`}
+                        >
+                          {reRunKey === r.key ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RotateCw className="mr-1 h-3 w-3" />}
+                          Rerun
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  );
+}

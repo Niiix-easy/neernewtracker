@@ -72,7 +72,7 @@ export async function loadAllPages<T>(
   for (const [k, v] of all) {
     if (typeof k !== "string" || !k.startsWith(`${correlationId}::`)) continue;
     if (v.filterSignature !== filterSignature) continue;
-    if (now - v.storedAt > TTL_MS) {
+    if (now - v.storedAt > TTL_MS()) {
       await del(k, store);
       continue;
     }
@@ -118,7 +118,7 @@ export async function purgeExpired(): Promise<number> {
   const now = Date.now();
   let n = 0;
   for (const [k, v] of all) {
-    if (now - v.storedAt > TTL_MS) {
+    if (now - v.storedAt > TTL_MS()) {
       await del(k, store);
       n++;
     }

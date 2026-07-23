@@ -131,10 +131,13 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
       </DropdownMenu>
 
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
-        <DialogContent data-testid="audit-preset-save-dialog">
+        <DialogContent
+          data-testid="audit-preset-save-dialog"
+          aria-describedby="audit-preset-save-desc"
+        >
           <DialogHeader>
             <DialogTitle>Salvar preset</DialogTitle>
-            <DialogDescription>
+            <DialogDescription id="audit-preset-save-desc">
               Dê um nome ao preset para reencontrá-lo depois. Os filtros,
               ordenação, escopo e paginação atuais serão preservados.
             </DialogDescription>
@@ -150,11 +153,16 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
               maxLength={60}
               data-testid="audit-preset-save-name-input"
               placeholder="Ex.: falhas de export por rate-limit"
+              aria-required="true"
+              aria-invalid={saveError ? "true" : "false"}
+              aria-describedby={saveError ? "audit-preset-save-error-msg" : "audit-preset-save-desc"}
             />
             {saveError ? (
               <p
+                id="audit-preset-save-error-msg"
                 data-testid="audit-preset-save-error"
                 role="alert"
+                aria-live="assertive"
                 className="text-xs text-destructive"
               >
                 {saveError}

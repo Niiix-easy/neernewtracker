@@ -30,6 +30,22 @@ export const getGlobalAiEnabled = createServerFn({ method: "POST" })
       .eq("key", "ai_enabled")
       .maybeSingle();
     if (error) throw new Error(error.message);
+    // Se o RLS liberou a leitura (`data` não-null), o chamador é admin —
+    // registra o acesso em `admin_sensitive_audit` (fire-and-forget) para o
+    // painel /admin/audit-sensitive filtrado por action=`app_settings_read`.
+    if (data) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        void supabaseAdmin.from("admin_sensitive_audit").insert({
+          actor_id: context.userId,
+          action: "app_settings_read",
+          route: "/",
+          target: "ai_enabled",
+          details: `key=ai_enabled · at=${new Date().toISOString()}`,
+          payload: { key: "ai_enabled", userId: context.userId } as never,
+        });
+      } catch { /* noop */ }
+    }
     return { enabled: coerceEnabled(data?.value) };
   });
 

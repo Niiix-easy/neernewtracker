@@ -52,6 +52,10 @@ import { shareBgCsv } from "@/lib/bg-csv-share.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { BgCsvHistoryPanel } from "@/components/admin/bg-csv-history-panel";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AuditPresetMenu } from "@/components/admin/audit-preset-menu";
+import type { AuditPreset } from "@/lib/audit-sensitive-presets";
+import { streamJsonExport } from "@/lib/export-streaming";
+
 
 const searchSchema = z.object({
   integration: fallback(z.string(), "").default(""),
@@ -148,6 +152,55 @@ function Page() {
   const [bgScopeCurrent, setBgScopeCurrent] = useState(search.bgScope === "filter"); // exportar somente registros já carregados (filtro atual)
   // Escopo do CSV síncrono: exportar apenas a página atual (respeita paginação).
   const [csvPageOnly, setCsvPageOnly] = useState(search.scope === "page");
+
+  /**
+   * Indica que estamos restaurando estado a partir de query params (reload
+   * ou deep-link). Anuncia via aria-live e mostra banner por ~800ms.
+   */
+  const hasNonDefaultSearch = useMemo(() => {
+    const s = search;
+    return Boolean(
+      s.integration || s.incident || s.user || s.action || s.q ||
+      s.from || s.to || s.cursor || s.corr ||
+      (s.sort && s.sort !== "createdAt") ||
+      (s.dir && s.dir !== "desc") ||
+      (s.page && s.page !== 1) ||
+      (s.size && s.size !== 25) ||
+      (s.scope && s.scope !== "all") ||
+      (s.bgScope && s.bgScope !== "all") ||
+      s.sha === "1" || s.autoResume === "1",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // apenas snapshot do primeiro render
+  const [restoring, setRestoring] = useState<boolean>(hasNonDefaultSearch);
+  useEffect(() => {
+    if (!restoring) return;
+    const t = setTimeout(() => setRestoring(false), 800);
+    return () => clearTimeout(t);
+  }, [restoring]);
+
+  const handleLoadPreset = useCallback((preset: AuditPreset) => {
+    const s = preset.search;
+    setIntegration(s.integration ?? "");
+    setIncident(s.incident ?? "");
+    setUserQ(s.user ?? "");
+    setActionQ(s.action ?? "");
+    setQ(s.q ?? "");
+    setFrom(s.from ?? "");
+    setTo(s.to ?? "");
+    setSortKey((s.sort as SortKey) ?? "createdAt");
+    setSortDir((s.dir as SortDir) ?? "desc");
+    setPage(1);
+    setPageSize(typeof s.size === "number" ? s.size : 25);
+    setNextCursor(null);
+    setCsvPageOnly(s.scope === "page");
+    setBgScopeCurrent(s.bgScope === "filter");
+    setCorrelationQ(s.corr ?? "");
+    setShaOnly(s.sha === "1");
+    setRestoring(true);
+    toast.success(`Preset "${preset.name}" carregado`);
+  }, []);
+
 
   // Sync state -> URL (debounced) — inclui escopo/scope, correlation, sha, autoResume
   useEffect(() => {
@@ -567,7 +620,7 @@ function Page() {
         perform: async ({ correlationId }) => {
           const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
           if (forced === "json") throw new Error("Falha simulada ao gerar JSON");
-          const payload = {
+          const header = {
             generatedAt: new Date().toISOString(),
             correlationId,
             filters: { integration, incident, user: userQ, action: actionQ, q, from, to },
@@ -576,19 +629,42 @@ function Page() {
             scope: csvPageOnly ? "page" : "all-filtered",
             total: sorted.length,
             exported: rowsToExport.length,
-            entries: rowsToExport.map((e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) })),
           };
+          const filename = buildExportFilename("json");
+          // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
+          if (!csvPageOnly) {
+            const stream = await streamJsonExport({
+              items: rowsToExport,
+              header,
+              buildEntry: (e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) }),
+              chunkSize: 1000,
+              filename,
+            });
+            if (stream.status === "fallback") {
+              toast.warning("Payload muito grande — export migrado para modo background CSV.", {
+                description: `Estimativa: ${Math.round(stream.estimatedBytes / 1024 / 1024)}MB.`,
+              });
+              // Aciona background CSV em escopo "all" e sinaliza sucesso do handler.
+              const prev = bgScopeCurrent;
+              setBgScopeCurrent(false);
+              try { await handleExportCsvBackground(); } finally { setBgScopeCurrent(prev); }
+              return { bytes: 0, rowCount: rowsToExport.length };
+            }
+            return { bytes: stream.bytes, rowCount: rowsToExport.length };
+          }
+          // Escopo "página atual": mantém fluxo simples e rápido.
           await new Promise((r) => setTimeout(r, 50));
-          const text = JSON.stringify(payload, null, 2);
+          const text = JSON.stringify({ ...header, entries: rowsToExport.map((e) => ({ ...e, motivo: e.details ?? "", auditLink: auditLink(e) })) }, null, 2);
           const blob = new Blob([text], { type: "application/json" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
-          a.download = buildExportFilename("json");
+          a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           return { bytes: text.length, rowCount: rowsToExport.length };
         },
+
         onRateLimited: (info) => {
           setLastExportError(`Rate limit: aguarde ${info.retryAfterSeconds}s antes de exportar JSON novamente.`);
           toast.error("Limite de exportações atingido", { description: `Aguarde ${info.retryAfterSeconds}s.` });
@@ -600,7 +676,9 @@ function Page() {
     } finally {
       setExporting(null);
     }
-  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exporting, csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, pageSize, totalPages, bgScopeCurrent]);
+
 
   const buildCsv = useCallback((all: SensitiveAuditEntry[]) => {
     const header = ["timestamp","integracao","incidente","usuario","alvo","detalhes","acao","rota","audit_link"].map(esc).join(",");
@@ -1191,13 +1269,37 @@ function Page() {
             >
               <Trash2 className="h-4 w-4 mr-2" /> Limpar tudo
             </Button>
+            <AuditPresetMenu
+              currentSearch={{
+                integration, incident, user: userQ, action: actionQ, q, from, to,
+                sort: sortKey, dir: sortDir, size: pageSize,
+                scope: csvPageOnly ? "page" : "all",
+                bgScope: bgScopeCurrent ? "filter" : "all",
+                corr: correlationQ,
+                sha: shaOnly ? "1" : "",
+              }}
+              onLoad={handleLoadPreset}
+            />
           </div>
         }
       />
 
+      {restoring ? (
+        <div
+          data-testid="audit-restoring-banner"
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary flex items-center gap-2"
+        >
+          <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+          Restaurando filtros, ordenação e paginação da URL…
+        </div>
+      ) : null}
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />
+
 
 
 

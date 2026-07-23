@@ -637,7 +637,11 @@ function Page() {
           const filename = buildExportFilename("json");
           // Escopo "todos filtrados": usa streaming/chunking + fallback para BG-CSV.
           if (!csvPageOnly) {
+          if (!csvPageOnly) {
             setJsonStreamProgress({ processed: 0, total: rowsToExport.length });
+            setJsonStreamError(null);
+            const ac = new AbortController();
+            jsonStreamAbortRef.current = ac;
             const stream = await streamJsonExport({
               items: rowsToExport,
               header,
@@ -645,8 +649,16 @@ function Page() {
               chunkSize: 500,
               filename,
               onProgress: (p) => setJsonStreamProgress(p),
+              signal: ac.signal,
             });
             setJsonStreamProgress(null);
+            jsonStreamAbortRef.current = null;
+            if (stream.status === "cancelled") {
+              toast.warning("Export JSON cancelado.", {
+                description: `${stream.processed}/${stream.total} processados antes do cancelamento.`,
+              });
+              return { bytes: 0, rowCount: 0, cancelled: true };
+            }
             if (stream.status === "fallback") {
               // Fallback síncrono: gera CSV com EXATAMENTE as mesmas linhas
               // (sorted/filtered/all-filtered) e faz download imediato.

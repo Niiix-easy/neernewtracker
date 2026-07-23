@@ -1827,11 +1827,13 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
   const throwIfCanceled = () => {
     if (cancelBundle.current) throw new Error("Exportação cancelada");
   };
-  const sha256Hex = async (data: ArrayBuffer | Uint8Array): Promise<string> => {
-    const buf = data instanceof Uint8Array ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data;
-    const hash = await crypto.subtle.digest("SHA-256", buf);
+  const sha256Hex = async (data: Uint8Array): Promise<string> => {
+    const copy = new Uint8Array(data.byteLength);
+    copy.set(data);
+    const hash = await crypto.subtle.digest("SHA-256", copy.buffer);
     return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
   };
+
   const exportBundleZip = async () => {
     if (!entry) return;
     cancelBundle.current = false;

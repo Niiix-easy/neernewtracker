@@ -26,7 +26,9 @@ export type SensitiveAction =
   | "cross_user_access"
   | "manual_replay"
   | "plan_change"
-  | "deep_link_rejected";
+  | "deep_link_rejected"
+  | "export_rate_limit_blocked"
+  | "app_settings_read";
 
 export type SensitiveAuditEntry = {
   id: string;

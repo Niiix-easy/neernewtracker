@@ -1,3 +1,39 @@
+# Security Changelog
+
+## 2026-07-24 — Fix: `app_settings_authenticated_read_all`
+
+**Internal ID:** `app_settings_authenticated_read_all`
+**Severidade:** warn (`OVERLY_PERMISSIVE_POLICY`)
+**Status:** ✅ Fixed
+
+### Motivo
+A tabela `public.app_settings` tinha uma policy de SELECT com `USING (true)` restrita apenas a `authenticated`, permitindo que qualquer usuário logado (não só admins) lesse todo par chave/valor de configuração — inclusive chaves internas como `offline_cache_config` e futuros toggles operacionais.
+
+### Correção aplicada
+```sql
+DROP POLICY IF EXISTS "app_settings readable by authenticated" ON public.app_settings;
+CREATE POLICY "app_settings readable by admins"
+ON public.app_settings FOR SELECT
+TO authenticated
+USING (public.has_role(auth.uid(), 'admin'::app_role));
+```
+
+### Impacto
+- Somente admins conseguem ler `app_settings` via Data API.
+- Escrita continua restrita a admins (policy `app_settings admin write`, inalterada).
+- `getGlobalAiEnabled` server fn continua funcional para não-admins: RLS filtra as linhas, e o helper cai no default (`enabled=true`) via `coerceEnabled(null)`.
+- `use-ai-enabled` (hook) segue funcionando pois consome o server fn, não faz select direto.
+
+### Instrumentação adicional
+- `getGlobalAiEnabled` agora registra acessos autorizados em `admin_sensitive_audit` com action=`app_settings_read`, incluindo `actor_id` (user_id) e timestamp em `details`/`created_at`. Visível em `/admin/audit-sensitive` filtrando por essa ação.
+- `runAuditedExport` registra bloqueios de rate-limit em `admin_sensitive_audit` com action=`export_rate_limit_blocked`, permitindo cruzar `correlation_id` bloqueado + retry_after.
+
+### Testes E2E
+- `e2e/admin-app-settings-rls.spec.ts` — valida acesso via Data API para admin (200/linha) e não-admin (0 linhas / 403).
+- `e2e/admin-audit-export-rate-limit-audit-trail.spec.ts` — valida que o bloqueio gera evento com o `correlation_id` bloqueado.
+
+---
+
 # Addendum — WARNs aceitos (linter Supabase)
 
 Data: 2026-07-23

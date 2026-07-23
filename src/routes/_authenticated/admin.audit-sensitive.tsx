@@ -466,10 +466,12 @@ function Page() {
         q && `busca=${q}`,
         from && `de=${from}`,
         to && `até=${to}`,
+        correlationQ && `correlation=${correlationQ}`,
+        shaOnly && `sha_mismatch=only`,
       ]
         .filter(Boolean)
         .join(" · ") || "nenhum";
-    const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+    const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
     const { runAuditedExport } = await import("@/lib/export-audit-client");
     const res = await runAuditedExport({
       format: "csv",
@@ -521,7 +523,7 @@ function Page() {
     });
     if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
     else if (res.status === "error") { setLastExportError(res.error ?? "Erro desconhecido"); toast.error("Falha ao exportar CSV", { description: res.error ?? "" }); }
-  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
+  }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize, correlationQ, shaOnly]);
 
 
   const handleExportJson = useCallback(async () => {
@@ -530,7 +532,7 @@ function Page() {
     setLastExportError(null);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
-      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
         format: "json",
@@ -905,7 +907,7 @@ function Page() {
       const scopeLabel = csvPageOnly
         ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
         : `todos filtrados (${sorted.length})`;
-      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
         format: "pdf",
@@ -1250,9 +1252,9 @@ function Page() {
             </Select>
           </div>
           <div className="md:col-span-6 flex items-center justify-between">
-            <div className="text-xs text-muted-foreground flex items-center gap-2">
+            <div className="text-xs text-muted-foreground flex items-center gap-2" data-testid="audit-filtered-count">
               <Search className="h-3 w-3" />
-              {sorted.length} de {entries.length} registro(s) · página {currentPage}/{totalPages}
+              <span data-testid="audit-filtered-count-value">{sorted.length}</span> de {entries.length} registro(s) · página {currentPage}/{totalPages}
             </div>
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               <X className="h-4 w-4 mr-1" /> Limpar filtros

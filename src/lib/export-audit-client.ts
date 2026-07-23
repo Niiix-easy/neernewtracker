@@ -102,6 +102,19 @@ export async function runAuditedExport<T>(
         correlationId,
         retryAfterSeconds: rl.retryAfterSeconds ?? rateWindowSeconds,
       });
+      // Trilha de auditoria: registra o bloqueio (fire-and-forget) para
+      // permitir cruzar correlation_id em /admin/audit-sensitive.
+      try {
+        const { logSensitiveAction } = await import("@/lib/admin-audit");
+        logSensitiveAction({
+          action: "export_rate_limit_blocked",
+          actorId: null,
+          actorEmail: null,
+          route: route || (typeof window !== "undefined" ? window.location.pathname : ""),
+          target: format,
+          details: `correlation=${correlationId} · retry_after=${rl.retryAfterSeconds ?? rateWindowSeconds}s · attempts=${rl.attempts}/${rl.maxAttempts}`,
+        });
+      } catch { /* noop */ }
       onRateLimited?.(rl);
       return { status: "rate_limited", attempts: 0, auditId: null, correlationId };
     }

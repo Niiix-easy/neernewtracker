@@ -22,6 +22,9 @@ import {
   configureCache, getCacheConfig, getPerCorrelationStats, getStorageUsage,
 } from "@/lib/offline-export-cache";
 import { getOfflineCacheConfig } from "@/lib/offline-cache-settings.functions";
+import { runAuditedExport } from "@/lib/export-audit-client";
+import { useExportBlock } from "@/lib/export-rate-limit-store";
+import { RateLimitBanner } from "@/components/admin/rate-limit-banner";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/offline-cache-metrics")({
@@ -122,6 +125,8 @@ function Page() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
+  const [csvScope, setCsvScope] = useState<"page" | "all">("all");
+  const csvBlock = useExportBlock("csv");
 
   const load = useCallback(async () => {
     try {
@@ -172,16 +177,34 @@ function Page() {
 
   const totalBytesFiltered = useMemo(() => filtered.reduce((a, s) => a + s.bytes, 0), [filtered]);
 
-  const exportCsv = () => {
-    if (sorted.length === 0) {
+  const exportCsv = async () => {
+    const rowsToExport = csvScope === "page" ? pageRows : sorted;
+    if (rowsToExport.length === 0) {
       toast.info("Nenhuma linha para exportar com os filtros atuais.");
       return;
     }
-    const ts = new Date().toISOString().replace(/[:.]/g, "-");
-    const qPart = q ? `_q-${q.replace(/[^a-z0-9_-]/gi, "").slice(0, 24)}` : "";
-    const expPart = expireFilter !== "all" ? `_exp-${expireFilter}` : "";
-    downloadCsv(`offline-cache-metrics${qPart}${expPart}_${ts}.csv`, sorted);
-    toast.success(`CSV exportado (${sorted.length} linhas).`);
+    if (csvBlock) {
+      toast.error(`Rate-limit ativo. Aguarde ${csvBlock.remainingSeconds}s.`);
+      return;
+    }
+    const res = await runAuditedExport({
+      format: "csv",
+      route: "/admin/offline-cache-metrics",
+      scope: csvScope,
+      filters: { q, expireFilter, sortKey, sortDir, page: pageClamped, pageSize },
+      perform: async () => {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-");
+        const qPart = q ? `_q-${q.replace(/[^a-z0-9_-]/gi, "").slice(0, 24)}` : "";
+        const expPart = expireFilter !== "all" ? `_exp-${expireFilter}` : "";
+        const scopePart = csvScope === "page" ? `_page-${pageClamped}` : "_all";
+        downloadCsv(`offline-cache-metrics${qPart}${expPart}${scopePart}_${ts}.csv`, rowsToExport);
+        return { rowCount: rowsToExport.length };
+      },
+      onRateLimited: (info) =>
+        toast.error(`Rate-limit: aguarde ${info.retryAfterSeconds}s antes do próximo export.`),
+    });
+    if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} linhas).`);
+    else if (res.status === "error") toast.error(res.error ?? "Falha ao exportar.");
   };
 
   const totalBytes = usage?.totalBytes ?? 0;
@@ -202,16 +225,35 @@ function Page() {
         title="Métricas do cache offline"
         description="Ocupação do IndexedDB, distribuição por correlação e expirações previstas."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <Label className="text-xs">Escopo CSV</Label>
+              <Select value={csvScope} onValueChange={(v) => setCsvScope(v as "page" | "all")}>
+                <SelectTrigger data-testid="csv-scope" className="h-9 w-40"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos filtrados ({sorted.length})</SelectItem>
+                  <SelectItem value="page">Página atual ({pageRows.length})</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Button variant="outline" size="sm" onClick={load} data-testid="btn-refresh">
               <RefreshCw className="mr-2 h-4 w-4" />Atualizar
             </Button>
-            <Button size="sm" onClick={exportCsv} data-testid="export-csv" disabled={sorted.length === 0}>
-              <Download className="mr-2 h-4 w-4" />Exportar CSV
+            <Button
+              size="sm"
+              onClick={exportCsv}
+              data-testid="export-csv"
+              disabled={sorted.length === 0 || !!csvBlock}
+              aria-disabled={sorted.length === 0 || !!csvBlock}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {csvBlock ? `Aguarde ${csvBlock.remainingSeconds}s` : "Exportar CSV"}
             </Button>
           </div>
         }
       />
+
+      <RateLimitBanner format="csv" />
 
       <div className="grid gap-4 md:grid-cols-4">
         <Card><CardHeader><CardTitle className="text-sm">Páginas</CardTitle></CardHeader>

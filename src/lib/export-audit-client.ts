@@ -11,6 +11,7 @@ import {
   checkExportRateLimit,
   finishExportAudit,
 } from "@/lib/export-audit.functions";
+import { blockExport } from "@/lib/export-rate-limit-store";
 
 export type ExportFormat = "csv" | "json" | "pdf" | "zip" | "other";
 
@@ -96,6 +97,11 @@ export async function runAuditedExport<T>(
       data: { format, windowSeconds: rateWindowSeconds, maxAttempts: rateMaxAttempts },
     });
     if (!rl.allowed) {
+      blockExport({
+        format,
+        correlationId,
+        retryAfterSeconds: rl.retryAfterSeconds ?? rateWindowSeconds,
+      });
       onRateLimited?.(rl);
       return { status: "rate_limited", attempts: 0, auditId: null, correlationId };
     }

@@ -125,6 +125,8 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
+  const [correlationQ, setCorrelationQ] = useState("");
+  const [shaOnly, setShaOnly] = useState(false);
 
   // Sync state -> URL (debounced)
   useEffect(() => {
@@ -347,6 +349,7 @@ function Page() {
     const incQ = incident.trim().toLowerCase();
     const uQ = userQ.trim().toLowerCase();
     const freeQ = q.trim().toLowerCase();
+    const corrQ = correlationQ.trim().toLowerCase();
     return entries.filter((e) => {
       const t = new Date(e.createdAt).getTime();
       if (fromTs != null && t < fromTs) return false;
@@ -357,13 +360,21 @@ function Page() {
         const hay = `${e.actorEmail ?? ""} ${e.actorId ?? ""}`.toLowerCase();
         if (!hay.includes(uQ)) return false;
       }
+      if (corrQ) {
+        const hay = `${e.details ?? ""} ${e.target ?? ""}`.toLowerCase();
+        if (!hay.includes(corrQ)) return false;
+      }
+      if (shaOnly) {
+        const hay = `${e.details ?? ""} ${e.action} ${e.target ?? ""}`.toLowerCase();
+        if (!hay.includes("sha_mismatch")) return false;
+      }
       if (freeQ) {
         const hay = `${e.target ?? ""} ${e.details ?? ""} ${e.action} ${e.route} ${e.actorEmail ?? ""}`.toLowerCase();
         if (!hay.includes(freeQ)) return false;
       }
       return true;
     });
-  }, [entries, integration, incident, userQ, q, from, to]);
+  }, [entries, integration, incident, userQ, q, from, to, correlationQ, shaOnly]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -391,7 +402,7 @@ function Page() {
     [sorted, currentPage, pageSize],
   );
 
-  useEffect(() => { setPage(1); }, [integration, incident, userQ, actionQ, q, from, to, pageSize]);
+  useEffect(() => { setPage(1); }, [integration, incident, userQ, actionQ, q, from, to, pageSize, correlationQ, shaOnly]);
 
   const integrations = useMemo(
     () => Array.from(new Set(entries.map((e) => e.target).filter(Boolean))) as string[],
@@ -400,6 +411,7 @@ function Page() {
 
   function clearFilters() {
     setIntegration(""); setIncident(""); setUserQ(""); setActionQ(""); setQ(""); setFrom(""); setTo("");
+    setCorrelationQ(""); setShaOnly(false);
   }
 
   function toggleSort(k: SortKey) {
@@ -1205,6 +1217,25 @@ function Page() {
           <div>
             <Label className="text-xs">Até</Label>
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} data-testid="audit-filter-to" />
+          </div>
+          <div>
+            <Label className="text-xs">Correlation ID</Label>
+            <Input
+              value={correlationQ}
+              onChange={(e) => setCorrelationQ(e.target.value)}
+              placeholder="exp_..."
+              data-testid="audit-filter-correlation"
+            />
+          </div>
+          <div className="flex items-end">
+            <label className="flex items-center gap-2 text-xs">
+              <Checkbox
+                checked={shaOnly}
+                onCheckedChange={(v) => setShaOnly(v === true)}
+                data-testid="audit-filter-sha-only"
+              />
+              Somente <code>sha_mismatch</code>
+            </label>
           </div>
           <div>
             <Label className="text-xs">Por página</Label>

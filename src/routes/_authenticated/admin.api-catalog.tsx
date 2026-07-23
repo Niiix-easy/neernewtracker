@@ -364,33 +364,97 @@ function ApiCatalogPage() {
     setHistory((h) => {
       const prev = h[key] ?? [];
       const next: HistoryEntry[] = [
-        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut },
+        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut, headers: r.headers, body: r.body, expected: r.expected, source: "local" },
         ...prev,
       ].slice(0, MAX_HISTORY);
       return { ...h, [key]: next };
     });
   }
 
+  async function persistCloud(entry: ApiEntry, r: TestResult) {
+    const { data: sess } = await supabase.auth.getSession();
+    const uid = sess.session?.user?.id;
+    if (!uid) return;
+    // Table added via migration; types may not be regenerated yet.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase as any).from("api_catalog_test_runs").insert({
+      user_id: uid,
+      route_key: keyOf(entry),
+      method: entry.method,
+      path: entry.path,
+      auth_kind: entry.auth,
+      status: r.status,
+      ok: r.ok,
+      expected: r.expected,
+      body_snippet: r.body,
+      headers: r.headers,
+      viewport: r.viewport,
+      duration_ms: r.durationMs,
+      attempts: r.attempts,
+      timed_out: !!r.timedOut,
+      previous_status: r.previousStatus ?? null,
+      changed: !!r.changed,
+      recovered: !!r.recovered,
+      ran_at: new Date(r.ranAt).toISOString(),
+    });
+  }
+
+  async function loadCloudHistory(routeKey?: string) {
+    setLoadingCloud(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = (supabase as any).from("api_catalog_test_runs").select("*").order("ran_at", { ascending: false }).limit(routeKey ? 50 : 500);
+      if (routeKey) q = q.eq("route_key", routeKey);
+      const { data, error } = await q;
+      if (error) throw error;
+      const grouped: Record<string, HistoryEntry[]> = {};
+      for (const row of data ?? []) {
+        const key = row.route_key as string;
+        (grouped[key] ||= []).push({
+          id: row.id,
+          source: "cloud",
+          status: row.status,
+          ok: row.ok,
+          ranAt: new Date(row.ran_at).getTime(),
+          durationMs: row.duration_ms,
+          attempts: row.attempts,
+          viewport: row.viewport,
+          timedOut: row.timed_out,
+          headers: row.headers ?? {},
+          body: row.body_snippet ?? "",
+          expected: row.expected ?? "",
+        });
+      }
+      setCloudHistory((prev) => (routeKey ? { ...prev, [routeKey]: grouped[routeKey] ?? [] } : grouped));
+    } catch (err) {
+      toast.error("Falha ao carregar histórico da nuvem", { description: (err as Error).message });
+    } finally {
+      setLoadingCloud(false);
+    }
+  }
+
+  useEffect(() => { loadCloudHistory().catch(() => {}); }, []);
+
   function clearAll() {
     setResults({});
     setHistory({});
-    toast.success("Cache e histórico limpos");
+    toast.success("Cache e histórico local limpos (nuvem preservada)");
   }
 
-  async function runBatch(mode: "all" | "failures") {
+  async function runBatch(mode: "all" | "failures" | "changed") {
     cancelBatch.current = false;
     setRunningBatch(mode);
     try {
       const list = filtered.filter((e) => {
         if (e.path.includes(":")) return false;
-        if (mode === "failures") {
-          const prev = results[keyOf(e)];
-          return !prev || !prev.ok;
-        }
+        const prev = results[keyOf(e)];
+        if (mode === "failures") return !prev || !prev.ok;
+        if (mode === "changed") return !!prev && (prev.changed || prev.recovered);
         return true;
       });
       if (!list.length) {
-        toast.info(mode === "failures" ? "Nenhuma falha registrada" : "Nada para testar");
+        const msg = mode === "failures" ? "Nenhuma falha registrada" : mode === "changed" ? "Nenhum endpoint alterado desde a última execução" : "Nada para testar";
+        toast.info(msg);
         return;
       }
       let recovered = 0;
@@ -399,10 +463,10 @@ function ApiCatalogPage() {
         const r = await testAuth(e);
         if (r?.recovered) recovered++;
       }
-      toast.success(
-        `Testes concluídos${mode === "failures" ? " (só falhas)" : ""}`,
-        { description: recovered ? `${recovered} endpoint(s) voltaram a passar` : undefined },
-      );
+      const label = mode === "failures" ? " (só falhas)" : mode === "changed" ? " (só alterados)" : "";
+      toast.success(`Testes concluídos${label}`, {
+        description: recovered ? `${recovered} endpoint(s) voltaram a passar` : `${list.length} rota(s) testada(s)`,
+      });
     } finally {
       setRunningBatch("none");
     }
@@ -410,6 +474,10 @@ function ApiCatalogPage() {
 
   const failuresCount = useMemo(
     () => Object.values(results).filter((r) => !r.ok).length,
+    [results],
+  );
+  const changedCount = useMemo(
+    () => Object.values(results).filter((r) => r.changed || r.recovered).length,
     [results],
   );
 

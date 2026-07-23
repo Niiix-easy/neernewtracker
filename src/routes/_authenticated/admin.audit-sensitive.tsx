@@ -143,6 +143,7 @@ function Page() {
   const csvBlock = useExportBlock("csv");
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
+  const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
 
 
   // Background CSV state

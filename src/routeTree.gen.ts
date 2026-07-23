@@ -73,6 +73,7 @@ import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_
 import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
+import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
@@ -474,6 +475,12 @@ const AuthenticatedAdminPixelEventsRoute =
     path: '/pixel-events',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminOfflineDownloadsRoute =
+  AuthenticatedAdminOfflineDownloadsRouteImport.update({
+    id: '/offline-downloads',
+    path: '/offline-downloads',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminModuleHealthRoute =
   AuthenticatedAdminModuleHealthRouteImport.update({
     id: '/module-health',
@@ -805,6 +812,7 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -916,6 +924,7 @@ export interface FileRoutesByTo {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1029,6 +1038,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1142,6 +1152,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/offline-downloads'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1253,6 +1264,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/offline-downloads'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1365,6 +1377,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
+    | '/_authenticated/admin/offline-downloads'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/planos-promocionais'
@@ -1904,6 +1917,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPixelEventsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/offline-downloads': {
+      id: '/_authenticated/admin/offline-downloads'
+      path: '/offline-downloads'
+      fullPath: '/admin/offline-downloads'
+      preLoaderRoute: typeof AuthenticatedAdminOfflineDownloadsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/module-health': {
       id: '/_authenticated/admin/module-health'
       path: '/module-health'
@@ -2287,6 +2307,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
+  AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -2349,6 +2370,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
+  AuthenticatedAdminOfflineDownloadsRoute:
+    AuthenticatedAdminOfflineDownloadsRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPlanosPromocionaisRoute:

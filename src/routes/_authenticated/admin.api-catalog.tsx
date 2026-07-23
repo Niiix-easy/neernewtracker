@@ -581,6 +581,15 @@ function ApiCatalogPage() {
         </CardContent>
       </Card>
 
+      <RouteSummaryCard
+        entries={ENTRIES}
+        cloudHistory={cloudHistory}
+        localHistory={history}
+        runningBatch={runningBatch}
+        onRerun={(entry) => testAuth(entry)}
+        onOpenHistory={(key) => setHistoryKey(key)}
+      />
+
       {grouped.map(([category, list]) => (
         <Card key={category} data-testid={`api-catalog-group-${category}`}>
           <CardHeader>

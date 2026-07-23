@@ -187,6 +187,7 @@ function renderHtml(data: { generatedAt: string; totalFailures: number; failures
     <button onclick="downloadJson()">Baixar JSON (completo)</button>
     <button onclick="exportFilteredCsv()">Exportar CSV (filtrado)</button>
     <button onclick="exportFilteredJson()">Exportar JSON (filtrado)</button>
+    <button onclick="exportFilteredZip()" data-testid="mobile-report-zip">Exportar ZIP (filtrado, com screenshots)</button>
     <span class="muted" id="count"></span>
   </div>
 

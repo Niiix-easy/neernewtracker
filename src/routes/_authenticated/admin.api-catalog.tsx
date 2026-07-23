@@ -1684,6 +1684,23 @@ function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boo
 }
 
 function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEntry; entry?: ApiEntry; allItems?: HistoryEntry[] }) {
+  const search = useSearch({ from: "/_authenticated/admin/api-catalog" }) as {
+    cmpVp?: string; cmpStatus?: string; cmpScale?: string;
+  };
+  const navigate = useNavigate();
+
+  // Overrides persistidos na URL. Default = valor do lado A.
+  const vpOverride = search.cmpVp || a.viewport;
+  const statusOverride = search.cmpStatus || String(a.status);
+  const scale = Math.max(1, Math.min(4, Number(search.cmpScale) || 2));
+
+  const updateSearch = useCallback((patch: Record<string, string>) => {
+    navigate({
+      replace: true,
+      search: ((prev: Record<string, unknown>) => ({ ...prev, ...patch })) as never,
+    });
+  }, [navigate]);
+
   const downloadBlobLocal = (name: string, mime: string, body: Blob | string) => {
     const blob = body instanceof Blob ? body : new Blob([body], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -1692,14 +1709,53 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     document.body.appendChild(anchor); anchor.click(); anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  // Input canônico dos gráficos (com overrides de vp/status aplicados ao lado A).
+  const chartInput = useMemo(() => ({
+    method: entry?.method ?? "GET",
+    path: entry?.path ?? "/",
+    a: {
+      ranAt: a.ranAt,
+      viewport: vpOverride,
+      status: Number(statusOverride) || a.status,
+      durationMs: a.durationMs, ok: a.ok, timedOut: a.timedOut,
+    },
+    b: {
+      ranAt: b.ranAt, viewport: b.viewport, status: b.status,
+      durationMs: b.durationMs, ok: b.ok, timedOut: b.timedOut,
+    },
+  }), [entry, a, b, vpOverride, statusOverride]);
+
+  const [previews, setPreviews] = useState<{ tlPng: string; tlSvg: string; hmPng: string; hmSvg: string; pdf: string; csv: string; zip: string }>({
+    tlPng: "…", tlSvg: "…", hmPng: "…", hmSvg: "…", pdf: "…", csv: "…", zip: "…",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const mod = await import("@/lib/api-catalog-compare-charts");
+      if (cancelled) return;
+      const safeRoute = `${chartInput.method}_${chartInput.path}`.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+      setPreviews({
+        tlPng: mod.compareChartFilename(chartInput, "timeline", "png"),
+        tlSvg: mod.compareChartFilename(chartInput, "timeline", "svg"),
+        hmPng: mod.compareChartFilename(chartInput, "heatmap", "png"),
+        hmSvg: mod.compareChartFilename(chartInput, "heatmap", "svg"),
+        pdf: `compare_${safeRoute}_${a.ranAt}-${b.ranAt}.pdf`,
+        csv: `history_${safeRoute}_${a.ranAt}-${b.ranAt}.ext.csv`,
+        zip: `compare_${safeRoute}_vp-${chartInput.a.viewport}-vs-${chartInput.b.viewport}_st-${chartInput.a.status}-${chartInput.b.status}_ts-${a.ranAt}-${b.ranAt}.zip`,
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [chartInput, a.ranAt, b.ranAt]);
+
   const exportPdf = () => {
     if (!entry) return;
     const blob = generateCompareReport({
       method: entry.method, path: entry.path, category: entry.category, auth: entry.auth,
       a: a as never, b: b as never,
     });
-    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
-    downloadBlobLocal(`compare_${safe}_${Date.now()}.pdf`, "application/pdf", blob);
+    downloadBlobLocal(previews.pdf, "application/pdf", blob);
   };
   const exportExtendedCsv = () => {
     if (!entry) return;
@@ -1708,9 +1764,83 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
       { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
       items,
     );
-    const safe = `${entry.method}_${entry.path}`.replace(/[^a-z0-9]+/gi, "_");
-    downloadBlobLocal(`history_${safe}_${Date.now()}.ext.csv`, "text/csv;charset=utf-8", csv);
+    downloadBlobLocal(previews.csv, "text/csv;charset=utf-8", csv);
   };
+
+  const exportCompareChart = async (chart: "timeline" | "heatmap", ext: "png" | "svg") => {
+    if (!entry) return;
+    const mod = await import("@/lib/api-catalog-compare-charts");
+    const svg = chart === "timeline"
+      ? mod.renderCompareTimelineSvg(chartInput)
+      : mod.renderCompareHeatmapSvg(chartInput);
+    const name = mod.compareChartFilename(chartInput, chart, ext);
+    if (ext === "svg") {
+      downloadBlobLocal(name, "image/svg+xml;charset=utf-8", new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+      return;
+    }
+    try {
+      const { svgStringToPngBlob } = await import("@/lib/chart-export");
+      const blob = await svgStringToPngBlob(svg, scale);
+      downloadBlobLocal(name, "image/png", blob);
+    } catch (e) {
+      toast.error("Falha ao exportar", { description: (e as Error).message });
+    }
+  };
+
+  const [bundling, setBundling] = useState(false);
+  const exportBundleZip = async () => {
+    if (!entry) return;
+    setBundling(true);
+    try {
+      const [chartsMod, jszipMod, chartExport] = await Promise.all([
+        import("@/lib/api-catalog-compare-charts"),
+        import("jszip"),
+        import("@/lib/chart-export"),
+      ]);
+      const JSZip = jszipMod.default;
+      const zip = new JSZip();
+      // PDF
+      const pdfBlob = generateCompareReport({
+        method: entry.method, path: entry.path, category: entry.category, auth: entry.auth,
+        a: a as never, b: b as never,
+      });
+      zip.file(previews.pdf, pdfBlob);
+      // CSV estendido
+      const items = (allItems && allItems.length ? allItems : [a, b]) as never[];
+      const csv = buildExtendedHistoryCsv(
+        { method: entry.method, path: entry.path, category: entry.category, auth: entry.auth },
+        items,
+      );
+      zip.file(previews.csv, csv);
+      // Gráficos SVG + PNG
+      const tlSvg = chartsMod.renderCompareTimelineSvg(chartInput);
+      const hmSvg = chartsMod.renderCompareHeatmapSvg(chartInput);
+      zip.file(previews.tlSvg, tlSvg);
+      zip.file(previews.hmSvg, hmSvg);
+      const [tlPng, hmPng] = await Promise.all([
+        chartExport.svgStringToPngBlob(tlSvg, scale),
+        chartExport.svgStringToPngBlob(hmSvg, scale),
+      ]);
+      zip.file(previews.tlPng, tlPng);
+      zip.file(previews.hmPng, hmPng);
+      // README
+      zip.file("README.txt", [
+        `NerTracker — Comparativo cmpA/cmpB`,
+        `Rota: ${entry.method} ${entry.path}`,
+        `A (mais recente): ${new Date(a.ranAt).toISOString()} · viewport ${chartInput.a.viewport} · status ${chartInput.a.status}`,
+        `B (anterior):     ${new Date(b.ranAt).toISOString()} · viewport ${chartInput.b.viewport} · status ${chartInput.b.status}`,
+        `Escala PNG: ${scale}x`,
+      ].join("\n"));
+      const blob = await zip.generateAsync({ type: "blob" });
+      downloadBlobLocal(previews.zip, "application/zip", blob);
+      toast.success("ZIP gerado", { description: previews.zip });
+    } catch (e) {
+      toast.error("Falha ao gerar ZIP", { description: (e as Error).message });
+    } finally {
+      setBundling(false);
+    }
+  };
+
   const headerKeys = Array.from(
     new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
   ).sort();
@@ -1731,28 +1861,8 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     ? <span className="text-muted-foreground">= viewport {a.viewport}</span>
     : <span className="text-amber-600 dark:text-amber-400">{b.viewport} → {a.viewport}</span>;
 
-  const exportCompareChart = async (chart: "timeline" | "heatmap", ext: "png" | "svg") => {
-    if (!entry) return;
-    const mod = await import("@/lib/api-catalog-compare-charts");
-    const input = {
-      method: entry.method,
-      path: entry.path,
-      a: { ranAt: a.ranAt, viewport: a.viewport, status: a.status, durationMs: a.durationMs, ok: a.ok, timedOut: a.timedOut },
-      b: { ranAt: b.ranAt, viewport: b.viewport, status: b.status, durationMs: b.durationMs, ok: b.ok, timedOut: b.timedOut },
-    };
-    const svg = chart === "timeline"
-      ? mod.renderCompareTimelineSvg(input)
-      : mod.renderCompareHeatmapSvg(input);
-    const name = mod.compareChartFilename(input, chart, ext);
-    if (ext === "svg") {
-      downloadBlobLocal(name, "image/svg+xml;charset=utf-8", new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
-      return;
-    }
-    const parser = new DOMParser();
-    const svgEl = parser.parseFromString(svg, "image/svg+xml").documentElement as unknown as SVGSVGElement;
-    const { downloadPngFromSvg } = await import("@/lib/chart-export");
-    await downloadPngFromSvg(name, svgEl, 2).catch((e) => toast.error("Falha ao exportar", { description: (e as Error).message }));
-  };
+  const viewportOptions = Array.from(new Set([a.viewport, b.viewport, vpOverride])).filter(Boolean);
+  const statusOptions = Array.from(new Set([String(a.status), String(b.status), statusOverride])).filter(Boolean);
 
   return (
     <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
@@ -1760,27 +1870,110 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
         <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
         {entry && (
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="default" onClick={exportBundleZip} disabled={bundling} data-testid="api-catalog-compare-export-zip">
+              {bundling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Archive className="mr-1 h-3.5 w-3.5" />}
+              Exportar tudo (ZIP)
+            </Button>
             <Button size="sm" variant="outline" onClick={exportPdf} data-testid="api-catalog-compare-export-pdf">
               <Download className="mr-1 h-3.5 w-3.5" /> PDF
             </Button>
             <Button size="sm" variant="outline" onClick={exportExtendedCsv} data-testid="api-catalog-compare-export-csv-ext">
               <Download className="mr-1 h-3.5 w-3.5" /> CSV estendido
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
-              <Download className="mr-1 h-3.5 w-3.5" /> Timeline PNG
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
-              <Download className="mr-1 h-3.5 w-3.5" /> Timeline SVG
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
-              <Download className="mr-1 h-3.5 w-3.5" /> Heatmap PNG
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
-              <Download className="mr-1 h-3.5 w-3.5" /> Heatmap SVG
-            </Button>
           </div>
         )}
       </div>
+
+      {/* Seletores persistidos na URL: viewport / status / escala PNG */}
+      <div className="flex flex-wrap items-end gap-3 rounded border bg-muted/30 p-2 text-xs" data-testid="api-catalog-compare-selectors">
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">Viewport (tag no arquivo)</Label>
+          <select
+            className="h-7 rounded border bg-background px-2 text-xs"
+            value={vpOverride}
+            onChange={(e) => updateSearch({ cmpVp: e.target.value })}
+            data-testid="api-catalog-compare-vp-select"
+          >
+            {viewportOptions.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">Status (tag no arquivo)</Label>
+          <select
+            className="h-7 rounded border bg-background px-2 text-xs"
+            value={statusOverride}
+            onChange={(e) => updateSearch({ cmpStatus: e.target.value })}
+            data-testid="api-catalog-compare-status-select"
+          >
+            {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[11px] text-muted-foreground">Escala PNG</Label>
+          <select
+            className="h-7 rounded border bg-background px-2 text-xs"
+            value={String(scale)}
+            onChange={(e) => updateSearch({ cmpScale: e.target.value })}
+            data-testid="api-catalog-compare-scale-select"
+          >
+            <option value="1">1x (rápido)</option>
+            <option value="2">2x (padrão)</option>
+            <option value="3">3x (nítido)</option>
+            <option value="4">4x (máx.)</option>
+          </select>
+        </div>
+        <div className="ml-auto text-[10px] text-muted-foreground">
+          cmpA={a.ranAt} · cmpB={b.ranAt}
+        </div>
+      </div>
+
+      {/* Prévia dos nomes de arquivo antes de baixar */}
+      <div className="rounded border bg-muted/20 p-2 text-[11px]" data-testid="api-catalog-compare-filename-preview">
+        <div className="mb-1 font-semibold">Prévia dos downloads</div>
+        <div className="grid gap-2 md:grid-cols-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-muted-foreground">Timeline PNG ({scale}x)</div>
+              <div className="truncate font-mono" title={previews.tlPng}>{previews.tlPng}</div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "png")} data-testid="api-catalog-compare-timeline-png">
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-muted-foreground">Timeline SVG</div>
+              <div className="truncate font-mono" title={previews.tlSvg}>{previews.tlSvg}</div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("timeline", "svg")} data-testid="api-catalog-compare-timeline-svg">
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-muted-foreground">Heatmap PNG ({scale}x)</div>
+              <div className="truncate font-mono" title={previews.hmPng}>{previews.hmPng}</div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "png")} data-testid="api-catalog-compare-heatmap-png">
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-muted-foreground">Heatmap SVG</div>
+              <div className="truncate font-mono" title={previews.hmSvg}>{previews.hmSvg}</div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => exportCompareChart("heatmap", "svg")} data-testid="api-catalog-compare-heatmap-svg">
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+        <div className="mt-2 border-t pt-2">
+          <div className="text-muted-foreground">Bundle ZIP</div>
+          <div className="truncate font-mono" title={previews.zip}>{previews.zip}</div>
+        </div>
+      </div>
+
       <div className="text-[11px] font-mono" data-testid="api-catalog-compare-viewport-delta">Δ viewport: {viewportDelta}</div>
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="rounded border p-2" data-testid="api-catalog-compare-side-a">
@@ -1858,6 +2051,7 @@ function CompareView({ a, b, entry, allItems }: { a: HistoryEntry; b: HistoryEnt
     </div>
   );
 }
+
 
 /**
  * Timeline (linhas) + Heatmap por viewport, bucketizado por dia local (YYYY-MM-DD).

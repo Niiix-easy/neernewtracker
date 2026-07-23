@@ -147,7 +147,7 @@ describe("consistência entre correlationId por sessão", () => {
   it("todos os eventos de uma mesma execução compartilham o mesmo correlationId", () => {
     const corr = "json-session-1";
     emitFixtures(corr, "page", ["export_json_start", "export_json_progress", "export_json_success"]);
-    const ids = (w().__nertrackerTelemetry ?? []).map((e) => e.context?.correlationId);
+    const ids = bufferFor(corr).map((e) => e.context?.correlationId);
     expect(new Set(ids).size).toBe(1);
     expect(ids[0]).toBe(corr);
   });

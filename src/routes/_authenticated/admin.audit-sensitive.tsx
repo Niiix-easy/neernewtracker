@@ -907,7 +907,7 @@ function Page() {
       const scopeLabel = csvPageOnly
         ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
         : `todos filtrados (${sorted.length})`;
-      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+      const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
       const { runAuditedExport } = await import("@/lib/export-audit-client");
       const res = await runAuditedExport({
         format: "pdf",

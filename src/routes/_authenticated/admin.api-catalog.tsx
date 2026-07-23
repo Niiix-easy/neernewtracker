@@ -663,12 +663,21 @@ function ApiCatalogPage() {
         </SheetContent>
       </Sheet>
 
-      <Sheet open={!!historyKey} onOpenChange={(o) => !o && setHistoryKey(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg" data-testid="api-catalog-history-panel">
+      <Sheet
+        open={!!historyKey}
+        onOpenChange={(o) => {
+          if (!o) setHistoryKey(null);
+          else if (historyKey) loadCloudHistory(historyKey).catch(() => {});
+        }}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl" data-testid="api-catalog-history-panel">
           {historyEntry && (
             <HistoryPanel
               entry={historyEntry}
-              items={history[keyOf(historyEntry)] ?? []}
+              localItems={history[keyOf(historyEntry)] ?? []}
+              cloudItems={cloudHistory[keyOf(historyEntry)] ?? []}
+              loadingCloud={loadingCloud}
+              onReloadCloud={() => loadCloudHistory(keyOf(historyEntry))}
               onClear={() => {
                 setHistory((h) => {
                   const { [keyOf(historyEntry)]: _, ...rest } = h;

@@ -68,6 +68,11 @@ type HistoryEntry = Pick<
   headers?: Record<string, string>;
   body?: string;
   expected?: string;
+  notes?: string;
+  tags?: string[];
+  changed?: boolean;
+  recovered?: boolean;
+  previousStatus?: number | null;
 };
 
 const ENTRIES: ApiEntry[] = [

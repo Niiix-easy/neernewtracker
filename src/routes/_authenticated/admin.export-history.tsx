@@ -97,10 +97,26 @@ function Page() {
   const [detail, setDetail] = useState<Row | null>(null);
   const [alerting, setAlerting] = useState(false);
   const [dryRun, setDryRun] = useState(false);
-  const [offlineExporting, setOfflineExporting] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const requestSeq = useRef(0);
+  const lastAppliedSeq = useRef(0);
+
+  // Estado do download offline (CSV/JSON) — separado do busy da listagem para
+  // não travar a UI durante consultas grandes.
+  type OfflinePhase = "idle" | "generating" | "success" | "error" | "canceled";
+  const [offline, setOffline] = useState<{
+    phase: OfflinePhase;
+    format: "csv" | "json" | null;
+    fetched: number;
+    expected: number;
+    error?: string;
+    startedAt?: number;
+  }>({ phase: "idle", format: null, fetched: 0, expected: 0 });
+  const offlineCancelRef = useRef(false);
+
+  const [schemaOpen, setSchemaOpen] = useState(false);
 
   const debouncedQ = useDebounced(q, 300);
 
@@ -116,6 +132,7 @@ function Page() {
   );
 
   const load = useCallback(async (pageIndex: number) => {
+    const seq = ++requestSeq.current;
     setBusy(true);
     try {
       const res = await listExportAudit({
@@ -125,14 +142,19 @@ function Page() {
           ...filters,
         },
       });
+      // Cancelamento lógico: só aplica se este é o request mais recente.
+      // Requisições anteriores em voo (busca por termos antigos) são descartadas.
+      if (seq < lastAppliedSeq.current) return;
+      lastAppliedSeq.current = seq;
       setRows(res.rows as Row[]);
       setTotal(res.total);
     } catch (err) {
+      if (seq < lastAppliedSeq.current) return;
       toast.error("Falha ao carregar histórico", {
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      setBusy(false);
+      if (seq === requestSeq.current) setBusy(false);
     }
   }, [filters]);
 

@@ -1002,7 +1002,8 @@ function HistoryPanel({
   const [sortKey, setSortKey] = useState<SortKey>("ranAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState<number>(20);
+
 
   // Auto-refresh
   const [autoRefreshSec, setAutoRefreshSec] = useState(0); // 0 = off

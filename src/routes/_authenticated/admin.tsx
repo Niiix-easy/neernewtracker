@@ -461,7 +461,7 @@ function AdminPage() {
                             size="sm"
                             variant="destructive"
                             disabled={!canAct}
-                            onClick={() => setConfirmDelete(u)}
+                            onClick={() => { setActionReason(""); setConfirmDelete(u); }}
                             data-testid={`admin-recent-user-delete-${u.id}`}
                             title={isSelf ? "Não é possível excluir a si mesmo" : "Excluir usuário"}
                           >

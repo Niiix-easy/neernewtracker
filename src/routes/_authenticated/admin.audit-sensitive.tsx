@@ -145,8 +145,15 @@ function Page() {
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const [jsonStreamCorrelation, setJsonStreamCorrelation] = useState<string | null>(null);
   const jsonStreamAbortRef = useRef<AbortController | null>(null);
   const lastJsonExportRef = useRef<null | (() => void)>(null);
+  // CSV streaming (all-filtered): cancel/retry + telemetria, espelhando JSON.
+  const [csvStreamProgress, setCsvStreamProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [csvStreamError, setCsvStreamError] = useState<string | null>(null);
+  const [csvStreamCorrelation, setCsvStreamCorrelation] = useState<string | null>(null);
+  const csvStreamAbortRef = useRef<AbortController | null>(null);
+  const lastCsvExportRef = useRef<null | (() => void)>(null);
 
 
   // Background CSV state

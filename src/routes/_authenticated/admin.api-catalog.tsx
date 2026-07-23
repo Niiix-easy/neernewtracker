@@ -8,7 +8,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Copy, Search, Check, ExternalLink } from "lucide-react";
+import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequireRole } from "@/lib/require-role";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
   ssr: false,
@@ -99,6 +100,8 @@ function ApiCatalogPage() {
   useRequireRole("admin", "/resumo");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, { status: number; ok: boolean; expected: string; body: string }>>({});
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -135,6 +138,67 @@ function ApiCatalogPage() {
     }
   }
 
+  /**
+   * Testa autenticação enviando uma requisição real (sem body destrutivo) com
+   * os headers corretos por tipo de auth e comparando com a resposta esperada:
+   *  - public: espera 200/204
+   *  - user: bearer da sessão atual → espera 200/204
+   *  - admin: bearer da sessão atual → 200 se admin, 401/403 caso contrário
+   *  - signed: sem assinatura → espera 401 (prova que o gate HMAC funciona)
+   * GET vai como GET; POST/PATCH/DELETE viram OPTIONS/HEAD equivalente (usamos
+   * OPTIONS) para não disparar side-effects. Path com `:param` é pulado.
+   */
+  async function testAuth(entry: ApiEntry) {
+    if (entry.path.includes(":")) {
+      toast.info("Rota com parâmetro dinâmico — teste manual");
+      return;
+    }
+    const key = `${entry.method}-${entry.path}`;
+    setTesting(key);
+    try {
+      const headers: Record<string, string> = {};
+      let expected = "";
+      if (entry.auth === "user" || entry.auth === "admin") {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) {
+          toast.error("Sem sessão ativa para testar");
+          setTesting(null);
+          return;
+        }
+        headers.Authorization = `Bearer ${token}`;
+        expected = entry.auth === "admin" ? "200 (admin) ou 401/403" : "200/204";
+      } else if (entry.auth === "signed") {
+        expected = "401 (sem HMAC deve ser rejeitado)";
+      } else {
+        expected = "200/204";
+      }
+      const method = entry.method === "GET" ? "GET" : "OPTIONS";
+      const res = await fetch(`${origin}${entry.path}`, { method, headers });
+      const text = await res.text().catch(() => "");
+      const ok = validateExpectation(entry.auth, res.status);
+      setResults((r) => ({
+        ...r,
+        [key]: { status: res.status, ok, expected, body: text.slice(0, 200) },
+      }));
+      toast[ok ? "success" : "error"](`${res.status} · ${entry.path}`, { description: expected });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setResults((r) => ({ ...r, [key]: { status: 0, ok: false, expected: "resposta HTTP", body: msg } }));
+      toast.error("Falha de rede", { description: msg });
+    } finally {
+      setTesting(null);
+    }
+  }
+
+  function validateExpectation(auth: ApiAuth, status: number): boolean {
+    if (auth === "public") return status < 400;
+    if (auth === "user") return status < 400 || status === 405;
+    if (auth === "admin") return status < 400 || status === 401 || status === 403;
+    if (auth === "signed") return status === 401 || status === 403;
+    return false;
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -153,6 +217,21 @@ function ApiCatalogPage() {
               data-testid="api-catalog-search"
             />
             <Badge variant="secondary">{filtered.length} rotas</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="api-catalog-test-all"
+              disabled={!!testing}
+              onClick={async () => {
+                for (const e of filtered) {
+                  if (e.path.includes(":")) continue;
+                  await testAuth(e);
+                }
+                toast.success("Testes concluídos");
+              }}
+            >
+              <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Testar todos
+            </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             Base URL: <code className="rounded bg-muted px-1.5 py-0.5">{origin || "(preview)"}</code>
@@ -180,8 +259,11 @@ function ApiCatalogPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.map((e) => (
-                    <tr key={`${e.method}-${e.path}`} className="border-b last:border-0">
+                  {list.map((e) => {
+                    const key = `${e.method}-${e.path}`;
+                    const result = results[key];
+                    return (
+                    <tr key={key} className="border-b last:border-0">
                       <td className="py-2 pr-3">
                         <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[e.method]}`}>
                           {e.method}
@@ -189,6 +271,15 @@ function ApiCatalogPage() {
                       </td>
                       <td className="py-2 pr-3">
                         <code className="whitespace-nowrap font-mono text-xs">{e.path}</code>
+                        {result && (
+                          <div
+                            data-testid={`api-catalog-result-${key}`}
+                            className={`mt-1 text-[10px] font-mono ${result.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}
+                          >
+                            → {result.status || "ERR"} · esperado: {result.expected}
+                            {result.body && <div className="mt-0.5 truncate text-muted-foreground" title={result.body}>{result.body}</div>}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 pr-3">
                         <Badge variant={AUTH_BADGE[e.auth].variant}>{AUTH_BADGE[e.auth].label}</Badge>
@@ -199,8 +290,23 @@ function ApiCatalogPage() {
                           <Button
                             size="sm"
                             variant="ghost"
+                            onClick={() => testAuth(e)}
+                            disabled={testing === key || e.path.includes(":")}
+                            data-testid={`api-catalog-test-${key}`}
+                            aria-label={`Testar autenticação ${e.method} ${e.path}`}
+                            title="Testar autenticação"
+                          >
+                            {testing === key ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
                             onClick={() => copyUrl(e.path)}
-                            data-testid={`api-catalog-copy-${e.method}-${e.path}`}
+                            data-testid={`api-catalog-copy-${key}`}
                             aria-label={`Copiar URL ${e.method} ${e.path}`}
                           >
                             {copied === e.path ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -220,7 +326,8 @@ function ApiCatalogPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

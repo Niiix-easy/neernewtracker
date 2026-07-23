@@ -20,6 +20,8 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
+import { RateLimitBanner } from "@/components/admin/rate-limit-banner";
+import { useExportBlock } from "@/lib/export-rate-limit-store";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -127,6 +129,10 @@ function Page() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [correlationQ, setCorrelationQ] = useState("");
   const [shaOnly, setShaOnly] = useState(false);
+  const csvBlock = useExportBlock("csv");
+  const jsonBlock = useExportBlock("json");
+  const pdfBlock = useExportBlock("pdf");
+
 
   // Sync state -> URL (debounced)
   useEffect(() => {
@@ -1045,9 +1051,11 @@ function Page() {
             <Button
               variant="outline" size="sm"
               onClick={handleExportCsv}
+              disabled={!!csvBlock}
               data-testid="audit-export-csv"
+              data-blocked={csvBlock ? "1" : "0"}
             >
-              <FileDown className="h-4 w-4 mr-2" /> CSV
+              <FileDown className="h-4 w-4 mr-2" /> {csvBlock ? `CSV (aguarde ${csvBlock.remainingSeconds}s)` : "CSV"}
             </Button>
             <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Exporta apenas a página atual (respeita paginação); desmarcado exporta todos os filtrados">
               <Checkbox
@@ -1089,20 +1097,22 @@ function Page() {
             <Button
               variant="outline" size="sm"
               onClick={() => void handleExportJson()}
-              disabled={exporting !== null}
+              disabled={exporting !== null || !!jsonBlock}
               data-testid="audit-export-json"
               data-exporting={exporting === "json" ? "1" : "0"}
+              data-blocked={jsonBlock ? "1" : "0"}
             >
-              <FileJson className="h-4 w-4 mr-2" /> {exporting === "json" ? "Exportando…" : "JSON"}
+              <FileJson className="h-4 w-4 mr-2" /> {jsonBlock ? `JSON (aguarde ${jsonBlock.remainingSeconds}s)` : (exporting === "json" ? "Exportando…" : "JSON")}
             </Button>
             <Button
               variant="outline" size="sm"
               onClick={() => void handleExportPdf()}
-              disabled={exporting !== null}
+              disabled={exporting !== null || !!pdfBlock}
               data-testid="audit-export-pdf"
               data-exporting={exporting === "pdf" ? "1" : "0"}
+              data-blocked={pdfBlock ? "1" : "0"}
             >
-              <FileText className="h-4 w-4 mr-2" /> {exporting === "pdf" ? "Exportando…" : "PDF"}
+              <FileText className="h-4 w-4 mr-2" /> {pdfBlock ? `PDF (aguarde ${pdfBlock.remainingSeconds}s)` : (exporting === "pdf" ? "Exportando…" : "PDF")}
             </Button>
             {lastExportError ? (
               <span
@@ -1126,6 +1136,12 @@ function Page() {
           </div>
         }
       />
+
+      <RateLimitBanner format="csv" />
+      <RateLimitBanner format="json" />
+      <RateLimitBanner format="pdf" />
+
+
 
       {(sseStatus === "polling" || sseStatus === "reconnecting") && (
         <div
@@ -1389,6 +1405,8 @@ function Page() {
         onResume={async (j) => { await runBgCsv({ resumeFrom: j }); }}
       />
 
+      <AppSettingsReadPanel />
+
       <BackfillHistorySection />
 
       <DetailsDialog entry={selected} onClose={() => setSelected(null)} />
@@ -1619,3 +1637,128 @@ function BackfillHistorySection() {
     </Card>
   );
 }
+
+// ------------------------- app_settings_read painel -----------------------
+
+/**
+ * Painel dedicado a eventos `action=app_settings_read`, com filtros por
+ * user_id (ator) e intervalo de datas + export CSV do escopo filtrado.
+ * Consulta o backend paginado (`loadSensitiveAuditPage` já com filtro de ação),
+ * então os dados aqui não dependem do estado `entries` da tabela principal.
+ */
+function AppSettingsReadPanel() {
+  const [rows, setRows] = useState<SensitiveAuditEntry[]>([]);
+  const [userQ, setUserQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    setBusy(true);
+    try {
+      const { items } = await loadSensitiveAuditPage({
+        limit: 500,
+        cursor: null,
+        actorEmail: userQ.trim() || undefined,
+        action: "app_settings_read",
+        from: from || undefined,
+        to: to || undefined,
+      });
+      setRows(items);
+    } catch { /* RLS/offline */ }
+    finally { setBusy(false); }
+  }, [userQ, from, to]);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const exportCsv = () => {
+    const header = ["timestamp", "actor_id", "actor_email", "target", "details", "route"].map(esc).join(",");
+    const lines = rows.map((r) => [
+      esc(r.createdAt), esc(r.actorId ?? ""), esc(r.actorEmail ?? ""),
+      esc(r.target ?? ""), esc(r.details ?? ""), esc(r.route),
+    ].join(","));
+    const preamble = [
+      `# NerTracker — app_settings_read`,
+      `# Gerado em: ${new Date().toISOString()}`,
+      `# Filtros: user=${userQ || "*"} · de=${from || "*"} · até=${to || "*"}`,
+      `# Total: ${rows.length}`,
+    ].map((l) => esc(l)).join("\n");
+    downloadCsv(
+      `nertracker-app-settings-read-${Date.now()}.csv`,
+      [preamble, header, ...lines].join("\n") + "\n",
+    );
+    toast.success(`CSV exportado (${rows.length}).`);
+  };
+
+  return (
+    <Card className="mt-6" data-testid="app-settings-read-panel">
+      <div className="flex items-center justify-between p-4 pb-2">
+        <div>
+          <div className="text-base font-semibold">Leituras de app_settings</div>
+          <div className="text-xs text-muted-foreground">
+            Eventos <code>action=app_settings_read</code>. Filtre por ator (user_id/email) e período.
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => void reload()} disabled={busy}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${busy ? "animate-spin" : ""}`} /> Atualizar
+          </Button>
+          <Button
+            variant="outline" size="sm" onClick={exportCsv}
+            data-testid="app-settings-read-export-csv"
+            disabled={rows.length === 0}
+          >
+            <FileDown className="h-4 w-4 mr-2" /> CSV ({rows.length})
+          </Button>
+        </div>
+      </div>
+      <CardContent className="pt-0">
+        <div className="grid gap-3 mb-3 md:grid-cols-3">
+          <div>
+            <Label className="text-xs">Ator (email ou user_id)</Label>
+            <Input
+              value={userQ}
+              onChange={(e) => setUserQ(e.target.value)}
+              placeholder="usuario@dominio.com"
+              data-testid="app-settings-read-user"
+            />
+          </div>
+          <div>
+            <Label className="text-xs">De</Label>
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="app-settings-read-from" />
+          </div>
+          <div>
+            <Label className="text-xs">Até</Label>
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} data-testid="app-settings-read-to" />
+          </div>
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Quando</TableHead>
+              <TableHead>Ator</TableHead>
+              <TableHead>Alvo (chave)</TableHead>
+              <TableHead>Detalhes</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow><TableCell colSpan={4} className="text-center py-6 text-sm text-muted-foreground">Sem leituras registradas.</TableCell></TableRow>
+            ) : rows.map((r) => (
+              <TableRow key={r.id} data-testid="app-settings-read-row">
+                <TableCell className="whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString("pt-BR")}</TableCell>
+                <TableCell className="text-xs">{r.actorEmail ?? r.actorId ?? "—"}</TableCell>
+                <TableCell className="text-xs">{r.target ?? "—"}</TableCell>
+                <TableCell className="text-xs">{r.details ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <div className="mt-2 text-xs text-muted-foreground" data-testid="app-settings-read-count">
+          Total exibido: {rows.length}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+

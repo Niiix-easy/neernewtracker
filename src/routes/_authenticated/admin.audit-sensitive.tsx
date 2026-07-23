@@ -385,7 +385,7 @@ function Page() {
     [sorted, currentPage, pageSize],
   );
 
-  useEffect(() => { setPage(1); }, [integration, incident, userQ, q, from, to, pageSize]);
+  useEffect(() => { setPage(1); }, [integration, incident, userQ, actionQ, q, from, to, pageSize]);
 
   const integrations = useMemo(
     () => Array.from(new Set(entries.map((e) => e.target).filter(Boolean))) as string[],
@@ -393,7 +393,7 @@ function Page() {
   );
 
   function clearFilters() {
-    setIntegration(""); setIncident(""); setUserQ(""); setQ(""); setFrom(""); setTo("");
+    setIntegration(""); setIncident(""); setUserQ(""); setActionQ(""); setQ(""); setFrom(""); setTo("");
   }
 
   function toggleSort(k: SortKey) {

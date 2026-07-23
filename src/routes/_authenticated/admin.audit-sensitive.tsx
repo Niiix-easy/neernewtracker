@@ -598,7 +598,7 @@ function Page() {
    * escopo (só página vs todos) e filtros ativos no instante da exportação.
    * Sanitização e ordem canônica garantem estabilidade entre tentativas.
    */
-  const buildExportFilename = useCallback((ext: "csv" | "json" | "pdf") => {
+  const buildExportFilename = useCallback((ext: "csv" | "json" | "pdf", correlationId?: string | null) => {
     const san = (s: string) => s.toString().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40);
     const parts: string[] = [
       "nertracker-audit-sensitive",
@@ -614,6 +614,7 @@ function Page() {
     for (const [k, v] of filters) {
       if (v && v.trim()) parts.push(`f-${k}-${san(v)}`);
     }
+    if (correlationId) parts.push(`cid-${san(correlationId)}`);
     return `${parts.join("_")}.${ext}`;
   }, [currentPage, totalPages, pageSize, sortKey, sortDir, csvPageOnly, integration, incident, userQ, actionQ, q, from, to]);
 

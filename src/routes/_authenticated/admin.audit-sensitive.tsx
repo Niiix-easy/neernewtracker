@@ -133,14 +133,15 @@ function Page() {
   const [selected, setSelected] = useState<SensitiveAuditEntry | null>(null);
   const [nextCursor, setNextCursor] = useState<AuditCursor | null>(() => decodeCursor(search.cursor));
   const [loadingMore, setLoadingMore] = useState(false);
-  const [correlationQ, setCorrelationQ] = useState("");
-  const [shaOnly, setShaOnly] = useState(false);
+  const [correlationQ, setCorrelationQ] = useState(search.corr);
+  const [shaOnly, setShaOnly] = useState(search.sha === "1");
+  const [autoResume, setAutoResume] = useState(search.autoResume === "1");
   const csvBlock = useExportBlock("csv");
   const jsonBlock = useExportBlock("json");
   const pdfBlock = useExportBlock("pdf");
 
 
-  // Sync state -> URL (debounced)
+  // Sync state -> URL (debounced) — inclui escopo/scope, correlation, sha, autoResume
   useEffect(() => {
     const t = setTimeout(() => {
       navigate({
@@ -148,12 +149,19 @@ function Page() {
           integration, incident, user: userQ, action: actionQ, q, from, to,
           sort: sortKey, dir: sortDir, page, size: pageSize,
           cursor: encodeCursor(nextCursor),
+          scope: csvPageOnly ? "page" : "all",
+          bgScope: bgScopeCurrent ? "filter" : "all",
+          corr: correlationQ,
+          sha: shaOnly ? "1" : "",
+          autoResume: autoResume ? "1" : "",
         }),
         replace: true,
       });
     }, 250);
     return () => clearTimeout(t);
-  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, page, pageSize, nextCursor, csvPageOnly, bgScopeCurrent, correlationQ, shaOnly, autoResume]);
+
 
   // Background CSV state
   const [bgCsv, setBgCsv] = useState<{ id: string; done: number; total: number | null } | null>(null);

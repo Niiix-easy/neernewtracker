@@ -61,6 +61,26 @@ jobs:
             e2e/lgpd-link-expiration.spec.ts \
             e2e/lgpd-cleanup.spec.ts
 
+      # Mobile layout gate — falha o PR se qualquer rota estourar o viewport
+      # 375×812, se a sidebar (Sheet) não abrir, ou se tabelas admin (incluindo
+      # dentro de modais/drawers) perderem scroll horizontal.
+      - name: Run E2E mobile layout gate
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          E2E_MOCK_AUTH: "1"
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          bunx playwright test \
+            e2e/mobile-viewport-scan.spec.ts \
+            e2e/admin-mobile-sidebar.spec.ts \
+            e2e/admin-tables-mobile-scroll.spec.ts \
+            e2e/admin-modal-tables-mobile-scroll.spec.ts
+
+      - name: Generate mobile scan HTML report
+        if: always()
+        run: bun run scripts/mobile-scan-html-report.ts || true
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -70,3 +90,14 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+      - name: Upload mobile scan HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-scan-report
+          path: |
+            playwright-report/mobile-scan-report.html
+            playwright-report/mobile-scan-report.json
+          retention-days: 14
+          if-no-files-found: ignore

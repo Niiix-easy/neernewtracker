@@ -22,6 +22,9 @@ import {
   configureCache, getCacheConfig, getPerCorrelationStats, getStorageUsage,
 } from "@/lib/offline-export-cache";
 import { getOfflineCacheConfig } from "@/lib/offline-cache-settings.functions";
+import { runAuditedExport } from "@/lib/export-audit-client";
+import { useExportBlock } from "@/lib/export-rate-limit-store";
+import { RateLimitBanner } from "@/components/admin/rate-limit-banner";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/offline-cache-metrics")({

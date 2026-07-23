@@ -29,6 +29,7 @@ export type CachedPage<T = unknown> = {
   rows: T[];
   storedAt: number;
   filterSignature: string;
+  sha256?: string;
 };
 
 export type CacheMeta = {
@@ -43,8 +44,16 @@ function pageKey(correlationId: string, offset: number): string {
   return `${correlationId}::${String(offset).padStart(10, "0")}`;
 }
 
+/** SHA-256 hex de um payload JSON-serializável (canonical stringify + Web Crypto). */
+export async function sha256Hex(payload: unknown): Promise<string> {
+  const enc = new TextEncoder().encode(JSON.stringify(payload));
+  const buf = await crypto.subtle.digest("SHA-256", enc);
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function savePage<T>(page: CachedPage<T>): Promise<void> {
-  await set(pageKey(page.correlationId, page.offset), page, store);
+  const hash = page.sha256 ?? (await sha256Hex(page.rows));
+  await set(pageKey(page.correlationId, page.offset), { ...page, sha256: hash }, store);
   const meta = (await get<CacheMeta>(page.correlationId, metaStore)) ?? {
     correlationId: page.correlationId,
     filterSignature: page.filterSignature,
@@ -55,6 +64,7 @@ export async function savePage<T>(page: CachedPage<T>): Promise<void> {
   meta.lastTouchedAt = Date.now();
   await set(page.correlationId, meta, metaStore);
 }
+
 
 export async function updateMeta(correlationId: string, patch: Partial<CacheMeta>): Promise<void> {
   const cur = (await get<CacheMeta>(correlationId, metaStore)) ?? null;

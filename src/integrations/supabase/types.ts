@@ -2831,6 +2831,37 @@ export type Database = {
           window_seconds: number
         }[]
       }
+      claim_export_audit: {
+        Args: {
+          _attempt: number
+          _correlation_id: string
+          _filters: Json
+          _format: string
+          _route: string
+          _scope: string
+        }
+        Returns: {
+          id: string
+          reused: boolean
+          started_at: string
+          status: string
+        }[]
+      }
+      export_health_stats: {
+        Args: { _window_minutes?: number }
+        Returns: {
+          aborts: number
+          avg_latency_ms: number
+          errors: number
+          failure_pct: number
+          format: string
+          p95_latency_ms: number
+          partial: number
+          rate_limited: number
+          successes: number
+          total: number
+        }[]
+      }
       has_account_role: {
         Args: {
           _account_id: string

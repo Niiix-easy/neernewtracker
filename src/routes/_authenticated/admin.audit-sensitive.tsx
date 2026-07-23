@@ -1026,6 +1026,22 @@ function Page() {
             />
           </div>
           <div>
+            <Label className="text-xs">Ação</Label>
+            <Select value={actionQ || "__all"} onValueChange={(v) => setActionQ(v === "__all" ? "" : v)}>
+              <SelectTrigger data-testid="audit-filter-action"><SelectValue placeholder="Todas" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">Todas</SelectItem>
+                <SelectItem value="resend_notification">resend_notification</SelectItem>
+                <SelectItem value="export_csv">export_csv</SelectItem>
+                <SelectItem value="export_json">export_json</SelectItem>
+                <SelectItem value="cross_user_access">cross_user_access</SelectItem>
+                <SelectItem value="manual_replay">manual_replay</SelectItem>
+                <SelectItem value="plan_change">plan_change</SelectItem>
+                <SelectItem value="deep_link_rejected">deep_link_rejected</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
             <Label className="text-xs">De</Label>
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="audit-filter-from" />
           </div>

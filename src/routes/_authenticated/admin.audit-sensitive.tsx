@@ -801,6 +801,10 @@ function Page() {
 
 
   const handleExportPdf = useCallback(() => {
+    const rowsToExport = csvPageOnly ? paged : sorted;
+    const scopeLabel = csvPageOnly
+      ? `página ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
+      : `todos filtrados (${sorted.length})`;
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const now = new Date();
     doc.setFontSize(14);
@@ -812,17 +816,18 @@ function Page() {
         integration && `integração=${integration}`,
         incident && `incidente=${incident}`,
         userQ && `usuário=${userQ}`,
+        actionQ && `ação=${actionQ}`,
         q && `busca="${q}"`,
         from && `de=${from}`,
         to && `até=${to}`,
-      ].filter(Boolean).join(" · ") || "nenhum"} · Total: ${sorted.length}`,
+      ].filter(Boolean).join(" · ") || "nenhum"} · Ordenação: ${sortKey} ${sortDir} · Escopo: ${scopeLabel}`,
       40,
       58,
     );
     autoTable(doc, {
       startY: 74,
-      head: [["Quando", "Ação", "Executor", "Alvo", "Detalhes"]],
-      body: sorted.map((e) => [
+      head: [["Quando", "Ação", "Executor", "Alvo", "Motivo"]],
+      body: rowsToExport.map((e) => [
         new Date(e.createdAt).toLocaleString("pt-BR"),
         e.action,
         e.actorEmail ?? e.actorId ?? "—",
@@ -835,8 +840,8 @@ function Page() {
       margin: { left: 40, right: 40 },
     });
     doc.save(`nertracker-audit-sensitive-${Date.now()}.pdf`);
-    toast.success(`PDF exportado (${sorted.length} registro(s)).`);
-  }, [sorted, integration, incident, userQ, q, from, to]);
+    toast.success(`PDF exportado (${rowsToExport.length} registro(s)).`);
+  }, [csvPageOnly, paged, sorted, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages]);
 
   if (loading || !allowed) return null;
 

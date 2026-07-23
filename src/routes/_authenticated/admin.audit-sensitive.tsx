@@ -440,12 +440,11 @@ function Page() {
 
 
 
-  const handleExportCsv = useCallback(() => {
+  const handleExportCsv = useCallback(async () => {
     const rowsToExport = csvPageOnly ? paged : sorted;
     const scopeLabel = csvPageOnly
       ? `página atual ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
       : `todos filtrados (${sorted.length})`;
-    // Preamble com filtros/paginação — paridade com PDF.
     const filterSummary =
       [
         integration && `integração=${integration}`,
@@ -458,31 +457,58 @@ function Page() {
       ]
         .filter(Boolean)
         .join(" · ") || "nenhum";
-    const preamble = [
-      `# NerTracker — Auditoria sensível`,
-      `# Gerado em: ${new Date().toISOString()}`,
-      `# Filtros: ${filterSummary}`,
-      `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
-      `# Escopo do export: ${scopeLabel}`,
-    ]
-      .map((l) => esc(l))
-      .join("\n");
-    const header = [
-      "timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link",
-    ].map(esc).join(",");
-    const lines = rowsToExport.map((e) => [
-      esc(e.createdAt),
-      esc(e.action),
-      esc(e.actorEmail ?? e.actorId ?? ""),
-      esc(e.target ?? ""),
-      esc(e.details ?? ""),
-      esc(e.route),
-      esc(auditLink(e)),
-    ].join(","));
-
-    const csv = [preamble, header, ...lines].join("\n") + "\n";
-    downloadCsv(buildExportFilename("csv"), csv);
-    toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
+    const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, sortKey, sortDir, page: currentPage, pageSize };
+    const { runAuditedExport } = await import("@/lib/export-audit-client");
+    const res = await runAuditedExport({
+      format: "csv",
+      route: "/admin/audit-sensitive",
+      scope: csvPageOnly ? "page" : "all-filtered",
+      filters: filtersForAudit,
+      isRetryable: (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        return !/forbidden|401|403|limit exceeded/i.test(msg);
+      },
+      perform: async ({ correlationId }) => {
+        const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
+        if (forced === "csv") throw new Error("Falha simulada ao gerar CSV");
+        const preamble = [
+          `# NerTracker — Auditoria sensível`,
+          `# Gerado em: ${new Date().toISOString()}`,
+          `# Correlation: ${correlationId}`,
+          `# Filtros: ${filterSummary}`,
+          `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
+          `# Escopo do export: ${scopeLabel}`,
+        ]
+          .map((l) => esc(l))
+          .join("\n");
+        const header = [
+          "timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link",
+        ].map(esc).join(",");
+        const lines = rowsToExport.map((e) => [
+          esc(e.createdAt),
+          esc(e.action),
+          esc(e.actorEmail ?? e.actorId ?? ""),
+          esc(e.target ?? ""),
+          esc(e.details ?? ""),
+          esc(e.route),
+          esc(auditLink(e)),
+        ].join(","));
+        const csv = [preamble, header, ...lines].join("\n") + "\n";
+        downloadCsv(buildExportFilename("csv"), csv);
+        return { bytes: csv.length, rowCount: rowsToExport.length };
+      },
+      onRateLimited: (info) => {
+        toast.error("Limite de exportações atingido", {
+          description: `Aguarde ${info.retryAfterSeconds}s (${info.attempts}/${info.maxAttempts} em ${info.windowSeconds}s).`,
+        });
+        setLastExportError(`Rate limit: aguarde ${info.retryAfterSeconds}s antes de exportar CSV novamente.`);
+      },
+      onRetry: (info) => {
+        toast.warning(`Tentativa ${info.attempt} falhou, reenviando em ${info.delayMs}ms`, { description: info.error });
+      },
+    });
+    if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
+    else if (res.status === "error") { setLastExportError(res.error ?? "Erro desconhecido"); toast.error("Falha ao exportar CSV", { description: res.error ?? "" }); }
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize]);
 
 

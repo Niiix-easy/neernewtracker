@@ -196,21 +196,43 @@ function Page() {
   );
   const currentSignature = useMemo(() => filtersSignature(filters), [filters]);
 
+  const [shareLinkValid, setShareLinkValid] = useState<null | boolean>(null);
+
   // Hidrata estado a partir da URL (link compartilhável).
+  // Se houver `sig=`, valida o SHA truncado antes de aplicar os filtros —
+  // um link adulterado é ignorado e um toast informa o usuário.
   useEffect(() => {
     if (typeof window === "undefined" || urlHydrated.current) return;
     const p = new URLSearchParams(window.location.search);
-    if (p.get("q")) setQ(p.get("q")!);
-    if (p.get("format")) setFormat(p.get("format")!);
-    if (p.get("status")) setStatus(p.get("status")!);
-    if (p.get("from")) setFrom(p.get("from")!);
-    if (p.get("to")) setTo(p.get("to")!);
-    const pg = Number(p.get("page") ?? "0");
-    if (Number.isFinite(pg) && pg > 0) setPage(pg);
-    urlHydrated.current = true;
+    const incoming: Record<string, string | null> = {
+      q: p.get("q"), format: p.get("format"), status: p.get("status"),
+      from: p.get("from"), to: p.get("to"), page: p.get("page"),
+    };
+    const sig = p.get("sig");
+    (async () => {
+      if (sig) {
+        const ok = await verifyShareState(incoming, sig);
+        setShareLinkValid(ok);
+        if (!ok) {
+          toast.error("Link compartilhável inválido", {
+            description: "Assinatura (sha256/manifest) não confere. Filtros ignorados.",
+          });
+          urlHydrated.current = true;
+          return;
+        }
+      }
+      if (incoming.q) setQ(incoming.q);
+      if (incoming.format) setFormat(incoming.format);
+      if (incoming.status) setStatus(incoming.status);
+      if (incoming.from) setFrom(incoming.from);
+      if (incoming.to) setTo(incoming.to);
+      const pg = Number(incoming.page ?? "0");
+      if (Number.isFinite(pg) && pg > 0) setPage(pg);
+      urlHydrated.current = true;
+    })();
   }, []);
 
-  // Persiste estado atual na URL (sem recarregar).
+  // Persiste estado atual na URL (sem recarregar), sempre acompanhado da `sig`.
   useEffect(() => {
     if (typeof window === "undefined" || !urlHydrated.current) return;
     const p = new URLSearchParams();
@@ -220,10 +242,19 @@ function Page() {
     if (filters.from) p.set("from", filters.from);
     if (filters.to) p.set("to", filters.to);
     if (page > 0) p.set("page", String(page));
-    const next = p.toString();
-    const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
-    window.history.replaceState(null, "", url);
+    const state: Record<string, string | null> = {
+      q: filters.q ?? null, format: filters.format ?? null, status: filters.status ?? null,
+      from: filters.from ?? null, to: filters.to ?? null,
+      page: page > 0 ? String(page) : null,
+    };
+    void signShareState(state).then((sig) => {
+      p.set("sig", sig);
+      const next = p.toString();
+      const url = `${window.location.pathname}${next ? `?${next}` : ""}`;
+      window.history.replaceState(null, "", url);
+    });
   }, [filters, page]);
+
 
   // Invalida retomada quando filtros mudam.
   useEffect(() => {

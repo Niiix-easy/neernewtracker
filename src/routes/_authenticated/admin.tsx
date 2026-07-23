@@ -74,6 +74,8 @@ function AdminPage() {
   const [usersLoading, setUsersLoading] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ManagedUser | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState<ManagedUser | null>(null);
+  const [actionReason, setActionReason] = useState("");
 
   const refreshRecentUsers = useCallback(async () => {
     if (!allowed) return;

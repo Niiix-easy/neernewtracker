@@ -1345,12 +1345,16 @@ function Page() {
       {restoring ? (
         <div
           data-testid="audit-restoring-banner"
+          id="audit-restoring-banner"
           role="status"
           aria-live="polite"
+          aria-atomic="true"
           className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary flex items-center gap-2"
         >
           <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-          Restaurando filtros, ordenação e paginação da URL…
+          <span id="audit-restoring-banner-desc">
+            Restaurando filtros, ordenação e paginação da URL…
+          </span>
         </div>
       ) : null}
 
@@ -1365,15 +1369,31 @@ function Page() {
             data-pct={pct}
             role="progressbar"
             aria-live="polite"
+            aria-atomic="true"
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={processed}
-            aria-label={`Exportando JSON em streaming: ${processed} de ${total} (${pct}%)`}
+            aria-valuetext={`${processed} de ${total} (${pct}%)`}
+            aria-label="Progresso do export JSON em streaming"
+            aria-describedby="audit-json-stream-progress-desc"
             className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
           >
             <div className="flex items-center gap-2 mb-1">
               <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-              <span>Exportando JSON em streaming — {processed}/{total} ({pct}%)</span>
+              <span id="audit-json-stream-progress-desc">
+                Exportando JSON em streaming — {processed}/{total} ({pct}%). A navegação continua disponível.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto h-6 px-2"
+                data-testid="audit-json-stream-cancel"
+                aria-label="Cancelar streaming do export JSON"
+                onClick={cancelJsonStream}
+              >
+                Cancelar
+              </Button>
             </div>
             <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
               <div
@@ -1386,9 +1406,45 @@ function Page() {
         );
       })() : null}
 
+      {jsonStreamError ? (
+        <div
+          data-testid="audit-json-stream-error"
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          aria-describedby="audit-json-stream-error-desc"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive flex items-center gap-2"
+        >
+          <span id="audit-json-stream-error-desc" className="flex-1">
+            Falha ao gerar o JSON antes do download: {jsonStreamError}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="audit-json-stream-retry"
+            aria-label="Tentar novamente export JSON em streaming"
+            onClick={retryJsonStream}
+          >
+            Tentar novamente
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-json-stream-error-dismiss"
+            aria-label="Fechar mensagem de erro"
+            onClick={() => setJsonStreamError(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />
       <RateLimitBanner format="pdf" />
+
 
 
 

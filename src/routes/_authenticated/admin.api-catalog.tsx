@@ -36,6 +36,8 @@ export const Route = createFileRoute("/_authenticated/admin/api-catalog")({
     hflags: fallback(z.string(), "").default(""),
     htags: fallback(z.string(), "").default(""),
     hq: fallback(z.string(), "").default(""),
+    cmpA: fallback(z.string(), "").default(""),
+    cmpB: fallback(z.string(), "").default(""),
   })),
   head: () => ({
     meta: [

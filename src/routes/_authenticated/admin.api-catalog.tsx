@@ -875,6 +875,45 @@ ${j.bodyChanged ? `<div class="grid"><pre>${escapeHtml(j.previous.body || "(vazi
 </body></html>`;
 }
 
+function csvEscape(v: unknown): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function buildHistoryCSV(entry: ApiEntry, items: HistoryEntry[]): string {
+  const cols = ["ranAt", "source", "status", "ok", "durationMs", "attempts", "viewport", "timedOut", "changed", "recovered", "previousStatus", "expected", "notes", "tags", "body"];
+  const head = ["route_method", "route_path", ...cols].map(csvEscape).join(",");
+  const lines = items.map((h) => [
+    entry.method, entry.path,
+    new Date(h.ranAt).toISOString(),
+    h.source ?? "local", h.status, h.ok, h.durationMs, h.attempts, h.viewport,
+    !!h.timedOut, !!h.changed, !!h.recovered, h.previousStatus ?? "",
+    h.expected ?? "", h.notes ?? "", (h.tags ?? []).join("|"), (h.body ?? "").replace(/\s+/g, " ").slice(0, 400),
+  ].map(csvEscape).join(","));
+  return "\ufeff" + [head, ...lines].join("\n") + "\n";
+}
+
+type DiffSummary = {
+  perViewport: Record<string, { changed: number; recovered: number; timeout: number; error: number; total: number }>;
+  totals: { changed: number; recovered: number; timeout: number; error: number; total: number };
+};
+
+function summarize(items: HistoryEntry[]): DiffSummary {
+  const perViewport: DiffSummary["perViewport"] = {};
+  const totals = { changed: 0, recovered: 0, timeout: 0, error: 0, total: 0 };
+  for (const h of items) {
+    const vp = h.viewport || "?";
+    const bucket = (perViewport[vp] ||= { changed: 0, recovered: 0, timeout: 0, error: 0, total: 0 });
+    bucket.total++; totals.total++;
+    if (h.changed) { bucket.changed++; totals.changed++; }
+    if (h.recovered) { bucket.recovered++; totals.recovered++; }
+    if (h.timedOut) { bucket.timeout++; totals.timeout++; }
+    if (!h.ok) { bucket.error++; totals.error++; }
+  }
+  return { perViewport, totals };
+}
+
 function HistoryPanel({
   entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
 }: {
@@ -901,6 +940,19 @@ function HistoryPanel({
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
   const pageSize = 20;
+
+  // Auto-refresh
+  const [autoRefreshSec, setAutoRefreshSec] = useState(0); // 0 = off
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [archiving, setArchiving] = useState(false);
+  const [archiveDays, setArchiveDays] = useState(30);
+  const [maxKeep, setMaxKeep] = useState(200);
+
+  useEffect(() => {
+    if (autoRefreshSec <= 0) return;
+    const id = setInterval(() => onReloadCloud(), autoRefreshSec * 1000);
+    return () => clearInterval(id);
+  }, [autoRefreshSec, onReloadCloud]);
 
   const viewports = useMemo(() => {
     const set = new Set<string>();
@@ -935,6 +987,8 @@ function HistoryPanel({
 
   useEffect(() => { setPage(0); }, [statusFilter, viewportFilter, textFilter, tagFilter, sortKey, sortDir]);
 
+  const summary = useMemo(() => summarize(filtered), [filtered]);
+
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageItems = filtered.slice(page * pageSize, page * pageSize + pageSize);
 
@@ -946,6 +1000,14 @@ function HistoryPanel({
       if (cur.includes(id)) return cur.filter((x) => x !== id);
       if (cur.length >= 2) return [cur[1], id];
       return [...cur, id];
+    });
+  }
+
+  function toggleExpand(id: string) {
+    setExpanded((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
     });
   }
 
@@ -971,6 +1033,13 @@ function HistoryPanel({
     downloadBlob(`compare_${safe}_${a.ranAt}.html`, "text/html", buildCompareHTML(entry, a, b));
   }
 
+  function exportHistoryCSV() {
+    if (!filtered.length) { toast.info("Nada para exportar"); return; }
+    const safe = entry.path.replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+    downloadBlob(`history_${safe}_${Date.now()}.csv`, "text/csv;charset=utf-8", buildHistoryCSV(entry, filtered));
+    toast.success(`Exportadas ${filtered.length} execuções`);
+  }
+
   const cloudRow = (h: HistoryEntry) => h.source === "cloud" && h.id;
 
   async function saveMeta(h: HistoryEntry, patch: { notes?: string; tags?: string[] }) {
@@ -988,6 +1057,53 @@ function HistoryPanel({
     onReloadCloud();
   }
 
+  async function archiveOld() {
+    if (!confirm(`Arquivar execuções em nuvem com mais de ${archiveDays} dias desta rota?`)) return;
+    setArchiving(true);
+    try {
+      const cutoff = new Date(Date.now() - archiveDays * 86400_000).toISOString();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error, count } = await (supabase as any)
+        .from("api_catalog_test_runs")
+        .delete({ count: "exact" })
+        .eq("route_key", keyOf(entry))
+        .lt("ran_at", cutoff);
+      if (error) throw error;
+      toast.success(`${count ?? 0} execuções arquivadas`);
+      onReloadCloud();
+    } catch (err) {
+      toast.error("Falha ao arquivar", { description: (err as Error).message });
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  async function trimExcess() {
+    if (!confirm(`Manter apenas as ${maxKeep} execuções mais recentes desta rota (nuvem)?`)) return;
+    setArchiving(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase as any)
+        .from("api_catalog_test_runs")
+        .select("id, ran_at")
+        .eq("route_key", keyOf(entry))
+        .order("ran_at", { ascending: false });
+      if (error) throw error;
+      const ids = ((data ?? []) as Array<{ id: string }>).slice(maxKeep).map((r) => r.id);
+      if (!ids.length) { toast.info("Nada a remover"); return; }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: delErr } = await (supabase as any)
+        .from("api_catalog_test_runs").delete().in("id", ids);
+      if (delErr) throw delErr;
+      toast.success(`${ids.length} execuções antigas removidas`);
+      onReloadCloud();
+    } catch (err) {
+      toast.error("Falha no trim", { description: (err as Error).message });
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   const sortArrow = (k: SortKey) => sortKey === k ? (sortDir === "asc" ? " ▲" : " ▼") : "";
 
   return (
@@ -1001,6 +1117,46 @@ function HistoryPanel({
           {filtered.length}/{merged.length} exec — nuvem ({cloudItems.length}) · local ({localItems.length}). Selecione até 2 para comparar.
         </SheetDescription>
       </SheetHeader>
+
+      {/* Resumo em destaque */}
+      <div className="rounded border bg-muted/30 p-3" data-testid="api-catalog-history-summary" aria-live="polite">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold">Resumo (filtro atual):</span>
+          <Badge variant="outline" className="text-amber-600">changed {summary.totals.changed}</Badge>
+          <Badge variant="outline" className="text-emerald-600">recovered {summary.totals.recovered}</Badge>
+          <Badge variant="outline" className="text-red-600">error {summary.totals.error}</Badge>
+          <Badge variant="outline" className="text-orange-600">timeout {summary.totals.timeout}</Badge>
+          <Badge variant="secondary">total {summary.totals.total}</Badge>
+        </div>
+        {Object.keys(summary.perViewport).length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  <th className="py-0.5 pr-2">Viewport</th>
+                  <th className="py-0.5 pr-2">changed</th>
+                  <th className="py-0.5 pr-2">recovered</th>
+                  <th className="py-0.5 pr-2">timeout</th>
+                  <th className="py-0.5 pr-2">error</th>
+                  <th className="py-0.5 pr-2">total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(summary.perViewport).sort((x, y) => y[1].total - x[1].total).map(([vp, s]) => (
+                  <tr key={vp} className="border-t border-border/40">
+                    <td className="py-0.5 pr-2 font-mono">{vp}</td>
+                    <td className="py-0.5 pr-2 font-mono text-amber-600">{s.changed}</td>
+                    <td className="py-0.5 pr-2 font-mono text-emerald-600">{s.recovered}</td>
+                    <td className="py-0.5 pr-2 font-mono text-orange-600">{s.timeout}</td>
+                    <td className="py-0.5 pr-2 font-mono text-red-600">{s.error}</td>
+                    <td className="py-0.5 pr-2 font-mono">{s.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <div>
@@ -1041,29 +1197,78 @@ function HistoryPanel({
         </div>
       </div>
 
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-end justify-end gap-2">
+        <div className="flex flex-col gap-1">
+          <Label className="text-[10px] uppercase text-muted-foreground">Auto-refresh</Label>
+          <select
+            className="h-7 rounded border bg-background px-2 text-xs"
+            value={autoRefreshSec}
+            onChange={(e) => setAutoRefreshSec(Number(e.target.value))}
+            data-testid="api-catalog-history-autorefresh"
+            aria-label="Intervalo de atualização automática"
+          >
+            <option value={0}>desligado</option>
+            <option value={10}>10s</option>
+            <option value={30}>30s</option>
+            <option value={60}>60s</option>
+            <option value={300}>5min</option>
+          </select>
+        </div>
         <Button size="sm" variant="ghost" onClick={onReloadCloud} disabled={loadingCloud} data-testid="api-catalog-history-reload">
-          {loadingCloud ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
-          Recarregar nuvem
+          {loadingCloud ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1 h-3.5 w-3.5" />}
+          Recarregar
+        </Button>
+        <Button size="sm" variant="secondary" onClick={exportHistoryCSV} disabled={filtered.length === 0} data-testid="api-catalog-history-export-csv">
+          <Download className="mr-1 h-3.5 w-3.5" /> CSV filtrado
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setSelected([])} disabled={selected.length === 0}>
           Limpar seleção
         </Button>
         <Button size="sm" variant="secondary" onClick={exportCompareJSON} disabled={!a || !b} data-testid="api-catalog-export-compare-json">
-          Exportar diff JSON
+          Diff JSON
         </Button>
         <Button size="sm" variant="secondary" onClick={exportCompareHTML} disabled={!a || !b} data-testid="api-catalog-export-compare-html">
-          Exportar diff HTML
+          Diff HTML
         </Button>
         <Button size="sm" variant="ghost" onClick={onClear} data-testid="api-catalog-history-clear">
           <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar local
         </Button>
       </div>
 
+      {/* Arquivamento */}
+      <div className="flex flex-wrap items-end gap-2 rounded border border-dashed p-2 text-xs">
+        <Archive className="mt-3 h-4 w-4 text-muted-foreground" />
+        <div className="flex flex-col gap-1">
+          <Label className="text-[10px] uppercase">Arquivar &gt; N dias</Label>
+          <Input type="number" min={1} max={365} value={archiveDays}
+            onChange={(e) => setArchiveDays(Math.max(1, Number(e.target.value) || 30))}
+            className="h-7 w-20 text-xs" data-testid="api-catalog-archive-days" />
+        </div>
+        <Button size="sm" variant="outline" onClick={archiveOld} disabled={archiving}
+          data-testid="api-catalog-archive-old">
+          {archiving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Archive className="mr-1 h-3.5 w-3.5" />}
+          Arquivar antigas
+        </Button>
+        <div className="flex flex-col gap-1">
+          <Label className="text-[10px] uppercase">Manter últimas</Label>
+          <Input type="number" min={10} max={5000} step={10} value={maxKeep}
+            onChange={(e) => setMaxKeep(Math.max(10, Number(e.target.value) || 200))}
+            className="h-7 w-24 text-xs" data-testid="api-catalog-keep-max" />
+        </div>
+        <Button size="sm" variant="outline" onClick={trimExcess} disabled={archiving}
+          data-testid="api-catalog-trim-excess">
+          Aplicar limite
+        </Button>
+        <p className="ml-auto max-w-xs text-[10px] text-muted-foreground">
+          Reduz custo e mantém o painel responsivo. Ação irreversível — nuvem apenas.
+        </p>
+      </div>
+
       <div className="overflow-auto rounded border">
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b bg-muted/50 text-left">
+              <th className="px-2 py-1"><span className="sr-only">Expandir</span></th>
               <th className="px-2 py-1"><span className="sr-only">Selecionar</span></th>
               <th className="cursor-pointer px-2 py-1" onClick={() => toggleSort("ranAt")}>Quando{sortArrow("ranAt")}</th>
               <th className="px-2 py-1">Origem</th>
@@ -1079,8 +1284,22 @@ function HistoryPanel({
             {pageItems.map((h) => {
               const id = idOf(h);
               const isSel = selected.includes(id);
+              const isExp = expanded.has(id);
               return (
-                <tr key={id} className={`border-b last:border-0 align-top ${isSel ? "bg-primary/5" : ""}`}>
+                <>
+                <tr key={id} className={`border-b align-top ${isSel ? "bg-primary/5" : ""}`}>
+                  <td className="px-1 py-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(id)}
+                      aria-expanded={isExp}
+                      aria-label={isExp ? "Recolher detalhes" : "Expandir detalhes"}
+                      className="text-muted-foreground hover:text-foreground"
+                      data-testid={`api-catalog-history-expand-${id}`}
+                    >
+                      {isExp ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    </button>
+                  </td>
                   <td className="px-2 py-1">
                     <input
                       type="checkbox"
@@ -1109,10 +1328,50 @@ function HistoryPanel({
                     <NoteTagEditor h={h} disabled={!cloudRow(h)} onSave={(patch) => saveMeta(h, patch)} />
                   </td>
                 </tr>
+                {isExp && (
+                  <tr key={`${id}-detail`} className="border-b bg-muted/20">
+                    <td colSpan={10} className="px-3 py-2" data-testid={`api-catalog-history-detail-${id}`}>
+                      <div className="grid grid-cols-2 gap-3 text-[11px] md:grid-cols-4">
+                        <div><span className="text-muted-foreground">Timestamp:</span> <span className="font-mono">{new Date(h.ranAt).toISOString()}</span></div>
+                        <div><span className="text-muted-foreground">Duração total:</span> <span className="font-mono">{h.durationMs} ms</span></div>
+                        <div><span className="text-muted-foreground">Tentativas:</span> <span className="font-mono">{h.attempts}</span></div>
+                        <div><span className="text-muted-foreground">Média/tentativa:</span> <span className="font-mono">{h.attempts ? Math.round(h.durationMs / h.attempts) : 0} ms</span></div>
+                        <div><span className="text-muted-foreground">Origem:</span> <span className="font-mono">{h.source ?? "local"}</span></div>
+                        <div><span className="text-muted-foreground">Esperado:</span> <span className="font-mono">{h.expected || "—"}</span></div>
+                        <div><span className="text-muted-foreground">Status anterior:</span> <span className="font-mono">{h.previousStatus ?? "—"}</span></div>
+                        <div><span className="text-muted-foreground">Timed out:</span> <span className="font-mono">{h.timedOut ? "sim" : "não"}</span></div>
+                      </div>
+                      {h.body && (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-[11px] text-muted-foreground">Corpo (400 chars)</summary>
+                          <pre className="mt-1 max-h-32 overflow-auto rounded border bg-background p-2 text-[10px]">{h.body}</pre>
+                        </details>
+                      )}
+                      {Object.keys(h.headers ?? {}).length > 0 && (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-[11px] text-muted-foreground">Headers ({Object.keys(h.headers ?? {}).length})</summary>
+                          <div className="mt-1 max-h-32 overflow-auto rounded border bg-background">
+                            <table className="w-full text-[10px]">
+                              <tbody>
+                                {Object.entries(h.headers ?? {}).map(([k, v]) => (
+                                  <tr key={k} className="border-b last:border-0">
+                                    <td className="whitespace-nowrap bg-muted/40 px-2 py-0.5 font-mono font-semibold">{k}</td>
+                                    <td className="break-all px-2 py-0.5 font-mono">{v}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                      )}
+                    </td>
+                  </tr>
+                )}
+                </>
               );
             })}
             {pageItems.length === 0 && (
-              <tr><td colSpan={9} className="px-2 py-4 text-center text-muted-foreground">Nada casa com os filtros atuais.</td></tr>
+              <tr><td colSpan={10} className="px-2 py-4 text-center text-muted-foreground">Nada casa com os filtros atuais.</td></tr>
             )}
           </tbody>
         </table>
@@ -1133,6 +1392,7 @@ function HistoryPanel({
     </div>
   );
 }
+
 
 function NoteTagEditor({ h, disabled, onSave }: { h: HistoryEntry; disabled: boolean; onSave: (patch: { notes?: string; tags?: string[] }) => void | Promise<void> }) {
   const [notes, setNotes] = useState(h.notes ?? "");

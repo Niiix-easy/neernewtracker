@@ -55,9 +55,20 @@ type TestResult = {
   previouslyFailed?: boolean;
   recovered?: boolean;
   timedOut?: boolean;
+  changed?: boolean;
+  previousStatus?: number;
 };
 
-type HistoryEntry = Pick<TestResult, "status" | "ok" | "ranAt" | "durationMs" | "attempts" | "viewport" | "timedOut">;
+type HistoryEntry = Pick<
+  TestResult,
+  "status" | "ok" | "ranAt" | "durationMs" | "attempts" | "viewport" | "timedOut"
+> & {
+  id?: string;
+  source?: "local" | "cloud";
+  headers?: Record<string, string>;
+  body?: string;
+  expected?: string;
+};
 
 const ENTRIES: ApiEntry[] = [
   { method: "GET", path: "/api/admin", category: "Admin", auth: "admin", description: "Índice das rotas administrativas." },
@@ -181,8 +192,10 @@ function ApiCatalogPage() {
   const [history, setHistory] = useState<Record<string, HistoryEntry[]>>(() => loadJSON(HISTORY_KEY, {}));
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [historyKey, setHistoryKey] = useState<string | null>(null);
-  const [runningBatch, setRunningBatch] = useState<"none" | "all" | "failures">("none");
+  const [runningBatch, setRunningBatch] = useState<"none" | "all" | "failures" | "changed">("none");
   const cancelBatch = useRef(false);
+  const [cloudHistory, setCloudHistory] = useState<Record<string, HistoryEntry[]>>({});
+  const [loadingCloud, setLoadingCloud] = useState(false);
 
   const initialOpts = loadJSON<{ timeoutMs: number; retries: number }>(OPTS_KEY, { timeoutMs: 8000, retries: 1 });
   const [timeoutMs, setTimeoutMs] = useState(initialOpts.timeoutMs);
@@ -315,6 +328,7 @@ function ApiCatalogPage() {
         respHeaders[k] = v;
       });
       const ok = validateExpectation(entry.auth, res.status);
+      const statusChanged = !!(prev && prev.status !== res.status);
       const result: TestResult = {
         status: res.status,
         ok,
@@ -327,10 +341,12 @@ function ApiCatalogPage() {
         viewport: vp,
         previouslyFailed: prev ? !prev.ok : false,
         recovered: prev ? !prev.ok && ok : false,
+        changed: statusChanged,
+        previousStatus: prev?.status,
       };
       setResults((r) => ({ ...r, [key]: result }));
       pushHistory(key, result);
-      const statusChanged = prev && prev.status !== res.status;
+      persistCloud(entry, result).catch(() => {});
       if (result.recovered) {
         toast.success(`✓ Recuperado: ${entry.path}`, { description: `Status ${res.status} · ${attempt} tentativa(s)` });
       } else if (statusChanged) {
@@ -348,33 +364,97 @@ function ApiCatalogPage() {
     setHistory((h) => {
       const prev = h[key] ?? [];
       const next: HistoryEntry[] = [
-        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut },
+        { status: r.status, ok: r.ok, ranAt: r.ranAt, durationMs: r.durationMs, attempts: r.attempts, viewport: r.viewport, timedOut: r.timedOut, headers: r.headers, body: r.body, expected: r.expected, source: "local" as const },
         ...prev,
       ].slice(0, MAX_HISTORY);
       return { ...h, [key]: next };
     });
   }
 
+  async function persistCloud(entry: ApiEntry, r: TestResult) {
+    const { data: sess } = await supabase.auth.getSession();
+    const uid = sess.session?.user?.id;
+    if (!uid) return;
+    // Table added via migration; types may not be regenerated yet.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase as any).from("api_catalog_test_runs").insert({
+      user_id: uid,
+      route_key: keyOf(entry),
+      method: entry.method,
+      path: entry.path,
+      auth_kind: entry.auth,
+      status: r.status,
+      ok: r.ok,
+      expected: r.expected,
+      body_snippet: r.body,
+      headers: r.headers,
+      viewport: r.viewport,
+      duration_ms: r.durationMs,
+      attempts: r.attempts,
+      timed_out: !!r.timedOut,
+      previous_status: r.previousStatus ?? null,
+      changed: !!r.changed,
+      recovered: !!r.recovered,
+      ran_at: new Date(r.ranAt).toISOString(),
+    });
+  }
+
+  async function loadCloudHistory(routeKey?: string) {
+    setLoadingCloud(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = (supabase as any).from("api_catalog_test_runs").select("*").order("ran_at", { ascending: false }).limit(routeKey ? 50 : 500);
+      if (routeKey) q = q.eq("route_key", routeKey);
+      const { data, error } = await q;
+      if (error) throw error;
+      const grouped: Record<string, HistoryEntry[]> = {};
+      for (const row of data ?? []) {
+        const key = row.route_key as string;
+        (grouped[key] ||= []).push({
+          id: row.id,
+          source: "cloud",
+          status: row.status,
+          ok: row.ok,
+          ranAt: new Date(row.ran_at).getTime(),
+          durationMs: row.duration_ms,
+          attempts: row.attempts,
+          viewport: row.viewport,
+          timedOut: row.timed_out,
+          headers: row.headers ?? {},
+          body: row.body_snippet ?? "",
+          expected: row.expected ?? "",
+        });
+      }
+      setCloudHistory((prev) => (routeKey ? { ...prev, [routeKey]: grouped[routeKey] ?? [] } : grouped));
+    } catch (err) {
+      toast.error("Falha ao carregar histórico da nuvem", { description: (err as Error).message });
+    } finally {
+      setLoadingCloud(false);
+    }
+  }
+
+  useEffect(() => { loadCloudHistory().catch(() => {}); }, []);
+
   function clearAll() {
     setResults({});
     setHistory({});
-    toast.success("Cache e histórico limpos");
+    toast.success("Cache e histórico local limpos (nuvem preservada)");
   }
 
-  async function runBatch(mode: "all" | "failures") {
+  async function runBatch(mode: "all" | "failures" | "changed") {
     cancelBatch.current = false;
     setRunningBatch(mode);
     try {
       const list = filtered.filter((e) => {
         if (e.path.includes(":")) return false;
-        if (mode === "failures") {
-          const prev = results[keyOf(e)];
-          return !prev || !prev.ok;
-        }
+        const prev = results[keyOf(e)];
+        if (mode === "failures") return !prev || !prev.ok;
+        if (mode === "changed") return !!prev && (prev.changed || prev.recovered);
         return true;
       });
       if (!list.length) {
-        toast.info(mode === "failures" ? "Nenhuma falha registrada" : "Nada para testar");
+        const msg = mode === "failures" ? "Nenhuma falha registrada" : mode === "changed" ? "Nenhum endpoint alterado desde a última execução" : "Nada para testar";
+        toast.info(msg);
         return;
       }
       let recovered = 0;
@@ -383,10 +463,10 @@ function ApiCatalogPage() {
         const r = await testAuth(e);
         if (r?.recovered) recovered++;
       }
-      toast.success(
-        `Testes concluídos${mode === "failures" ? " (só falhas)" : ""}`,
-        { description: recovered ? `${recovered} endpoint(s) voltaram a passar` : undefined },
-      );
+      const label = mode === "failures" ? " (só falhas)" : mode === "changed" ? " (só alterados)" : "";
+      toast.success(`Testes concluídos${label}`, {
+        description: recovered ? `${recovered} endpoint(s) voltaram a passar` : `${list.length} rota(s) testada(s)`,
+      });
     } finally {
       setRunningBatch("none");
     }
@@ -394,6 +474,10 @@ function ApiCatalogPage() {
 
   const failuresCount = useMemo(
     () => Object.values(results).filter((r) => !r.ok).length,
+    [results],
+  );
+  const changedCount = useMemo(
+    () => Object.values(results).filter((r) => r.changed || r.recovered).length,
     [results],
   );
 
@@ -421,6 +505,11 @@ function ApiCatalogPage() {
                 {failuresCount} falha(s)
               </Badge>
             )}
+            {changedCount > 0 && (
+              <Badge variant="outline" data-testid="api-catalog-changed-count">
+                {changedCount} alterado(s)
+              </Badge>
+            )}
             <Button size="sm" variant="outline" data-testid="api-catalog-test-all"
               disabled={runningBatch !== "none"} onClick={() => runBatch("all")}>
               {runningBatch === "all" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
@@ -430,6 +519,11 @@ function ApiCatalogPage() {
               disabled={runningBatch !== "none" || failuresCount === 0} onClick={() => runBatch("failures")}>
               {runningBatch === "failures" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
               Testar apenas falhas
+            </Button>
+            <Button size="sm" variant="outline" data-testid="api-catalog-test-changed"
+              disabled={runningBatch !== "none" || changedCount === 0} onClick={() => runBatch("changed")}>
+              {runningBatch === "changed" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="mr-1 h-3.5 w-3.5" />}
+              Testar somente alterados
             </Button>
             {runningBatch !== "none" && (
               <Button size="sm" variant="ghost" onClick={() => { cancelBatch.current = true; }}>
@@ -569,12 +663,21 @@ function ApiCatalogPage() {
         </SheetContent>
       </Sheet>
 
-      <Sheet open={!!historyKey} onOpenChange={(o) => !o && setHistoryKey(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg" data-testid="api-catalog-history-panel">
+      <Sheet
+        open={!!historyKey}
+        onOpenChange={(o) => {
+          if (!o) setHistoryKey(null);
+          else if (historyKey) loadCloudHistory(historyKey).catch(() => {});
+        }}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl" data-testid="api-catalog-history-panel">
           {historyEntry && (
             <HistoryPanel
               entry={historyEntry}
-              items={history[keyOf(historyEntry)] ?? []}
+              localItems={history[keyOf(historyEntry)] ?? []}
+              cloudItems={cloudHistory[keyOf(historyEntry)] ?? []}
+              loadingCloud={loadingCloud}
+              onReloadCloud={() => loadCloudHistory(keyOf(historyEntry))}
               onClear={() => {
                 setHistory((h) => {
                   const { [keyOf(historyEntry)]: _, ...rest } = h;
@@ -693,12 +796,42 @@ function DetailPanel({
 }
 
 function HistoryPanel({
-  entry, items, onClear,
+  entry, localItems, cloudItems, loadingCloud, onReloadCloud, onClear,
 }: {
   entry: ApiEntry;
-  items: HistoryEntry[];
+  localItems: HistoryEntry[];
+  cloudItems: HistoryEntry[];
+  loadingCloud: boolean;
+  onReloadCloud: () => void;
   onClear: () => void;
 }) {
+  // Merge: cloud first (mais autoritativo entre dispositivos) + locais que não estão na nuvem
+  const merged = useMemo(() => {
+    const seen = new Set<number>();
+    const all: HistoryEntry[] = [];
+    for (const it of cloudItems) { seen.add(Math.floor(it.ranAt / 1000)); all.push(it); }
+    for (const it of localItems) if (!seen.has(Math.floor(it.ranAt / 1000))) all.push(it);
+    all.sort((a, b) => b.ranAt - a.ranAt);
+    return all;
+  }, [cloudItems, localItems]);
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const idOf = (h: HistoryEntry) => h.id ?? `local-${h.ranAt}`;
+
+  function toggle(id: string) {
+    setSelected((cur) => {
+      if (cur.includes(id)) return cur.filter((x) => x !== id);
+      if (cur.length >= 2) return [cur[1], id];
+      return [...cur, id];
+    });
+  }
+
+  const [a, b] = useMemo(() => {
+    const sel = selected.map((id) => merged.find((h) => idOf(h) === id)).filter(Boolean) as HistoryEntry[];
+    sel.sort((x, y) => y.ranAt - x.ranAt);
+    return [sel[0], sel[1]] as [HistoryEntry | undefined, HistoryEntry | undefined];
+  }, [selected, merged]);
+
   return (
     <div className="space-y-4">
       <SheetHeader>
@@ -706,12 +839,22 @@ function HistoryPanel({
           <span className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${METHOD_COLOR[entry.method]}`}>{entry.method}</span>
           <code className="text-sm">{entry.path}</code>
         </SheetTitle>
-        <SheetDescription>Últimas {MAX_HISTORY} execuções (mais recente primeiro).</SheetDescription>
+        <SheetDescription>
+          {merged.length} execução(ões) — nuvem ({cloudItems.length}) + local ({localItems.length}).
+          Selecione até 2 para comparar.
+        </SheetDescription>
       </SheetHeader>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onReloadCloud} disabled={loadingCloud} data-testid="api-catalog-history-reload">
+          {loadingCloud ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
+          Recarregar nuvem
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected([])} disabled={selected.length === 0}>
+          Limpar seleção
+        </Button>
         <Button size="sm" variant="ghost" onClick={onClear} data-testid="api-catalog-history-clear">
-          <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar histórico
+          <Trash2 className="mr-1 h-3.5 w-3.5" /> Limpar local
         </Button>
       </div>
 
@@ -719,21 +862,39 @@ function HistoryPanel({
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b bg-muted/50 text-left">
+              <th className="px-2 py-1"><span className="sr-only">Selecionar</span></th>
               <th className="px-2 py-1">Quando</th>
+              <th className="px-2 py-1">Origem</th>
               <th className="px-2 py-1">Status</th>
               <th className="px-2 py-1">Duração</th>
-              <th className="px-2 py-1">Tentativas</th>
+              <th className="px-2 py-1">Tent.</th>
               <th className="px-2 py-1">Viewport</th>
               <th className="px-2 py-1">Δ</th>
             </tr>
           </thead>
           <tbody>
-            {items.map((h, i) => {
-              const prev = items[i + 1];
+            {merged.map((h, i) => {
+              const prev = merged[i + 1];
               const delta = prev ? (h.status === prev.status ? "=" : `${prev.status} → ${h.status}`) : "—";
+              const id = idOf(h);
+              const isSel = selected.includes(id);
               return (
-                <tr key={`${h.ranAt}-${i}`} className="border-b last:border-0">
+                <tr key={id} className={`border-b last:border-0 ${isSel ? "bg-primary/5" : ""}`}>
+                  <td className="px-2 py-1">
+                    <input
+                      type="checkbox"
+                      checked={isSel}
+                      onChange={() => toggle(id)}
+                      aria-label={`Selecionar execução ${new Date(h.ranAt).toLocaleString()}`}
+                      data-testid={`api-catalog-history-pick-${i}`}
+                    />
+                  </td>
                   <td className="px-2 py-1 font-mono">{new Date(h.ranAt).toLocaleString()}</td>
+                  <td className="px-2 py-1">
+                    <Badge variant={h.source === "cloud" ? "default" : "secondary"} className="text-[10px]">
+                      {h.source ?? "local"}
+                    </Badge>
+                  </td>
                   <td className={`px-2 py-1 font-mono ${h.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
                     {h.status || "ERR"}{h.timedOut && " ⏱"}
                   </td>
@@ -746,6 +907,95 @@ function HistoryPanel({
             })}
           </tbody>
         </table>
+      </div>
+
+      {a && b && <CompareView a={a} b={b} />}
+      {selected.length === 1 && (
+        <p className="text-xs text-muted-foreground">Selecione mais uma execução para gerar o diff.</p>
+      )}
+    </div>
+  );
+}
+
+function CompareView({ a, b }: { a: HistoryEntry; b: HistoryEntry }) {
+  // a = mais recente, b = mais antiga
+  const headerKeys = Array.from(
+    new Set([...Object.keys(a.headers ?? {}), ...Object.keys(b.headers ?? {})]),
+  ).sort();
+  const bodyChanged = (a.body ?? "") !== (b.body ?? "");
+
+  return (
+    <div className="space-y-3 rounded border p-3" data-testid="api-catalog-compare">
+      <h3 className="text-sm font-semibold">Comparação entre execuções</h3>
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <div className="rounded border p-2">
+          <div className="text-muted-foreground">Mais recente</div>
+          <div className="font-mono">{new Date(a.ranAt).toLocaleString()}</div>
+          <div className="font-mono">viewport {a.viewport} · {a.durationMs}ms</div>
+          <div className={`font-mono ${a.ok ? "text-emerald-600" : "text-red-600"}`}>status {a.status}</div>
+        </div>
+        <div className="rounded border p-2">
+          <div className="text-muted-foreground">Anterior</div>
+          <div className="font-mono">{new Date(b.ranAt).toLocaleString()}</div>
+          <div className="font-mono">viewport {b.viewport} · {b.durationMs}ms</div>
+          <div className={`font-mono ${b.ok ? "text-emerald-600" : "text-red-600"}`}>status {b.status}</div>
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Status</h4>
+        <div className="font-mono text-xs">
+          {a.status === b.status ? (
+            <span className="text-muted-foreground">= sem mudança ({a.status})</span>
+          ) : (
+            <span className="text-amber-600 dark:text-amber-400">{b.status} → {a.status}</span>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Headers</h4>
+        <div className="max-h-56 overflow-auto rounded border" data-testid="api-catalog-compare-headers">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="border-b bg-muted/50 text-left">
+                <th className="px-2 py-1">Header</th>
+                <th className="px-2 py-1">Anterior</th>
+                <th className="px-2 py-1">Atual</th>
+                <th className="px-2 py-1">Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {headerKeys.map((k) => {
+                const va = a.headers?.[k] ?? "";
+                const vb = b.headers?.[k] ?? "";
+                const state = va === vb ? "=" : !vb ? "add" : !va ? "remove" : "change";
+                return (
+                  <tr key={k} className="border-b last:border-0">
+                    <td className="px-2 py-1 font-mono font-semibold">{k}</td>
+                    <td className="break-all px-2 py-1 font-mono text-muted-foreground">{vb || "—"}</td>
+                    <td className="break-all px-2 py-1 font-mono">{va || "—"}</td>
+                    <td className={`px-2 py-1 font-mono ${state === "=" ? "text-muted-foreground" : state === "add" ? "text-emerald-600" : state === "remove" ? "text-red-600" : "text-amber-600"}`}>
+                      {state}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h4 className="mb-1 text-xs font-semibold">Δ Mensagem/Corpo</h4>
+        {bodyChanged ? (
+          <div className="grid grid-cols-2 gap-2">
+            <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{b.body || "(vazio)"}</pre>
+            <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 text-[11px]">{a.body || "(vazio)"}</pre>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">= corpo idêntico</p>
+        )}
       </div>
     </div>
   );

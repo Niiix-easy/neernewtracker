@@ -168,10 +168,8 @@ function Page() {
       message: `Copy correlationId start (${kind})`,
       context: { correlationId: value, scope: scopeLabel, kind },
     });
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
+    const runFallback = (): boolean => {
+      try {
         const ta = document.createElement("textarea");
         ta.value = value;
         ta.setAttribute("readonly", "");
@@ -179,30 +177,65 @@ function Page() {
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        const ok = document.execCommand("copy");
         document.body.removeChild(ta);
+        return !!ok;
+      } catch {
+        return false;
       }
-      setter(`correlationId copiado: ${value}`);
+    };
+    let primaryError: string | null = null;
+    let usedFallback = false;
+    let copied = false;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } else {
+        usedFallback = true;
+        copied = runFallback();
+        if (!copied) primaryError = "execCommand copy retornou false";
+      }
+    } catch (err) {
+      primaryError = err instanceof Error ? err.message : String(err);
+      usedFallback = true;
+      copied = runFallback();
+    }
+    if (copied) {
+      setter(usedFallback
+        ? `correlationId copiado (fallback): ${value}`
+        : `correlationId copiado: ${value}`);
       emitTelemetry({
         event: `export_${kind}_copy_correlation_success`,
         level: "info",
         route: "/admin/audit-sensitive",
-        message: `Copy correlationId success (${kind})`,
-        context: { correlationId: value, scope: scopeLabel, kind },
+        message: `Copy correlationId success (${kind})${usedFallback ? " [fallback]" : ""}`,
+        context: {
+          correlationId: value, scope: scopeLabel, kind,
+          fallback: usedFallback,
+          primaryError: usedFallback ? primaryError : null,
+        },
       });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+    } else {
       setter("Falha ao copiar correlationId");
       emitTelemetry({
         event: `export_${kind}_copy_correlation_failure`,
         level: "error",
         route: "/admin/audit-sensitive",
-        message: `Copy correlationId failure (${kind}): ${msg}`,
-        context: { correlationId: value, scope: scopeLabel, kind, error: msg },
+        message: `Copy correlationId failure (${kind}): ${primaryError ?? "unknown"}`,
+        context: {
+          correlationId: value, scope: scopeLabel, kind,
+          error: primaryError ?? "unknown",
+          fallback: usedFallback,
+        },
       });
     }
     window.setTimeout(() => setter(""), 3000);
   }, []);
+
+  // Refs para propagar o correlationId original em eventos de retry.
+  const retryJsonPrevRef = useRef<string | null>(null);
+  const retryCsvPrevRef = useRef<string | null>(null);
 
 
   // Background CSV state

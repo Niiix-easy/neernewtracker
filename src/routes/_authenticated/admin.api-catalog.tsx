@@ -12,7 +12,7 @@ import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive, ImageIcon, RotateCw } from "lucide-react";
+import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive, ImageIcon, RotateCw, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid,

@@ -145,8 +145,15 @@ function Page() {
   const pdfBlock = useExportBlock("pdf");
   const [jsonStreamProgress, setJsonStreamProgress] = useState<{ processed: number; total: number } | null>(null);
   const [jsonStreamError, setJsonStreamError] = useState<string | null>(null);
+  const [jsonStreamCorrelation, setJsonStreamCorrelation] = useState<string | null>(null);
   const jsonStreamAbortRef = useRef<AbortController | null>(null);
   const lastJsonExportRef = useRef<null | (() => void)>(null);
+  // CSV streaming (all-filtered): cancel/retry + telemetria, espelhando JSON.
+  const [csvStreamProgress, setCsvStreamProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [csvStreamError, setCsvStreamError] = useState<string | null>(null);
+  const [csvStreamCorrelation, setCsvStreamCorrelation] = useState<string | null>(null);
+  const csvStreamAbortRef = useRef<AbortController | null>(null);
+  const lastCsvExportRef = useRef<null | (() => void)>(null);
 
 
   // Background CSV state
@@ -530,9 +537,10 @@ function Page() {
 
 
 
-  const handleExportCsv = useCallback(async () => {
+  const handleExportCsv = useCallback(async (opts?: { isRetry?: boolean }) => {
     const rowsToExport = csvPageOnly ? paged : sorted;
-    const scopeLabel = csvPageOnly
+    const scopeLabel = csvPageOnly ? "page" : "all-filtered";
+    const scopeText = csvPageOnly
       ? `página atual ${currentPage}/${totalPages} (${rowsToExport.length} de ${sorted.length})`
       : `todos filtrados (${sorted.length})`;
     const filterSummary =
@@ -550,6 +558,16 @@ function Page() {
         .filter(Boolean)
         .join(" · ") || "nenhum";
     const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
+    const csvCorrelation = `csv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    setCsvStreamError(null);
+    setCsvStreamCorrelation(csvCorrelation);
+    emitTelemetry({
+      event: opts?.isRetry ? "export_csv_retry" : "export_csv_start",
+      level: "info",
+      route: "/admin/audit-sensitive",
+      message: `CSV export ${opts?.isRetry ? "retry" : "start"} · scope=${scopeLabel} · rows=${rowsToExport.length}`,
+      context: { correlationId: csvCorrelation, scope: scopeLabel, total: rowsToExport.length, retry: !!opts?.isRetry },
+    });
     const { runAuditedExport } = await import("@/lib/export-audit-client");
     const res = await runAuditedExport({
       format: "csv",
@@ -558,7 +576,7 @@ function Page() {
       filters: filtersForAudit,
       isRetryable: (err) => {
         const msg = err instanceof Error ? err.message : String(err);
-        return !/forbidden|401|403|limit exceeded/i.test(msg);
+        return !/forbidden|401|403|limit exceeded|cancel/i.test(msg);
       },
       perform: async ({ correlationId }) => {
         const forced = (globalThis as { __forceExportFailure?: string }).__forceExportFailure;
@@ -567,16 +585,17 @@ function Page() {
           `# NerTracker — Auditoria sensível`,
           `# Gerado em: ${new Date().toISOString()}`,
           `# Correlation: ${correlationId}`,
+          `# UI-Correlation: ${csvCorrelation}`,
           `# Filtros: ${filterSummary}`,
           `# Ordenação: ${sortKey} ${sortDir} · Página atual: ${currentPage}/${totalPages} (${pageSize}/pág) · Total filtrado: ${sorted.length}`,
-          `# Escopo do export: ${scopeLabel}`,
+          `# Escopo do export: ${scopeText}`,
         ]
           .map((l) => esc(l))
           .join("\n");
         const header = [
           "timestamp", "acao", "ator", "target", "motivo", "rota", "audit_link",
         ].map(esc).join(",");
-        const lines = rowsToExport.map((e) => [
+        const buildLine = (e: SensitiveAuditEntry) => [
           esc(e.createdAt),
           esc(e.action),
           esc(e.actorEmail ?? e.actorId ?? ""),
@@ -584,9 +603,80 @@ function Page() {
           esc(e.details ?? ""),
           esc(e.route),
           esc(auditLink(e)),
-        ].join(","));
+        ].join(",");
+        // Escopo "todos filtrados": chunked com AbortController para permitir
+        // cancelamento e manter a UI responsiva em datasets grandes.
+        if (!csvPageOnly && rowsToExport.length > 200) {
+          const ac = new AbortController();
+          csvStreamAbortRef.current = ac;
+          setCsvStreamProgress({ processed: 0, total: rowsToExport.length });
+          const CHUNK = 500;
+          const lines: string[] = [];
+          let lastEmittedPct = -1;
+          try {
+            for (let i = 0; i < rowsToExport.length; i += CHUNK) {
+              if (ac.signal.aborted) {
+                setCsvStreamProgress(null);
+                csvStreamAbortRef.current = null;
+                emitTelemetry({
+                  event: "export_csv_cancel",
+                  level: "warning",
+                  route: "/admin/audit-sensitive",
+                  message: `CSV export cancelled at ${i}/${rowsToExport.length}`,
+                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, processed: i, total: rowsToExport.length },
+                });
+                queueMicrotask(() => {
+                  document.querySelector<HTMLButtonElement>('[data-testid="audit-export-csv"]')?.focus();
+                });
+                throw new Error("Export CSV cancelado");
+              }
+              for (let j = i; j < Math.min(i + CHUNK, rowsToExport.length); j++) {
+                lines.push(buildLine(rowsToExport[j]));
+              }
+              const processed = Math.min(i + CHUNK, rowsToExport.length);
+              setCsvStreamProgress({ processed, total: rowsToExport.length });
+              const pct = Math.floor((processed / rowsToExport.length) * 100);
+              const bucket = Math.floor(pct / 25) * 25;
+              if (bucket !== lastEmittedPct && bucket > 0) {
+                lastEmittedPct = bucket;
+                emitTelemetry({
+                  event: "export_csv_progress",
+                  level: "info",
+                  route: "/admin/audit-sensitive",
+                  message: `CSV progress ${pct}% (${processed}/${rowsToExport.length})`,
+                  context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, pct: bucket, processed, total: rowsToExport.length },
+                });
+              }
+              // yield para UI.
+              // eslint-disable-next-line no-await-in-loop
+              await new Promise<void>((r) => setTimeout(r, 0));
+            }
+          } finally {
+            csvStreamAbortRef.current = null;
+            setCsvStreamProgress(null);
+          }
+          const csv = [preamble, header, ...lines].join("\n") + "\n";
+          downloadCsv(buildExportFilename("csv"), csv);
+          emitTelemetry({
+            event: "export_csv_success",
+            level: "info",
+            route: "/admin/audit-sensitive",
+            message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
+            context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length },
+          });
+          return { bytes: csv.length, rowCount: rowsToExport.length };
+        }
+        // Fluxo simples (page ou datasets pequenos).
+        const lines = rowsToExport.map(buildLine);
         const csv = [preamble, header, ...lines].join("\n") + "\n";
         downloadCsv(buildExportFilename("csv"), csv);
+        emitTelemetry({
+          event: "export_csv_success",
+          level: "info",
+          route: "/admin/audit-sensitive",
+          message: `CSV export success (${csv.length} bytes, ${rowsToExport.length} rows)`,
+          context: { correlationId: csvCorrelation, streamCorrelationId: correlationId, scope: scopeLabel, bytes: csv.length, rowCount: rowsToExport.length },
+        });
         return { bytes: csv.length, rowCount: rowsToExport.length };
       },
       onRateLimited: (info) => {
@@ -600,8 +690,36 @@ function Page() {
       },
     });
     if (res.status === "success") toast.success(`CSV exportado (${rowsToExport.length} registro(s)).`);
-    else if (res.status === "error") { setLastExportError(res.error ?? "Erro desconhecido"); toast.error("Falha ao exportar CSV", { description: res.error ?? "" }); }
+    else if (res.status === "error") {
+      const msg = res.error ?? "Erro desconhecido";
+      const isCancel = /cancel/i.test(msg);
+      if (!isCancel) {
+        setCsvStreamError(msg);
+        setLastExportError(msg);
+        toast.error("Falha ao exportar CSV", { description: msg });
+        emitTelemetry({
+          event: "export_csv_failure",
+          level: "error",
+          route: "/admin/audit-sensitive",
+          message: `CSV export failure: ${msg}`,
+          context: { correlationId: csvCorrelation, scope: scopeLabel, error: msg },
+        });
+      }
+    }
   }, [sorted, paged, csvPageOnly, integration, incident, userQ, actionQ, q, from, to, sortKey, sortDir, currentPage, totalPages, pageSize, correlationQ, shaOnly]);
+
+  useEffect(() => {
+    lastCsvExportRef.current = () => { void handleExportCsv({ isRetry: true }); };
+  }, [handleExportCsv]);
+
+  const cancelCsvStream = useCallback(() => {
+    csvStreamAbortRef.current?.abort();
+  }, []);
+
+  const retryCsvStream = useCallback(() => {
+    setCsvStreamError(null);
+    lastCsvExportRef.current?.();
+  }, []);
 
 
   const handleExportJson = useCallback(async (opts?: { isRetry?: boolean }) => {
@@ -611,6 +729,7 @@ function Page() {
     setJsonStreamError(null);
     const scopeLabel = csvPageOnly ? "page" : "all-filtered";
     const jsonCorrelation = `json-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    setJsonStreamCorrelation(jsonCorrelation);
     try {
       const rowsToExport = csvPageOnly ? paged : sorted;
       const filtersForAudit = { integration, incident, user: userQ, action: actionQ, q, from, to, correlationQ, shaOnly, sortKey, sortDir, page: currentPage, pageSize };
@@ -1295,7 +1414,7 @@ function Page() {
             </Badge>
             <Button
               variant="outline" size="sm"
-              onClick={handleExportCsv}
+              onClick={() => { void handleExportCsv(); }}
               disabled={!!csvBlock}
               data-testid="audit-export-csv"
               data-blocked={csvBlock ? "1" : "0"}
@@ -1482,6 +1601,14 @@ function Page() {
         >
           <span id="audit-json-stream-error-desc" className="flex-1">
             Falha ao gerar o JSON antes do download: {jsonStreamError}
+            {jsonStreamCorrelation ? (
+              <>
+                {" · "}
+                <span data-testid="audit-json-stream-error-correlation" className="font-mono opacity-80">
+                  correlationId={jsonStreamCorrelation}
+                </span>
+              </>
+            ) : null}
           </span>
           <Button
             type="button"
@@ -1512,6 +1639,105 @@ function Page() {
           </Button>
         </div>
       ) : null}
+
+      {csvStreamProgress ? (() => {
+        const { processed, total } = csvStreamProgress;
+        const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+        return (
+          <div
+            data-testid="audit-csv-stream-progress"
+            data-processed={processed}
+            data-total={total}
+            data-pct={pct}
+            role="progressbar"
+            aria-live="polite"
+            aria-atomic="true"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={processed}
+            aria-valuetext={`${processed} de ${total} (${pct}%)`}
+            aria-label="Progresso do export CSV em streaming"
+            aria-describedby="audit-csv-stream-progress-desc"
+            className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <span id="audit-csv-stream-progress-desc">
+                Exportando CSV em streaming — {processed}/{total} ({pct}%). A navegação continua disponível.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto h-6 px-2"
+                data-testid="audit-csv-stream-cancel"
+                aria-label="Cancelar streaming do export CSV"
+                onClick={cancelCsvStream}
+              >
+                Cancelar
+              </Button>
+            </div>
+            <div className="h-1.5 w-full rounded bg-primary/10 overflow-hidden">
+              <div
+                data-testid="audit-csv-stream-progress-bar"
+                className="h-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })() : null}
+
+      {csvStreamError ? (
+        <div
+          data-testid="audit-csv-stream-error"
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          aria-describedby="audit-csv-stream-error-desc"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive flex items-center gap-2"
+        >
+          <span id="audit-csv-stream-error-desc" className="flex-1">
+            Falha ao gerar o CSV: {csvStreamError}
+            {csvStreamCorrelation ? (
+              <>
+                {" · "}
+                <span data-testid="audit-csv-stream-error-correlation" className="font-mono opacity-80">
+                  correlationId={csvStreamCorrelation}
+                </span>
+              </>
+            ) : null}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="audit-csv-stream-retry"
+            aria-label="Tentar novamente export CSV em streaming"
+            aria-describedby="audit-csv-stream-error-desc"
+            ref={(el) => {
+              if (el && !el.dataset.autofocused) {
+                el.dataset.autofocused = "1";
+                queueMicrotask(() => el.focus());
+              }
+            }}
+            onClick={retryCsvStream}
+          >
+            Tentar novamente
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="audit-csv-stream-error-dismiss"
+            aria-label="Fechar mensagem de erro"
+            onClick={() => setCsvStreamError(null)}
+          >
+            Fechar
+          </Button>
+        </div>
+      ) : null}
+
 
       <RateLimitBanner format="csv" />
       <RateLimitBanner format="json" />

@@ -1370,6 +1370,9 @@ function HistoryPanel({
         <Button size="sm" variant="secondary" onClick={exportHistoryCSV} disabled={filtered.length === 0} data-testid="api-catalog-history-export-csv">
           <Download className="mr-1 h-3.5 w-3.5" /> CSV filtrado
         </Button>
+        <Button size="sm" variant="secondary" onClick={exportHistoryJSON} disabled={filtered.length === 0} data-testid="api-catalog-history-export-json">
+          <Download className="mr-1 h-3.5 w-3.5" /> JSON filtrado
+        </Button>
         <Button size="sm" variant="ghost" onClick={() => setSelected([])} disabled={selected.length === 0}>
           Limpar seleção
         </Button>

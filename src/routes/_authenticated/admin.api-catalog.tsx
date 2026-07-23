@@ -8,10 +8,15 @@
  *  - Timeout configurável e política de retry com backoff exponencial
  *    (evita travar o painel em requisições lentas / intermitentes).
  */
-import { createFileRoute } from "@tanstack/react-router";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
+import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { z } from "zod";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Search, Check, ExternalLink, ShieldCheck, Loader2, Info, History, Trash2, Download, RefreshCw, ChevronDown, ChevronRight, Archive } from "lucide-react";
 import { toast } from "sonner";
+import {
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid,
+} from "recharts";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";

@@ -1438,6 +1438,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     setFb('JSON gerado com '+tests.length+' teste(s) selecionado(s)');
   }
   function shareSelectionLink(){
+    if(!selectedRows().length){ announce('Seleção vazia — selecione ao menos 1 teste'); setFb('Seleção vazia'); return; }
     // syncUrl() e syncSelectionUrl() já mantêm filtros+ordenação+seleção na URL atual
     syncUrl(); syncSelectionUrl();
     copyText(location.href, 'Link com filtros e seleção copiado');

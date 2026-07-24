@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nertracker.lovable.app/schemas/e2e-aggregated.failures.schema.json",
+  "title": "E2E aggregated failures",
+  "description": "Slim failure-only payload produced by scripts/aggregate-e2e-report.ts for CI/CD consumption.",
+  "type": "object",
+  "required": ["generatedAt", "totals", "failures"],
+  "additionalProperties": true,
+  "properties": {
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "totals": { "$ref": "e2e-aggregated.schema.json#/$defs/totals" },
+    "diff": { "$ref": "e2e-aggregated.schema.json#/$defs/diff" },
+    "failures": {
+      "type": "array",
+      "items": { "$ref": "e2e-aggregated.schema.json#/$defs/failureRow" }
+    }
+  }
+}

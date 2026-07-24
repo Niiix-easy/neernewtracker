@@ -1312,15 +1312,21 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var dlSelPdfBtn=document.getElementById('download-selection-pdf');
   var dlSelJsonBtn=document.getElementById('download-selection-json');
   var shareSelBtn=document.getElementById('share-selection-link');
+  var selHint=document.getElementById('selection-hint');
   function updateSelection(){
     var sel=selectedRows();
+    var empty=sel.length===0;
     selCountEl.textContent=String(sel.length);
-    copySelBtn.disabled=sel.length===0;
-    if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
-    if(dlSelXmlBtn) dlSelXmlBtn.disabled=sel.length===0;
-    if(dlSelPdfBtn) dlSelPdfBtn.disabled=sel.length===0;
-    if(dlSelJsonBtn) dlSelJsonBtn.disabled=sel.length===0;
-    if(shareSelBtn) shareSelBtn.disabled=sel.length===0;
+    copySelBtn.disabled=empty;
+    if(dlSelCsvBtn) dlSelCsvBtn.disabled=empty;
+    if(dlSelXmlBtn) dlSelXmlBtn.disabled=empty;
+    if(dlSelPdfBtn) dlSelPdfBtn.disabled=empty;
+    if(dlSelJsonBtn) dlSelJsonBtn.disabled=empty;
+    if(shareSelBtn) shareSelBtn.disabled=empty;
+    if(selHint){
+      selHint.style.display=empty?'':'none';
+      selHint.textContent=empty?'Selecione ao menos 1 teste para habilitar exportações':(sel.length+' teste(s) selecionado(s)');
+    }
     syncSelectionUrl();
   }
   function syncSelectionUrl(){

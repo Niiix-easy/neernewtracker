@@ -136,7 +136,16 @@ type Row = {
     screenshots: { name: string; relPath?: string }[];
   };
   error?: string;
+  // Preenchidos após comparação com o run anterior (podem ficar 0/undefined
+  // quando não há --prev).
+  prevDurationMs?: number;
+  prevStatus?: string;
+  durationDeltaMs?: number;
+  durationDeltaPct?: number;
+  newFailure?: boolean;
+  fixed?: boolean;
 };
+
 
 function relOf(p?: string) {
   return p ? relative(dirname(inputPath), p) : undefined;

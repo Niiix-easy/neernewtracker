@@ -1230,6 +1230,158 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='l'){ e.preventDefault(); copyText(location.href,'Link copiado'); return; }
     if(e.key==='x'){ e.preventDefault(); resetAll(); return; }
   });
+
+  // ============ Seleção múltipla + coluna de checkbox ============
+  var snapshotBtn=document.getElementById('download-snapshot');
+  var copySelBtn=document.getElementById('copy-selection');
+  var selCountEl=document.getElementById('sel-count');
+  function ensureSelectionColumn(){
+    var mainTable=Array.prototype.slice.call(document.querySelectorAll('table')).filter(function(t){
+      return t.querySelector('tr.test-row');
+    })[0];
+    if(!mainTable) return;
+    var headRow=mainTable.querySelector('thead tr');
+    if(headRow && !headRow.querySelector('.col-sel')){
+      var th=document.createElement('th');
+      th.className='col-sel';
+      th.innerHTML='<input type="checkbox" id="sel-all" aria-label="Selecionar todos os visíveis">';
+      headRow.insertBefore(th, headRow.firstChild);
+    }
+    Array.prototype.forEach.call(mainTable.querySelectorAll('tr.test-row'),function(r){
+      if(r.querySelector('.col-sel')) return;
+      var td=document.createElement('td');
+      td.className='col-sel';
+      td.style.padding='8px';
+      td.innerHTML='<input type="checkbox" class="row-sel" aria-label="Selecionar teste">';
+      r.insertBefore(td, r.firstChild);
+    });
+    Array.prototype.forEach.call(mainTable.querySelectorAll('tr.test-row-error'),function(r){
+      var first=r.querySelector('td');
+      if(first && first.getAttribute('colspan')==='6') first.setAttribute('colspan','7');
+    });
+    var selAll=document.getElementById('sel-all');
+    if(selAll && !selAll.dataset.bound){
+      selAll.dataset.bound='1';
+      selAll.addEventListener('change',function(){
+        visibleRows().forEach(function(r){
+          var cb=r.querySelector('.row-sel'); if(cb) cb.checked=selAll.checked;
+        });
+        updateSelection();
+      });
+    }
+    document.querySelectorAll('.row-sel').forEach(function(cb){
+      if(cb.dataset.bound) return; cb.dataset.bound='1';
+      cb.addEventListener('change',updateSelection);
+      cb.addEventListener('click',function(e){ e.stopPropagation(); });
+    });
+  }
+  function selectedRows(){
+    return Array.prototype.filter.call(document.querySelectorAll('tr.test-row'),function(r){
+      var cb=r.querySelector('.row-sel'); return cb && cb.checked;
+    });
+  }
+  function updateSelection(){
+    var sel=selectedRows();
+    selCountEl.textContent=String(sel.length);
+    copySelBtn.disabled=sel.length===0;
+  }
+  function copySelection(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var lines=sel.map(function(r){
+      var o=rowToObj(r);
+      var cids=o.correlationIds.join(', ')||'sem-cid';
+      var trace=o.traces[0]?(' · trace: '+o.traces[0]):'';
+      var video=o.videos[0]?(' · video: '+o.videos[0]):'';
+      return '- '+o.file+' — '+o.title+' [cid: '+cids+']'+trace+video;
+    });
+    copyText(lines.join('\\n'),sel.length+' teste(s) copiado(s)');
+  }
+  copySelBtn.addEventListener('click',copySelection);
+
+  // ============ Modal de detalhes ============
+  var modal=document.createElement('div');
+  modal.id='detail-modal';
+  modal.setAttribute('role','dialog');
+  modal.setAttribute('aria-modal','true');
+  modal.setAttribute('aria-labelledby','detail-title');
+  modal.innerHTML='<div class="box"><button class="close" type="button" aria-label="Fechar">✕ Fechar</button><h2 id="detail-title">Detalhes do teste</h2><div id="detail-body"></div></div>';
+  document.body.appendChild(modal);
+  var modalBody=modal.querySelector('#detail-body');
+  var modalTitle=modal.querySelector('#detail-title');
+  function closeModal(){ modal.removeAttribute('open'); }
+  modal.addEventListener('click',function(e){ if(e.target===modal) closeModal(); });
+  modal.querySelector('.close').addEventListener('click',closeModal);
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && modal.hasAttribute('open')) closeModal(); });
+  function fmtDelta(o){
+    if(o.durationDeltaMs==null) return 'sem baseline';
+    var sign=o.durationDeltaMs>0?'+':'';
+    var pct=o.durationDeltaPct==null?'':(' ('+(o.durationDeltaPct>0?'+':'')+o.durationDeltaPct+'%)');
+    return sign+o.durationDeltaMs+'ms'+pct;
+  }
+  function openDetail(row){
+    var o=rowToObj(row);
+    modalTitle.textContent=o.title||o.testId||'Detalhes';
+    var traces=o.traces.map(function(t){return '<a href="'+t+'" style="color:#7c3aed;">'+t+'</a>';}).join('<br>')||'—';
+    var videos=o.videos.map(function(v){return '<a href="'+v+'" style="color:#0891b2;">'+v+'</a>';}).join('<br>')||'—';
+    var cids=o.correlationIds.join(', ')||'—';
+    var errRow=row.nextElementSibling;
+    var errTxt=(errRow && errRow.classList.contains('test-row-error'))?(errRow.querySelector('pre')?errRow.querySelector('pre').textContent:''):'';
+    modalBody.innerHTML='<dl>'+
+      '<dt>Arquivo</dt><dd>'+o.file+'</dd>'+
+      '<dt>Status</dt><dd>'+o.status+(o.newFailure?' · 🆕 nova falha':'')+(o.regression?' · ↑ regressão':'')+'</dd>'+
+      '<dt>Kind</dt><dd>'+o.kind+'</dd>'+
+      '<dt>Duração</dt><dd>'+o.durationMs+'ms'+(o.prevDurationMs!=null?(' (antes '+o.prevDurationMs+'ms)'):'')+'</dd>'+
+      '<dt>Δ vs baseline</dt><dd>'+fmtDelta(o)+'</dd>'+
+      '<dt>correlationId</dt><dd>'+cids+'</dd>'+
+      '<dt>Traces</dt><dd>'+traces+'</dd>'+
+      '<dt>Videos</dt><dd>'+videos+'</dd>'+
+      '<dt>testId</dt><dd style="font-size:11px;color:#6b7280;">'+o.testId+'</dd>'+
+    '</dl>'+(errTxt?'<h3 style="font-size:13px;margin-top:12px;">Erro</h3><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;">'+errTxt.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];})+'</pre>':'');
+    modal.setAttribute('open','');
+  }
+  document.addEventListener('click',function(e){
+    var tgt=e.target;
+    if(tgt.closest && (tgt.closest('a')||tgt.closest('button')||tgt.closest('input')||tgt.closest('label')||tgt.closest('#detail-modal'))) return;
+    var row=tgt.closest && tgt.closest('tr.test-row');
+    if(row) openDetail(row);
+  });
+
+  // ============ Snapshot HTML estático ============
+  snapshotBtn.addEventListener('click',function(){
+    // Aplicar filtros ao DOM e limpar linhas ocultas para snapshot
+    var clone=document.documentElement.cloneNode(true);
+    // remover scripts (torna estático) e o modal
+    Array.prototype.forEach.call(clone.querySelectorAll('script'),function(s){s.remove();});
+    var m=clone.querySelector('#detail-modal'); if(m) m.remove();
+    // marcar contexto: banner de snapshot
+    var banner=clone.ownerDocument.createElement('div');
+    banner.innerHTML='<div style="background:#fdf4ff;border:1px solid #f5d0fe;color:#86198f;padding:8px 12px;border-radius:6px;margin:12px 0;font-size:12px;">📎 Snapshot estático gerado em '+new Date().toISOString()+' — filtros e ordenação atuais preservados. Interatividade desativada.</div>';
+    var bodyEl=clone.querySelector('body');
+    if(bodyEl) bodyEl.insertBefore(banner.firstChild, bodyEl.firstChild);
+    // Remover linhas ocultas para snapshot mais leve
+    Array.prototype.forEach.call(clone.querySelectorAll('tr.test-row, tr.test-row-error, tr.index-row'),function(r){
+      var orig=document.getElementById(r.id) || r;
+      // Encontrar linha correspondente por testId
+      var tid=r.getAttribute('data-test-id');
+      var live=tid?document.querySelector('tr.test-row[data-test-id="'+tid.replace(/"/g,'\\\\"')+'"]'):null;
+      if(live && window.getComputedStyle(live).display==='none' && r.classList.contains('test-row')) r.remove();
+    });
+    // Desabilitar controles no snapshot
+    Array.prototype.forEach.call(clone.querySelectorAll('input,select,button'),function(el){
+      if(el.closest('.filter-bar')||el.closest('table')) el.setAttribute('disabled','disabled');
+    });
+    var html='<!doctype html>'+clone.outerHTML;
+    var blob=new Blob([html],{type:'text/html;charset=utf-8'});
+    triggerDownload(blob,'e2e-snapshot-'+new Date().toISOString().replace(/[:.]/g,'-')+'.html');
+    shareFb.textContent='Snapshot HTML gerado'; setTimeout(function(){shareFb.textContent='';},2500);
+  });
+
+  ensureSelectionColumn();
+  // Re-injeta após cada apply (ordenação recria posições)
+  var origApply=apply;
+  apply=function(){ origApply(); ensureSelectionColumn(); updateSelection(); };
+
   refreshPresetSelect();
   // Carregar preset via #preset=<nome>
   if(location.hash.indexOf('#preset=')===0){

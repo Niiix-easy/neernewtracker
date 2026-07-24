@@ -847,6 +847,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
       <option value="deltaMs">Maior Δ durationMs</option>
       <option value="deltaFail">Maior Δ falhas (novas antes)</option>
       <option value="durationMs">Maior durationMs</option>
+      <option value="regPct">Maior aumento % (regressão)</option>
+      <option value="regMag">Maior magnitude de regressão (Δms×%)</option>
+      <option value="regDrop">Maior queda de durationMs (melhoria)</option>
     </select>
   </label>
   <label>Buscar <input type="search" id="search-q" placeholder="file, título ou testId" style="width:220px;padding:2px 6px;font-size:12px;" aria-label="Buscar por file, título ou testId"></label>

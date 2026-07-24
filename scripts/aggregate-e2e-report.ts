@@ -82,33 +82,55 @@ type Row = {
   retries: number;
   correlationIds: string[];
   downloads: { name: string; path?: string; relPath?: string; contentType?: string }[];
+  diagnostics: {
+    traces: { name: string; relPath?: string }[];
+    videos: { name: string; relPath?: string }[];
+    screenshots: { name: string; relPath?: string }[];
+  };
   error?: string;
 };
+
+function relOf(p?: string) {
+  return p ? relative(dirname(inputPath), p) : undefined;
+}
+function classify(a: Attachment): "trace" | "video" | "screenshot" | "download" | "other" {
+  const n = (a.name ?? "").toLowerCase();
+  const ct = (a.contentType ?? "").toLowerCase();
+  const path = (a.path ?? "").toLowerCase();
+  if (n === "trace" || path.endsWith("trace.zip") || ct === "application/zip") return "trace";
+  if (n === "video" || ct.startsWith("video/") || /\.(webm|mp4)$/i.test(path)) return "video";
+  if (n.startsWith("screenshot") || n.startsWith("banner-") || ct === "image/png" || ct === "image/jpeg")
+    return "screenshot";
+  if (
+    n.startsWith("download") ||
+    n.includes("envelope-") ||
+    /\.(csv|json|pdf)$/i.test(n) ||
+    ct.includes("csv") ||
+    ct.includes("pdf") ||
+    ct === "application/json"
+  )
+    return "download";
+  return "other";
+}
 
 const rows: Row[] = [];
 for (const sp of specs) {
   for (const t of sp.tests) {
     const r = t.results[t.results.length - 1];
     if (!r) continue;
-    const downloads = (r.attachments ?? [])
-      .filter((a) => {
-        const n = (a.name ?? "").toLowerCase();
-        const ct = (a.contentType ?? "").toLowerCase();
-        return (
-          n.startsWith("download") ||
-          n.includes("envelope-") ||
-          /\.(csv|json|pdf)$/i.test(n) ||
-          ct.includes("csv") ||
-          ct.includes("pdf") ||
-          ct === "application/json"
-        );
-      })
-      .map((a) => ({
-        name: a.name,
-        path: a.path,
-        relPath: a.path ? relative(dirname(inputPath), a.path) : undefined,
-        contentType: a.contentType,
-      }));
+    const downloads: Row["downloads"] = [];
+    const traces: Row["diagnostics"]["traces"] = [];
+    const videos: Row["diagnostics"]["videos"] = [];
+    const screenshots: Row["diagnostics"]["screenshots"] = [];
+    for (const a of r.attachments ?? []) {
+      const kind = classify(a);
+      const entry = { name: a.name, relPath: relOf(a.path) };
+      if (kind === "trace") traces.push(entry);
+      else if (kind === "video") videos.push(entry);
+      else if (kind === "screenshot") screenshots.push(entry);
+      else if (kind === "download")
+        downloads.push({ ...entry, path: a.path, contentType: a.contentType });
+    }
     rows.push({
       file: sp.file ?? "",
       title: sp.title,
@@ -117,6 +139,7 @@ for (const sp of specs) {
       retries: t.results.length - 1,
       correlationIds: extractCorrelationIds(t, r),
       downloads,
+      diagnostics: { traces, videos, screenshots },
       error: r.error?.message,
     });
   }

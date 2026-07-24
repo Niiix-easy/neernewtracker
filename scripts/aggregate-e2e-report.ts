@@ -232,9 +232,88 @@ const failuresSummary = rows
     screenshots: r.diagnostics.screenshots.map((s) => s.relPath).filter(Boolean),
   }));
 
+// Comparação com run anterior para destacar regressões.
+type Diff = {
+  prevGeneratedAt: string | null;
+  failuresDelta: number;
+  byKindDelta: Record<"csv" | "json" | "other", { failedDelta: number; avgDurationMsDelta: number }>;
+  regressions: {
+    testId: string;
+    file: string;
+    title: string;
+    prevDurationMs: number;
+    durationMs: number;
+    durationDeltaMs: number;
+    durationDeltaPct: number;
+    statusChanged: boolean;
+    prevStatus?: string;
+    status: string;
+  }[];
+  newFailures: string[];
+  fixed: string[];
+};
+const REGRESSION_MIN_MS = Number(flags.regressionMinMs ?? "150");
+const REGRESSION_MIN_PCT = Number(flags.regressionMinPct ?? "20");
+function testIdOf(t: { file: string; title: string }) {
+  return `${basename(t.file)} :: ${t.title}`;
+}
+let diff: Diff | null = null;
+if (prev?.tests) {
+  const prevByKey = new Map(prev.tests.map((t) => [testIdOf(t), t] as const));
+  const prevTotals = prev.totals?.byKind ?? {};
+  const kd = (k: "csv" | "json" | "other") => ({
+    failedDelta: byKind[k].failed - (prevTotals[k]?.failed ?? 0),
+    avgDurationMsDelta: byKind[k].avgDurationMs - (prevTotals[k]?.avgDurationMs ?? 0),
+  });
+  const regressions: Diff["regressions"] = [];
+  const newFailures: string[] = [];
+  const fixed: string[] = [];
+  const seenNow = new Set<string>();
+  for (const r of rows) {
+    const id = testIdOf(r);
+    seenNow.add(id);
+    const p = prevByKey.get(id);
+    const isFail = r.status === "failed" || r.status === "timedOut";
+    const prevFail = p ? p.status === "failed" || p.status === "timedOut" : false;
+    if (isFail && !prevFail) newFailures.push(id);
+    if (!isFail && prevFail) fixed.push(id);
+    if (p && p.durationMs > 0) {
+      const delta = r.durationMs - p.durationMs;
+      const pct = (delta / p.durationMs) * 100;
+      if (delta >= REGRESSION_MIN_MS && pct >= REGRESSION_MIN_PCT) {
+        regressions.push({
+          testId: id,
+          file: basename(r.file),
+          title: r.title,
+          prevDurationMs: p.durationMs,
+          durationMs: r.durationMs,
+          durationDeltaMs: delta,
+          durationDeltaPct: Math.round(pct * 10) / 10,
+          statusChanged: p.status !== r.status,
+          prevStatus: p.status,
+          status: r.status,
+        });
+      }
+    }
+  }
+  regressions.sort((a, b) => b.durationDeltaMs - a.durationDeltaMs);
+  const prevFailedTotal = (prevTotals.csv?.failed ?? 0) + (prevTotals.json?.failed ?? 0) + (prevTotals.other?.failed ?? 0);
+  diff = {
+    prevGeneratedAt: prev.generatedAt ?? null,
+    failuresDelta: totals.failed - prevFailedTotal,
+    byKindDelta: { csv: kd("csv"), json: kd("json"), other: kd("other") },
+    regressions,
+    newFailures,
+    fixed,
+  };
+}
+
 const json = {
+  $schema: "./e2e-aggregated.schema.json",
   generatedAt: new Date().toISOString(),
+  previousRunAt: prev?.generatedAt ?? null,
   totals,
+  diff,
   failures: failuresSummary,
   tests: rows,
 };
@@ -243,7 +322,13 @@ writeFileSync(resolve(outDir, "e2e-aggregated.json"), JSON.stringify(json, null,
 writeFileSync(
   resolve(outDir, "e2e-aggregated.failures.json"),
   JSON.stringify(
-    { generatedAt: json.generatedAt, totals, failures: failuresSummary },
+    {
+      $schema: "./e2e-aggregated.failures.schema.json",
+      generatedAt: json.generatedAt,
+      totals,
+      diff,
+      failures: failuresSummary,
+    },
     null,
     2,
   ),

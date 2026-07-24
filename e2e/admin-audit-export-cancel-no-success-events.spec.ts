@@ -2,10 +2,16 @@
  * E2E: cancelar o streaming de CSV e JSON no meio do processamento
  * NÃO deve emitir eventos de success. Deve emitir `export_<kind>_cancel`
  * (ou `failure`, quando cancelamento é modelado como falha) com o MESMO
- * correlationId do `start` correspondente. Também garante que nenhum
- * download é entregue e que a UI segue navegável.
+ * correlationId do `start` correspondente. Também garante que:
+ *  - O banner exibido tem `aria-live`, `aria-atomic` e `aria-describedby`
+ *    apontando para um elemento existente ANTES de checarmos a ausência do
+ *    evento de success.
+ *  - Nenhum download é entregue completo em disco.
+ *  - Se um `Content-Disposition` for observado durante o cancelamento, ele
+ *    NÃO pode ter formato compatível com um export_*_success (attachment +
+ *    filename contendo `cid-<correlationId do start>`).
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Response } from "@playwright/test";
 import { loginAdminOrMock } from "./support/mock-auth";
 import { attachBannerOnFailure } from "./support/attach-banner-on-failure";
 
@@ -55,6 +61,16 @@ for (const kind of ["csv", "json"] as const) {
     const downloads: import("@playwright/test").Download[] = [];
     page.on("download", (d) => downloads.push(d));
 
+    // Captura Content-Disposition de qualquer response durante o fluxo
+    // para validar depois que um cancelamento NÃO se comporta como success.
+    const dispositions: { url: string; value: string }[] = [];
+    page.on("response", (r: Response) => {
+      const cd =
+        r.headers()["content-disposition"] ??
+        r.headers()["Content-Disposition"];
+      if (cd) dispositions.push({ url: r.url(), value: cd });
+    });
+
     await page.goto("/admin/audit-sensitive");
     await page.getByTestId("audit-filtered-count-value").waitFor();
 
@@ -63,16 +79,32 @@ for (const kind of ["csv", "json"] as const) {
     const progress = page.getByTestId(`audit-${kind}-stream-progress`);
     await expect(progress).toBeVisible({ timeout: 5000 });
 
+    // === Validação ARIA no banner antes de olhar telemetria/success ===
+    // O banner de progresso/estado tem aria-live e aria-atomic; o
+    // aria-describedby deve apontar para um elemento existente.
+    const liveAttr = await progress.getAttribute("aria-live");
+    expect(liveAttr, "aria-live presente no banner").toMatch(/polite|assertive/);
+    const atomicAttr = await progress.getAttribute("aria-atomic");
+    expect(atomicAttr, "aria-atomic presente no banner").toBe("true");
+    const describedBy = await progress.getAttribute("aria-describedby");
+    expect(describedBy, "aria-describedby presente no banner").toBeTruthy();
+    if (describedBy) {
+      for (const id of describedBy.split(/\s+/).filter(Boolean)) {
+        const target = page.locator(`#${CSS.escape(id)}`);
+        await expect(
+          target,
+          `elemento referenciado por aria-describedby (#${id}) deve existir`,
+        ).toHaveCount(1);
+      }
+    }
+
     const cancelBtn = page.getByTestId(`audit-${kind}-stream-cancel`);
     await expect(cancelBtn).toBeVisible();
     await cancelBtn.click();
 
     await expect(progress).toBeHidden({ timeout: 5000 });
 
-    // Nenhum download entregue completo ao cancelar. Se o browser tiver
-    // criado um Download (blob parcial), o arquivo em disco precisa estar
-    // inexistente ou vazio, e nunca deve ter suggestedFilename com cid do
-    // export cancelado (checagem abaixo, junto com telemetria).
+    // Nenhum download entregue completo ao cancelar.
     await page.waitForTimeout(400);
     for (const d of downloads) {
       const p = await d.path().catch(() => null);
@@ -92,6 +124,28 @@ for (const kind of ["csv", "json"] as const) {
     expect(startIdx, "start emitido").toBeGreaterThanOrEqual(0);
     const cid = String(events[startIdx].context?.correlationId ?? "");
     expect(cid).toBeTruthy();
+
+    // Content-Disposition observado NÃO pode indicar um download completo
+    // (attachment) com filename contendo o cid do start. Um cancelamento
+    // legítimo pode até não emitir header algum — o que importa é que, se
+    // emitir, não pode ser compatível com o padrão de success.
+    for (const d of dispositions) {
+      const v = d.value.toLowerCase();
+      const looksLikeSuccess =
+        v.includes("attachment") && v.includes(`cid-${cid.toLowerCase()}`);
+      expect(
+        looksLikeSuccess,
+        `Content-Disposition de cancelamento não pode ser compatível com success (url=${d.url}, header=${d.value})`,
+      ).toBe(false);
+    }
+    // Também: nenhum suggestedFilename de download entregue pode conter o cid.
+    for (const dl of downloads) {
+      const name = dl.suggestedFilename();
+      expect(
+        name.toLowerCase().includes(`cid-${cid.toLowerCase()}`),
+        `suggestedFilename do cancel não pode conter cid- do start (name=${name})`,
+      ).toBe(false);
+    }
 
     // Success NUNCA deve ocorrer para este correlationId.
     const successForCid = events.find(

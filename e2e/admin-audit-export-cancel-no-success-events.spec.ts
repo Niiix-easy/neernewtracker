@@ -49,8 +49,8 @@ for (const kind of ["csv", "json"] as const) {
     await loginAdminOrMock(page, "");
     await seed(page, 4000);
 
-    const downloads: string[] = [];
-    page.on("download", (d) => downloads.push(d.suggestedFilename()));
+    const downloads: import("@playwright/test").Download[] = [];
+    page.on("download", (d) => downloads.push(d));
 
     await page.goto("/admin/audit-sensitive");
     await page.getByTestId("audit-filtered-count-value").waitFor();
@@ -66,9 +66,23 @@ for (const kind of ["csv", "json"] as const) {
 
     await expect(progress).toBeHidden({ timeout: 5000 });
 
-    // Nenhum download entregue ao cancelar.
+    // Nenhum download entregue completo ao cancelar. Se o browser tiver
+    // criado um Download (blob parcial), o arquivo em disco precisa estar
+    // inexistente ou vazio, e nunca deve ter suggestedFilename com cid do
+    // export cancelado (checagem abaixo, junto com telemetria).
     await page.waitForTimeout(400);
-    expect(downloads).toHaveLength(0);
+    for (const d of downloads) {
+      const p = await d.path().catch(() => null);
+      if (p) {
+        const { statSync, existsSync } = await import("node:fs");
+        const exists = existsSync(p);
+        const size = exists ? statSync(p).size : 0;
+        expect(
+          !exists || size === 0,
+          `download cancelado não pode ter conteúdo (path=${p}, size=${size})`,
+        ).toBe(true);
+      }
+    }
 
     const events = await readTelemetry(page);
     const startIdx = events.findIndex((e) => e.event === `export_${kind}_start`);

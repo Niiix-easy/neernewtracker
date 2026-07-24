@@ -878,6 +878,15 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <button type="button" id="download-selection-pdf" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Abre PDF (via print) apenas com os testes selecionados (atalho: p)">🧾 PDF (seleção)</button>
   <button type="button" id="download-selection-json" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa JSON apenas com os testes selecionados (atalho: k)">⬇️ JSON (seleção)</button>
   <button type="button" id="share-selection-link" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia link compartilhável com filtros, ordenação e seleção atuais (atalho: L)">🔗 Link (seleção)</button>
+  <label for="import-selection-file" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Importa JSON exportado deste relatório e restaura seleção + filtros/busca/ordenação">📥 Importar JSON</label>
+  <input type="file" id="import-selection-file" accept="application/json,.json" style="position:absolute;left:-9999px;" aria-label="Arquivo JSON de seleção">
+  <span role="search" aria-label="Buscar correlationId" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">cid:</span>
+    <input type="search" id="cid-search" placeholder="ex: cid-abc123" style="padding:2px 6px;font-size:12px;width:180px;" aria-label="Buscar correlationId no relatório (Enter para navegar)">
+    <button type="button" id="cid-search-next" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Ir para próximo (Enter)">▶</button>
+    <span id="cid-search-status" style="font-size:11px;color:#6b7280;min-width:60px;" aria-live="polite"></span>
+  </span>
+  <span id="selection-hint" role="status" aria-live="polite" style="font-size:11px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;padding:2px 8px;border-radius:9999px;">Selecione ao menos 1 teste para habilitar exportações</span>
   <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>

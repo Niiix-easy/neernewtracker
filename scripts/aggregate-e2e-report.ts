@@ -189,8 +189,38 @@ const totals = {
   byKind,
 };
 
-const json = { generatedAt: new Date().toISOString(), totals, tests: rows };
+// Payload de falhas pronto para pipelines (sem HTML, com o essencial).
+const failuresSummary = rows
+  .filter((r) => r.status === "failed" || r.status === "timedOut")
+  .map((r) => ({
+    file: basename(r.file),
+    title: r.title,
+    status: r.status,
+    durationMs: r.durationMs,
+    retries: r.retries,
+    correlationIds: r.correlationIds,
+    error: r.error,
+    traces: r.diagnostics.traces.map((t) => t.relPath).filter(Boolean),
+    videos: r.diagnostics.videos.map((v) => v.relPath).filter(Boolean),
+    screenshots: r.diagnostics.screenshots.map((s) => s.relPath).filter(Boolean),
+  }));
+
+const json = {
+  generatedAt: new Date().toISOString(),
+  totals,
+  failures: failuresSummary,
+  tests: rows,
+};
 writeFileSync(resolve(outDir, "e2e-aggregated.json"), JSON.stringify(json, null, 2));
+// Alias com apenas o essencial para consumo simples em CI/CD.
+writeFileSync(
+  resolve(outDir, "e2e-aggregated.failures.json"),
+  JSON.stringify(
+    { generatedAt: json.generatedAt, totals, failures: failuresSummary },
+    null,
+    2,
+  ),
+);
 
 function esc(s?: string) {
   return (s ?? "").replace(
@@ -257,7 +287,7 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr id="${esc(anchor)}" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
+    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}" class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
       <td style="padding:8px;vertical-align:top;">${badge(r.status)}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
       <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
@@ -266,7 +296,7 @@ const rowsHtml = rows
       <td style="padding:8px;">${diagLinks(r)}</td>
     </tr>${
       r.error
-        ? `<tr><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        ? `<tr data-status="${esc(r.status)}" class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
         : ""
     }`;
   })
@@ -291,7 +321,7 @@ const indexRowsHtml = rows
       )
       .join("");
     const links = [traceLinks, videoLinks].filter(Boolean).join("");
-    return `<tr style="border-top:1px solid #e5e7eb;">
+    return `<tr data-status="${esc(r.status)}" class="index-row" style="border-top:1px solid #e5e7eb;">
       <td style="padding:6px 8px;">${badge(r.status)}</td>
       <td style="padding:6px 8px;font-size:12px;"><a href="#${esc(anchor)}" style="color:#2563eb;text-decoration:none;">${esc(basename(r.file))} — ${esc(r.title)}</a></td>
       <td style="padding:6px 8px;font-size:12px;">${links || `<span style="color:#9ca3af;">sem trace/video</span>`}</td>
@@ -358,6 +388,15 @@ const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 .metric{display:inline-block;margin-right:24px;font-size:14px}.metric b{font-size:20px;display:block}
 table{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden}
 th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374151;border-bottom:1px solid #e5e7eb}
+body.only-failed tr.test-row[data-status="passed"],
+body.only-failed tr.test-row[data-status="skipped"],
+body.only-failed tr.test-row-error[data-status="passed"],
+body.only-failed tr.test-row-error[data-status="skipped"],
+body.only-failed tr.index-row[data-status="passed"],
+body.only-failed tr.index-row[data-status="skipped"]{display:none}
+.filter-bar{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:13px;flex-wrap:wrap}
+.filter-bar label{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb}
+.filter-bar label:hover{background:#e5e7eb}
 </style></head><body>
 <h1 style="margin:0 0 8px 0;">Relatório agregado — E2E Playwright</h1>
 <p style="color:#6b7280;font-size:13px;">Gerado em ${esc(json.generatedAt)} · duração total ${Math.round(totals.totalDurationMs / 1000)}s</p>
@@ -369,6 +408,31 @@ th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
+<div class="filter-bar" role="group" aria-label="Filtros do relatório">
+  <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
+  <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
+</div>
+<script>
+(function(){
+  var body=document.body;
+  var onlyFailed=document.getElementById('only-failed');
+  var collapse=document.getElementById('collapse-passed');
+  var counter=document.getElementById('filter-counter');
+  function apply(){
+    body.classList.toggle('only-failed', !!onlyFailed.checked);
+    document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
+      r.style.display=collapse.checked?'none':'';
+    });
+    var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
+    var totalCount=document.querySelectorAll('tr.test-row').length;
+    counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+  }
+  onlyFailed.addEventListener('change',apply);
+  collapse.addEventListener('change',apply);
+  apply();
+})();
+</script>
 ${byKindBlock}
 ${indexBlock}
 ${failedBlock}
@@ -382,6 +446,11 @@ console.log(
     ok: true,
     outDir,
     totals,
-    files: ["e2e-aggregated.json", "e2e-aggregated.html"],
+    failures: failuresSummary.length,
+    files: [
+      "e2e-aggregated.json",
+      "e2e-aggregated.failures.json",
+      "e2e-aggregated.html",
+    ],
   }),
 );

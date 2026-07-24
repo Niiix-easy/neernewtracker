@@ -1463,6 +1463,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   if(dlSelCsvBtn) dlSelCsvBtn.addEventListener('click',downloadSelectionCsv);
   if(dlSelXmlBtn) dlSelXmlBtn.addEventListener('click',downloadSelectionXml);
   if(dlSelPdfBtn) dlSelPdfBtn.addEventListener('click',downloadSelectionPdf);
+  if(dlSelJsonBtn) dlSelJsonBtn.addEventListener('click',downloadSelectionJson);
+  if(shareSelBtn) shareSelBtn.addEventListener('click',shareSelectionLink);
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');

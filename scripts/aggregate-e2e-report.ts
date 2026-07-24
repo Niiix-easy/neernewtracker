@@ -136,7 +136,16 @@ type Row = {
     screenshots: { name: string; relPath?: string }[];
   };
   error?: string;
+  // Preenchidos após comparação com o run anterior (podem ficar 0/undefined
+  // quando não há --prev).
+  prevDurationMs?: number;
+  prevStatus?: string;
+  durationDeltaMs?: number;
+  durationDeltaPct?: number;
+  newFailure?: boolean;
+  fixed?: boolean;
 };
+
 
 function relOf(p?: string) {
   return p ? relative(dirname(inputPath), p) : undefined;
@@ -301,6 +310,10 @@ if (prev?.tests) {
     if (p && p.durationMs > 0) {
       const delta = r.durationMs - p.durationMs;
       const pct = (delta / p.durationMs) * 100;
+      r.prevDurationMs = p.durationMs;
+      r.prevStatus = p.status;
+      r.durationDeltaMs = delta;
+      r.durationDeltaPct = Math.round(pct * 10) / 10;
       if (delta >= REGRESSION_MIN_MS && pct >= REGRESSION_MIN_PCT) {
         regressions.push({
           testId: id,
@@ -316,6 +329,9 @@ if (prev?.tests) {
         });
       }
     }
+    r.newFailure = isFail && !prevFail;
+    r.fixed = !isFail && prevFail;
+
   }
   regressions.sort((a, b) => b.durationDeltaMs - a.durationDeltaMs);
   const prevFailedTotal = (prevTotals.csv?.failed ?? 0) + (prevTotals.json?.failed ?? 0) + (prevTotals.other?.failed ?? 0);
@@ -436,17 +452,34 @@ mdLines.push(kindLine("CSV", "csv"));
 mdLines.push(kindLine("JSON", "json"));
 mdLines.push(kindLine("Outros / misto", "other"));
 if (topRegressions.length) {
+  // Índice: testId -> Row (para puxar correlationId e trace/video no markdown).
+  const rowById = new Map(rows.map((r) => [testIdOf(r), r] as const));
   mdLines.push(``);
-  mdLines.push(`### 🐢 Top regressões de \`durationMs\``);
+  mdLines.push(`<details>`);
+  mdLines.push(`<summary><strong>🐢 Top regressões de <code>durationMs</code> (${topRegressions.length})</strong> — clique para expandir</summary>`);
   mdLines.push(``);
-  mdLines.push(`| Teste | Antes | Agora | Δ ms | Δ % |`);
-  mdLines.push(`| --- | ---: | ---: | ---: | ---: |`);
-  for (const r of topRegressions) {
+  mdLines.push(`| # | Teste | correlationId | Antes | Agora | Δ ms | Δ % | Diagnóstico |`);
+  mdLines.push(`| ---: | --- | --- | ---: | ---: | ---: | ---: | --- |`);
+  topRegressions.forEach((r, i) => {
+    const row = rowById.get(r.testId);
+    const cids = row?.correlationIds.length ? row.correlationIds.map((c) => `\`${c}\``).join(" ") : "—";
+    const traceLinks = (row?.diagnostics.traces ?? [])
+      .map((t) => (t.relPath ? `[trace](${t.relPath})` : ""))
+      .filter(Boolean)
+      .join(" · ");
+    const videoLinks = (row?.diagnostics.videos ?? [])
+      .map((v) => (v.relPath ? `[video](${v.relPath})` : ""))
+      .filter(Boolean)
+      .join(" · ");
+    const diag = [traceLinks, videoLinks].filter(Boolean).join(" · ") || "—";
     mdLines.push(
-      `| \`${r.testId}\` | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% |`,
+      `| ${i + 1} | \`${r.testId}\` | ${cids} | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% | ${diag} |`,
     );
-  }
+  });
+  mdLines.push(``);
+  mdLines.push(`</details>`);
 }
+
 if (diff?.newFailures?.length) {
   mdLines.push(``);
   mdLines.push(`### 🆕 Novas falhas`);
@@ -539,9 +572,27 @@ function diagLinks(r: Row): string {
 }
 
 const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function dataAttrs(r: Row) {
+  const attrs: string[] = [];
+  attrs.push(`data-status="${esc(r.status)}"`);
+  attrs.push(`data-kind="${kindOf(r)}"`);
+  attrs.push(`data-duration-ms="${r.durationMs}"`);
+  if (regressionIds.has(testIdOf(r))) attrs.push(`data-regression="1"`);
+  if (typeof r.prevDurationMs === "number") attrs.push(`data-prev-ms="${r.prevDurationMs}"`);
+  if (typeof r.durationDeltaMs === "number") attrs.push(`data-delta-ms="${r.durationDeltaMs}"`);
+  if (typeof r.durationDeltaPct === "number") attrs.push(`data-delta-pct="${r.durationDeltaPct}"`);
+  if (r.newFailure) attrs.push(`data-new-failure="1"`);
+  if (r.fixed) attrs.push(`data-fixed="1"`);
+  attrs.push(`data-test-id="${esc(testIdOf(r))}"`);
+  attrs.push(`data-correlation-ids="${esc(r.correlationIds.join(","))}"`);
+  attrs.push(`data-traces="${esc(r.diagnostics.traces.map((t) => t.relPath ?? "").filter(Boolean).join("|"))}"`);
+  attrs.push(`data-videos="${esc(r.diagnostics.videos.map((v) => v.relPath ?? "").filter(Boolean).join("|"))}"`);
+  return " " + attrs.join(" ");
+}
 function regFlag(r: Row) {
   return regressionIds.has(testIdOf(r)) ? ' data-regression="1"' : "";
 }
+
 const rowsHtml = rows
   .map((r, i) => {
     const anchor = anchors[i];
@@ -570,16 +621,20 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}"${regFlag(r)} class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
-      <td style="padding:8px;vertical-align:top;">${badge(r.status)}${regressionIds.has(testIdOf(r)) ? ` <span title="regressão de durationMs" style="background:#fde68a;color:#92400e;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;">↑ reg</span>` : ""}</td>
+    const deltaCell =
+      typeof r.durationDeltaMs === "number"
+        ? `<span class="delta-cell" style="color:${r.durationDeltaMs > 0 ? "#dc2626" : r.durationDeltaMs < 0 ? "#059669" : "#6b7280"};font-weight:600;">${r.durationDeltaMs > 0 ? "+" : ""}${r.durationDeltaMs}ms${typeof r.durationDeltaPct === "number" ? ` <span style="font-weight:400;font-size:11px;">(${r.durationDeltaPct > 0 ? "+" : ""}${r.durationDeltaPct}%)</span>` : ""}</span>`
+        : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
+    return `<tr id="${esc(anchor)}"${dataAttrs(r)} class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
+      <td style="padding:8px;vertical-align:top;">${badge(r.status)}<span class="reg-badge" style="display:${regressionIds.has(testIdOf(r)) ? "inline-block" : "none"};background:#fde68a;color:#92400e;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;" title="regressão de durationMs">↑ reg</span>${r.newFailure ? ` <span style="background:#fecaca;color:#7f1d1d;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;" title="nova falha">🆕 fail</span>` : ""}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
-      <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
+      <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}${typeof r.prevDurationMs === "number" ? `<br><span style="font-size:11px;color:#9ca3af;">antes ${r.prevDurationMs}ms · Δ ${deltaCell}</span>` : ""}</td>
       <td style="padding:8px;">${cids}</td>
       <td style="padding:8px;">${dls}</td>
       <td style="padding:8px;">${diagLinks(r)}</td>
     </tr>${
       r.error
-        ? `<tr data-status="${esc(r.status)}"${regFlag(r)} class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        ? `<tr${dataAttrs(r)} class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
         : ""
     }`;
   })
@@ -604,7 +659,7 @@ const indexRowsHtml = rows
       )
       .join("");
     const links = [traceLinks, videoLinks].filter(Boolean).join("");
-    return `<tr data-status="${esc(r.status)}"${regFlag(r)} class="index-row" style="border-top:1px solid #e5e7eb;">
+    return `<tr${dataAttrs(r)} class="index-row" style="border-top:1px solid #e5e7eb;">
       <td style="padding:6px 8px;">${badge(r.status)}</td>
       <td style="padding:6px 8px;font-size:12px;"><a href="#${esc(anchor)}" style="color:#2563eb;text-decoration:none;">${esc(basename(r.file))} — ${esc(r.title)}</a></td>
       <td style="padding:6px 8px;font-size:12px;">${links || `<span style="color:#9ca3af;">sem trace/video</span>`}</td>
@@ -776,13 +831,25 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
-<div class="filter-bar" role="group" aria-label="Filtros do relatório">
+<div class="filter-bar" role="group" aria-label="Filtros e ordenação do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
-  <label><input type="checkbox" id="only-regressions"> Apenas regressões (Δ≥${REGRESSION_MIN_MS}ms e Δ≥${REGRESSION_MIN_PCT}%)</label>
+  <label><input type="checkbox" id="only-regressions"> Apenas regressões</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <label>Δ mínimo ms <input type="number" id="min-ms" min="0" step="10" value="${REGRESSION_MIN_MS}" style="width:78px;padding:2px 4px;font-size:12px;"></label>
+  <label>Δ mínimo % <input type="number" id="min-pct" min="0" step="1" value="${REGRESSION_MIN_PCT}" style="width:64px;padding:2px 4px;font-size:12px;"></label>
+  <label>Ordenar por
+    <select id="sort-by" style="padding:2px 4px;font-size:12px;">
+      <option value="default">Ordem original</option>
+      <option value="deltaMs">Maior Δ durationMs</option>
+      <option value="deltaFail">Maior Δ falhas (novas antes)</option>
+      <option value="durationMs">Maior durationMs</option>
+    </select>
+  </label>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
+  <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Baixar CSV (visíveis)</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
+  <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
 </div>
 <script>
 (function(){
@@ -790,22 +857,137 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   var onlyFailed=document.getElementById('only-failed');
   var onlyReg=document.getElementById('only-regressions');
   var collapse=document.getElementById('collapse-passed');
+  var minMsEl=document.getElementById('min-ms');
+  var minPctEl=document.getElementById('min-pct');
+  var sortEl=document.getElementById('sort-by');
   var counter=document.getElementById('filter-counter');
   var share=document.getElementById('share-link');
   var shareFb=document.getElementById('share-feedback');
+  var thresholdLabel=document.getElementById('threshold-label');
+  var dlBtn=document.getElementById('download-csv');
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
   if(params.get('regressions')==='1') onlyReg.checked=true;
   if(params.get('collapsed')==='0') collapse.checked=false;
+  if(params.get('minMs')!==null) minMsEl.value=params.get('minMs');
+  if(params.get('minPct')!==null) minPctEl.value=params.get('minPct');
+  if(params.get('sort')) sortEl.value=params.get('sort');
+  var defaultMinMs=${REGRESSION_MIN_MS}, defaultMinPct=${REGRESSION_MIN_PCT};
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
     if(onlyReg.checked) p.set('regressions','1'); else p.delete('regressions');
     if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
+    if(Number(minMsEl.value)!==defaultMinMs) p.set('minMs', String(minMsEl.value)); else p.delete('minMs');
+    if(Number(minPctEl.value)!==defaultMinPct) p.set('minPct', String(minPctEl.value)); else p.delete('minPct');
+    if(sortEl.value && sortEl.value!=='default') p.set('sort', sortEl.value); else p.delete('sort');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
+  function recomputeRegressions(){
+    var minMs=Number(minMsEl.value)||0, minPct=Number(minPctEl.value)||0;
+    thresholdLabel.textContent='regressão: Δ ≥ '+minMs+'ms e ≥ '+minPct+'%';
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var dMs=Number(r.getAttribute('data-delta-ms'));
+      var dPct=Number(r.getAttribute('data-delta-pct'));
+      var isReg=!Number.isNaN(dMs)&&!Number.isNaN(dPct)&&dMs>=minMs&&dPct>=minPct;
+      if(isReg) r.setAttribute('data-regression','1'); else r.removeAttribute('data-regression');
+      var badge=r.querySelector('.reg-badge');
+      if(badge) badge.style.display=isReg?'inline-block':'none';
+      // Sincroniza a linha de erro emparelhada.
+      var next=r.nextElementSibling;
+      if(next && next.classList.contains('test-row-error')){
+        if(isReg) next.setAttribute('data-regression','1'); else next.removeAttribute('data-regression');
+      }
+    });
+    // Índice também respeita threshold dinâmico.
+    document.querySelectorAll('tr.index-row').forEach(function(r){
+      var dMs=Number(r.getAttribute('data-delta-ms'));
+      var dPct=Number(r.getAttribute('data-delta-pct'));
+      var isReg=!Number.isNaN(dMs)&&!Number.isNaN(dPct)&&dMs>=minMs&&dPct>=minPct;
+      if(isReg) r.setAttribute('data-regression','1'); else r.removeAttribute('data-regression');
+    });
+  }
+  function sortRows(){
+    var mode=sortEl.value;
+    if(!mode||mode==='default') return;
+    var tbody=document.querySelector('table tbody');
+    if(!tbody) return;
+    // Agrupa linha principal + linha de erro (irmã imediata) para manter juntas.
+    var pairs=[];
+    var trs=Array.prototype.slice.call(tbody.children);
+    for(var i=0;i<trs.length;i++){
+      var t=trs[i];
+      if(!t.classList.contains('test-row')) continue;
+      var err=(t.nextElementSibling && t.nextElementSibling.classList.contains('test-row-error'))?t.nextElementSibling:null;
+      pairs.push({row:t, err:err});
+    }
+    function key(p){
+      var r=p.row;
+      if(mode==='deltaMs') return -(Number(r.getAttribute('data-delta-ms'))||0);
+      if(mode==='durationMs') return -(Number(r.getAttribute('data-duration-ms'))||0);
+      if(mode==='deltaFail'){
+        // novas falhas primeiro (peso alto), depois fixed (peso baixo), demais 0
+        if(r.getAttribute('data-new-failure')==='1') return -1e12 - (Number(r.getAttribute('data-delta-ms'))||0);
+        if(r.getAttribute('data-fixed')==='1') return 1e11;
+        return -(Number(r.getAttribute('data-delta-ms'))||0);
+      }
+      return 0;
+    }
+    pairs.sort(function(a,b){return key(a)-key(b);});
+    pairs.forEach(function(p){ tbody.appendChild(p.row); if(p.err) tbody.appendChild(p.err); });
+  }
+  function csvEscape(v){
+    var s=String(v==null?'':v);
+    if(/[",\n\r]/.test(s)) return '"'+s.replace(/"/g,'""')+'"';
+    return s;
+  }
+  function downloadCsv(){
+    var header=['status','kind','file','title','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+    var lines=[header.join(',')];
+    var visible=Array.prototype.filter.call(document.querySelectorAll('tr.test-row'), function(r){
+      // filtra pelo mesmo predicado dos filtros ativos
+      if(onlyReg.checked && r.getAttribute('data-regression')!=='1') return false;
+      if(onlyFailed.checked){
+        var st=r.getAttribute('data-status');
+        if(st!=='failed'&&st!=='timedOut') return false;
+      }
+      // também respeita elementos escondidos por CSS
+      var cs=window.getComputedStyle(r);
+      if(cs.display==='none') return false;
+      return true;
+    });
+    visible.forEach(function(r){
+      var cell=r.children[1]?r.children[1].innerText.split('\\n'):['',''];
+      lines.push([
+        r.getAttribute('data-status')||'',
+        r.getAttribute('data-kind')||'',
+        (cell[0]||'').trim(),
+        (cell.slice(1).join(' ')||'').trim(),
+        r.getAttribute('data-duration-ms')||'',
+        r.getAttribute('data-prev-ms')||'',
+        r.getAttribute('data-delta-ms')||'',
+        r.getAttribute('data-delta-pct')||'',
+        r.getAttribute('data-regression')==='1'?'1':'0',
+        r.getAttribute('data-new-failure')==='1'?'1':'0',
+        r.getAttribute('data-correlation-ids')||'',
+        r.getAttribute('data-traces')||'',
+        r.getAttribute('data-videos')||'',
+      ].map(csvEscape).join(','));
+    });
+    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url;
+    a.download='e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(url);},1000);
+    shareFb.textContent='CSV gerado com '+visible.length+' testes';
+    setTimeout(function(){shareFb.textContent='';},2500);
+  }
   function apply(){
+    recomputeRegressions();
+    sortRows();
     body.classList.toggle('only-failed', !!onlyFailed.checked);
     body.classList.toggle('only-regressions', !!onlyReg.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
@@ -824,12 +1006,16 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   onlyFailed.addEventListener('change',apply);
   onlyReg.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
+  minMsEl.addEventListener('input',apply);
+  minPctEl.addEventListener('input',apply);
+  sortEl.addEventListener('change',apply);
   share.addEventListener('click',function(){
     var url=location.href;
     var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){shareFb.textContent=url;});}
     else{shareFb.textContent=url;}
   });
+  dlBtn.addEventListener('click',downloadCsv);
   apply();
 })();
 </script>

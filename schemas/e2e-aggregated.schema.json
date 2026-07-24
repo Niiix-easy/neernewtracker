@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nertracker.lovable.app/schemas/e2e-aggregated.schema.json",
+  "title": "E2E aggregated report",
+  "description": "Consolidated Playwright report produced by scripts/aggregate-e2e-report.ts. Contains per-test durationMs, correlationId(s), downloads, diagnostics and totals.",
+  "type": "object",
+  "required": ["generatedAt", "totals", "failures", "tests"],
+  "additionalProperties": true,
+  "properties": {
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "previousRunAt": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Timestamp of the previous run used for regression comparison (when provided)."
+    },
+    "totals": { "$ref": "#/$defs/totals" },
+    "diff": { "$ref": "#/$defs/diff" },
+    "failures": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/failureRow" }
+    },
+    "tests": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/testRow" }
+    }
+  },
+  "$defs": {
+    "kindSummary": {
+      "type": "object",
+      "required": ["total", "failed", "avgDurationMs"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "avgDurationMs": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "totals": {
+      "type": "object",
+      "required": [
+        "total",
+        "passed",
+        "failed",
+        "skipped",
+        "totalDurationMs",
+        "withCorrelationId",
+        "withDownloads",
+        "byKind"
+      ],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "totalDurationMs": { "type": "integer", "minimum": 0 },
+        "withCorrelationId": { "type": "integer", "minimum": 0 },
+        "withDownloads": { "type": "integer", "minimum": 0 },
+        "byKind": {
+          "type": "object",
+          "required": ["csv", "json", "other"],
+          "properties": {
+            "csv": { "$ref": "#/$defs/kindSummary" },
+            "json": { "$ref": "#/$defs/kindSummary" },
+            "other": { "$ref": "#/$defs/kindSummary" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "diff": {
+      "type": "object",
+      "description": "Regression comparison against a previous run. Present only when a --prev report was provided.",
+      "properties": {
+        "prevGeneratedAt": { "type": ["string", "null"], "format": "date-time" },
+        "failuresDelta": { "type": "integer" },
+        "byKindDelta": {
+          "type": "object",
+          "properties": {
+            "csv": { "$ref": "#/$defs/kindDelta" },
+            "json": { "$ref": "#/$defs/kindDelta" },
+            "other": { "$ref": "#/$defs/kindDelta" }
+          },
+          "additionalProperties": false
+        },
+        "regressions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/regressionRow" }
+        },
+        "newFailures": { "type": "array", "items": { "type": "string" } },
+        "fixed": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "kindDelta": {
+      "type": "object",
+      "required": ["failedDelta", "avgDurationMsDelta"],
+      "properties": {
+        "failedDelta": { "type": "integer" },
+        "avgDurationMsDelta": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
+    "regressionRow": {
+      "type": "object",
+      "required": ["testId", "prevDurationMs", "durationMs", "durationDeltaMs"],
+      "properties": {
+        "testId": { "type": "string" },
+        "file": { "type": "string" },
+        "title": { "type": "string" },
+        "prevDurationMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "durationDeltaMs": { "type": "integer" },
+        "durationDeltaPct": { "type": "number" },
+        "statusChanged": { "type": "boolean" },
+        "prevStatus": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "object",
+      "required": ["traces", "videos", "screenshots"],
+      "properties": {
+        "traces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifactRef" }
+        },
+        "videos": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifactRef" }
+        },
+        "screenshots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifactRef" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "artifactRef": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "relPath": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "download": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "path": { "type": "string" },
+        "relPath": { "type": "string" },
+        "contentType": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "testRow": {
+      "type": "object",
+      "required": [
+        "file",
+        "title",
+        "status",
+        "durationMs",
+        "retries",
+        "correlationIds",
+        "downloads",
+        "diagnostics"
+      ],
+      "properties": {
+        "file": { "type": "string" },
+        "title": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["passed", "failed", "timedOut", "skipped", "interrupted", "flaky"]
+        },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "retries": { "type": "integer", "minimum": 0 },
+        "correlationIds": { "type": "array", "items": { "type": "string" } },
+        "downloads": { "type": "array", "items": { "$ref": "#/$defs/download" } },
+        "diagnostics": { "$ref": "#/$defs/diagnostics" },
+        "error": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "failureRow": {
+      "type": "object",
+      "required": ["file", "title", "status", "durationMs", "correlationIds"],
+      "properties": {
+        "file": { "type": "string" },
+        "title": { "type": "string" },
+        "status": { "type": "string" },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "retries": { "type": "integer", "minimum": 0 },
+        "correlationIds": { "type": "array", "items": { "type": "string" } },
+        "error": { "type": "string" },
+        "traces": { "type": "array", "items": { "type": "string" } },
+        "videos": { "type": "array", "items": { "type": "string" } },
+        "screenshots": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    }
+  }
+}

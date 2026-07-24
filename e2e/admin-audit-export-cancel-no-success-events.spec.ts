@@ -11,7 +11,7 @@
  *    NÃO pode ter formato compatível com um export_*_success (attachment +
  *    filename contendo `cid-<correlationId do start>`).
  */
-import { test, expect, type Page, type Response } from "@playwright/test";
+import { test, expect, type Page, type Response, type TestInfo } from "@playwright/test";
 import { loginAdminOrMock } from "./support/mock-auth";
 import { attachBannerOnFailure } from "./support/attach-banner-on-failure";
 
@@ -53,7 +53,18 @@ async function seed(page: Page, n: number) {
 }
 
 for (const kind of ["csv", "json"] as const) {
-  test(`Cancelar ${kind.toUpperCase()} no meio do streaming não emite success`, async ({ page }) => {
+  test(`Cancelar ${kind.toUpperCase()} no meio do streaming não emite success`, async ({ page }, testInfo: TestInfo) => {
+    async function snap(label: string) {
+      try {
+        const buf = await page.screenshot({ fullPage: false });
+        await testInfo.attach(`banner-cancel-${kind}-${label}`, {
+          body: buf,
+          contentType: "image/png",
+        });
+      } catch {
+        // screenshot é diagnóstico; falha silenciosa.
+      }
+    }
     test.setTimeout(60_000);
     await loginAdminOrMock(page, "");
     await seed(page, 4000);
@@ -100,6 +111,8 @@ for (const kind of ["csv", "json"] as const) {
 
     const cancelBtn = page.getByTestId(`audit-${kind}-stream-cancel`);
     await expect(cancelBtn).toBeVisible();
+    // Snapshot ANTES do cancel para inspeção do banner "em progresso".
+    await snap("during");
     await cancelBtn.click();
 
     // Estado final do banner: ou desaparece por completo, ou aparece o
@@ -123,6 +136,8 @@ for (const kind of ["csv", "json"] as const) {
       )
       .toMatch(/^(cleared|error)$/);
     // Nunca deve terminar no estado de sucesso.
+    // Snapshot do estado final do banner (cleared/error) para diagnóstico.
+    await snap("final");
     await expect(successBanner).toBeHidden();
 
 

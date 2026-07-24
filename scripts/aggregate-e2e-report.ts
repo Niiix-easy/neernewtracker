@@ -34,15 +34,42 @@ type Spec = { title: string; file?: string; tests: Test[] };
 type Suite = { title: string; file?: string; specs?: Spec[]; suites?: Suite[] };
 type Report = { suites: Suite[] };
 
-const [, , inputPath, outDirArg] = process.argv;
+const argv = process.argv.slice(2);
+const positional = argv.filter((a) => !a.startsWith("--"));
+const flags = Object.fromEntries(
+  argv
+    .filter((a) => a.startsWith("--"))
+    .map((a) => {
+      const [k, ...rest] = a.replace(/^--/, "").split("=");
+      return [k, rest.join("=") || "true"];
+    }),
+) as Record<string, string>;
+const inputPath = positional[0];
+const outDirArg = positional[1];
+const prevPath = flags.prev;
 if (!inputPath) {
-  console.error("uso: bun scripts/aggregate-e2e-report.ts <playwright.json> [outDir]");
+  console.error(
+    "uso: bun scripts/aggregate-e2e-report.ts <playwright.json> [outDir] [--prev=<prev-aggregated.json>]",
+  );
   process.exit(2);
 }
 const outDir = resolve(outDirArg ?? "e2e-aggregated-out");
 mkdirSync(outDir, { recursive: true });
 
 const report = JSON.parse(readFileSync(inputPath, "utf8")) as Report;
+type PrevAggregated = {
+  generatedAt?: string;
+  totals?: { byKind?: Record<string, { failed: number; avgDurationMs: number }> };
+  tests?: { file: string; title: string; status: string; durationMs: number }[];
+};
+let prev: PrevAggregated | null = null;
+if (prevPath) {
+  try {
+    prev = JSON.parse(readFileSync(resolve(prevPath), "utf8")) as PrevAggregated;
+  } catch (e) {
+    console.error(`aviso: falha ao ler --prev=${prevPath}: ${(e as Error).message}`);
+  }
+}
 
 function walk(s: Suite, acc: Spec[] = []): Spec[] {
   for (const sub of s.suites ?? []) walk(sub, acc);
@@ -205,9 +232,88 @@ const failuresSummary = rows
     screenshots: r.diagnostics.screenshots.map((s) => s.relPath).filter(Boolean),
   }));
 
+// Comparação com run anterior para destacar regressões.
+type Diff = {
+  prevGeneratedAt: string | null;
+  failuresDelta: number;
+  byKindDelta: Record<"csv" | "json" | "other", { failedDelta: number; avgDurationMsDelta: number }>;
+  regressions: {
+    testId: string;
+    file: string;
+    title: string;
+    prevDurationMs: number;
+    durationMs: number;
+    durationDeltaMs: number;
+    durationDeltaPct: number;
+    statusChanged: boolean;
+    prevStatus?: string;
+    status: string;
+  }[];
+  newFailures: string[];
+  fixed: string[];
+};
+const REGRESSION_MIN_MS = Number(flags.regressionMinMs ?? "150");
+const REGRESSION_MIN_PCT = Number(flags.regressionMinPct ?? "20");
+function testIdOf(t: { file: string; title: string }) {
+  return `${basename(t.file)} :: ${t.title}`;
+}
+let diff: Diff | null = null;
+if (prev?.tests) {
+  const prevByKey = new Map(prev.tests.map((t) => [testIdOf(t), t] as const));
+  const prevTotals = prev.totals?.byKind ?? {};
+  const kd = (k: "csv" | "json" | "other") => ({
+    failedDelta: byKind[k].failed - (prevTotals[k]?.failed ?? 0),
+    avgDurationMsDelta: byKind[k].avgDurationMs - (prevTotals[k]?.avgDurationMs ?? 0),
+  });
+  const regressions: Diff["regressions"] = [];
+  const newFailures: string[] = [];
+  const fixed: string[] = [];
+  const seenNow = new Set<string>();
+  for (const r of rows) {
+    const id = testIdOf(r);
+    seenNow.add(id);
+    const p = prevByKey.get(id);
+    const isFail = r.status === "failed" || r.status === "timedOut";
+    const prevFail = p ? p.status === "failed" || p.status === "timedOut" : false;
+    if (isFail && !prevFail) newFailures.push(id);
+    if (!isFail && prevFail) fixed.push(id);
+    if (p && p.durationMs > 0) {
+      const delta = r.durationMs - p.durationMs;
+      const pct = (delta / p.durationMs) * 100;
+      if (delta >= REGRESSION_MIN_MS && pct >= REGRESSION_MIN_PCT) {
+        regressions.push({
+          testId: id,
+          file: basename(r.file),
+          title: r.title,
+          prevDurationMs: p.durationMs,
+          durationMs: r.durationMs,
+          durationDeltaMs: delta,
+          durationDeltaPct: Math.round(pct * 10) / 10,
+          statusChanged: p.status !== r.status,
+          prevStatus: p.status,
+          status: r.status,
+        });
+      }
+    }
+  }
+  regressions.sort((a, b) => b.durationDeltaMs - a.durationDeltaMs);
+  const prevFailedTotal = (prevTotals.csv?.failed ?? 0) + (prevTotals.json?.failed ?? 0) + (prevTotals.other?.failed ?? 0);
+  diff = {
+    prevGeneratedAt: prev.generatedAt ?? null,
+    failuresDelta: totals.failed - prevFailedTotal,
+    byKindDelta: { csv: kd("csv"), json: kd("json"), other: kd("other") },
+    regressions,
+    newFailures,
+    fixed,
+  };
+}
+
 const json = {
+  $schema: "./e2e-aggregated.schema.json",
   generatedAt: new Date().toISOString(),
+  previousRunAt: prev?.generatedAt ?? null,
   totals,
+  diff,
   failures: failuresSummary,
   tests: rows,
 };
@@ -216,7 +322,13 @@ writeFileSync(resolve(outDir, "e2e-aggregated.json"), JSON.stringify(json, null,
 writeFileSync(
   resolve(outDir, "e2e-aggregated.failures.json"),
   JSON.stringify(
-    { generatedAt: json.generatedAt, totals, failures: failuresSummary },
+    {
+      $schema: "./e2e-aggregated.failures.schema.json",
+      generatedAt: json.generatedAt,
+      totals,
+      diff,
+      failures: failuresSummary,
+    },
     null,
     2,
   ),
@@ -358,6 +470,56 @@ const byKindBlock = `<section style="display:flex;gap:12px;flex-wrap:wrap;margin
   ${kindCard("Outros / misto", byKind.other)}
 </section>`;
 
+function deltaBadge(n: number, invert = false) {
+  if (n === 0) return `<span style="color:#6b7280;">±0</span>`;
+  const bad = invert ? n < 0 : n > 0;
+  const color = bad ? "#dc2626" : "#059669";
+  const sign = n > 0 ? "+" : "";
+  return `<span style="color:${color};font-weight:600;">${sign}${n}</span>`;
+}
+const diffBlock = diff
+  ? `<section style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 16px;margin:16px 0;">
+      <h2 style="margin:0 0 8px 0;font-size:14px;color:#92400e;">Comparação com run anterior${diff.prevGeneratedAt ? ` (${esc(diff.prevGeneratedAt)})` : ""}</h2>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-bottom:8px;">
+        <span>Falhas totais: ${deltaBadge(diff.failuresDelta)}</span>
+        <span>CSV falhas: ${deltaBadge(diff.byKindDelta.csv.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.csv.avgDurationMsDelta)}ms</span>
+        <span>JSON falhas: ${deltaBadge(diff.byKindDelta.json.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.json.avgDurationMsDelta)}ms</span>
+        <span>Outros falhas: ${deltaBadge(diff.byKindDelta.other.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.other.avgDurationMsDelta)}ms</span>
+      </div>
+      ${
+        diff.regressions.length
+          ? `<details open><summary style="cursor:pointer;font-weight:600;">Regressões de durationMs (${diff.regressions.length})</summary>
+              <table style="width:100%;font-size:12px;margin-top:6px;">
+                <thead><tr style="text-align:left;color:#78350f;">
+                  <th style="padding:4px 8px;">Teste</th><th style="padding:4px 8px;">Anterior</th><th style="padding:4px 8px;">Atual</th><th style="padding:4px 8px;">Δ ms</th><th style="padding:4px 8px;">Δ %</th>
+                </tr></thead>
+                <tbody>${diff.regressions
+                  .map(
+                    (rg) => `<tr>
+                    <td style="padding:4px 8px;">${esc(rg.file)} — ${esc(rg.title)}</td>
+                    <td style="padding:4px 8px;">${rg.prevDurationMs}ms</td>
+                    <td style="padding:4px 8px;">${rg.durationMs}ms</td>
+                    <td style="padding:4px 8px;color:#dc2626;font-weight:600;">+${rg.durationDeltaMs}</td>
+                    <td style="padding:4px 8px;color:#dc2626;font-weight:600;">+${rg.durationDeltaPct}%</td>
+                  </tr>`,
+                  )
+                  .join("")}</tbody>
+              </table>
+            </details>`
+          : `<div style="color:#6b7280;font-size:12px;">Nenhuma regressão de durationMs acima do limiar (≥${REGRESSION_MIN_MS}ms e ≥${REGRESSION_MIN_PCT}%).</div>`
+      }
+      ${
+        diff.newFailures.length
+          ? `<div style="margin-top:8px;color:#991b1b;font-size:12px;"><b>Novas falhas:</b> ${diff.newFailures.map(esc).join(", ")}</div>`
+          : ""
+      }
+      ${
+        diff.fixed.length
+          ? `<div style="margin-top:4px;color:#065f46;font-size:12px;"><b>Corrigidos desde o último run:</b> ${diff.fixed.map(esc).join(", ")}</div>`
+          : ""
+      }
+    </section>`
+  : "";
 
 
 const failed = rows.filter((r) => r.status === "failed" || r.status === "timedOut");
@@ -411,7 +573,9 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
 <div class="filter-bar" role="group" aria-label="Filtros do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
+  <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
 </div>
 <script>
 (function(){
@@ -419,6 +583,18 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
   var onlyFailed=document.getElementById('only-failed');
   var collapse=document.getElementById('collapse-passed');
   var counter=document.getElementById('filter-counter');
+  var share=document.getElementById('share-link');
+  var shareFb=document.getElementById('share-feedback');
+  var params=new URLSearchParams(location.search);
+  if(params.get('failed')==='1') onlyFailed.checked=true;
+  if(params.get('collapsed')==='0') collapse.checked=false;
+  function syncUrl(){
+    var p=new URLSearchParams(location.search);
+    if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
+    if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
+    var qs=p.toString();
+    history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
+  }
   function apply(){
     body.classList.toggle('only-failed', !!onlyFailed.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
@@ -427,12 +603,20 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
     var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
     var totalCount=document.querySelectorAll('tr.test-row').length;
     counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+    syncUrl();
   }
   onlyFailed.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
+  share.addEventListener('click',function(){
+    var url=location.href;
+    var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){shareFb.textContent=url;});}
+    else{shareFb.textContent=url;}
+  });
   apply();
 })();
 </script>
+${diffBlock}
 ${byKindBlock}
 ${indexBlock}
 ${failedBlock}
@@ -447,6 +631,14 @@ console.log(
     outDir,
     totals,
     failures: failuresSummary.length,
+    diff: diff
+      ? {
+          failuresDelta: diff.failuresDelta,
+          regressions: diff.regressions.length,
+          newFailures: diff.newFailures.length,
+          fixed: diff.fixed.length,
+        }
+      : null,
     files: [
       "e2e-aggregated.json",
       "e2e-aggregated.failures.json",

@@ -872,7 +872,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
   <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>
   <button type="button" id="download-snapshot" style="background:#fdf4ff;border:1px solid #f5d0fe;color:#86198f;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Baixa HTML estático com filtros/ordenação e destaques aplicados, sem scripts, para compartilhar offline">💾 Snapshot HTML</button>
-  <button type="button" id="copy-selection" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia correlationId + trace/video das linhas selecionadas">📋 Copiar seleção (<span id="sel-count">0</span>)</button>
+  <button type="button" id="copy-selection" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia correlationId + trace/video das linhas selecionadas (atalho: y)">📋 Copiar seleção (<span id="sel-count">0</span>)</button>
+  <button type="button" id="download-selection-csv" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa CSV apenas com os testes selecionados (atalho: s)">⬇️ CSV (seleção)</button>
   <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>
@@ -884,7 +885,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
-  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
+  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar visíveis · <kbd>y</kbd> copiar seleção · <kbd>s</kbd> CSV seleção · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
 </div>
 <script>
 (function(){
@@ -1229,6 +1230,10 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='j'){ e.preventDefault(); downloadJson(); return; }
     if(e.key==='l'){ e.preventDefault(); copyText(location.href,'Link copiado'); return; }
     if(e.key==='x'){ e.preventDefault(); resetAll(); return; }
+    if(e.key==='a'){ e.preventDefault(); toggleSelectAllVisible(true); return; }
+    if(e.key==='A'){ e.preventDefault(); toggleSelectAllVisible(false); return; }
+    if(e.key==='y'){ e.preventDefault(); copySelection(); return; }
+    if(e.key==='s'){ e.preventDefault(); downloadSelectionCsv(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============
@@ -1284,6 +1289,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var sel=selectedRows();
     selCountEl.textContent=String(sel.length);
     copySelBtn.disabled=sel.length===0;
+    if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
   }
   function copySelection(){
     var sel=selectedRows();
@@ -1297,7 +1303,30 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     });
     copyText(lines.join('\\n'),sel.length+' teste(s) copiado(s)');
   }
+  var dlSelCsvBtn=document.getElementById('download-selection-csv');
+  function downloadSelectionCsv(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+    var lines=[header.join(',')];
+    sel.forEach(function(r){
+      var o=rowToObj(r);
+      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
+    });
+    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+    triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
+    shareFb.textContent='CSV gerado com '+sel.length+' seleção(ões)';
+    setTimeout(function(){shareFb.textContent='';},2500);
+  }
+  function toggleSelectAllVisible(checked){
+    visibleRows().forEach(function(r){
+      var cb=r.querySelector('.row-sel'); if(cb) cb.checked=checked;
+    });
+    var selAll=document.getElementById('sel-all'); if(selAll) selAll.checked=checked;
+    updateSelection();
+  }
   copySelBtn.addEventListener('click',copySelection);
+  if(dlSelCsvBtn) dlSelCsvBtn.addEventListener('click',downloadSelectionCsv);
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');
@@ -1309,10 +1338,26 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   document.body.appendChild(modal);
   var modalBody=modal.querySelector('#detail-body');
   var modalTitle=modal.querySelector('#detail-title');
-  function closeModal(){ modal.removeAttribute('open'); }
+  var lastFocused=null;
+  function focusableIn(container){
+    return Array.prototype.slice.call(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+  }
+  function closeModal(){
+    modal.removeAttribute('open');
+    if(lastFocused && typeof lastFocused.focus==='function') lastFocused.focus();
+  }
   modal.addEventListener('click',function(e){ if(e.target===modal) closeModal(); });
   modal.querySelector('.close').addEventListener('click',closeModal);
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && modal.hasAttribute('open')) closeModal(); });
+  modal.addEventListener('keydown',function(e){
+    if(!modal.hasAttribute('open')) return;
+    if(e.key==='Escape'){ e.preventDefault(); closeModal(); return; }
+    if(e.key==='Tab'){
+      var f=focusableIn(modal); if(!f.length) return;
+      var first=f[0], last=f[f.length-1];
+      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
+    }
+  });
   function fmtDelta(o){
     if(o.durationDeltaMs==null) return 'sem baseline';
     var sign=o.durationDeltaMs>0?'+':'';
@@ -1338,7 +1383,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       '<dt>Videos</dt><dd>'+videos+'</dd>'+
       '<dt>testId</dt><dd style="font-size:11px;color:#6b7280;">'+o.testId+'</dd>'+
     '</dl>'+(errTxt?'<h3 style="font-size:13px;margin-top:12px;">Erro</h3><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;">'+errTxt.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];})+'</pre>':'');
+    lastFocused=document.activeElement;
     modal.setAttribute('open','');
+    var closeBtn=modal.querySelector('.close'); if(closeBtn) closeBtn.focus();
   }
   document.addEventListener('click',function(e){
     var tgt=e.target;

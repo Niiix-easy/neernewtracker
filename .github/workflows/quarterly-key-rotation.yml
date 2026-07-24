@@ -1,0 +1,81 @@
+# Rotação trimestral automatizada de chaves.
+#
+# Roda a cada 3 meses (1º dia do trimestre, 09:00 UTC) e também sob demanda via
+# workflow_dispatch. Não faz a rotação sozinho (as chaves vivem em segredos
+# gerenciados fora do repo) — orquestra o processo:
+#   1. Abre uma issue de rotação com checklist manual (Stripe, Supabase, Slack).
+#   2. Após a rotação, quem operou marca o job dispatch com `validated=true`
+#      para rodar o checklist automático (scripts/post-rotation-validate.sh).
+#   3. O script valida secrets, endpoints públicos, Stripe LIVE e webhook mock,
+#      publicando o resultado no Job Summary e alertando o Slack se falhar.
+name: Quarterly Key Rotation
+
+on:
+  schedule:
+    # 1º de Jan/Abr/Jul/Out às 09:00 UTC
+    - cron: "0 9 1 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      validated:
+        description: "Rodar somente o checklist pós-rotação (chaves já rotacionadas)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  open-rotation-issue:
+    if: github.event_name == 'schedule' || github.event.inputs.validated != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Abrir issue de rotação trimestral
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const quarter = `${new Date().getUTCFullYear()}-Q${Math.ceil((new Date().getUTCMonth()+1)/3)}`;
+            const title = `Rotação trimestral de chaves — ${quarter}`;
+            const body = [
+              '## Checklist de rotação',
+              '',
+              '- [ ] Girar `STRIPE_LIVE_API_KEY` no dashboard da Stripe e atualizar em Project Settings → Secrets **e** em Environments → production.',
+              '- [ ] Girar `PAYMENTS_LIVE_WEBHOOK_SECRET` (endpoint webhook) e atualizar nos mesmos locais.',
+              '- [ ] Rotacionar chaves Supabase via ferramenta `supabase--rotate_api_keys` e atualizar `VITE_SUPABASE_PUBLISHABLE_KEY`.',
+              '- [ ] Trocar `SUPABASE_DB_PASSWORD` se aplicável.',
+              '- [ ] Regenerar `SECURITY_SLACK_WEBHOOK_URL` (opcional, se comprometida).',
+              '- [ ] Rodar workflow `Quarterly Key Rotation` com `validated=true` para o checklist automático.',
+              '',
+              'A validação automática cobre: presença dos secrets, `/api/public/hooks/lgpd-cleanup` (401/200), `Stripe /v1/balance` (200) e `webhook-mock` aceitando evento válido.',
+            ].join('\n');
+            const { data: existing } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'rotation'
+            });
+            if (existing.find(i => i.title === title)) {
+              core.info('Issue já aberta, ignorando.');
+              return;
+            }
+            await github.rest.issues.create({
+              owner: context.repo.owner, repo: context.repo.repo,
+              title, body, labels: ['rotation','security']
+            });
+
+  post-rotation-validate:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.validated == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rodar checklist pós-rotação
+        env:
+          BASE_URL: https://nertracker.lovable.app
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          STRIPE_LIVE_API_KEY: ${{ secrets.STRIPE_LIVE_API_KEY }}
+          PAYMENTS_LIVE_WEBHOOK_SECRET: ${{ secrets.PAYMENTS_LIVE_WEBHOOK_SECRET }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          chmod +x scripts/post-rotation-validate.sh
+          scripts/post-rotation-validate.sh

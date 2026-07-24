@@ -1390,10 +1390,36 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       }
       parts.push('  </test>');
     });
+    parts.push('  </tests>');
     parts.push('</e2eSelection>');
     var blob=new Blob([parts.join('\\n')+'\\n'],{type:'application/xml;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xml');
-    setFb('XML gerado com '+sel.length+' teste(s) selecionado(s)');
+    setFb('XML gerado com '+sel.length+' teste(s) selecionado(s) · '+idxEntries.length+' correlationId(s) no índice');
+  }
+  function downloadSelectionJson(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var tests=sel.map(function(r){
+      var o=rowToObj(r);
+      return {
+        status:o.status, kind:o.kind, file:o.file, title:o.title, testId:o.testId,
+        durationMs:o.durationMs, prevDurationMs:o.prevDurationMs,
+        durationDeltaMs:o.durationDeltaMs, durationDeltaPct:o.durationDeltaPct,
+        regression:!!o.regression, newFailure:!!o.newFailure,
+        correlationIds:o.correlationIds, traces:o.traces, videos:o.videos
+      };
+    });
+    var index={};
+    tests.forEach(function(t){ t.correlationIds.forEach(function(c){ (index[c]=index[c]||[]).push(t.testId); }); });
+    var payload={ generatedAt:new Date().toISOString(), count:tests.length, correlationIndex:index, tests:tests };
+    var blob=new Blob([JSON.stringify(payload,null,2)+'\\n'],{type:'application/json;charset=utf-8'});
+    triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
+    setFb('JSON gerado com '+tests.length+' teste(s) selecionado(s)');
+  }
+  function shareSelectionLink(){
+    // syncUrl() e syncSelectionUrl() já mantêm filtros+ordenação+seleção na URL atual
+    syncUrl(); syncSelectionUrl();
+    copyText(location.href, 'Link com filtros e seleção copiado');
   }
   function downloadSelectionPdf(){
     var sel=selectedRows();

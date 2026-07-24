@@ -1348,7 +1348,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function copySelection(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var lines=sel.map(function(r){
       var o=rowToObj(r);
       var cids=o.correlationIds.join(', ')||'sem-cid';
@@ -1361,7 +1361,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var dlSelCsvBtn=document.getElementById('download-selection-csv');
   function downloadSelectionCsv(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
     var lines=[header.join(',')];
     sel.forEach(function(r){
@@ -1374,7 +1374,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function downloadSelectionXml(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var parts=['<?xml version="1.0" encoding="UTF-8"?>','<e2eSelection generatedAt="'+new Date().toISOString()+'" count="'+sel.length+'">'];
     // Índice de correlationId → testId para busca rápida no arquivo
     var idxEntries=[];
@@ -1419,7 +1419,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function downloadSelectionJson(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var tests=sel.map(function(r){
       var o=rowToObj(r);
       return {
@@ -1444,7 +1444,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function downloadSelectionPdf(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var rowsHtml=sel.map(function(r){
       var o=rowToObj(r);
       var links=[];

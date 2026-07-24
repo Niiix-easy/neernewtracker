@@ -876,6 +876,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <button type="button" id="download-selection-csv" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa CSV apenas com os testes selecionados (atalho: s)">⬇️ CSV (seleção)</button>
   <button type="button" id="download-selection-xml" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa XML apenas com os testes selecionados (atalho: X)">⬇️ XML (seleção)</button>
   <button type="button" id="download-selection-pdf" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Abre PDF (via print) apenas com os testes selecionados (atalho: p)">🧾 PDF (seleção)</button>
+  <button type="button" id="download-selection-json" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa JSON apenas com os testes selecionados (atalho: k)">⬇️ JSON (seleção)</button>
+  <button type="button" id="share-selection-link" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia link compartilhável com filtros, ordenação e seleção atuais (atalho: L)">🔗 Link (seleção)</button>
   <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>
@@ -887,7 +889,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
-  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>X</kbd> XML sel · <kbd>p</kbd> PDF sel · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
+  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>X</kbd> XML sel · <kbd>k</kbd> JSON sel · <kbd>p</kbd> PDF sel · <kbd>L</kbd> link sel · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
 </div>
 <div id="sr-live" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;"></div>
 <script>
@@ -1240,6 +1242,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='s'){ e.preventDefault(); downloadSelectionCsv(); return; }
     if(e.key==='X'){ e.preventDefault(); downloadSelectionXml(); return; }
     if(e.key==='p'){ e.preventDefault(); downloadSelectionPdf(); return; }
+    if(e.key==='k'){ e.preventDefault(); downloadSelectionJson(); return; }
+    if(e.key==='L'){ e.preventDefault(); shareSelectionLink(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============
@@ -1297,6 +1301,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function setFb(msg){ shareFb.textContent=msg; announce(msg); setTimeout(function(){shareFb.textContent='';},2500); }
   var dlSelXmlBtn=document.getElementById('download-selection-xml');
   var dlSelPdfBtn=document.getElementById('download-selection-pdf');
+  var dlSelJsonBtn=document.getElementById('download-selection-json');
+  var shareSelBtn=document.getElementById('share-selection-link');
   function updateSelection(){
     var sel=selectedRows();
     selCountEl.textContent=String(sel.length);
@@ -1304,6 +1310,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
     if(dlSelXmlBtn) dlSelXmlBtn.disabled=sel.length===0;
     if(dlSelPdfBtn) dlSelPdfBtn.disabled=sel.length===0;
+    if(dlSelJsonBtn) dlSelJsonBtn.disabled=sel.length===0;
+    if(shareSelBtn) shareSelBtn.disabled=sel.length===0;
     syncSelectionUrl();
   }
   function syncSelectionUrl(){
@@ -1353,6 +1361,18 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var sel=selectedRows();
     if(!sel.length) return;
     var parts=['<?xml version="1.0" encoding="UTF-8"?>','<e2eSelection generatedAt="'+new Date().toISOString()+'" count="'+sel.length+'">'];
+    // Índice de correlationId → testId para busca rápida no arquivo
+    var idxEntries=[];
+    sel.forEach(function(r){
+      var o=rowToObj(r);
+      o.correlationIds.forEach(function(c){ idxEntries.push({cid:c,testId:o.testId,file:o.file,title:o.title}); });
+    });
+    parts.push('  <correlationIndex count="'+idxEntries.length+'">');
+    idxEntries.forEach(function(e){
+      parts.push('    <entry correlationId="'+xmlEscape(e.cid)+'" testId="'+xmlEscape(e.testId)+'" file="'+xmlEscape(e.file)+'" title="'+xmlEscape(e.title)+'"/>');
+    });
+    parts.push('  </correlationIndex>');
+    parts.push('  <tests>');
     sel.forEach(function(r){
       var o=rowToObj(r);
       parts.push('  <test status="'+xmlEscape(o.status)+'" kind="'+xmlEscape(o.kind)+'" durationMs="'+o.durationMs+'"'+(o.prevDurationMs!=null?(' prevDurationMs="'+o.prevDurationMs+'"'):'')+(o.durationDeltaMs!=null?(' durationDeltaMs="'+o.durationDeltaMs+'"'):'')+(o.durationDeltaPct!=null?(' durationDeltaPct="'+o.durationDeltaPct+'"'):'')+' regression="'+(o.regression?'1':'0')+'" newFailure="'+(o.newFailure?'1':'0')+'">');
@@ -1376,10 +1396,36 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       }
       parts.push('  </test>');
     });
+    parts.push('  </tests>');
     parts.push('</e2eSelection>');
     var blob=new Blob([parts.join('\\n')+'\\n'],{type:'application/xml;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xml');
-    setFb('XML gerado com '+sel.length+' teste(s) selecionado(s)');
+    setFb('XML gerado com '+sel.length+' teste(s) selecionado(s) · '+idxEntries.length+' correlationId(s) no índice');
+  }
+  function downloadSelectionJson(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var tests=sel.map(function(r){
+      var o=rowToObj(r);
+      return {
+        status:o.status, kind:o.kind, file:o.file, title:o.title, testId:o.testId,
+        durationMs:o.durationMs, prevDurationMs:o.prevDurationMs,
+        durationDeltaMs:o.durationDeltaMs, durationDeltaPct:o.durationDeltaPct,
+        regression:!!o.regression, newFailure:!!o.newFailure,
+        correlationIds:o.correlationIds, traces:o.traces, videos:o.videos
+      };
+    });
+    var index={};
+    tests.forEach(function(t){ t.correlationIds.forEach(function(c){ (index[c]=index[c]||[]).push(t.testId); }); });
+    var payload={ generatedAt:new Date().toISOString(), count:tests.length, correlationIndex:index, tests:tests };
+    var blob=new Blob([JSON.stringify(payload,null,2)+'\\n'],{type:'application/json;charset=utf-8'});
+    triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
+    setFb('JSON gerado com '+tests.length+' teste(s) selecionado(s)');
+  }
+  function shareSelectionLink(){
+    // syncUrl() e syncSelectionUrl() já mantêm filtros+ordenação+seleção na URL atual
+    syncUrl(); syncSelectionUrl();
+    copyText(location.href, 'Link com filtros e seleção copiado');
   }
   function downloadSelectionPdf(){
     var sel=selectedRows();
@@ -1419,6 +1465,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   if(dlSelCsvBtn) dlSelCsvBtn.addEventListener('click',downloadSelectionCsv);
   if(dlSelXmlBtn) dlSelXmlBtn.addEventListener('click',downloadSelectionXml);
   if(dlSelPdfBtn) dlSelPdfBtn.addEventListener('click',downloadSelectionPdf);
+  if(dlSelJsonBtn) dlSelJsonBtn.addEventListener('click',downloadSelectionJson);
+  if(shareSelBtn) shareSelBtn.addEventListener('click',shareSelectionLink);
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');

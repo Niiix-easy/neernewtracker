@@ -136,6 +136,8 @@ for (const kind of ["csv", "json"] as const) {
       )
       .toMatch(/^(cleared|error)$/);
     // Nunca deve terminar no estado de sucesso.
+    // Snapshot do estado final do banner (cleared/error) para diagnóstico.
+    await snap("final");
     await expect(successBanner).toBeHidden();
 
 

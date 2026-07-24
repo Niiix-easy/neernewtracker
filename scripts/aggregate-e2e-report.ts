@@ -878,6 +878,15 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <button type="button" id="download-selection-pdf" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Abre PDF (via print) apenas com os testes selecionados (atalho: p)">🧾 PDF (seleção)</button>
   <button type="button" id="download-selection-json" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa JSON apenas com os testes selecionados (atalho: k)">⬇️ JSON (seleção)</button>
   <button type="button" id="share-selection-link" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia link compartilhável com filtros, ordenação e seleção atuais (atalho: L)">🔗 Link (seleção)</button>
+  <label for="import-selection-file" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Importa JSON exportado deste relatório e restaura seleção + filtros/busca/ordenação">📥 Importar JSON</label>
+  <input type="file" id="import-selection-file" accept="application/json,.json" style="position:absolute;left:-9999px;" aria-label="Arquivo JSON de seleção">
+  <span role="search" aria-label="Buscar correlationId" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">cid:</span>
+    <input type="search" id="cid-search" placeholder="ex: cid-abc123" style="padding:2px 6px;font-size:12px;width:180px;" aria-label="Buscar correlationId no relatório (Enter para navegar)">
+    <button type="button" id="cid-search-next" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Ir para próximo (Enter)">▶</button>
+    <span id="cid-search-status" style="font-size:11px;color:#6b7280;min-width:60px;" aria-live="polite"></span>
+  </span>
+  <span id="selection-hint" role="status" aria-live="polite" style="font-size:11px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;padding:2px 8px;border-radius:9999px;">Selecione ao menos 1 teste para habilitar exportações</span>
   <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>
@@ -1303,15 +1312,21 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var dlSelPdfBtn=document.getElementById('download-selection-pdf');
   var dlSelJsonBtn=document.getElementById('download-selection-json');
   var shareSelBtn=document.getElementById('share-selection-link');
+  var selHint=document.getElementById('selection-hint');
   function updateSelection(){
     var sel=selectedRows();
+    var empty=sel.length===0;
     selCountEl.textContent=String(sel.length);
-    copySelBtn.disabled=sel.length===0;
-    if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
-    if(dlSelXmlBtn) dlSelXmlBtn.disabled=sel.length===0;
-    if(dlSelPdfBtn) dlSelPdfBtn.disabled=sel.length===0;
-    if(dlSelJsonBtn) dlSelJsonBtn.disabled=sel.length===0;
-    if(shareSelBtn) shareSelBtn.disabled=sel.length===0;
+    copySelBtn.disabled=empty;
+    if(dlSelCsvBtn) dlSelCsvBtn.disabled=empty;
+    if(dlSelXmlBtn) dlSelXmlBtn.disabled=empty;
+    if(dlSelPdfBtn) dlSelPdfBtn.disabled=empty;
+    if(dlSelJsonBtn) dlSelJsonBtn.disabled=empty;
+    if(shareSelBtn) shareSelBtn.disabled=empty;
+    if(selHint){
+      selHint.style.display=empty?'':'none';
+      selHint.textContent=empty?'Selecione ao menos 1 teste para habilitar exportações':(sel.length+' teste(s) selecionado(s)');
+    }
     syncSelectionUrl();
   }
   function syncSelectionUrl(){
@@ -1333,7 +1348,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function copySelection(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var lines=sel.map(function(r){
       var o=rowToObj(r);
       var cids=o.correlationIds.join(', ')||'sem-cid';
@@ -1346,7 +1361,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var dlSelCsvBtn=document.getElementById('download-selection-csv');
   function downloadSelectionCsv(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
     var lines=[header.join(',')];
     sel.forEach(function(r){
@@ -1359,7 +1374,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function downloadSelectionXml(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var parts=['<?xml version="1.0" encoding="UTF-8"?>','<e2eSelection generatedAt="'+new Date().toISOString()+'" count="'+sel.length+'">'];
     // Índice de correlationId → testId para busca rápida no arquivo
     var idxEntries=[];
@@ -1404,7 +1419,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   function downloadSelectionJson(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var tests=sel.map(function(r){
       var o=rowToObj(r);
       return {
@@ -1417,19 +1432,20 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     });
     var index={};
     tests.forEach(function(t){ t.correlationIds.forEach(function(c){ (index[c]=index[c]||[]).push(t.testId); }); });
-    var payload={ generatedAt:new Date().toISOString(), count:tests.length, correlationIndex:index, tests:tests };
+    var payload={ generatedAt:new Date().toISOString(), count:tests.length, urlState:currentQuery(), correlationIndex:index, tests:tests };
     var blob=new Blob([JSON.stringify(payload,null,2)+'\\n'],{type:'application/json;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
     setFb('JSON gerado com '+tests.length+' teste(s) selecionado(s)');
   }
   function shareSelectionLink(){
+    if(!selectedRows().length){ announce('Seleção vazia — selecione ao menos 1 teste'); setFb('Seleção vazia'); return; }
     // syncUrl() e syncSelectionUrl() já mantêm filtros+ordenação+seleção na URL atual
     syncUrl(); syncSelectionUrl();
     copyText(location.href, 'Link com filtros e seleção copiado');
   }
   function downloadSelectionPdf(){
     var sel=selectedRows();
-    if(!sel.length) return;
+    if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
     var rowsHtml=sel.map(function(r){
       var o=rowToObj(r);
       var links=[];
@@ -1467,6 +1483,95 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   if(dlSelPdfBtn) dlSelPdfBtn.addEventListener('click',downloadSelectionPdf);
   if(dlSelJsonBtn) dlSelJsonBtn.addEventListener('click',downloadSelectionJson);
   if(shareSelBtn) shareSelBtn.addEventListener('click',shareSelectionLink);
+
+  // ============ Importar JSON de seleção ============
+  var importFile=document.getElementById('import-selection-file');
+  if(importFile){
+    importFile.addEventListener('change',function(){
+      var f=importFile.files && importFile.files[0];
+      if(!f){ return; }
+      var reader=new FileReader();
+      reader.onload=function(){
+        try{
+          var data=JSON.parse(String(reader.result||''));
+          var tests=Array.isArray(data.tests)?data.tests:[];
+          if(!tests.length && !data.urlState){ throw new Error('JSON inválido: sem tests[] nem urlState'); }
+          if(typeof data.urlState==='string' && data.urlState.length){ applyQuery(data.urlState); }
+          // limpar seleção atual
+          document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+          var ids={}; tests.forEach(function(t){ if(t && t.testId) ids[t.testId]=1; });
+          var matched=0;
+          document.querySelectorAll('tr.test-row').forEach(function(r){
+            var id=r.getAttribute('data-test-id')||'';
+            if(ids[id]){ var cb=r.querySelector('.row-sel'); if(cb){ cb.checked=true; matched++; } }
+          });
+          updateSelection();
+          setFb('JSON importado — '+matched+' de '+Object.keys(ids).length+' teste(s) restaurados · filtros aplicados');
+        }catch(err){
+          setFb('Falha ao importar JSON: '+(err && err.message ? err.message : 'formato inválido'));
+        }finally{
+          importFile.value='';
+        }
+      };
+      reader.onerror=function(){ setFb('Não foi possível ler o arquivo'); importFile.value=''; };
+      reader.readAsText(f);
+    });
+  }
+
+  // ============ Busca por correlationId no relatório ============
+  var cidSearch=document.getElementById('cid-search');
+  var cidSearchNext=document.getElementById('cid-search-next');
+  var cidStatus=document.getElementById('cid-search-status');
+  var cidMatches=[]; var cidCursor=-1;
+  function clearCidHighlights(){
+    document.querySelectorAll('tr.test-row.cid-match').forEach(function(r){
+      r.classList.remove('cid-match'); r.style.outline=''; r.style.background='';
+    });
+  }
+  function runCidSearch(){
+    if(!cidSearch) return;
+    clearCidHighlights();
+    var q=(cidSearch.value||'').trim().toLowerCase();
+    cidMatches=[]; cidCursor=-1;
+    if(!q){ if(cidStatus) cidStatus.textContent=''; return; }
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var cids=(r.getAttribute('data-correlation-ids')||r.getAttribute('data-cids')||'').toLowerCase();
+      var txt=cids || (r.textContent||'').toLowerCase();
+      if(txt.indexOf(q)>=0){
+        cidMatches.push(r);
+        r.classList.add('cid-match');
+        r.style.outline='2px solid #f59e0b';
+        r.style.background='#fef3c7';
+      }
+    });
+    if(cidStatus) cidStatus.textContent=cidMatches.length?(cidMatches.length+' encontrado(s)'):'nenhum';
+    announce(cidMatches.length?(cidMatches.length+' correlationId(s) encontrados'):'Nenhum correlationId encontrado');
+    if(cidMatches.length){ cidCursor=0; scrollToCidMatch(); }
+  }
+  function scrollToCidMatch(){
+    if(!cidMatches.length) return;
+    var r=cidMatches[cidCursor];
+    if(!r) return;
+    // garante visibilidade (se estava oculto por filtro)
+    if(window.getComputedStyle(r).display==='none'){ r.style.display=''; }
+    r.scrollIntoView({behavior:'smooth', block:'center'});
+    if(cidStatus) cidStatus.textContent=(cidCursor+1)+'/'+cidMatches.length;
+  }
+  function nextCidMatch(){
+    if(!cidMatches.length){ runCidSearch(); return; }
+    cidCursor=(cidCursor+1)%cidMatches.length;
+    scrollToCidMatch();
+  }
+  if(cidSearch){
+    cidSearch.addEventListener('input',runCidSearch);
+    cidSearch.addEventListener('keydown',function(e){
+      if(e.key==='Enter'){ e.preventDefault(); nextCidMatch(); }
+      if(e.key==='Escape'){ cidSearch.value=''; runCidSearch(); }
+    });
+  }
+  if(cidSearchNext) cidSearchNext.addEventListener('click',nextCidMatch);
+
+
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');

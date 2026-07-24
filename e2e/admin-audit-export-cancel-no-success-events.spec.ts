@@ -111,6 +111,8 @@ for (const kind of ["csv", "json"] as const) {
 
     const cancelBtn = page.getByTestId(`audit-${kind}-stream-cancel`);
     await expect(cancelBtn).toBeVisible();
+    // Snapshot ANTES do cancel para inspeção do banner "em progresso".
+    await snap("during");
     await cancelBtn.click();
 
     // Estado final do banner: ou desaparece por completo, ou aparece o

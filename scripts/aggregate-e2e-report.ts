@@ -759,6 +759,9 @@ body.only-failed tr.test-row-error[data-status="passed"],
 body.only-failed tr.test-row-error[data-status="skipped"],
 body.only-failed tr.index-row[data-status="passed"],
 body.only-failed tr.index-row[data-status="skipped"]{display:none}
+body.only-regressions tr.test-row:not([data-regression="1"]),
+body.only-regressions tr.test-row-error:not([data-regression="1"]),
+body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
 .filter-bar{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:13px;flex-wrap:wrap}
 .filter-bar label{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb}
 .filter-bar label:hover{background:#e5e7eb}

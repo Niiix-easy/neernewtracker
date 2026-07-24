@@ -452,17 +452,34 @@ mdLines.push(kindLine("CSV", "csv"));
 mdLines.push(kindLine("JSON", "json"));
 mdLines.push(kindLine("Outros / misto", "other"));
 if (topRegressions.length) {
+  // Índice: testId -> Row (para puxar correlationId e trace/video no markdown).
+  const rowById = new Map(rows.map((r) => [testIdOf(r), r] as const));
   mdLines.push(``);
-  mdLines.push(`### 🐢 Top regressões de \`durationMs\``);
+  mdLines.push(`<details>`);
+  mdLines.push(`<summary><strong>🐢 Top regressões de <code>durationMs</code> (${topRegressions.length})</strong> — clique para expandir</summary>`);
   mdLines.push(``);
-  mdLines.push(`| Teste | Antes | Agora | Δ ms | Δ % |`);
-  mdLines.push(`| --- | ---: | ---: | ---: | ---: |`);
-  for (const r of topRegressions) {
+  mdLines.push(`| # | Teste | correlationId | Antes | Agora | Δ ms | Δ % | Diagnóstico |`);
+  mdLines.push(`| ---: | --- | --- | ---: | ---: | ---: | ---: | --- |`);
+  topRegressions.forEach((r, i) => {
+    const row = rowById.get(r.testId);
+    const cids = row?.correlationIds.length ? row.correlationIds.map((c) => `\`${c}\``).join(" ") : "—";
+    const traceLinks = (row?.diagnostics.traces ?? [])
+      .map((t) => (t.relPath ? `[trace](${t.relPath})` : ""))
+      .filter(Boolean)
+      .join(" · ");
+    const videoLinks = (row?.diagnostics.videos ?? [])
+      .map((v) => (v.relPath ? `[video](${v.relPath})` : ""))
+      .filter(Boolean)
+      .join(" · ");
+    const diag = [traceLinks, videoLinks].filter(Boolean).join(" · ") || "—";
     mdLines.push(
-      `| \`${r.testId}\` | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% |`,
+      `| ${i + 1} | \`${r.testId}\` | ${cids} | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% | ${diag} |`,
     );
-  }
+  });
+  mdLines.push(``);
+  mdLines.push(`</details>`);
 }
+
 if (diff?.newFailures?.length) {
   mdLines.push(``);
   mdLines.push(`### 🆕 Novas falhas`);

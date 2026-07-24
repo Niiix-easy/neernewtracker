@@ -966,12 +966,17 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
     }
     function key(p){
       var r=p.row;
-      if(mode==='deltaMs') return -(Number(r.getAttribute('data-delta-ms'))||0);
+      var dMs=Number(r.getAttribute('data-delta-ms'))||0;
+      var dPct=Number(r.getAttribute('data-delta-pct'))||0;
+      if(mode==='deltaMs') return -dMs;
       if(mode==='durationMs') return -(Number(r.getAttribute('data-duration-ms'))||0);
+      if(mode==='regPct') return -dPct;
+      if(mode==='regMag'){ var mag=(dMs>0&&dPct>0)?(dMs*dPct):-1; return -mag; }
+      if(mode==='regDrop') return dMs; // mais negativo (maior queda) primeiro
       if(mode==='deltaFail'){
-        if(r.getAttribute('data-new-failure')==='1') return -1e12 - (Number(r.getAttribute('data-delta-ms'))||0);
+        if(r.getAttribute('data-new-failure')==='1') return -1e12 - dMs;
         if(r.getAttribute('data-fixed')==='1') return 1e11;
-        return -(Number(r.getAttribute('data-delta-ms'))||0);
+        return -dMs;
       }
       return 0;
     }

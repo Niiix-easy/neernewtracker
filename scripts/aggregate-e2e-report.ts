@@ -814,13 +814,25 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
-<div class="filter-bar" role="group" aria-label="Filtros do relatório">
+<div class="filter-bar" role="group" aria-label="Filtros e ordenação do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
-  <label><input type="checkbox" id="only-regressions"> Apenas regressões (Δ≥${REGRESSION_MIN_MS}ms e Δ≥${REGRESSION_MIN_PCT}%)</label>
+  <label><input type="checkbox" id="only-regressions"> Apenas regressões</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <label>Δ mínimo ms <input type="number" id="min-ms" min="0" step="10" value="${REGRESSION_MIN_MS}" style="width:78px;padding:2px 4px;font-size:12px;"></label>
+  <label>Δ mínimo % <input type="number" id="min-pct" min="0" step="1" value="${REGRESSION_MIN_PCT}" style="width:64px;padding:2px 4px;font-size:12px;"></label>
+  <label>Ordenar por
+    <select id="sort-by" style="padding:2px 4px;font-size:12px;">
+      <option value="default">Ordem original</option>
+      <option value="deltaMs">Maior Δ durationMs</option>
+      <option value="deltaFail">Maior Δ falhas (novas antes)</option>
+      <option value="durationMs">Maior durationMs</option>
+    </select>
+  </label>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
+  <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Baixar CSV (visíveis)</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
+  <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
 </div>
 <script>
 (function(){
@@ -828,22 +840,137 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   var onlyFailed=document.getElementById('only-failed');
   var onlyReg=document.getElementById('only-regressions');
   var collapse=document.getElementById('collapse-passed');
+  var minMsEl=document.getElementById('min-ms');
+  var minPctEl=document.getElementById('min-pct');
+  var sortEl=document.getElementById('sort-by');
   var counter=document.getElementById('filter-counter');
   var share=document.getElementById('share-link');
   var shareFb=document.getElementById('share-feedback');
+  var thresholdLabel=document.getElementById('threshold-label');
+  var dlBtn=document.getElementById('download-csv');
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
   if(params.get('regressions')==='1') onlyReg.checked=true;
   if(params.get('collapsed')==='0') collapse.checked=false;
+  if(params.get('minMs')!==null) minMsEl.value=params.get('minMs');
+  if(params.get('minPct')!==null) minPctEl.value=params.get('minPct');
+  if(params.get('sort')) sortEl.value=params.get('sort');
+  var defaultMinMs=${REGRESSION_MIN_MS}, defaultMinPct=${REGRESSION_MIN_PCT};
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
     if(onlyReg.checked) p.set('regressions','1'); else p.delete('regressions');
     if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
+    if(Number(minMsEl.value)!==defaultMinMs) p.set('minMs', String(minMsEl.value)); else p.delete('minMs');
+    if(Number(minPctEl.value)!==defaultMinPct) p.set('minPct', String(minPctEl.value)); else p.delete('minPct');
+    if(sortEl.value && sortEl.value!=='default') p.set('sort', sortEl.value); else p.delete('sort');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
+  function recomputeRegressions(){
+    var minMs=Number(minMsEl.value)||0, minPct=Number(minPctEl.value)||0;
+    thresholdLabel.textContent='regressão: Δ ≥ '+minMs+'ms e ≥ '+minPct+'%';
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var dMs=Number(r.getAttribute('data-delta-ms'));
+      var dPct=Number(r.getAttribute('data-delta-pct'));
+      var isReg=!Number.isNaN(dMs)&&!Number.isNaN(dPct)&&dMs>=minMs&&dPct>=minPct;
+      if(isReg) r.setAttribute('data-regression','1'); else r.removeAttribute('data-regression');
+      var badge=r.querySelector('.reg-badge');
+      if(badge) badge.style.display=isReg?'inline-block':'none';
+      // Sincroniza a linha de erro emparelhada.
+      var next=r.nextElementSibling;
+      if(next && next.classList.contains('test-row-error')){
+        if(isReg) next.setAttribute('data-regression','1'); else next.removeAttribute('data-regression');
+      }
+    });
+    // Índice também respeita threshold dinâmico.
+    document.querySelectorAll('tr.index-row').forEach(function(r){
+      var dMs=Number(r.getAttribute('data-delta-ms'));
+      var dPct=Number(r.getAttribute('data-delta-pct'));
+      var isReg=!Number.isNaN(dMs)&&!Number.isNaN(dPct)&&dMs>=minMs&&dPct>=minPct;
+      if(isReg) r.setAttribute('data-regression','1'); else r.removeAttribute('data-regression');
+    });
+  }
+  function sortRows(){
+    var mode=sortEl.value;
+    if(!mode||mode==='default') return;
+    var tbody=document.querySelector('table tbody');
+    if(!tbody) return;
+    // Agrupa linha principal + linha de erro (irmã imediata) para manter juntas.
+    var pairs=[];
+    var trs=Array.prototype.slice.call(tbody.children);
+    for(var i=0;i<trs.length;i++){
+      var t=trs[i];
+      if(!t.classList.contains('test-row')) continue;
+      var err=(t.nextElementSibling && t.nextElementSibling.classList.contains('test-row-error'))?t.nextElementSibling:null;
+      pairs.push({row:t, err:err});
+    }
+    function key(p){
+      var r=p.row;
+      if(mode==='deltaMs') return -(Number(r.getAttribute('data-delta-ms'))||0);
+      if(mode==='durationMs') return -(Number(r.getAttribute('data-duration-ms'))||0);
+      if(mode==='deltaFail'){
+        // novas falhas primeiro (peso alto), depois fixed (peso baixo), demais 0
+        if(r.getAttribute('data-new-failure')==='1') return -1e12 - (Number(r.getAttribute('data-delta-ms'))||0);
+        if(r.getAttribute('data-fixed')==='1') return 1e11;
+        return -(Number(r.getAttribute('data-delta-ms'))||0);
+      }
+      return 0;
+    }
+    pairs.sort(function(a,b){return key(a)-key(b);});
+    pairs.forEach(function(p){ tbody.appendChild(p.row); if(p.err) tbody.appendChild(p.err); });
+  }
+  function csvEscape(v){
+    var s=String(v==null?'':v);
+    if(/[",\n\r]/.test(s)) return '"'+s.replace(/"/g,'""')+'"';
+    return s;
+  }
+  function downloadCsv(){
+    var header=['status','kind','file','title','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+    var lines=[header.join(',')];
+    var visible=Array.prototype.filter.call(document.querySelectorAll('tr.test-row'), function(r){
+      // filtra pelo mesmo predicado dos filtros ativos
+      if(onlyReg.checked && r.getAttribute('data-regression')!=='1') return false;
+      if(onlyFailed.checked){
+        var st=r.getAttribute('data-status');
+        if(st!=='failed'&&st!=='timedOut') return false;
+      }
+      // também respeita elementos escondidos por CSS
+      var cs=window.getComputedStyle(r);
+      if(cs.display==='none') return false;
+      return true;
+    });
+    visible.forEach(function(r){
+      var cell=r.children[1]?r.children[1].innerText.split('\\n'):['',''];
+      lines.push([
+        r.getAttribute('data-status')||'',
+        r.getAttribute('data-kind')||'',
+        (cell[0]||'').trim(),
+        (cell.slice(1).join(' ')||'').trim(),
+        r.getAttribute('data-duration-ms')||'',
+        r.getAttribute('data-prev-ms')||'',
+        r.getAttribute('data-delta-ms')||'',
+        r.getAttribute('data-delta-pct')||'',
+        r.getAttribute('data-regression')==='1'?'1':'0',
+        r.getAttribute('data-new-failure')==='1'?'1':'0',
+        r.getAttribute('data-correlation-ids')||'',
+        r.getAttribute('data-traces')||'',
+        r.getAttribute('data-videos')||'',
+      ].map(csvEscape).join(','));
+    });
+    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url;
+    a.download='e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(url);},1000);
+    shareFb.textContent='CSV gerado com '+visible.length+' testes';
+    setTimeout(function(){shareFb.textContent='';},2500);
+  }
   function apply(){
+    recomputeRegressions();
+    sortRows();
     body.classList.toggle('only-failed', !!onlyFailed.checked);
     body.classList.toggle('only-regressions', !!onlyReg.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
@@ -862,12 +989,16 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   onlyFailed.addEventListener('change',apply);
   onlyReg.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
+  minMsEl.addEventListener('input',apply);
+  minPctEl.addEventListener('input',apply);
+  sortEl.addEventListener('change',apply);
   share.addEventListener('click',function(){
     var url=location.href;
     var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){shareFb.textContent=url;});}
     else{shareFb.textContent=url;}
   });
+  dlBtn.addEventListener('click',downloadCsv);
   apply();
 })();
 </script>

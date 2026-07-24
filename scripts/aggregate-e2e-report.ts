@@ -847,8 +847,16 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
       <option value="durationMs">Maior durationMs</option>
     </select>
   </label>
-  <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
-  <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Baixar CSV (visíveis)</button>
+  <label>Buscar <input type="search" id="search-q" placeholder="file, título ou testId" style="width:220px;padding:2px 6px;font-size:12px;" aria-label="Buscar por file, título ou testId"></label>
+  <span role="group" aria-label="Filtrar por kind" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">Kind:</span>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="csv" checked> csv</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="json" checked> json</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="other" checked> other</label>
+  </span>
+  <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Copia a URL atual com todos os filtros, ordenação e thresholds">🔗 Copiar link atual</button>
+  <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
+  <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>

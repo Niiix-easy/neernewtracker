@@ -388,6 +388,15 @@ const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 .metric{display:inline-block;margin-right:24px;font-size:14px}.metric b{font-size:20px;display:block}
 table{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden}
 th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374151;border-bottom:1px solid #e5e7eb}
+body.only-failed tr.test-row[data-status="passed"],
+body.only-failed tr.test-row[data-status="skipped"],
+body.only-failed tr.test-row-error[data-status="passed"],
+body.only-failed tr.test-row-error[data-status="skipped"],
+body.only-failed tr.index-row[data-status="passed"],
+body.only-failed tr.index-row[data-status="skipped"]{display:none}
+.filter-bar{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:13px;flex-wrap:wrap}
+.filter-bar label{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb}
+.filter-bar label:hover{background:#e5e7eb}
 </style></head><body>
 <h1 style="margin:0 0 8px 0;">Relatório agregado — E2E Playwright</h1>
 <p style="color:#6b7280;font-size:13px;">Gerado em ${esc(json.generatedAt)} · duração total ${Math.round(totals.totalDurationMs / 1000)}s</p>
@@ -399,6 +408,31 @@ th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
+<div class="filter-bar" role="group" aria-label="Filtros do relatório">
+  <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
+  <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
+</div>
+<script>
+(function(){
+  var body=document.body;
+  var onlyFailed=document.getElementById('only-failed');
+  var collapse=document.getElementById('collapse-passed');
+  var counter=document.getElementById('filter-counter');
+  function apply(){
+    body.classList.toggle('only-failed', !!onlyFailed.checked);
+    document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
+      r.style.display=collapse.checked?'none':'';
+    });
+    var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
+    var totalCount=document.querySelectorAll('tr.test-row').length;
+    counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+  }
+  onlyFailed.addEventListener('change',apply);
+  collapse.addEventListener('change',apply);
+  apply();
+})();
+</script>
 ${byKindBlock}
 ${indexBlock}
 ${failedBlock}
@@ -412,6 +446,11 @@ console.log(
     ok: true,
     outDir,
     totals,
-    files: ["e2e-aggregated.json", "e2e-aggregated.html"],
+    failures: failuresSummary.length,
+    files: [
+      "e2e-aggregated.json",
+      "e2e-aggregated.failures.json",
+      "e2e-aggregated.html",
+    ],
   }),
 );

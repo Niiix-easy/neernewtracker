@@ -861,6 +861,9 @@ console.log(
       "e2e-aggregated.json",
       "e2e-aggregated.failures.json",
       "e2e-aggregated.html",
+      "summary.json",
+      "summary.md",
+      "annotations.txt",
     ],
   }),
 );

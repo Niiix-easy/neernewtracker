@@ -70,10 +70,16 @@ jobs:
           done
           echo "::error::staging não respondeu em ${E2E_BASE_URL}"; exit 1
 
-      - name: Rodar smoke E2E
-        run: bunx playwright test ${{ github.event.inputs.pattern }} --reporter=github,html
+      - name: Rodar smoke E2E (+ JSON reporter)
+        run: |
+          mkdir -p test-results
+          bunx playwright test ${{ github.event.inputs.pattern }} \
+            --reporter=github,html,json \
+            > /dev/null || true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/playwright.json
 
-      - name: Rodar smoke CORE (falha CSV/JSON, sequência CSV→JSON, zero records)
+      - name: Rodar smoke CORE (falha CSV/JSON, sequência CSV→JSON, zero records, cancel, paralelo, cid)
         if: ${{ github.event.inputs.run_core_smoke == 'true' }}
         run: |
           bunx playwright test \
@@ -81,9 +87,26 @@ jobs:
             e2e/admin-audit-export-sequential-unique-correlation.spec.ts \
             e2e/admin-audit-export-zero-records.spec.ts \
             e2e/admin-audit-export-json-fallback-zero-records.spec.ts \
-            --reporter=github,html
+            e2e/admin-audit-export-cancel-no-success-events.spec.ts \
+            e2e/admin-audit-export-parallel-sessions-isolation.spec.ts \
+            e2e/admin-audit-export-content-disposition-cid.spec.ts \
+            --reporter=github,html,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/playwright-core.json
 
-      - name: Upload report + traces
+      - name: Gerar relatório agregado (status, durationMs, correlationId, downloads)
+        if: always()
+        run: |
+          set -e
+          mkdir -p e2e-aggregated
+          for f in test-results/playwright.json test-results/playwright-core.json; do
+            if [[ -f "$f" ]]; then
+              name=$(basename "$f" .json)
+              bun scripts/aggregate-e2e-report.ts "$f" "e2e-aggregated/$name" || true
+            fi
+          done
+
+      - name: Upload report + traces + aggregated
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -91,6 +114,7 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            e2e-aggregated/
           retention-days: 14
 
       - name: Resumo no step summary

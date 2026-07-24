@@ -555,9 +555,27 @@ function diagLinks(r: Row): string {
 }
 
 const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function dataAttrs(r: Row) {
+  const attrs: string[] = [];
+  attrs.push(`data-status="${esc(r.status)}"`);
+  attrs.push(`data-kind="${kindOf(r)}"`);
+  attrs.push(`data-duration-ms="${r.durationMs}"`);
+  if (regressionIds.has(testIdOf(r))) attrs.push(`data-regression="1"`);
+  if (typeof r.prevDurationMs === "number") attrs.push(`data-prev-ms="${r.prevDurationMs}"`);
+  if (typeof r.durationDeltaMs === "number") attrs.push(`data-delta-ms="${r.durationDeltaMs}"`);
+  if (typeof r.durationDeltaPct === "number") attrs.push(`data-delta-pct="${r.durationDeltaPct}"`);
+  if (r.newFailure) attrs.push(`data-new-failure="1"`);
+  if (r.fixed) attrs.push(`data-fixed="1"`);
+  attrs.push(`data-test-id="${esc(testIdOf(r))}"`);
+  attrs.push(`data-correlation-ids="${esc(r.correlationIds.join(","))}"`);
+  attrs.push(`data-traces="${esc(r.diagnostics.traces.map((t) => t.relPath ?? "").filter(Boolean).join("|"))}"`);
+  attrs.push(`data-videos="${esc(r.diagnostics.videos.map((v) => v.relPath ?? "").filter(Boolean).join("|"))}"`);
+  return " " + attrs.join(" ");
+}
 function regFlag(r: Row) {
   return regressionIds.has(testIdOf(r)) ? ' data-regression="1"' : "";
 }
+
 const rowsHtml = rows
   .map((r, i) => {
     const anchor = anchors[i];

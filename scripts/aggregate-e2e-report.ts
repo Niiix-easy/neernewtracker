@@ -1483,6 +1483,95 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   if(dlSelJsonBtn) dlSelJsonBtn.addEventListener('click',downloadSelectionJson);
   if(shareSelBtn) shareSelBtn.addEventListener('click',shareSelectionLink);
 
+  // ============ Importar JSON de seleção ============
+  var importFile=document.getElementById('import-selection-file');
+  if(importFile){
+    importFile.addEventListener('change',function(){
+      var f=importFile.files && importFile.files[0];
+      if(!f){ return; }
+      var reader=new FileReader();
+      reader.onload=function(){
+        try{
+          var data=JSON.parse(String(reader.result||''));
+          var tests=Array.isArray(data.tests)?data.tests:[];
+          if(!tests.length && !data.urlState){ throw new Error('JSON inválido: sem tests[] nem urlState'); }
+          if(typeof data.urlState==='string' && data.urlState.length){ applyQuery(data.urlState); }
+          // limpar seleção atual
+          document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+          var ids={}; tests.forEach(function(t){ if(t && t.testId) ids[t.testId]=1; });
+          var matched=0;
+          document.querySelectorAll('tr.test-row').forEach(function(r){
+            var id=r.getAttribute('data-test-id')||'';
+            if(ids[id]){ var cb=r.querySelector('.row-sel'); if(cb){ cb.checked=true; matched++; } }
+          });
+          updateSelection();
+          setFb('JSON importado — '+matched+' de '+Object.keys(ids).length+' teste(s) restaurados · filtros aplicados');
+        }catch(err){
+          setFb('Falha ao importar JSON: '+(err && err.message ? err.message : 'formato inválido'));
+        }finally{
+          importFile.value='';
+        }
+      };
+      reader.onerror=function(){ setFb('Não foi possível ler o arquivo'); importFile.value=''; };
+      reader.readAsText(f);
+    });
+  }
+
+  // ============ Busca por correlationId no relatório ============
+  var cidSearch=document.getElementById('cid-search');
+  var cidSearchNext=document.getElementById('cid-search-next');
+  var cidStatus=document.getElementById('cid-search-status');
+  var cidMatches=[]; var cidCursor=-1;
+  function clearCidHighlights(){
+    document.querySelectorAll('tr.test-row.cid-match').forEach(function(r){
+      r.classList.remove('cid-match'); r.style.outline=''; r.style.background='';
+    });
+  }
+  function runCidSearch(){
+    if(!cidSearch) return;
+    clearCidHighlights();
+    var q=(cidSearch.value||'').trim().toLowerCase();
+    cidMatches=[]; cidCursor=-1;
+    if(!q){ if(cidStatus) cidStatus.textContent=''; return; }
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var cids=(r.getAttribute('data-correlation-ids')||r.getAttribute('data-cids')||'').toLowerCase();
+      var txt=cids || (r.textContent||'').toLowerCase();
+      if(txt.indexOf(q)>=0){
+        cidMatches.push(r);
+        r.classList.add('cid-match');
+        r.style.outline='2px solid #f59e0b';
+        r.style.background='#fef3c7';
+      }
+    });
+    if(cidStatus) cidStatus.textContent=cidMatches.length?(cidMatches.length+' encontrado(s)'):'nenhum';
+    announce(cidMatches.length?(cidMatches.length+' correlationId(s) encontrados'):'Nenhum correlationId encontrado');
+    if(cidMatches.length){ cidCursor=0; scrollToCidMatch(); }
+  }
+  function scrollToCidMatch(){
+    if(!cidMatches.length) return;
+    var r=cidMatches[cidCursor];
+    if(!r) return;
+    // garante visibilidade (se estava oculto por filtro)
+    if(window.getComputedStyle(r).display==='none'){ r.style.display=''; }
+    r.scrollIntoView({behavior:'smooth', block:'center'});
+    if(cidStatus) cidStatus.textContent=(cidCursor+1)+'/'+cidMatches.length;
+  }
+  function nextCidMatch(){
+    if(!cidMatches.length){ runCidSearch(); return; }
+    cidCursor=(cidCursor+1)%cidMatches.length;
+    scrollToCidMatch();
+  }
+  if(cidSearch){
+    cidSearch.addEventListener('input',runCidSearch);
+    cidSearch.addEventListener('keydown',function(e){
+      if(e.key==='Enter'){ e.preventDefault(); nextCidMatch(); }
+      if(e.key==='Escape'){ cidSearch.value=''; runCidSearch(); }
+    });
+  }
+  if(cidSearchNext) cidSearchNext.addEventListener('click',nextCidMatch);
+
+
+
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');
   modal.id='detail-modal';

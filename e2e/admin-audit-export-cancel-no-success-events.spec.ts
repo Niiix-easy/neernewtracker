@@ -102,7 +102,30 @@ for (const kind of ["csv", "json"] as const) {
     await expect(cancelBtn).toBeVisible();
     await cancelBtn.click();
 
-    await expect(progress).toBeHidden({ timeout: 5000 });
+    // Estado final do banner: ou desaparece por completo, ou aparece o
+    // banner de erro/cancelamento (nunca o banner de sucesso).
+    const errorBanner = page.getByTestId(`audit-${kind}-stream-error`);
+    const successBanner = page.getByTestId(`audit-${kind}-stream-success`);
+    await expect
+      .poll(
+        async () => {
+          const [prog, err, ok] = await Promise.all([
+            progress.isVisible().catch(() => false),
+            errorBanner.isVisible().catch(() => false),
+            successBanner.isVisible().catch(() => false),
+          ]);
+          if (ok) return "success";
+          if (!prog && !err) return "cleared";
+          if (!prog && err) return "error";
+          return "still-progressing";
+        },
+        { timeout: 5000, message: "banner de cancelamento deve concluir" },
+      )
+      .toMatch(/^(cleared|error)$/);
+    // Nunca deve terminar no estado de sucesso.
+    await expect(successBanner).toBeHidden();
+
+
 
     // Nenhum download entregue completo ao cancelar.
     await page.waitForTimeout(400);

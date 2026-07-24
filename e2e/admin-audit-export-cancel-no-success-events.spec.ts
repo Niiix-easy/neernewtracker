@@ -7,6 +7,9 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { loginAdminOrMock } from "./support/mock-auth";
+import { attachBannerOnFailure } from "./support/attach-banner-on-failure";
+
+attachBannerOnFailure();
 
 const KEY = "neertracker.admin.sensitive.log";
 type TEvent = { event: string; context?: Record<string, unknown> };

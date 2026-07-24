@@ -584,6 +584,8 @@ function dataAttrs(r: Row) {
   if (r.newFailure) attrs.push(`data-new-failure="1"`);
   if (r.fixed) attrs.push(`data-fixed="1"`);
   attrs.push(`data-test-id="${esc(testIdOf(r))}"`);
+  attrs.push(`data-file="${esc(basename(r.file))}"`);
+  attrs.push(`data-title="${esc(r.title)}"`);
   attrs.push(`data-correlation-ids="${esc(r.correlationIds.join(","))}"`);
   attrs.push(`data-traces="${esc(r.diagnostics.traces.map((t) => t.relPath ?? "").filter(Boolean).join("|"))}"`);
   attrs.push(`data-videos="${esc(r.diagnostics.videos.map((v) => v.relPath ?? "").filter(Boolean).join("|"))}"`);

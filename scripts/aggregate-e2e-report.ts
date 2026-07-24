@@ -1355,6 +1355,18 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var sel=selectedRows();
     if(!sel.length) return;
     var parts=['<?xml version="1.0" encoding="UTF-8"?>','<e2eSelection generatedAt="'+new Date().toISOString()+'" count="'+sel.length+'">'];
+    // Índice de correlationId → testId para busca rápida no arquivo
+    var idxEntries=[];
+    sel.forEach(function(r){
+      var o=rowToObj(r);
+      o.correlationIds.forEach(function(c){ idxEntries.push({cid:c,testId:o.testId,file:o.file,title:o.title}); });
+    });
+    parts.push('  <correlationIndex count="'+idxEntries.length+'">');
+    idxEntries.forEach(function(e){
+      parts.push('    <entry correlationId="'+xmlEscape(e.cid)+'" testId="'+xmlEscape(e.testId)+'" file="'+xmlEscape(e.file)+'" title="'+xmlEscape(e.title)+'"/>');
+    });
+    parts.push('  </correlationIndex>');
+    parts.push('  <tests>');
     sel.forEach(function(r){
       var o=rowToObj(r);
       parts.push('  <test status="'+xmlEscape(o.status)+'" kind="'+xmlEscape(o.kind)+'" durationMs="'+o.durationMs+'"'+(o.prevDurationMs!=null?(' prevDurationMs="'+o.prevDurationMs+'"'):'')+(o.durationDeltaMs!=null?(' durationDeltaMs="'+o.durationDeltaMs+'"'):'')+(o.durationDeltaPct!=null?(' durationDeltaPct="'+o.durationDeltaPct+'"'):'')+' regression="'+(o.regression?'1':'0')+'" newFailure="'+(o.newFailure?'1':'0')+'">');

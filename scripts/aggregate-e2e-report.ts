@@ -71,6 +71,27 @@ if (prevPath) {
   }
 }
 
+// Histórico: array de summaries anteriores (mais antigo -> mais recente) OU
+// um objeto com { runs: [...] }. Cada item deve conter { generatedAt, totals }.
+type HistoryRun = {
+  generatedAt?: string;
+  totals?: {
+    failed?: number;
+    byKind?: Record<string, { failed: number; avgDurationMs: number }>;
+  };
+};
+let history: HistoryRun[] = [];
+if (flags.history) {
+  try {
+    const raw = JSON.parse(readFileSync(resolve(flags.history), "utf8"));
+    history = Array.isArray(raw) ? raw : (raw.runs ?? []);
+  } catch (e) {
+    console.error(`aviso: falha ao ler --history=${flags.history}: ${(e as Error).message}`);
+  }
+}
+const historyLimit = Number(flags.historyLimit ?? "10");
+
+
 function walk(s: Suite, acc: Spec[] = []): Spec[] {
   for (const sub of s.suites ?? []) walk(sub, acc);
   for (const sp of s.specs ?? []) acc.push(sp);

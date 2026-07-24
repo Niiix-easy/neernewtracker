@@ -573,7 +573,9 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
 <div class="filter-bar" role="group" aria-label="Filtros do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
+  <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
+  <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
 </div>
 <script>
 (function(){
@@ -581,6 +583,18 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
   var onlyFailed=document.getElementById('only-failed');
   var collapse=document.getElementById('collapse-passed');
   var counter=document.getElementById('filter-counter');
+  var share=document.getElementById('share-link');
+  var shareFb=document.getElementById('share-feedback');
+  var params=new URLSearchParams(location.search);
+  if(params.get('failed')==='1') onlyFailed.checked=true;
+  if(params.get('collapsed')==='0') collapse.checked=false;
+  function syncUrl(){
+    var p=new URLSearchParams(location.search);
+    if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
+    if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
+    var qs=p.toString();
+    history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
+  }
   function apply(){
     body.classList.toggle('only-failed', !!onlyFailed.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
@@ -589,12 +603,20 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
     var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
     var totalCount=document.querySelectorAll('tr.test-row').length;
     counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+    syncUrl();
   }
   onlyFailed.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
+  share.addEventListener('click',function(){
+    var url=location.href;
+    var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){shareFb.textContent=url;});}
+    else{shareFb.textContent=url;}
+  });
   apply();
 })();
 </script>
+${diffBlock}
 ${byKindBlock}
 ${indexBlock}
 ${failedBlock}

@@ -1456,25 +1456,49 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var pct=o.durationDeltaPct==null?'':(' ('+(o.durationDeltaPct>0?'+':'')+o.durationDeltaPct+'%)');
     return sign+o.durationDeltaMs+'ms'+pct;
   }
+  function renderLinks(list, color){
+    return list.map(function(u){ return '<li class="mdl-link" data-url="'+xmlEscape(u)+'"><a href="'+xmlEscape(u)+'" style="color:'+color+';">'+xmlEscape(u)+'</a></li>'; }).join('');
+  }
+  function applyModalLinkFilter(){
+    var q=(modal.querySelector('#mdl-search')?modal.querySelector('#mdl-search').value:'').trim().toLowerCase();
+    var shown=0, total=0;
+    modal.querySelectorAll('.mdl-link').forEach(function(li){
+      total++;
+      var hay=(li.getAttribute('data-url')||'').toLowerCase();
+      var pass=!q || hay.indexOf(q)>=0;
+      li.style.display=pass?'':'none';
+      if(pass) shown++;
+    });
+    var st=modal.querySelector('#mdl-search-status');
+    if(st){ st.textContent=q?('Mostrando '+shown+' de '+total+' links'):(total+' link(s)'); }
+  }
   function openDetail(row){
     var o=rowToObj(row);
     modalTitle.textContent=o.title||o.testId||'Detalhes';
-    var traces=o.traces.map(function(t){return '<a href="'+t+'" style="color:#7c3aed;">'+t+'</a>';}).join('<br>')||'—';
-    var videos=o.videos.map(function(v){return '<a href="'+v+'" style="color:#0891b2;">'+v+'</a>';}).join('<br>')||'—';
+    var traceLis=o.traces.length?renderLinks(o.traces,'#7c3aed'):'';
+    var videoLis=o.videos.length?renderLinks(o.videos,'#0891b2'):'';
     var cids=o.correlationIds.join(', ')||'—';
     var errRow=row.nextElementSibling;
     var errTxt=(errRow && errRow.classList.contains('test-row-error'))?(errRow.querySelector('pre')?errRow.querySelector('pre').textContent:''):'';
-    modalBody.innerHTML='<dl>'+
-      '<dt>Arquivo</dt><dd>'+o.file+'</dd>'+
-      '<dt>Status</dt><dd>'+o.status+(o.newFailure?' · 🆕 nova falha':'')+(o.regression?' · ↑ regressão':'')+'</dd>'+
-      '<dt>Kind</dt><dd>'+o.kind+'</dd>'+
+    modalBody.innerHTML=
+      '<div style="margin:0 0 10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'+
+        '<label style="font-size:12px;color:#374151;">Filtrar traces/videos <input type="search" id="mdl-search" placeholder="filtrar por URL, cid…" style="padding:2px 6px;font-size:12px;width:220px;" aria-label="Filtrar traces e videos"></label>'+
+        '<span id="mdl-search-status" role="status" aria-live="polite" style="font-size:11px;color:#6b7280;"></span>'+
+      '</div>'+
+      '<dl>'+
+      '<dt>Arquivo</dt><dd>'+xmlEscape(o.file)+'</dd>'+
+      '<dt>Status</dt><dd>'+xmlEscape(o.status)+(o.newFailure?' · 🆕 nova falha':'')+(o.regression?' · ↑ regressão':'')+'</dd>'+
+      '<dt>Kind</dt><dd>'+xmlEscape(o.kind)+'</dd>'+
       '<dt>Duração</dt><dd>'+o.durationMs+'ms'+(o.prevDurationMs!=null?(' (antes '+o.prevDurationMs+'ms)'):'')+'</dd>'+
       '<dt>Δ vs baseline</dt><dd>'+fmtDelta(o)+'</dd>'+
-      '<dt>correlationId</dt><dd>'+cids+'</dd>'+
-      '<dt>Traces</dt><dd>'+traces+'</dd>'+
-      '<dt>Videos</dt><dd>'+videos+'</dd>'+
-      '<dt>testId</dt><dd style="font-size:11px;color:#6b7280;">'+o.testId+'</dd>'+
+      '<dt>correlationId</dt><dd>'+xmlEscape(cids)+'</dd>'+
+      '<dt>Traces</dt><dd>'+(traceLis?('<ul style="margin:0;padding-left:18px;">'+traceLis+'</ul>'):'—')+'</dd>'+
+      '<dt>Videos</dt><dd>'+(videoLis?('<ul style="margin:0;padding-left:18px;">'+videoLis+'</ul>'):'—')+'</dd>'+
+      '<dt>testId</dt><dd style="font-size:11px;color:#6b7280;">'+xmlEscape(o.testId)+'</dd>'+
     '</dl>'+(errTxt?'<h3 style="font-size:13px;margin-top:12px;">Erro</h3><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;">'+errTxt.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];})+'</pre>':'');
+    var mdlSearch=modal.querySelector('#mdl-search');
+    if(mdlSearch){ mdlSearch.addEventListener('input',applyModalLinkFilter); }
+    applyModalLinkFilter();
     lastFocused=document.activeElement;
     modal.setAttribute('open','');
     var closeBtn=modal.querySelector('.close'); if(closeBtn) closeBtn.focus();

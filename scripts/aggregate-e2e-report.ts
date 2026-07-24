@@ -1517,6 +1517,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   });
 
   ensureSelectionColumn();
+  restoreSelectionFromUrl();
   updateSelection();
 
   refreshPresetSelect();

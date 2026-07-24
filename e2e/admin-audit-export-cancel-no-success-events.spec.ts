@@ -185,6 +185,33 @@ for (const kind of ["csv", "json"] as const) {
     );
     expect(cancelIdx, "cancel/failure com mesmo cid emitido").toBeGreaterThan(startIdx);
 
+    // Após o cancel, NENHUM evento de sucesso ou conclusão pode ocorrer
+    // para o mesmo correlationId — nem os alias comuns de conclusão.
+    const forbiddenAfterCancel = new Set([
+      `export_${kind}_success`,
+      `export_${kind}_complete`,
+      `export_${kind}_completed`,
+      `export_${kind}_finish`,
+      `export_${kind}_finished`,
+      `export_${kind}_done`,
+    ]);
+    // Coleta eventos residuais por até 1s para pegar telemetria assíncrona.
+    await page.waitForTimeout(1000);
+    const afterEvents = await readTelemetry(page);
+    const leaked = afterEvents.filter(
+      (e, i) =>
+        i > cancelIdx &&
+        e.context?.correlationId === cid &&
+        forbiddenAfterCancel.has(e.event),
+    );
+    expect(
+      leaked,
+      `nenhum evento de sucesso/conclusão pode ser emitido após cancel para o mesmo cid (vazou: ${leaked
+        .map((e) => e.event)
+        .join(", ")})`,
+    ).toEqual([]);
+
+
     // UI segue responsiva: botão de export volta a ficar habilitado.
     await expect(page.getByTestId(`audit-export-${kind}`)).toBeEnabled();
   });

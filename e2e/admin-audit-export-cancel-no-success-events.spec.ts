@@ -1,0 +1,97 @@
+/**
+ * E2E: cancelar o streaming de CSV e JSON no meio do processamento
+ * NÃO deve emitir eventos de success. Deve emitir `export_<kind>_cancel`
+ * (ou `failure`, quando cancelamento é modelado como falha) com o MESMO
+ * correlationId do `start` correspondente. Também garante que nenhum
+ * download é entregue e que a UI segue navegável.
+ */
+import { test, expect, type Page } from "@playwright/test";
+import { loginAdminOrMock } from "./support/mock-auth";
+
+const KEY = "neertracker.admin.sensitive.log";
+type TEvent = { event: string; context?: Record<string, unknown> };
+
+async function readTelemetry(page: Page): Promise<TEvent[]> {
+  return page.evaluate(
+    () =>
+      ((window as unknown as { __nertrackerTelemetry?: TEvent[] })
+        .__nertrackerTelemetry ?? []) as TEvent[],
+  );
+}
+
+async function seed(page: Page, n: number) {
+  await page.addInitScript(
+    ({ key, n }) => {
+      const now = Date.now();
+      const items: unknown[] = [];
+      for (let i = 0; i < n; i++) {
+        items.push({
+          id: `corr_${i}`,
+          action: i % 2 === 0 ? "export_success" : "app_settings_read",
+          actorId: null,
+          actorEmail: `admin${i % 3}@test.local`,
+          target: `integ_${i % 5}`,
+          targetType: "integration",
+          details: `payload-${i}`,
+          route: "/admin/audit-sensitive",
+          createdAt: new Date(now - i * 1000).toISOString(),
+        });
+      }
+      window.localStorage.setItem(key, JSON.stringify(items));
+    },
+    { key: KEY, n },
+  );
+}
+
+for (const kind of ["csv", "json"] as const) {
+  test(`Cancelar ${kind.toUpperCase()} no meio do streaming não emite success`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await loginAdminOrMock(page, "");
+    await seed(page, 4000);
+
+    const downloads: string[] = [];
+    page.on("download", (d) => downloads.push(d.suggestedFilename()));
+
+    await page.goto("/admin/audit-sensitive");
+    await page.getByTestId("audit-filtered-count-value").waitFor();
+
+    await page.getByTestId(`audit-export-${kind}`).click();
+
+    const progress = page.getByTestId(`audit-${kind}-stream-progress`);
+    await expect(progress).toBeVisible({ timeout: 5000 });
+
+    const cancelBtn = page.getByTestId(`audit-${kind}-stream-cancel`);
+    await expect(cancelBtn).toBeVisible();
+    await cancelBtn.click();
+
+    await expect(progress).toBeHidden({ timeout: 5000 });
+
+    // Nenhum download entregue ao cancelar.
+    await page.waitForTimeout(400);
+    expect(downloads).toHaveLength(0);
+
+    const events = await readTelemetry(page);
+    const startIdx = events.findIndex((e) => e.event === `export_${kind}_start`);
+    expect(startIdx, "start emitido").toBeGreaterThanOrEqual(0);
+    const cid = String(events[startIdx].context?.correlationId ?? "");
+    expect(cid).toBeTruthy();
+
+    // Success NUNCA deve ocorrer para este correlationId.
+    const successForCid = events.find(
+      (e) => e.event === `export_${kind}_success` && e.context?.correlationId === cid,
+    );
+    expect(successForCid, "não deve emitir success após cancel").toBeUndefined();
+
+    // Deve haver cancel (ou failure) com o MESMO correlationId após o start.
+    const cancelIdx = events.findIndex(
+      (e, i) =>
+        i > startIdx &&
+        e.context?.correlationId === cid &&
+        (e.event === `export_${kind}_cancel` || e.event === `export_${kind}_failure`),
+    );
+    expect(cancelIdx, "cancel/failure com mesmo cid emitido").toBeGreaterThan(startIdx);
+
+    // UI segue responsiva: botão de export volta a ficar habilitado.
+    await expect(page.getByTestId(`audit-export-${kind}`)).toBeEnabled();
+  });
+}

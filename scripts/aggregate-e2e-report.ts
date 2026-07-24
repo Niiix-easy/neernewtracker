@@ -604,7 +604,7 @@ const indexRowsHtml = rows
       )
       .join("");
     const links = [traceLinks, videoLinks].filter(Boolean).join("");
-    return `<tr data-status="${esc(r.status)}" class="index-row" style="border-top:1px solid #e5e7eb;">
+    return `<tr data-status="${esc(r.status)}"${regFlag(r)} class="index-row" style="border-top:1px solid #e5e7eb;">
       <td style="padding:6px 8px;">${badge(r.status)}</td>
       <td style="padding:6px 8px;font-size:12px;"><a href="#${esc(anchor)}" style="color:#2563eb;text-decoration:none;">${esc(basename(r.file))} — ${esc(r.title)}</a></td>
       <td style="padding:6px 8px;font-size:12px;">${links || `<span style="color:#9ca3af;">sem trace/video</span>`}</td>

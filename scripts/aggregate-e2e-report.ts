@@ -369,6 +369,8 @@ th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
+${byKindBlock}
+${indexBlock}
 ${failedBlock}
 <table><thead><tr><th>Status</th><th>Teste</th><th>Duração</th><th>correlationId</th><th>Downloads</th><th>Diagnóstico</th></tr></thead>
 <tbody>${rowsHtml || `<tr><td colspan="6" style="padding:16px;color:#6b7280;">Sem testes.</td></tr>`}</tbody></table>

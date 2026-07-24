@@ -859,9 +859,18 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Copia a URL atual com todos os filtros, ordenação e thresholds">🔗 Copiar link atual</button>
   <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
   <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>
+  <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
+  <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">Preset:</span>
+    <select id="preset-select" style="padding:2px 4px;font-size:12px;max-width:180px;" aria-label="Carregar preset salvo"><option value="">— selecione —</option></select>
+    <button type="button" id="preset-save" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Salvar filtros/ordenação atuais como preset">💾 Salvar</button>
+    <button type="button" id="preset-share" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#3730a3;" title="Copiar link compartilhável do preset selecionado" disabled>🔗</button>
+    <button type="button" id="preset-delete" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#b91c1c;" title="Excluir preset selecionado" disabled>🗑</button>
+  </span>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
+  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
 </div>
 <script>
 (function(){

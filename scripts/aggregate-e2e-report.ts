@@ -1383,7 +1383,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       '<dt>Videos</dt><dd>'+videos+'</dd>'+
       '<dt>testId</dt><dd style="font-size:11px;color:#6b7280;">'+o.testId+'</dd>'+
     '</dl>'+(errTxt?'<h3 style="font-size:13px;margin-top:12px;">Erro</h3><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:260px;overflow:auto;">'+errTxt.replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];})+'</pre>':'');
+    lastFocused=document.activeElement;
     modal.setAttribute('open','');
+    var closeBtn=modal.querySelector('.close'); if(closeBtn) closeBtn.focus();
   }
   document.addEventListener('click',function(e){
     var tgt=e.target;

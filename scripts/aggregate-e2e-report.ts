@@ -1242,6 +1242,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='s'){ e.preventDefault(); downloadSelectionCsv(); return; }
     if(e.key==='X'){ e.preventDefault(); downloadSelectionXml(); return; }
     if(e.key==='p'){ e.preventDefault(); downloadSelectionPdf(); return; }
+    if(e.key==='k'){ e.preventDefault(); downloadSelectionJson(); return; }
+    if(e.key==='L'){ e.preventDefault(); shareSelectionLink(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============

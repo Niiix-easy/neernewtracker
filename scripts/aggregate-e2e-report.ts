@@ -145,6 +145,39 @@ for (const sp of specs) {
   }
 }
 
+// Stable per-row anchor id (usado no índice navegável).
+function anchorOf(r: Row, idx: number) {
+  return `t-${idx}-${(basename(r.file) + "-" + r.title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80)}`;
+}
+const anchors = rows.map((r, i) => anchorOf(r, i));
+
+// Classifica o tipo de export a partir do título/arquivo do teste.
+function kindOf(r: Row): "csv" | "json" | "other" {
+  const hay = `${r.title} ${r.file}`.toLowerCase();
+  const hasCsv = /\bcsv\b/.test(hay);
+  const hasJson = /\bjson\b/.test(hay);
+  if (hasCsv && !hasJson) return "csv";
+  if (hasJson && !hasCsv) return "json";
+  if (hasCsv && hasJson) return "other";
+  return "other";
+}
+function summarize(list: Row[]) {
+  const failed = list.filter((r) => r.status === "failed" || r.status === "timedOut");
+  const avg = list.length
+    ? Math.round(list.reduce((a, r) => a + r.durationMs, 0) / list.length)
+    : 0;
+  return { total: list.length, failed: failed.length, avgDurationMs: avg };
+}
+const byKind = {
+  csv: summarize(rows.filter((r) => kindOf(r) === "csv")),
+  json: summarize(rows.filter((r) => kindOf(r) === "json")),
+  other: summarize(rows.filter((r) => kindOf(r) === "other")),
+};
+
 const totals = {
   total: rows.length,
   passed: rows.filter((r) => r.status === "passed").length,
@@ -153,6 +186,7 @@ const totals = {
   totalDurationMs: rows.reduce((a, r) => a + r.durationMs, 0),
   withCorrelationId: rows.filter((r) => r.correlationIds.length > 0).length,
   withDownloads: rows.filter((r) => r.downloads.length > 0).length,
+  byKind,
 };
 
 const json = { generatedAt: new Date().toISOString(), totals, tests: rows };
@@ -196,7 +230,8 @@ function diagLinks(r: Row): string {
 }
 
 const rowsHtml = rows
-  .map((r) => {
+  .map((r, i) => {
+    const anchor = anchors[i];
     const cids = r.correlationIds.length
       ? r.correlationIds
           .map(
@@ -222,7 +257,7 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr style="border-top:1px solid #e5e7eb;">
+    return `<tr id="${esc(anchor)}" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
       <td style="padding:8px;vertical-align:top;">${badge(r.status)}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
       <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
@@ -236,6 +271,64 @@ const rowsHtml = rows
     }`;
   })
   .join("");
+
+// Índice navegável: liga cada teste ao seu trace/video, preservando o
+// correlationId no texto do link para facilitar rastreio.
+const indexRowsHtml = rows
+  .map((r, i) => {
+    const anchor = anchors[i];
+    const cidLabel = r.correlationIds[0] ?? "sem-cid";
+    const traceLinks = r.diagnostics.traces
+      .map(
+        (t) =>
+          `<a href="${esc(t.relPath ?? "")}" style="color:#7c3aed;text-decoration:none;margin-right:8px;">🎞️ trace · <code style="background:#f3e8ff;padding:0 4px;border-radius:3px;">${esc(cidLabel)}</code></a>`,
+      )
+      .join("");
+    const videoLinks = r.diagnostics.videos
+      .map(
+        (v) =>
+          `<a href="${esc(v.relPath ?? "")}" style="color:#0891b2;text-decoration:none;margin-right:8px;">▶️ video · <code style="background:#cffafe;padding:0 4px;border-radius:3px;">${esc(cidLabel)}</code></a>`,
+      )
+      .join("");
+    const links = [traceLinks, videoLinks].filter(Boolean).join("");
+    return `<tr style="border-top:1px solid #e5e7eb;">
+      <td style="padding:6px 8px;">${badge(r.status)}</td>
+      <td style="padding:6px 8px;font-size:12px;"><a href="#${esc(anchor)}" style="color:#2563eb;text-decoration:none;">${esc(basename(r.file))} — ${esc(r.title)}</a></td>
+      <td style="padding:6px 8px;font-size:12px;">${links || `<span style="color:#9ca3af;">sem trace/video</span>`}</td>
+    </tr>`;
+  })
+  .join("");
+
+const indexBlock = rows.length
+  ? `<details open style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;margin:16px 0;">
+      <summary style="cursor:pointer;font-weight:600;font-size:14px;">Índice navegável (${rows.length}) — clique para abrir trace/video</summary>
+      <table style="width:100%;margin-top:8px;font-size:12px;">
+        <thead><tr style="color:#374151;text-align:left;">
+          <th style="padding:4px 8px;">Status</th><th style="padding:4px 8px;">Teste</th><th style="padding:4px 8px;">Diagnóstico (correlationId)</th>
+        </tr></thead>
+        <tbody>${indexRowsHtml}</tbody>
+      </table>
+    </details>`
+  : "";
+
+function kindCard(label: string, s: { total: number; failed: number; avgDurationMs: number }) {
+  const color = s.failed > 0 ? "#dc2626" : "#059669";
+  return `<div style="flex:1;min-width:180px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;">
+    <div style="font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">${esc(label)}</div>
+    <div style="display:flex;gap:16px;margin-top:6px;font-size:13px;">
+      <span><b style="font-size:18px;">${s.total}</b> total</span>
+      <span style="color:${color};"><b style="font-size:18px;">${s.failed}</b> falhas</span>
+      <span><b style="font-size:18px;">${s.avgDurationMs}</b>ms média</span>
+    </div>
+  </div>`;
+}
+const byKindBlock = `<section style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0;">
+  ${kindCard("Export CSV", byKind.csv)}
+  ${kindCard("Export JSON", byKind.json)}
+  ${kindCard("Outros / misto", byKind.other)}
+</section>`;
+
+
 
 const failed = rows.filter((r) => r.status === "failed" || r.status === "timedOut");
 const failedBlock = failed.length
@@ -276,6 +369,8 @@ th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
+${byKindBlock}
+${indexBlock}
 ${failedBlock}
 <table><thead><tr><th>Status</th><th>Teste</th><th>Duração</th><th>correlationId</th><th>Downloads</th><th>Diagnóstico</th></tr></thead>
 <tbody>${rowsHtml || `<tr><td colspan="6" style="padding:16px;color:#6b7280;">Sem testes.</td></tr>`}</tbody></table>

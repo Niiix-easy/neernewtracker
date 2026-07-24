@@ -1299,6 +1299,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function setFb(msg){ shareFb.textContent=msg; announce(msg); setTimeout(function(){shareFb.textContent='';},2500); }
   var dlSelXmlBtn=document.getElementById('download-selection-xml');
   var dlSelPdfBtn=document.getElementById('download-selection-pdf');
+  var dlSelJsonBtn=document.getElementById('download-selection-json');
+  var shareSelBtn=document.getElementById('share-selection-link');
   function updateSelection(){
     var sel=selectedRows();
     selCountEl.textContent=String(sel.length);
@@ -1306,6 +1308,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
     if(dlSelXmlBtn) dlSelXmlBtn.disabled=sel.length===0;
     if(dlSelPdfBtn) dlSelPdfBtn.disabled=sel.length===0;
+    if(dlSelJsonBtn) dlSelJsonBtn.disabled=sel.length===0;
+    if(shareSelBtn) shareSelBtn.disabled=sel.length===0;
     syncSelectionUrl();
   }
   function syncSelectionUrl(){

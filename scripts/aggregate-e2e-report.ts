@@ -1051,6 +1051,90 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
     shareFb.textContent='JSON gerado com '+visible.length+' testes';
     setTimeout(function(){shareFb.textContent='';},2500);
   }
+  function clearHighlights(){
+    document.querySelectorAll('mark.search-hit').forEach(function(m){
+      var t=document.createTextNode(m.textContent||'');
+      m.parentNode.replaceChild(t,m);
+    });
+    document.querySelectorAll('td').forEach(function(td){ td.normalize && td.normalize(); });
+  }
+  function escapeRx(s){ return s.replace(/[.*+?^\${}()|[\\]\\\\]/g,'\\\\$&'); }
+  function highlightSearch(){
+    clearHighlights();
+    var q=(searchEl.value||'').trim();
+    if(!q) return;
+    var rx=new RegExp(escapeRx(q),'ig');
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      if(r.style.display==='none') return;
+      var tds=r.querySelectorAll('td');
+      for(var i=0;i<tds.length && i<3;i++){
+        var td=tds[i];
+        var walker=document.createTreeWalker(td, NodeFilter.SHOW_TEXT, null);
+        var nodes=[]; var n;
+        while((n=walker.nextNode())){ if(n.nodeValue && n.parentNode && n.parentNode.nodeName!=='SCRIPT' && n.parentNode.nodeName!=='STYLE') nodes.push(n); }
+        nodes.forEach(function(node){
+          var txt=node.nodeValue; if(!txt || !rx.test(txt)) { rx.lastIndex=0; return; }
+          rx.lastIndex=0;
+          var frag=document.createDocumentFragment();
+          var last=0, m;
+          while((m=rx.exec(txt))){
+            if(m.index>last) frag.appendChild(document.createTextNode(txt.slice(last,m.index)));
+            var mark=document.createElement('mark');
+            mark.className='search-hit';
+            mark.textContent=m[0];
+            frag.appendChild(mark);
+            last=m.index+m[0].length;
+            if(m.index===rx.lastIndex) rx.lastIndex++;
+          }
+          if(last<txt.length) frag.appendChild(document.createTextNode(txt.slice(last)));
+          node.parentNode.replaceChild(frag,node);
+        });
+      }
+    });
+  }
+  function refreshPresetSelect(){
+    var list=[]; try{ list=JSON.parse(localStorage.getItem(PRESETS_KEY)||'[]'); }catch(e){}
+    if(!Array.isArray(list)) list=[];
+    var prev=presetSel.value;
+    presetSel.innerHTML='<option value="">— selecione —</option>';
+    list.sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);}).forEach(function(p){
+      var o=document.createElement('option'); o.value=p.name; o.textContent=p.name; o.setAttribute('data-query',p.query||'');
+      presetSel.appendChild(o);
+    });
+    if(prev) presetSel.value=prev;
+    var has=!!presetSel.value;
+    presetShare.disabled=!has; presetDelete.disabled=!has;
+    return list;
+  }
+  function readPresets(){ try{ var l=JSON.parse(localStorage.getItem(PRESETS_KEY)||'[]'); return Array.isArray(l)?l:[]; }catch(e){ return []; } }
+  function writePresets(l){ try{ localStorage.setItem(PRESETS_KEY, JSON.stringify(l)); }catch(e){} }
+  function currentQuery(){
+    var p=new URLSearchParams(location.search);
+    return p.toString();
+  }
+  function applyQuery(qs){
+    var p=new URLSearchParams(qs||'');
+    onlyFailed.checked=p.get('failed')==='1';
+    onlyReg.checked=p.get('regressions')==='1';
+    collapse.checked=p.get('collapsed')!=='0';
+    minMsEl.value=p.get('minMs')!==null?p.get('minMs'):String(defaultMinMs);
+    minPctEl.value=p.get('minPct')!==null?p.get('minPct'):String(defaultMinPct);
+    sortEl.value=p.get('sort')||'default';
+    searchEl.value=p.get('q')||'';
+    var ks=p.get('kinds'); var allowed=ks?ks.split(',').filter(Boolean):null;
+    kindCbs.forEach(function(cb){ cb.checked=allowed?allowed.indexOf(cb.value)>=0:true; });
+    apply();
+  }
+  function resetAll(){
+    history.replaceState(null,'',location.pathname+location.hash);
+    applyQuery('');
+    shareFb.textContent='Filtros resetados'; setTimeout(function(){shareFb.textContent='';},1800);
+  }
+  function copyText(text, msg){
+    var done=function(){ shareFb.textContent=msg||'Copiado'; setTimeout(function(){shareFb.textContent='';},2000); };
+    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(function(){shareFb.textContent=text;}); }
+    else{ shareFb.textContent=text; }
+  }
   function apply(){
     recomputeRegressions();
     sortRows();
@@ -1060,6 +1144,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
       if(r.style.display!=='none') r.style.display=collapse.checked?'none':'';
     });
+    highlightSearch();
     var visible=visibleRows();
     var totalCount=document.querySelectorAll('tr.test-row').length;
     var regCount=visible.filter(function(r){return r.getAttribute('data-regression')==='1';}).length;
@@ -1078,14 +1163,61 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
   sortEl.addEventListener('change',apply);
   searchEl.addEventListener('input',apply);
   kindCbs.forEach(function(cb){cb.addEventListener('change',apply);});
-  share.addEventListener('click',function(){
-    var url=location.href;
-    var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
-    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(function(){shareFb.textContent=url;});}
-    else{shareFb.textContent=url;}
-  });
+  share.addEventListener('click',function(){ copyText(location.href,'Link copiado'); });
   dlBtn.addEventListener('click',downloadCsv);
   dlJsonBtn.addEventListener('click',downloadJson);
+  resetBtn.addEventListener('click',resetAll);
+  presetSel.addEventListener('change',function(){
+    var name=presetSel.value;
+    presetShare.disabled=!name; presetDelete.disabled=!name;
+    if(!name) return;
+    var p=readPresets().find(function(x){return x.name===name;});
+    if(p){ applyQuery(p.query||''); shareFb.textContent='Preset "'+name+'" carregado'; setTimeout(function(){shareFb.textContent='';},2000); }
+  });
+  presetSave.addEventListener('click',function(){
+    var name=prompt('Nome do preset:'); if(!name) return;
+    name=name.trim().slice(0,60); if(!name) return;
+    var list=readPresets().filter(function(x){return x.name!==name;});
+    list.push({name:name, query:currentQuery(), createdAt:Date.now()});
+    writePresets(list); refreshPresetSelect(); presetSel.value=name;
+    presetShare.disabled=false; presetDelete.disabled=false;
+    shareFb.textContent='Preset "'+name+'" salvo'; setTimeout(function(){shareFb.textContent='';},2000);
+  });
+  presetShare.addEventListener('click',function(){
+    var name=presetSel.value; if(!name) return;
+    var p=readPresets().find(function(x){return x.name===name;}); if(!p) return;
+    var url=location.origin+location.pathname+(p.query?('?'+p.query):'')+'#preset='+encodeURIComponent(name);
+    copyText(url,'Link do preset copiado');
+  });
+  presetDelete.addEventListener('click',function(){
+    var name=presetSel.value; if(!name) return;
+    if(!confirm('Excluir preset "'+name+'"?')) return;
+    writePresets(readPresets().filter(function(x){return x.name!==name;}));
+    refreshPresetSelect(); presetSel.value=''; presetShare.disabled=true; presetDelete.disabled=true;
+    shareFb.textContent='Preset excluído'; setTimeout(function(){shareFb.textContent='';},2000);
+  });
+  document.addEventListener('keydown',function(e){
+    var tgt=e.target, tag=(tgt&&tgt.tagName)||'';
+    var typing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(tgt&&tgt.isContentEditable);
+    if(e.key==='Escape' && tgt===searchEl){ searchEl.value=''; apply(); return; }
+    if(typing) return;
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
+    if(e.key==='/'){ e.preventDefault(); searchEl.focus(); searchEl.select(); return; }
+    if(e.key==='f'){ e.preventDefault(); onlyFailed.checked=!onlyFailed.checked; apply(); return; }
+    if(e.key==='r'){ e.preventDefault(); onlyReg.checked=!onlyReg.checked; apply(); return; }
+    if(e.key==='g'){ e.preventDefault(); collapse.checked=!collapse.checked; apply(); return; }
+    if(e.key==='c'){ e.preventDefault(); downloadCsv(); return; }
+    if(e.key==='j'){ e.preventDefault(); downloadJson(); return; }
+    if(e.key==='l'){ e.preventDefault(); copyText(location.href,'Link copiado'); return; }
+    if(e.key==='x'){ e.preventDefault(); resetAll(); return; }
+  });
+  refreshPresetSelect();
+  // Carregar preset via #preset=<nome>
+  if(location.hash.indexOf('#preset=')===0){
+    var pname=decodeURIComponent(location.hash.slice(8));
+    var p=readPresets().find(function(x){return x.name===pname;});
+    if(p){ presetSel.value=pname; applyQuery(p.query||''); presetShare.disabled=false; presetDelete.disabled=false; }
+  }
   apply();
 })();
 </script>

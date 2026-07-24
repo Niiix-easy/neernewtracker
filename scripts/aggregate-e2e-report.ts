@@ -1154,7 +1154,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     shareFb.textContent='Filtros resetados'; setTimeout(function(){shareFb.textContent='';},1800);
   }
   function copyText(text, msg){
-    var done=function(){ shareFb.textContent=msg||'Copiado'; setTimeout(function(){shareFb.textContent='';},2000); };
+    var announceMsg=msg||'Copiado';
+    var done=function(){ shareFb.textContent=announceMsg; if(document.getElementById('sr-live')) document.getElementById('sr-live').textContent=announceMsg; setTimeout(function(){shareFb.textContent='';},2000); };
     if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(function(){shareFb.textContent=text;}); }
     else{ shareFb.textContent=text; }
   }

@@ -631,6 +631,14 @@ console.log(
     outDir,
     totals,
     failures: failuresSummary.length,
+    diff: diff
+      ? {
+          failuresDelta: diff.failuresDelta,
+          regressions: diff.regressions.length,
+          newFailures: diff.newFailures.length,
+          fixed: diff.fixed.length,
+        }
+      : null,
     files: [
       "e2e-aggregated.json",
       "e2e-aggregated.failures.json",

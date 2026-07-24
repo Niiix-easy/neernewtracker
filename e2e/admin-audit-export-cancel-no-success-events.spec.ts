@@ -53,7 +53,18 @@ async function seed(page: Page, n: number) {
 }
 
 for (const kind of ["csv", "json"] as const) {
-  test(`Cancelar ${kind.toUpperCase()} no meio do streaming não emite success`, async ({ page }) => {
+  test(`Cancelar ${kind.toUpperCase()} no meio do streaming não emite success`, async ({ page }, testInfo: TestInfo) => {
+    async function snap(label: string) {
+      try {
+        const buf = await page.screenshot({ fullPage: false });
+        await testInfo.attach(`banner-cancel-${kind}-${label}`, {
+          body: buf,
+          contentType: "image/png",
+        });
+      } catch {
+        // screenshot é diagnóstico; falha silenciosa.
+      }
+    }
     test.setTimeout(60_000);
     await loginAdminOrMock(page, "");
     await seed(page, 4000);

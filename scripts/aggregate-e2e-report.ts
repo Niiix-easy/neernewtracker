@@ -82,33 +82,55 @@ type Row = {
   retries: number;
   correlationIds: string[];
   downloads: { name: string; path?: string; relPath?: string; contentType?: string }[];
+  diagnostics: {
+    traces: { name: string; relPath?: string }[];
+    videos: { name: string; relPath?: string }[];
+    screenshots: { name: string; relPath?: string }[];
+  };
   error?: string;
 };
+
+function relOf(p?: string) {
+  return p ? relative(dirname(inputPath), p) : undefined;
+}
+function classify(a: Attachment): "trace" | "video" | "screenshot" | "download" | "other" {
+  const n = (a.name ?? "").toLowerCase();
+  const ct = (a.contentType ?? "").toLowerCase();
+  const path = (a.path ?? "").toLowerCase();
+  if (n === "trace" || path.endsWith("trace.zip") || ct === "application/zip") return "trace";
+  if (n === "video" || ct.startsWith("video/") || /\.(webm|mp4)$/i.test(path)) return "video";
+  if (n.startsWith("screenshot") || n.startsWith("banner-") || ct === "image/png" || ct === "image/jpeg")
+    return "screenshot";
+  if (
+    n.startsWith("download") ||
+    n.includes("envelope-") ||
+    /\.(csv|json|pdf)$/i.test(n) ||
+    ct.includes("csv") ||
+    ct.includes("pdf") ||
+    ct === "application/json"
+  )
+    return "download";
+  return "other";
+}
 
 const rows: Row[] = [];
 for (const sp of specs) {
   for (const t of sp.tests) {
     const r = t.results[t.results.length - 1];
     if (!r) continue;
-    const downloads = (r.attachments ?? [])
-      .filter((a) => {
-        const n = (a.name ?? "").toLowerCase();
-        const ct = (a.contentType ?? "").toLowerCase();
-        return (
-          n.startsWith("download") ||
-          n.includes("envelope-") ||
-          /\.(csv|json|pdf)$/i.test(n) ||
-          ct.includes("csv") ||
-          ct.includes("pdf") ||
-          ct === "application/json"
-        );
-      })
-      .map((a) => ({
-        name: a.name,
-        path: a.path,
-        relPath: a.path ? relative(dirname(inputPath), a.path) : undefined,
-        contentType: a.contentType,
-      }));
+    const downloads: Row["downloads"] = [];
+    const traces: Row["diagnostics"]["traces"] = [];
+    const videos: Row["diagnostics"]["videos"] = [];
+    const screenshots: Row["diagnostics"]["screenshots"] = [];
+    for (const a of r.attachments ?? []) {
+      const kind = classify(a);
+      const entry = { name: a.name, relPath: relOf(a.path) };
+      if (kind === "trace") traces.push(entry);
+      else if (kind === "video") videos.push(entry);
+      else if (kind === "screenshot") screenshots.push(entry);
+      else if (kind === "download")
+        downloads.push({ ...entry, path: a.path, contentType: a.contentType });
+    }
     rows.push({
       file: sp.file ?? "",
       title: sp.title,
@@ -117,6 +139,7 @@ for (const sp of specs) {
       retries: t.results.length - 1,
       correlationIds: extractCorrelationIds(t, r),
       downloads,
+      diagnostics: { traces, videos, screenshots },
       error: r.error?.message,
     });
   }
@@ -153,6 +176,25 @@ const badge = (s: string) => {
   return `<span style="background:${c};color:#fff;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;">${esc(s)}</span>`;
 };
 
+function diagLinks(r: Row): string {
+  const parts: string[] = [];
+  for (const t of r.diagnostics.traces)
+    parts.push(
+      `<a href="${esc(t.relPath ?? "")}" style="color:#7c3aed;text-decoration:none;font-size:12px;margin-right:8px;">🎞️ trace</a>`,
+    );
+  for (const v of r.diagnostics.videos)
+    parts.push(
+      `<a href="${esc(v.relPath ?? "")}" style="color:#0891b2;text-decoration:none;font-size:12px;margin-right:8px;">▶️ video</a>`,
+    );
+  for (const s of r.diagnostics.screenshots)
+    parts.push(
+      `<a href="${esc(s.relPath ?? "")}" style="color:#ea580c;text-decoration:none;font-size:12px;margin-right:8px;">🖼️ ${esc(s.name)}</a>`,
+    );
+  return parts.length
+    ? parts.join("")
+    : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
+}
+
 const rowsHtml = rows
   .map((r) => {
     const cids = r.correlationIds.length
@@ -171,15 +213,51 @@ const rowsHtml = rows
           )
           .join("")
       : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
+    const isFailed = r.status === "failed" || r.status === "timedOut";
+    const inlineShots = isFailed
+      ? r.diagnostics.screenshots
+          .map(
+            (s) =>
+              `<a href="${esc(s.relPath ?? "")}"><img src="${esc(s.relPath ?? "")}" alt="${esc(s.name)}" style="max-width:280px;max-height:180px;border:1px solid #e5e7eb;border-radius:6px;margin:4px 4px 0 0;"></a>`,
+          )
+          .join("")
+      : "";
     return `<tr style="border-top:1px solid #e5e7eb;">
       <td style="padding:8px;vertical-align:top;">${badge(r.status)}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
       <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
       <td style="padding:8px;">${cids}</td>
       <td style="padding:8px;">${dls}</td>
-    </tr>${r.error ? `<tr><td colspan="5" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre></td></tr>` : ""}`;
+      <td style="padding:8px;">${diagLinks(r)}</td>
+    </tr>${
+      r.error
+        ? `<tr><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        : ""
+    }`;
   })
   .join("");
+
+const failed = rows.filter((r) => r.status === "failed" || r.status === "timedOut");
+const failedBlock = failed.length
+  ? `<section style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;margin:16px 0;">
+      <h2 style="margin:0 0 8px 0;color:#991b1b;font-size:15px;">Falhas (${failed.length})</h2>
+      <table style="width:100%;font-size:12px;">
+        <thead><tr style="color:#7f1d1d;text-align:left;">
+          <th style="padding:4px 8px;">Teste</th><th style="padding:4px 8px;">durationMs</th><th style="padding:4px 8px;">correlationId</th><th style="padding:4px 8px;">Diagnóstico</th>
+        </tr></thead>
+        <tbody>${failed
+          .map(
+            (r) => `<tr>
+            <td style="padding:4px 8px;">${esc(basename(r.file))} — ${esc(r.title)}</td>
+            <td style="padding:4px 8px;">${r.durationMs}</td>
+            <td style="padding:4px 8px;">${r.correlationIds.map((c) => `<code>${esc(c)}</code>`).join(" ") || "—"}</td>
+            <td style="padding:4px 8px;">${diagLinks(r)}</td>
+          </tr>`,
+          )
+          .join("")}</tbody>
+      </table>
+    </section>`
+  : "";
 
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Relatório agregado — E2E</title>
@@ -198,8 +276,9 @@ th{text-align:left;padding:10px 8px;background:#f9fafb;font-size:12px;color:#374
   <span class="metric"><b>${totals.withCorrelationId}</b>com correlationId</span>
   <span class="metric"><b>${totals.withDownloads}</b>com downloads</span>
 </div>
-<table><thead><tr><th>Status</th><th>Teste</th><th>Duração</th><th>correlationId</th><th>Downloads</th></tr></thead>
-<tbody>${rowsHtml || `<tr><td colspan="5" style="padding:16px;color:#6b7280;">Sem testes.</td></tr>`}</tbody></table>
+${failedBlock}
+<table><thead><tr><th>Status</th><th>Teste</th><th>Duração</th><th>correlationId</th><th>Downloads</th><th>Diagnóstico</th></tr></thead>
+<tbody>${rowsHtml || `<tr><td colspan="6" style="padding:16px;color:#6b7280;">Sem testes.</td></tr>`}</tbody></table>
 </body></html>`;
 writeFileSync(resolve(outDir, "e2e-aggregated.html"), html);
 

@@ -538,6 +538,10 @@ function diagLinks(r: Row): string {
     : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
 }
 
+const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function regFlag(r: Row) {
+  return regressionIds.has(testIdOf(r)) ? ' data-regression="1"' : "";
+}
 const rowsHtml = rows
   .map((r, i) => {
     const anchor = anchors[i];

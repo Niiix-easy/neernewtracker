@@ -145,6 +145,39 @@ for (const sp of specs) {
   }
 }
 
+// Stable per-row anchor id (usado no índice navegável).
+function anchorOf(r: Row, idx: number) {
+  return `t-${idx}-${(basename(r.file) + "-" + r.title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80)}`;
+}
+const anchors = rows.map((r, i) => anchorOf(r, i));
+
+// Classifica o tipo de export a partir do título/arquivo do teste.
+function kindOf(r: Row): "csv" | "json" | "other" {
+  const hay = `${r.title} ${r.file}`.toLowerCase();
+  const hasCsv = /\bcsv\b/.test(hay);
+  const hasJson = /\bjson\b/.test(hay);
+  if (hasCsv && !hasJson) return "csv";
+  if (hasJson && !hasCsv) return "json";
+  if (hasCsv && hasJson) return "other";
+  return "other";
+}
+function summarize(list: Row[]) {
+  const failed = list.filter((r) => r.status === "failed" || r.status === "timedOut");
+  const avg = list.length
+    ? Math.round(list.reduce((a, r) => a + r.durationMs, 0) / list.length)
+    : 0;
+  return { total: list.length, failed: failed.length, avgDurationMs: avg };
+}
+const byKind = {
+  csv: summarize(rows.filter((r) => kindOf(r) === "csv")),
+  json: summarize(rows.filter((r) => kindOf(r) === "json")),
+  other: summarize(rows.filter((r) => kindOf(r) === "other")),
+};
+
 const totals = {
   total: rows.length,
   passed: rows.filter((r) => r.status === "passed").length,
@@ -153,6 +186,7 @@ const totals = {
   totalDurationMs: rows.reduce((a, r) => a + r.durationMs, 0),
   withCorrelationId: rows.filter((r) => r.correlationIds.length > 0).length,
   withDownloads: rows.filter((r) => r.downloads.length > 0).length,
+  byKind,
 };
 
 const json = { generatedAt: new Date().toISOString(), totals, tests: rows };

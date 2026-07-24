@@ -287,7 +287,7 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr id="${esc(anchor)}" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
+    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}" class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
       <td style="padding:8px;vertical-align:top;">${badge(r.status)}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
       <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
@@ -296,7 +296,7 @@ const rowsHtml = rows
       <td style="padding:8px;">${diagLinks(r)}</td>
     </tr>${
       r.error
-        ? `<tr><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        ? `<tr data-status="${esc(r.status)}" class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
         : ""
     }`;
   })

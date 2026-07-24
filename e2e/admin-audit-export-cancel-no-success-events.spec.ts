@@ -11,7 +11,7 @@
  *    NÃO pode ter formato compatível com um export_*_success (attachment +
  *    filename contendo `cid-<correlationId do start>`).
  */
-import { test, expect, type Page, type Response } from "@playwright/test";
+import { test, expect, type Page, type Response, type TestInfo } from "@playwright/test";
 import { loginAdminOrMock } from "./support/mock-auth";
 import { attachBannerOnFailure } from "./support/attach-banner-on-failure";
 

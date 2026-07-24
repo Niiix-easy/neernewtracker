@@ -470,6 +470,56 @@ const byKindBlock = `<section style="display:flex;gap:12px;flex-wrap:wrap;margin
   ${kindCard("Outros / misto", byKind.other)}
 </section>`;
 
+function deltaBadge(n: number, invert = false) {
+  if (n === 0) return `<span style="color:#6b7280;">±0</span>`;
+  const bad = invert ? n < 0 : n > 0;
+  const color = bad ? "#dc2626" : "#059669";
+  const sign = n > 0 ? "+" : "";
+  return `<span style="color:${color};font-weight:600;">${sign}${n}</span>`;
+}
+const diffBlock = diff
+  ? `<section style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 16px;margin:16px 0;">
+      <h2 style="margin:0 0 8px 0;font-size:14px;color:#92400e;">Comparação com run anterior${diff.prevGeneratedAt ? ` (${esc(diff.prevGeneratedAt)})` : ""}</h2>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-bottom:8px;">
+        <span>Falhas totais: ${deltaBadge(diff.failuresDelta)}</span>
+        <span>CSV falhas: ${deltaBadge(diff.byKindDelta.csv.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.csv.avgDurationMsDelta)}ms</span>
+        <span>JSON falhas: ${deltaBadge(diff.byKindDelta.json.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.json.avgDurationMsDelta)}ms</span>
+        <span>Outros falhas: ${deltaBadge(diff.byKindDelta.other.failedDelta)} · duração média: ${deltaBadge(diff.byKindDelta.other.avgDurationMsDelta)}ms</span>
+      </div>
+      ${
+        diff.regressions.length
+          ? `<details open><summary style="cursor:pointer;font-weight:600;">Regressões de durationMs (${diff.regressions.length})</summary>
+              <table style="width:100%;font-size:12px;margin-top:6px;">
+                <thead><tr style="text-align:left;color:#78350f;">
+                  <th style="padding:4px 8px;">Teste</th><th style="padding:4px 8px;">Anterior</th><th style="padding:4px 8px;">Atual</th><th style="padding:4px 8px;">Δ ms</th><th style="padding:4px 8px;">Δ %</th>
+                </tr></thead>
+                <tbody>${diff.regressions
+                  .map(
+                    (rg) => `<tr>
+                    <td style="padding:4px 8px;">${esc(rg.file)} — ${esc(rg.title)}</td>
+                    <td style="padding:4px 8px;">${rg.prevDurationMs}ms</td>
+                    <td style="padding:4px 8px;">${rg.durationMs}ms</td>
+                    <td style="padding:4px 8px;color:#dc2626;font-weight:600;">+${rg.durationDeltaMs}</td>
+                    <td style="padding:4px 8px;color:#dc2626;font-weight:600;">+${rg.durationDeltaPct}%</td>
+                  </tr>`,
+                  )
+                  .join("")}</tbody>
+              </table>
+            </details>`
+          : `<div style="color:#6b7280;font-size:12px;">Nenhuma regressão de durationMs acima do limiar (≥${REGRESSION_MIN_MS}ms e ≥${REGRESSION_MIN_PCT}%).</div>`
+      }
+      ${
+        diff.newFailures.length
+          ? `<div style="margin-top:8px;color:#991b1b;font-size:12px;"><b>Novas falhas:</b> ${diff.newFailures.map(esc).join(", ")}</div>`
+          : ""
+      }
+      ${
+        diff.fixed.length
+          ? `<div style="margin-top:4px;color:#065f46;font-size:12px;"><b>Corrigidos desde o último run:</b> ${diff.fixed.map(esc).join(", ")}</div>`
+          : ""
+      }
+    </section>`
+  : "";
 
 
 const failed = rows.filter((r) => r.status === "failed" || r.status === "timedOut");

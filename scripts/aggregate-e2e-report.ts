@@ -71,6 +71,27 @@ if (prevPath) {
   }
 }
 
+// Histórico: array de summaries anteriores (mais antigo -> mais recente) OU
+// um objeto com { runs: [...] }. Cada item deve conter { generatedAt, totals }.
+type HistoryRun = {
+  generatedAt?: string;
+  totals?: {
+    failed?: number;
+    byKind?: Record<string, { failed: number; avgDurationMs: number }>;
+  };
+};
+let history: HistoryRun[] = [];
+if (flags.history) {
+  try {
+    const raw = JSON.parse(readFileSync(resolve(flags.history), "utf8"));
+    history = Array.isArray(raw) ? raw : (raw.runs ?? []);
+  } catch (e) {
+    console.error(`aviso: falha ao ler --history=${flags.history}: ${(e as Error).message}`);
+  }
+}
+const historyLimit = Number(flags.historyLimit ?? "10");
+
+
 function walk(s: Suite, acc: Spec[] = []): Spec[] {
   for (const sub of s.suites ?? []) walk(sub, acc);
   for (const sp of s.specs ?? []) acc.push(sp);
@@ -334,6 +355,152 @@ writeFileSync(
   ),
 );
 
+// ============================================================
+// Tendência: últimos N runs do histórico + o run atual.
+// ============================================================
+type TrendPoint = { at: string; failed: number; csvMs: number; jsonMs: number; otherMs: number; csvFailed: number; jsonFailed: number; otherFailed: number };
+const trend: TrendPoint[] = [
+  ...history.slice(-Math.max(0, historyLimit - 1)).map((h) => ({
+    at: h.generatedAt ?? "",
+    failed: h.totals?.failed ?? 0,
+    csvMs: h.totals?.byKind?.csv?.avgDurationMs ?? 0,
+    jsonMs: h.totals?.byKind?.json?.avgDurationMs ?? 0,
+    otherMs: h.totals?.byKind?.other?.avgDurationMs ?? 0,
+    csvFailed: h.totals?.byKind?.csv?.failed ?? 0,
+    jsonFailed: h.totals?.byKind?.json?.failed ?? 0,
+    otherFailed: h.totals?.byKind?.other?.failed ?? 0,
+  })),
+  {
+    at: json.generatedAt,
+    failed: totals.failed,
+    csvMs: byKind.csv.avgDurationMs,
+    jsonMs: byKind.json.avgDurationMs,
+    otherMs: byKind.other.avgDurationMs,
+    csvFailed: byKind.csv.failed,
+    jsonFailed: byKind.json.failed,
+    otherFailed: byKind.other.failed,
+  },
+];
+
+// ============================================================
+// summary.json + summary.md (comentário formatado para GitHub)
+// ============================================================
+const topRegressions = (diff?.regressions ?? []).slice(0, 10);
+const summary = {
+  generatedAt: json.generatedAt,
+  previousRunAt: prev?.generatedAt ?? null,
+  totals: {
+    total: totals.total,
+    passed: totals.passed,
+    failed: totals.failed,
+    skipped: totals.skipped,
+  },
+  byKind,
+  diff: diff
+    ? {
+        failuresDelta: diff.failuresDelta,
+        byKindDelta: diff.byKindDelta,
+        topRegressions: topRegressions.map((r) => ({
+          testId: r.testId,
+          prevDurationMs: r.prevDurationMs,
+          durationMs: r.durationMs,
+          durationDeltaMs: r.durationDeltaMs,
+          durationDeltaPct: r.durationDeltaPct,
+        })),
+        newFailures: diff.newFailures,
+        fixed: diff.fixed,
+      }
+    : null,
+  trend,
+};
+writeFileSync(resolve(outDir, "summary.json"), JSON.stringify(summary, null, 2));
+
+function sign(n: number) {
+  return n > 0 ? `+${n}` : `${n}`;
+}
+const kindLine = (label: string, k: "csv" | "json" | "other") => {
+  const d = diff?.byKindDelta?.[k];
+  const dd = d ? ` (Δ falhas ${sign(d.failedDelta)}, Δ média ${sign(d.avgDurationMsDelta)}ms)` : "";
+  return `- **${label}** — ${byKind[k].total} testes · ${byKind[k].failed} falhas · média ${byKind[k].avgDurationMs}ms${dd}`;
+};
+const mdLines: string[] = [];
+mdLines.push(`## 🧪 E2E Playwright — resumo`);
+mdLines.push(``);
+mdLines.push(
+  `**${totals.total}** testes · ✅ ${totals.passed} · ❌ ${totals.failed} · ⏭️ ${totals.skipped}` +
+    (diff ? ` · Δ falhas vs. run anterior: **${sign(diff.failuresDelta)}**` : ""),
+);
+mdLines.push(``);
+mdLines.push(`### Por tipo de export`);
+mdLines.push(kindLine("CSV", "csv"));
+mdLines.push(kindLine("JSON", "json"));
+mdLines.push(kindLine("Outros / misto", "other"));
+if (topRegressions.length) {
+  mdLines.push(``);
+  mdLines.push(`### 🐢 Top regressões de \`durationMs\``);
+  mdLines.push(``);
+  mdLines.push(`| Teste | Antes | Agora | Δ ms | Δ % |`);
+  mdLines.push(`| --- | ---: | ---: | ---: | ---: |`);
+  for (const r of topRegressions) {
+    mdLines.push(
+      `| \`${r.testId}\` | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% |`,
+    );
+  }
+}
+if (diff?.newFailures?.length) {
+  mdLines.push(``);
+  mdLines.push(`### 🆕 Novas falhas`);
+  for (const f of diff.newFailures) mdLines.push(`- \`${f}\``);
+}
+if (diff?.fixed?.length) {
+  mdLines.push(``);
+  mdLines.push(`### ✅ Corrigidos desde o último run`);
+  for (const f of diff.fixed) mdLines.push(`- \`${f}\``);
+}
+if (trend.length > 1) {
+  const spark = (vals: number[]) => {
+    const chars = "▁▂▃▄▅▆▇█";
+    const max = Math.max(...vals, 1);
+    return vals.map((v) => chars[Math.min(chars.length - 1, Math.round((v / max) * (chars.length - 1)))]).join("");
+  };
+  mdLines.push(``);
+  mdLines.push(`### 📈 Tendência (últimos ${trend.length} runs)`);
+  mdLines.push(`- Falhas totais: \`${spark(trend.map((t) => t.failed))}\` (${trend.map((t) => t.failed).join(" · ")})`);
+  mdLines.push(`- CSV média ms: \`${spark(trend.map((t) => t.csvMs))}\``);
+  mdLines.push(`- JSON média ms: \`${spark(trend.map((t) => t.jsonMs))}\``);
+}
+writeFileSync(resolve(outDir, "summary.md"), mdLines.join("\n") + "\n");
+
+// ============================================================
+// GitHub workflow annotations (uma linha por falha).
+// Consumir com: `while IFS= read -r l; do echo "$l"; done < annotations.txt`
+// dentro de um step do workflow.
+// ============================================================
+function ghEscape(s: string) {
+  return s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+const annotations: string[] = [];
+for (const r of rows) {
+  if (r.status !== "failed" && r.status !== "timedOut") continue;
+  const cids = r.correlationIds.join(", ") || "sem-cid";
+  const traces = r.diagnostics.traces.map((t) => t.relPath).filter(Boolean).join(" ");
+  const videos = r.diagnostics.videos.map((v) => v.relPath).filter(Boolean).join(" ");
+  const parts = [
+    `correlationId=${cids}`,
+    r.durationMs ? `durationMs=${r.durationMs}` : "",
+    traces ? `trace=${traces}` : "",
+    videos ? `video=${videos}` : "",
+    r.error ? `error=${r.error.split("\n")[0].slice(0, 200)}` : "",
+  ].filter(Boolean);
+  const msg = `${r.title} — ${parts.join(" | ")}`;
+  const file = r.file || "e2e";
+  annotations.push(
+    `::error file=${ghEscape(file)},title=${ghEscape("E2E failure: " + basename(r.file))}::${ghEscape(msg)}`,
+  );
+}
+writeFileSync(resolve(outDir, "annotations.txt"), annotations.join("\n") + (annotations.length ? "\n" : ""));
+
+
 function esc(s?: string) {
   return (s ?? "").replace(
     /[&<>"']/g,
@@ -371,6 +538,10 @@ function diagLinks(r: Row): string {
     : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
 }
 
+const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function regFlag(r: Row) {
+  return regressionIds.has(testIdOf(r)) ? ' data-regression="1"' : "";
+}
 const rowsHtml = rows
   .map((r, i) => {
     const anchor = anchors[i];
@@ -399,8 +570,8 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}" class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
-      <td style="padding:8px;vertical-align:top;">${badge(r.status)}</td>
+    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}"${regFlag(r)} class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
+      <td style="padding:8px;vertical-align:top;">${badge(r.status)}${regressionIds.has(testIdOf(r)) ? ` <span title="regressão de durationMs" style="background:#fde68a;color:#92400e;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;">↑ reg</span>` : ""}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
       <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
       <td style="padding:8px;">${cids}</td>
@@ -408,7 +579,7 @@ const rowsHtml = rows
       <td style="padding:8px;">${diagLinks(r)}</td>
     </tr>${
       r.error
-        ? `<tr data-status="${esc(r.status)}" class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        ? `<tr data-status="${esc(r.status)}"${regFlag(r)} class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
         : ""
     }`;
   })
@@ -433,7 +604,7 @@ const indexRowsHtml = rows
       )
       .join("");
     const links = [traceLinks, videoLinks].filter(Boolean).join("");
-    return `<tr data-status="${esc(r.status)}" class="index-row" style="border-top:1px solid #e5e7eb;">
+    return `<tr data-status="${esc(r.status)}"${regFlag(r)} class="index-row" style="border-top:1px solid #e5e7eb;">
       <td style="padding:6px 8px;">${badge(r.status)}</td>
       <td style="padding:6px 8px;font-size:12px;"><a href="#${esc(anchor)}" style="color:#2563eb;text-decoration:none;">${esc(basename(r.file))} — ${esc(r.title)}</a></td>
       <td style="padding:6px 8px;font-size:12px;">${links || `<span style="color:#9ca3af;">sem trace/video</span>`}</td>
@@ -544,6 +715,38 @@ const failedBlock = failed.length
     </section>`
   : "";
 
+// Sparkline SVG a partir de uma série numérica.
+function sparklineSvg(vals: number[], color: string, w = 140, h = 28): string {
+  if (!vals.length) return "";
+  const max = Math.max(...vals, 1);
+  const min = Math.min(...vals, 0);
+  const range = Math.max(1, max - min);
+  const step = vals.length > 1 ? w / (vals.length - 1) : 0;
+  const pts = vals
+    .map((v, i) => `${(i * step).toFixed(1)},${(h - ((v - min) / range) * (h - 4) - 2).toFixed(1)}`)
+    .join(" ");
+  const last = vals[vals.length - 1];
+  const lastY = h - ((last - min) / range) * (h - 4) - 2;
+  const lastX = (vals.length - 1) * step;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;">
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" points="${pts}"/>
+    <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="2.5" fill="${color}"/>
+  </svg>`;
+}
+const trendBlock = trend.length > 1
+  ? `<section aria-label="Tendência (histórico + run atual)" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:12px 16px;margin:16px 0;">
+      <h2 style="margin:0 0 8px 0;font-size:14px;color:#075985;">📈 Tendência — últimos ${trend.length} runs</h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;font-size:12px;">
+        <div><div style="color:#6b7280;">Falhas totais</div>${sparklineSvg(trend.map((t) => t.failed), "#dc2626")}<div>agora: <b>${totals.failed}</b> · min ${Math.min(...trend.map((t) => t.failed))} · max ${Math.max(...trend.map((t) => t.failed))}</div></div>
+        <div><div style="color:#6b7280;">CSV — duração média (ms)</div>${sparklineSvg(trend.map((t) => t.csvMs), "#2563eb")}<div>agora: <b>${byKind.csv.avgDurationMs}</b>ms</div></div>
+        <div><div style="color:#6b7280;">JSON — duração média (ms)</div>${sparklineSvg(trend.map((t) => t.jsonMs), "#7c3aed")}<div>agora: <b>${byKind.json.avgDurationMs}</b>ms</div></div>
+        <div><div style="color:#6b7280;">CSV — falhas</div>${sparklineSvg(trend.map((t) => t.csvFailed), "#dc2626")}<div>agora: <b>${byKind.csv.failed}</b></div></div>
+        <div><div style="color:#6b7280;">JSON — falhas</div>${sparklineSvg(trend.map((t) => t.jsonFailed), "#dc2626")}<div>agora: <b>${byKind.json.failed}</b></div></div>
+      </div>
+    </section>`
+  : "";
+
+
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Relatório agregado — E2E</title>
 <style>body{font-family:system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 16px;color:#111827}
@@ -556,6 +759,9 @@ body.only-failed tr.test-row-error[data-status="passed"],
 body.only-failed tr.test-row-error[data-status="skipped"],
 body.only-failed tr.index-row[data-status="passed"],
 body.only-failed tr.index-row[data-status="skipped"]{display:none}
+body.only-regressions tr.test-row:not([data-regression="1"]),
+body.only-regressions tr.test-row-error:not([data-regression="1"]),
+body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
 .filter-bar{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:13px;flex-wrap:wrap}
 .filter-bar label{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb}
 .filter-bar label:hover{background:#e5e7eb}
@@ -572,6 +778,7 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
 </div>
 <div class="filter-bar" role="group" aria-label="Filtros do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
+  <label><input type="checkbox" id="only-regressions"> Apenas regressões (Δ≥${REGRESSION_MIN_MS}ms e Δ≥${REGRESSION_MIN_PCT}%)</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
@@ -581,31 +788,41 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
 (function(){
   var body=document.body;
   var onlyFailed=document.getElementById('only-failed');
+  var onlyReg=document.getElementById('only-regressions');
   var collapse=document.getElementById('collapse-passed');
   var counter=document.getElementById('filter-counter');
   var share=document.getElementById('share-link');
   var shareFb=document.getElementById('share-feedback');
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
+  if(params.get('regressions')==='1') onlyReg.checked=true;
   if(params.get('collapsed')==='0') collapse.checked=false;
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
+    if(onlyReg.checked) p.set('regressions','1'); else p.delete('regressions');
     if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
   function apply(){
     body.classList.toggle('only-failed', !!onlyFailed.checked);
+    body.classList.toggle('only-regressions', !!onlyReg.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
       r.style.display=collapse.checked?'none':'';
     });
     var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
+    var regCount=document.querySelectorAll('tr.test-row[data-regression="1"]').length;
     var totalCount=document.querySelectorAll('tr.test-row').length;
-    counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+    var label;
+    if(onlyReg.checked) label='Exibindo '+regCount+' testes com regressão';
+    else if(onlyFailed.checked) label='Exibindo '+failedCount+' testes com falha';
+    else label=totalCount+' testes no relatório';
+    counter.textContent=label;
     syncUrl();
   }
   onlyFailed.addEventListener('change',apply);
+  onlyReg.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
   share.addEventListener('click',function(){
     var url=location.href;
@@ -616,6 +833,7 @@ body.only-failed tr.index-row[data-status="skipped"]{display:none}
   apply();
 })();
 </script>
+${trendBlock}
 ${diffBlock}
 ${byKindBlock}
 ${indexBlock}
@@ -643,6 +861,9 @@ console.log(
       "e2e-aggregated.json",
       "e2e-aggregated.failures.json",
       "e2e-aggregated.html",
+      "summary.json",
+      "summary.md",
+      "annotations.txt",
     ],
   }),
 );

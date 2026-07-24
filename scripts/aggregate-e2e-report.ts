@@ -1285,6 +1285,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var sel=selectedRows();
     selCountEl.textContent=String(sel.length);
     copySelBtn.disabled=sel.length===0;
+    if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
   }
   function copySelection(){
     var sel=selectedRows();
@@ -1298,7 +1299,30 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     });
     copyText(lines.join('\\n'),sel.length+' teste(s) copiado(s)');
   }
+  var dlSelCsvBtn=document.getElementById('download-selection-csv');
+  function downloadSelectionCsv(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+    var lines=[header.join(',')];
+    sel.forEach(function(r){
+      var o=rowToObj(r);
+      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
+    });
+    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+    triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
+    shareFb.textContent='CSV gerado com '+sel.length+' seleção(ões)';
+    setTimeout(function(){shareFb.textContent='';},2500);
+  }
+  function toggleSelectAllVisible(checked){
+    visibleRows().forEach(function(r){
+      var cb=r.querySelector('.row-sel'); if(cb) cb.checked=checked;
+    });
+    var selAll=document.getElementById('sel-all'); if(selAll) selAll.checked=checked;
+    updateSelection();
+  }
   copySelBtn.addEventListener('click',copySelection);
+  if(dlSelCsvBtn) dlSelCsvBtn.addEventListener('click',downloadSelectionCsv);
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');

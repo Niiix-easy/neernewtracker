@@ -1238,6 +1238,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='A'){ e.preventDefault(); toggleSelectAllVisible(false); return; }
     if(e.key==='y'){ e.preventDefault(); copySelection(); return; }
     if(e.key==='s'){ e.preventDefault(); downloadSelectionCsv(); return; }
+    if(e.key==='X'){ e.preventDefault(); downloadSelectionXml(); return; }
+    if(e.key==='p'){ e.preventDefault(); downloadSelectionPdf(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============

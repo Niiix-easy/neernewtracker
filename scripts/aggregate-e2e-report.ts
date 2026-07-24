@@ -715,6 +715,38 @@ const failedBlock = failed.length
     </section>`
   : "";
 
+// Sparkline SVG a partir de uma série numérica.
+function sparklineSvg(vals: number[], color: string, w = 140, h = 28): string {
+  if (!vals.length) return "";
+  const max = Math.max(...vals, 1);
+  const min = Math.min(...vals, 0);
+  const range = Math.max(1, max - min);
+  const step = vals.length > 1 ? w / (vals.length - 1) : 0;
+  const pts = vals
+    .map((v, i) => `${(i * step).toFixed(1)},${(h - ((v - min) / range) * (h - 4) - 2).toFixed(1)}`)
+    .join(" ");
+  const last = vals[vals.length - 1];
+  const lastY = h - ((last - min) / range) * (h - 4) - 2;
+  const lastX = (vals.length - 1) * step;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;">
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" points="${pts}"/>
+    <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="2.5" fill="${color}"/>
+  </svg>`;
+}
+const trendBlock = trend.length > 1
+  ? `<section aria-label="Tendência (histórico + run atual)" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:12px 16px;margin:16px 0;">
+      <h2 style="margin:0 0 8px 0;font-size:14px;color:#075985;">📈 Tendência — últimos ${trend.length} runs</h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;font-size:12px;">
+        <div><div style="color:#6b7280;">Falhas totais</div>${sparklineSvg(trend.map((t) => t.failed), "#dc2626")}<div>agora: <b>${totals.failed}</b> · min ${Math.min(...trend.map((t) => t.failed))} · max ${Math.max(...trend.map((t) => t.failed))}</div></div>
+        <div><div style="color:#6b7280;">CSV — duração média (ms)</div>${sparklineSvg(trend.map((t) => t.csvMs), "#2563eb")}<div>agora: <b>${byKind.csv.avgDurationMs}</b>ms</div></div>
+        <div><div style="color:#6b7280;">JSON — duração média (ms)</div>${sparklineSvg(trend.map((t) => t.jsonMs), "#7c3aed")}<div>agora: <b>${byKind.json.avgDurationMs}</b>ms</div></div>
+        <div><div style="color:#6b7280;">CSV — falhas</div>${sparklineSvg(trend.map((t) => t.csvFailed), "#dc2626")}<div>agora: <b>${byKind.csv.failed}</b></div></div>
+        <div><div style="color:#6b7280;">JSON — falhas</div>${sparklineSvg(trend.map((t) => t.jsonFailed), "#dc2626")}<div>agora: <b>${byKind.json.failed}</b></div></div>
+      </div>
+    </section>`
+  : "";
+
+
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Relatório agregado — E2E</title>
 <style>body{font-family:system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 16px;color:#111827}

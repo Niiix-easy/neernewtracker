@@ -189,8 +189,38 @@ const totals = {
   byKind,
 };
 
-const json = { generatedAt: new Date().toISOString(), totals, tests: rows };
+// Payload de falhas pronto para pipelines (sem HTML, com o essencial).
+const failuresSummary = rows
+  .filter((r) => r.status === "failed" || r.status === "timedOut")
+  .map((r) => ({
+    file: basename(r.file),
+    title: r.title,
+    status: r.status,
+    durationMs: r.durationMs,
+    retries: r.retries,
+    correlationIds: r.correlationIds,
+    error: r.error,
+    traces: r.diagnostics.traces.map((t) => t.relPath).filter(Boolean),
+    videos: r.diagnostics.videos.map((v) => v.relPath).filter(Boolean),
+    screenshots: r.diagnostics.screenshots.map((s) => s.relPath).filter(Boolean),
+  }));
+
+const json = {
+  generatedAt: new Date().toISOString(),
+  totals,
+  failures: failuresSummary,
+  tests: rows,
+};
 writeFileSync(resolve(outDir, "e2e-aggregated.json"), JSON.stringify(json, null, 2));
+// Alias com apenas o essencial para consumo simples em CI/CD.
+writeFileSync(
+  resolve(outDir, "e2e-aggregated.failures.json"),
+  JSON.stringify(
+    { generatedAt: json.generatedAt, totals, failures: failuresSummary },
+    null,
+    2,
+  ),
+);
 
 function esc(s?: string) {
   return (s ?? "").replace(

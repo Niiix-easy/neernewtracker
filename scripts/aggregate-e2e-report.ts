@@ -778,6 +778,7 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
 </div>
 <div class="filter-bar" role="group" aria-label="Filtros do relatório">
   <label><input type="checkbox" id="only-failed"> Mostrar apenas falhas</label>
+  <label><input type="checkbox" id="only-regressions"> Apenas regressões (Δ≥${REGRESSION_MIN_MS}ms e Δ≥${REGRESSION_MIN_PCT}%)</label>
   <label><input type="checkbox" id="collapse-passed" checked> Colapsar passed (esconder linhas de erro vazias)</label>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">🔗 Copiar link filtrado</button>
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
@@ -787,31 +788,41 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
 (function(){
   var body=document.body;
   var onlyFailed=document.getElementById('only-failed');
+  var onlyReg=document.getElementById('only-regressions');
   var collapse=document.getElementById('collapse-passed');
   var counter=document.getElementById('filter-counter');
   var share=document.getElementById('share-link');
   var shareFb=document.getElementById('share-feedback');
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
+  if(params.get('regressions')==='1') onlyReg.checked=true;
   if(params.get('collapsed')==='0') collapse.checked=false;
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
+    if(onlyReg.checked) p.set('regressions','1'); else p.delete('regressions');
     if(!collapse.checked) p.set('collapsed','0'); else p.delete('collapsed');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
   function apply(){
     body.classList.toggle('only-failed', !!onlyFailed.checked);
+    body.classList.toggle('only-regressions', !!onlyReg.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
       r.style.display=collapse.checked?'none':'';
     });
     var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
+    var regCount=document.querySelectorAll('tr.test-row[data-regression="1"]').length;
     var totalCount=document.querySelectorAll('tr.test-row').length;
-    counter.textContent=onlyFailed.checked?('Exibindo '+failedCount+' testes com falha'):(totalCount+' testes no relatório');
+    var label;
+    if(onlyReg.checked) label='Exibindo '+regCount+' testes com regressão';
+    else if(onlyFailed.checked) label='Exibindo '+failedCount+' testes com falha';
+    else label=totalCount+' testes no relatório';
+    counter.textContent=label;
     syncUrl();
   }
   onlyFailed.addEventListener('change',apply);
+  onlyReg.addEventListener('change',apply);
   collapse.addEventListener('change',apply);
   share.addEventListener('click',function(){
     var url=location.href;
@@ -822,6 +833,7 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   apply();
 })();
 </script>
+${trendBlock}
 ${diffBlock}
 ${byKindBlock}
 ${indexBlock}

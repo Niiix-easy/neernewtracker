@@ -875,6 +875,9 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   var shareFb=document.getElementById('share-feedback');
   var thresholdLabel=document.getElementById('threshold-label');
   var dlBtn=document.getElementById('download-csv');
+  var dlJsonBtn=document.getElementById('download-json');
+  var searchEl=document.getElementById('search-q');
+  var kindCbs=Array.prototype.slice.call(document.querySelectorAll('.kind-cb'));
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
   if(params.get('regressions')==='1') onlyReg.checked=true;
@@ -882,7 +885,13 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   if(params.get('minMs')!==null) minMsEl.value=params.get('minMs');
   if(params.get('minPct')!==null) minPctEl.value=params.get('minPct');
   if(params.get('sort')) sortEl.value=params.get('sort');
+  if(params.get('q')) searchEl.value=params.get('q');
+  if(params.get('kinds')){
+    var allowed=params.get('kinds').split(',').filter(Boolean);
+    kindCbs.forEach(function(cb){ cb.checked=allowed.indexOf(cb.value)>=0; });
+  }
   var defaultMinMs=${REGRESSION_MIN_MS}, defaultMinPct=${REGRESSION_MIN_PCT};
+  function selectedKinds(){ return kindCbs.filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;}); }
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
@@ -891,6 +900,10 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
     if(Number(minMsEl.value)!==defaultMinMs) p.set('minMs', String(minMsEl.value)); else p.delete('minMs');
     if(Number(minPctEl.value)!==defaultMinPct) p.set('minPct', String(minPctEl.value)); else p.delete('minPct');
     if(sortEl.value && sortEl.value!=='default') p.set('sort', sortEl.value); else p.delete('sort');
+    var q=(searchEl.value||'').trim();
+    if(q) p.set('q', q); else p.delete('q');
+    var ks=selectedKinds();
+    if(ks.length && ks.length<kindCbs.length) p.set('kinds', ks.join(',')); else p.delete('kinds');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
@@ -904,13 +917,11 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
       if(isReg) r.setAttribute('data-regression','1'); else r.removeAttribute('data-regression');
       var badge=r.querySelector('.reg-badge');
       if(badge) badge.style.display=isReg?'inline-block':'none';
-      // Sincroniza a linha de erro emparelhada.
       var next=r.nextElementSibling;
       if(next && next.classList.contains('test-row-error')){
         if(isReg) next.setAttribute('data-regression','1'); else next.removeAttribute('data-regression');
       }
     });
-    // Índice também respeita threshold dinâmico.
     document.querySelectorAll('tr.index-row').forEach(function(r){
       var dMs=Number(r.getAttribute('data-delta-ms'));
       var dPct=Number(r.getAttribute('data-delta-pct'));
@@ -923,7 +934,6 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
     if(!mode||mode==='default') return;
     var tbody=document.querySelector('table tbody');
     if(!tbody) return;
-    // Agrupa linha principal + linha de erro (irmã imediata) para manter juntas.
     var pairs=[];
     var trs=Array.prototype.slice.call(tbody.children);
     for(var i=0;i<trs.length;i++){
@@ -937,7 +947,6 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
       if(mode==='deltaMs') return -(Number(r.getAttribute('data-delta-ms'))||0);
       if(mode==='durationMs') return -(Number(r.getAttribute('data-duration-ms'))||0);
       if(mode==='deltaFail'){
-        // novas falhas primeiro (peso alto), depois fixed (peso baixo), demais 0
         if(r.getAttribute('data-new-failure')==='1') return -1e12 - (Number(r.getAttribute('data-delta-ms'))||0);
         if(r.getAttribute('data-fixed')==='1') return 1e11;
         return -(Number(r.getAttribute('data-delta-ms'))||0);
@@ -947,69 +956,100 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
     pairs.sort(function(a,b){return key(a)-key(b);});
     pairs.forEach(function(p){ tbody.appendChild(p.row); if(p.err) tbody.appendChild(p.err); });
   }
+  function applySearchKind(){
+    var q=(searchEl.value||'').trim().toLowerCase();
+    var ks=selectedKinds();
+    var kset={}; ks.forEach(function(k){kset[k]=1;});
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var kind=r.getAttribute('data-kind')||'other';
+      var passKind=!!kset[kind];
+      var hay=((r.getAttribute('data-file')||'')+' '+(r.getAttribute('data-title')||'')+' '+(r.getAttribute('data-test-id')||'')).toLowerCase();
+      var passQ=!q || hay.indexOf(q)>=0;
+      var show=passKind && passQ;
+      r.style.display=show?'':'none';
+      var next=r.nextElementSibling;
+      if(next && next.classList.contains('test-row-error')) next.style.display=show?'':'none';
+    });
+  }
   function csvEscape(v){
     var s=String(v==null?'':v);
     if(/[",\n\r]/.test(s)) return '"'+s.replace(/"/g,'""')+'"';
     return s;
   }
-  function downloadCsv(){
-    var header=['status','kind','file','title','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
-    var lines=[header.join(',')];
-    var visible=Array.prototype.filter.call(document.querySelectorAll('tr.test-row'), function(r){
-      // filtra pelo mesmo predicado dos filtros ativos
+  function visibleRows(){
+    return Array.prototype.filter.call(document.querySelectorAll('tr.test-row'), function(r){
       if(onlyReg.checked && r.getAttribute('data-regression')!=='1') return false;
       if(onlyFailed.checked){
         var st=r.getAttribute('data-status');
         if(st!=='failed'&&st!=='timedOut') return false;
       }
-      // também respeita elementos escondidos por CSS
       var cs=window.getComputedStyle(r);
       if(cs.display==='none') return false;
       return true;
     });
-    visible.forEach(function(r){
-      var cell=r.children[1]?r.children[1].innerText.split('\\n'):['',''];
-      lines.push([
-        r.getAttribute('data-status')||'',
-        r.getAttribute('data-kind')||'',
-        (cell[0]||'').trim(),
-        (cell.slice(1).join(' ')||'').trim(),
-        r.getAttribute('data-duration-ms')||'',
-        r.getAttribute('data-prev-ms')||'',
-        r.getAttribute('data-delta-ms')||'',
-        r.getAttribute('data-delta-pct')||'',
-        r.getAttribute('data-regression')==='1'?'1':'0',
-        r.getAttribute('data-new-failure')==='1'?'1':'0',
-        r.getAttribute('data-correlation-ids')||'',
-        r.getAttribute('data-traces')||'',
-        r.getAttribute('data-videos')||'',
-      ].map(csvEscape).join(','));
-    });
-    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+  }
+  function rowToObj(r){
+    return {
+      status:r.getAttribute('data-status')||'',
+      kind:r.getAttribute('data-kind')||'',
+      file:r.getAttribute('data-file')||'',
+      title:r.getAttribute('data-title')||'',
+      testId:r.getAttribute('data-test-id')||'',
+      durationMs:Number(r.getAttribute('data-duration-ms'))||0,
+      prevDurationMs:r.getAttribute('data-prev-ms')?Number(r.getAttribute('data-prev-ms')):null,
+      durationDeltaMs:r.getAttribute('data-delta-ms')?Number(r.getAttribute('data-delta-ms')):null,
+      durationDeltaPct:r.getAttribute('data-delta-pct')?Number(r.getAttribute('data-delta-pct')):null,
+      regression:r.getAttribute('data-regression')==='1',
+      newFailure:r.getAttribute('data-new-failure')==='1',
+      correlationIds:(r.getAttribute('data-correlation-ids')||'').split(',').filter(Boolean),
+      traces:(r.getAttribute('data-traces')||'').split('|').filter(Boolean),
+      videos:(r.getAttribute('data-videos')||'').split('|').filter(Boolean),
+    };
+  }
+  function triggerDownload(blob, name){
     var url=URL.createObjectURL(blob);
     var a=document.createElement('a');
-    a.href=url;
-    a.download='e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
+    a.href=url; a.download=name;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function(){URL.revokeObjectURL(url);},1000);
+  }
+  function downloadCsv(){
+    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+    var lines=[header.join(',')];
+    var visible=visibleRows();
+    visible.forEach(function(r){
+      var o=rowToObj(r);
+      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
+    });
+    var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
+    triggerDownload(blob,'e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
     shareFb.textContent='CSV gerado com '+visible.length+' testes';
+    setTimeout(function(){shareFb.textContent='';},2500);
+  }
+  function downloadJson(){
+    var visible=visibleRows();
+    var payload={generatedAt:new Date().toISOString(),query:location.search,count:visible.length,tests:visible.map(rowToObj)};
+    var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    triggerDownload(blob,'e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
+    shareFb.textContent='JSON gerado com '+visible.length+' testes';
     setTimeout(function(){shareFb.textContent='';},2500);
   }
   function apply(){
     recomputeRegressions();
     sortRows();
+    applySearchKind();
     body.classList.toggle('only-failed', !!onlyFailed.checked);
     body.classList.toggle('only-regressions', !!onlyReg.checked);
     document.querySelectorAll('tr.test-row-error[data-status="passed"], tr.test-row-error[data-status="skipped"]').forEach(function(r){
-      r.style.display=collapse.checked?'none':'';
+      if(r.style.display!=='none') r.style.display=collapse.checked?'none':'';
     });
-    var failedCount=document.querySelectorAll('tr.test-row[data-status="failed"], tr.test-row[data-status="timedOut"]').length;
-    var regCount=document.querySelectorAll('tr.test-row[data-regression="1"]').length;
+    var visible=visibleRows();
     var totalCount=document.querySelectorAll('tr.test-row').length;
-    var label;
-    if(onlyReg.checked) label='Exibindo '+regCount+' testes com regressão';
-    else if(onlyFailed.checked) label='Exibindo '+failedCount+' testes com falha';
-    else label=totalCount+' testes no relatório';
+    var regCount=visible.filter(function(r){return r.getAttribute('data-regression')==='1';}).length;
+    var failedCount=visible.filter(function(r){var s=r.getAttribute('data-status');return s==='failed'||s==='timedOut';}).length;
+    var label='Exibindo '+visible.length+' de '+totalCount+' testes';
+    if(onlyReg.checked) label+=' · '+regCount+' regressão';
+    if(onlyFailed.checked) label+=' · '+failedCount+' falha';
     counter.textContent=label;
     syncUrl();
   }
@@ -1019,6 +1059,8 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
   minMsEl.addEventListener('input',apply);
   minPctEl.addEventListener('input',apply);
   sortEl.addEventListener('change',apply);
+  searchEl.addEventListener('input',apply);
+  kindCbs.forEach(function(cb){cb.addEventListener('change',apply);});
   share.addEventListener('click',function(){
     var url=location.href;
     var done=function(){shareFb.textContent='Link copiado';setTimeout(function(){shareFb.textContent='';},2000);};
@@ -1026,6 +1068,7 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
     else{shareFb.textContent=url;}
   });
   dlBtn.addEventListener('click',downloadCsv);
+  dlJsonBtn.addEventListener('click',downloadJson);
   apply();
 })();
 </script>

@@ -310,6 +310,10 @@ if (prev?.tests) {
     if (p && p.durationMs > 0) {
       const delta = r.durationMs - p.durationMs;
       const pct = (delta / p.durationMs) * 100;
+      r.prevDurationMs = p.durationMs;
+      r.prevStatus = p.status;
+      r.durationDeltaMs = delta;
+      r.durationDeltaPct = Math.round(pct * 10) / 10;
       if (delta >= REGRESSION_MIN_MS && pct >= REGRESSION_MIN_PCT) {
         regressions.push({
           testId: id,
@@ -325,6 +329,9 @@ if (prev?.tests) {
         });
       }
     }
+    r.newFailure = isFail && !prevFail;
+    r.fixed = !isFail && prevFail;
+
   }
   regressions.sort((a, b) => b.durationDeltaMs - a.durationDeltaMs);
   const prevFailedTotal = (prevTotals.csv?.failed ?? 0) + (prevTotals.json?.failed ?? 0) + (prevTotals.other?.failed ?? 0);

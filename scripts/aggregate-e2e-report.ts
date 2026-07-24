@@ -1426,7 +1426,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     });
     var index={};
     tests.forEach(function(t){ t.correlationIds.forEach(function(c){ (index[c]=index[c]||[]).push(t.testId); }); });
-    var payload={ generatedAt:new Date().toISOString(), count:tests.length, correlationIndex:index, tests:tests };
+    var payload={ generatedAt:new Date().toISOString(), count:tests.length, urlState:currentQuery(), correlationIndex:index, tests:tests };
     var blob=new Blob([JSON.stringify(payload,null,2)+'\\n'],{type:'application/json;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
     setFb('JSON gerado com '+tests.length+' teste(s) selecionado(s)');

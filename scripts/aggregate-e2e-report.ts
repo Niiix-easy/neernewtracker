@@ -1378,9 +1378,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   });
 
   ensureSelectionColumn();
-  // Re-injeta após cada apply (ordenação recria posições)
-  var origApply=apply;
-  apply=function(){ origApply(); ensureSelectionColumn(); updateSelection(); };
+  updateSelection();
 
   refreshPresetSelect();
   // Carregar preset via #preset=<nome>

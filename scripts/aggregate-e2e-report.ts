@@ -604,16 +604,20 @@ const rowsHtml = rows
           )
           .join("")
       : "";
-    return `<tr id="${esc(anchor)}" data-status="${esc(r.status)}"${regFlag(r)} class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
-      <td style="padding:8px;vertical-align:top;">${badge(r.status)}${regressionIds.has(testIdOf(r)) ? ` <span title="regressão de durationMs" style="background:#fde68a;color:#92400e;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;">↑ reg</span>` : ""}</td>
+    const deltaCell =
+      typeof r.durationDeltaMs === "number"
+        ? `<span class="delta-cell" style="color:${r.durationDeltaMs > 0 ? "#dc2626" : r.durationDeltaMs < 0 ? "#059669" : "#6b7280"};font-weight:600;">${r.durationDeltaMs > 0 ? "+" : ""}${r.durationDeltaMs}ms${typeof r.durationDeltaPct === "number" ? ` <span style="font-weight:400;font-size:11px;">(${r.durationDeltaPct > 0 ? "+" : ""}${r.durationDeltaPct}%)</span>` : ""}</span>`
+        : `<span style="color:#9ca3af;font-size:11px;">—</span>`;
+    return `<tr id="${esc(anchor)}"${dataAttrs(r)} class="test-row" style="border-top:1px solid #e5e7eb;scroll-margin-top:16px;">
+      <td style="padding:8px;vertical-align:top;">${badge(r.status)}<span class="reg-badge" style="display:${regressionIds.has(testIdOf(r)) ? "inline-block" : "none"};background:#fde68a;color:#92400e;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;" title="regressão de durationMs">↑ reg</span>${r.newFailure ? ` <span style="background:#fecaca;color:#7f1d1d;padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:600;margin-left:4px;" title="nova falha">🆕 fail</span>` : ""}</td>
       <td style="padding:8px;font-family:ui-monospace,monospace;font-size:12px;">${esc(basename(r.file))}<br><span style="color:#6b7280;">${esc(r.title)}</span></td>
-      <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}</td>
+      <td style="padding:8px;color:#6b7280;font-size:12px;">${r.durationMs}ms${r.retries ? ` · retries ${r.retries}` : ""}${typeof r.prevDurationMs === "number" ? `<br><span style="font-size:11px;color:#9ca3af;">antes ${r.prevDurationMs}ms · Δ ${deltaCell}</span>` : ""}</td>
       <td style="padding:8px;">${cids}</td>
       <td style="padding:8px;">${dls}</td>
       <td style="padding:8px;">${diagLinks(r)}</td>
     </tr>${
       r.error
-        ? `<tr data-status="${esc(r.status)}"${regFlag(r)} class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
+        ? `<tr${dataAttrs(r)} class="test-row-error"><td colspan="6" style="padding:0 8px 8px 40px;"><pre style="background:#fef2f2;color:#991b1b;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;margin:0;">${esc(r.error)}</pre>${inlineShots ? `<div style="margin-top:6px;">${inlineShots}</div>` : ""}</td></tr>`
         : ""
     }`;
   })

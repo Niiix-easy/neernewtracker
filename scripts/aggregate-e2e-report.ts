@@ -888,7 +888,13 @@ kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid
   var dlBtn=document.getElementById('download-csv');
   var dlJsonBtn=document.getElementById('download-json');
   var searchEl=document.getElementById('search-q');
+  var resetBtn=document.getElementById('reset-filters');
+  var presetSel=document.getElementById('preset-select');
+  var presetSave=document.getElementById('preset-save');
+  var presetShare=document.getElementById('preset-share');
+  var presetDelete=document.getElementById('preset-delete');
   var kindCbs=Array.prototype.slice.call(document.querySelectorAll('.kind-cb'));
+  var PRESETS_KEY='e2e-report.presets.v1';
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
   if(params.get('regressions')==='1') onlyReg.checked=true;

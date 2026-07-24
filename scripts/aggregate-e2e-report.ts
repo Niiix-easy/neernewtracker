@@ -355,6 +355,152 @@ writeFileSync(
   ),
 );
 
+// ============================================================
+// Tendência: últimos N runs do histórico + o run atual.
+// ============================================================
+type TrendPoint = { at: string; failed: number; csvMs: number; jsonMs: number; otherMs: number; csvFailed: number; jsonFailed: number; otherFailed: number };
+const trend: TrendPoint[] = [
+  ...history.slice(-Math.max(0, historyLimit - 1)).map((h) => ({
+    at: h.generatedAt ?? "",
+    failed: h.totals?.failed ?? 0,
+    csvMs: h.totals?.byKind?.csv?.avgDurationMs ?? 0,
+    jsonMs: h.totals?.byKind?.json?.avgDurationMs ?? 0,
+    otherMs: h.totals?.byKind?.other?.avgDurationMs ?? 0,
+    csvFailed: h.totals?.byKind?.csv?.failed ?? 0,
+    jsonFailed: h.totals?.byKind?.json?.failed ?? 0,
+    otherFailed: h.totals?.byKind?.other?.failed ?? 0,
+  })),
+  {
+    at: json.generatedAt,
+    failed: totals.failed,
+    csvMs: byKind.csv.avgDurationMs,
+    jsonMs: byKind.json.avgDurationMs,
+    otherMs: byKind.other.avgDurationMs,
+    csvFailed: byKind.csv.failed,
+    jsonFailed: byKind.json.failed,
+    otherFailed: byKind.other.failed,
+  },
+];
+
+// ============================================================
+// summary.json + summary.md (comentário formatado para GitHub)
+// ============================================================
+const topRegressions = (diff?.regressions ?? []).slice(0, 10);
+const summary = {
+  generatedAt: json.generatedAt,
+  previousRunAt: prev?.generatedAt ?? null,
+  totals: {
+    total: totals.total,
+    passed: totals.passed,
+    failed: totals.failed,
+    skipped: totals.skipped,
+  },
+  byKind,
+  diff: diff
+    ? {
+        failuresDelta: diff.failuresDelta,
+        byKindDelta: diff.byKindDelta,
+        topRegressions: topRegressions.map((r) => ({
+          testId: r.testId,
+          prevDurationMs: r.prevDurationMs,
+          durationMs: r.durationMs,
+          durationDeltaMs: r.durationDeltaMs,
+          durationDeltaPct: r.durationDeltaPct,
+        })),
+        newFailures: diff.newFailures,
+        fixed: diff.fixed,
+      }
+    : null,
+  trend,
+};
+writeFileSync(resolve(outDir, "summary.json"), JSON.stringify(summary, null, 2));
+
+function sign(n: number) {
+  return n > 0 ? `+${n}` : `${n}`;
+}
+const kindLine = (label: string, k: "csv" | "json" | "other") => {
+  const d = diff?.byKindDelta?.[k];
+  const dd = d ? ` (Δ falhas ${sign(d.failedDelta)}, Δ média ${sign(d.avgDurationMsDelta)}ms)` : "";
+  return `- **${label}** — ${byKind[k].total} testes · ${byKind[k].failed} falhas · média ${byKind[k].avgDurationMs}ms${dd}`;
+};
+const mdLines: string[] = [];
+mdLines.push(`## 🧪 E2E Playwright — resumo`);
+mdLines.push(``);
+mdLines.push(
+  `**${totals.total}** testes · ✅ ${totals.passed} · ❌ ${totals.failed} · ⏭️ ${totals.skipped}` +
+    (diff ? ` · Δ falhas vs. run anterior: **${sign(diff.failuresDelta)}**` : ""),
+);
+mdLines.push(``);
+mdLines.push(`### Por tipo de export`);
+mdLines.push(kindLine("CSV", "csv"));
+mdLines.push(kindLine("JSON", "json"));
+mdLines.push(kindLine("Outros / misto", "other"));
+if (topRegressions.length) {
+  mdLines.push(``);
+  mdLines.push(`### 🐢 Top regressões de \`durationMs\``);
+  mdLines.push(``);
+  mdLines.push(`| Teste | Antes | Agora | Δ ms | Δ % |`);
+  mdLines.push(`| --- | ---: | ---: | ---: | ---: |`);
+  for (const r of topRegressions) {
+    mdLines.push(
+      `| \`${r.testId}\` | ${r.prevDurationMs}ms | ${r.durationMs}ms | +${r.durationDeltaMs} | +${r.durationDeltaPct}% |`,
+    );
+  }
+}
+if (diff?.newFailures?.length) {
+  mdLines.push(``);
+  mdLines.push(`### 🆕 Novas falhas`);
+  for (const f of diff.newFailures) mdLines.push(`- \`${f}\``);
+}
+if (diff?.fixed?.length) {
+  mdLines.push(``);
+  mdLines.push(`### ✅ Corrigidos desde o último run`);
+  for (const f of diff.fixed) mdLines.push(`- \`${f}\``);
+}
+if (trend.length > 1) {
+  const spark = (vals: number[]) => {
+    const chars = "▁▂▃▄▅▆▇█";
+    const max = Math.max(...vals, 1);
+    return vals.map((v) => chars[Math.min(chars.length - 1, Math.round((v / max) * (chars.length - 1)))]).join("");
+  };
+  mdLines.push(``);
+  mdLines.push(`### 📈 Tendência (últimos ${trend.length} runs)`);
+  mdLines.push(`- Falhas totais: \`${spark(trend.map((t) => t.failed))}\` (${trend.map((t) => t.failed).join(" · ")})`);
+  mdLines.push(`- CSV média ms: \`${spark(trend.map((t) => t.csvMs))}\``);
+  mdLines.push(`- JSON média ms: \`${spark(trend.map((t) => t.jsonMs))}\``);
+}
+writeFileSync(resolve(outDir, "summary.md"), mdLines.join("\n") + "\n");
+
+// ============================================================
+// GitHub workflow annotations (uma linha por falha).
+// Consumir com: `while IFS= read -r l; do echo "$l"; done < annotations.txt`
+// dentro de um step do workflow.
+// ============================================================
+function ghEscape(s: string) {
+  return s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+const annotations: string[] = [];
+for (const r of rows) {
+  if (r.status !== "failed" && r.status !== "timedOut") continue;
+  const cids = r.correlationIds.join(", ") || "sem-cid";
+  const traces = r.diagnostics.traces.map((t) => t.relPath).filter(Boolean).join(" ");
+  const videos = r.diagnostics.videos.map((v) => v.relPath).filter(Boolean).join(" ");
+  const parts = [
+    `correlationId=${cids}`,
+    r.durationMs ? `durationMs=${r.durationMs}` : "",
+    traces ? `trace=${traces}` : "",
+    videos ? `video=${videos}` : "",
+    r.error ? `error=${r.error.split("\n")[0].slice(0, 200)}` : "",
+  ].filter(Boolean);
+  const msg = `${r.title} — ${parts.join(" | ")}`;
+  const file = r.file || "e2e";
+  annotations.push(
+    `::error file=${ghEscape(file)},title=${ghEscape("E2E failure: " + basename(r.file))}::${ghEscape(msg)}`,
+  );
+}
+writeFileSync(resolve(outDir, "annotations.txt"), annotations.join("\n") + (annotations.length ? "\n" : ""));
+
+
 function esc(s?: string) {
   return (s ?? "").replace(
     /[&<>"']/g,

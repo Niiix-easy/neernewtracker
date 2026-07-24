@@ -1288,11 +1288,37 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       var cb=r.querySelector('.row-sel'); return cb && cb.checked;
     });
   }
+  var srLive=document.getElementById('sr-live');
+  function announce(msg){ if(!srLive) return; srLive.textContent=''; setTimeout(function(){ srLive.textContent=msg; },30); }
+  function xmlEscape(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c];}); }
+  function setFb(msg){ shareFb.textContent=msg; announce(msg); setTimeout(function(){shareFb.textContent='';},2500); }
+  var dlSelXmlBtn=document.getElementById('download-selection-xml');
+  var dlSelPdfBtn=document.getElementById('download-selection-pdf');
   function updateSelection(){
     var sel=selectedRows();
     selCountEl.textContent=String(sel.length);
     copySelBtn.disabled=sel.length===0;
     if(dlSelCsvBtn) dlSelCsvBtn.disabled=sel.length===0;
+    if(dlSelXmlBtn) dlSelXmlBtn.disabled=sel.length===0;
+    if(dlSelPdfBtn) dlSelPdfBtn.disabled=sel.length===0;
+    syncSelectionUrl();
+  }
+  function syncSelectionUrl(){
+    var p=new URLSearchParams(location.search);
+    var ids=selectedRows().map(function(r){return r.getAttribute('data-test-id')||'';}).filter(Boolean);
+    if(ids.length){ p.set('sel', ids.join(',')); } else { p.delete('sel'); }
+    var qs=p.toString();
+    history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
+  }
+  function restoreSelectionFromUrl(){
+    var raw=new URLSearchParams(location.search).get('sel');
+    if(!raw) return;
+    var ids={}; raw.split(',').filter(Boolean).forEach(function(id){ids[id]=1;});
+    document.querySelectorAll('tr.test-row').forEach(function(r){
+      var id=r.getAttribute('data-test-id')||'';
+      var cb=r.querySelector('.row-sel');
+      if(cb && ids[id]) cb.checked=true;
+    });
   }
   function copySelection(){
     var sel=selectedRows();
@@ -1304,7 +1330,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       var video=o.videos[0]?(' · video: '+o.videos[0]):'';
       return '- '+o.file+' — '+o.title+' [cid: '+cids+']'+trace+video;
     });
-    copyText(lines.join('\\n'),sel.length+' teste(s) copiado(s)');
+    copyText(lines.join('\\n'),sel.length+' teste(s) copiado(s) para a área de transferência');
   }
   var dlSelCsvBtn=document.getElementById('download-selection-csv');
   function downloadSelectionCsv(){
@@ -1318,8 +1344,66 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
-    shareFb.textContent='CSV gerado com '+sel.length+' seleção(ões)';
-    setTimeout(function(){shareFb.textContent='';},2500);
+    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s)');
+  }
+  function downloadSelectionXml(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var parts=['<?xml version="1.0" encoding="UTF-8"?>','<e2eSelection generatedAt="'+new Date().toISOString()+'" count="'+sel.length+'">'];
+    sel.forEach(function(r){
+      var o=rowToObj(r);
+      parts.push('  <test status="'+xmlEscape(o.status)+'" kind="'+xmlEscape(o.kind)+'" durationMs="'+o.durationMs+'"'+(o.prevDurationMs!=null?(' prevDurationMs="'+o.prevDurationMs+'"'):'')+(o.durationDeltaMs!=null?(' durationDeltaMs="'+o.durationDeltaMs+'"'):'')+(o.durationDeltaPct!=null?(' durationDeltaPct="'+o.durationDeltaPct+'"'):'')+' regression="'+(o.regression?'1':'0')+'" newFailure="'+(o.newFailure?'1':'0')+'">');
+      parts.push('    <file>'+xmlEscape(o.file)+'</file>');
+      parts.push('    <title>'+xmlEscape(o.title)+'</title>');
+      parts.push('    <testId>'+xmlEscape(o.testId)+'</testId>');
+      if(o.correlationIds.length){
+        parts.push('    <correlationIds>');
+        o.correlationIds.forEach(function(c){ parts.push('      <correlationId>'+xmlEscape(c)+'</correlationId>'); });
+        parts.push('    </correlationIds>');
+      }
+      if(o.traces.length){
+        parts.push('    <traces>');
+        o.traces.forEach(function(t){ parts.push('      <trace url="'+xmlEscape(t)+'"/>'); });
+        parts.push('    </traces>');
+      }
+      if(o.videos.length){
+        parts.push('    <videos>');
+        o.videos.forEach(function(v){ parts.push('      <video url="'+xmlEscape(v)+'"/>'); });
+        parts.push('    </videos>');
+      }
+      parts.push('  </test>');
+    });
+    parts.push('</e2eSelection>');
+    var blob=new Blob([parts.join('\\n')+'\\n'],{type:'application/xml;charset=utf-8'});
+    triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xml');
+    setFb('XML gerado com '+sel.length+' teste(s) selecionado(s)');
+  }
+  function downloadSelectionPdf(){
+    var sel=selectedRows();
+    if(!sel.length) return;
+    var rowsHtml=sel.map(function(r){
+      var o=rowToObj(r);
+      var links=[];
+      o.traces.forEach(function(t){ links.push('<li>trace: <a href="'+xmlEscape(t)+'">'+xmlEscape(t)+'</a></li>'); });
+      o.videos.forEach(function(v){ links.push('<li>video: <a href="'+xmlEscape(v)+'">'+xmlEscape(v)+'</a></li>'); });
+      return '<article style="page-break-inside:avoid;border:1px solid #e5e7eb;border-radius:6px;padding:12px;margin:0 0 12px 0;">'+
+        '<h2 style="font-size:14px;margin:0 0 6px 0;">'+xmlEscape(o.title||o.testId)+'</h2>'+
+        '<div style="font-size:11px;color:#6b7280;margin-bottom:6px;">'+xmlEscape(o.file)+' · '+xmlEscape(o.status)+' · '+o.durationMs+'ms'+(o.durationDeltaMs!=null?(' (Δ '+(o.durationDeltaMs>0?'+':'')+o.durationDeltaMs+'ms)'):'')+'</div>'+
+        '<div style="font-size:11px;"><b>correlationId:</b> '+xmlEscape(o.correlationIds.join(', ')||'—')+'</div>'+
+        (links.length?('<ul style="font-size:11px;margin:6px 0 0 16px;">'+links.join('')+'</ul>'):'<div style="font-size:11px;color:#9ca3af;">sem trace/video</div>')+
+      '</article>';
+    }).join('');
+    var doc='<!doctype html><html><head><meta charset="utf-8"><title>E2E — Seleção ('+sel.length+' testes)</title>'+
+      '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;padding:16px;color:#111827;} @media print{ a{color:#1d4ed8;} } h1{font-size:16px;margin:0 0 12px 0;}</style>'+
+      '</head><body><h1>Relatório E2E — '+sel.length+' teste(s) selecionado(s)</h1>'+
+      '<div style="font-size:11px;color:#6b7280;margin-bottom:12px;">Gerado em '+new Date().toISOString()+'</div>'+
+      rowsHtml+
+      '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},250);});<\/script>'+
+      '</body></html>';
+    var w=window.open('', '_blank');
+    if(!w){ setFb('Bloqueado pelo navegador — permita pop-ups para gerar PDF'); return; }
+    w.document.open(); w.document.write(doc); w.document.close();
+    setFb('PDF (seleção) aberto para impressão — '+sel.length+' teste(s)');
   }
   function toggleSelectAllVisible(checked){
     visibleRows().forEach(function(r){
@@ -1330,6 +1414,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   copySelBtn.addEventListener('click',copySelection);
   if(dlSelCsvBtn) dlSelCsvBtn.addEventListener('click',downloadSelectionCsv);
+  if(dlSelXmlBtn) dlSelXmlBtn.addEventListener('click',downloadSelectionXml);
+  if(dlSelPdfBtn) dlSelPdfBtn.addEventListener('click',downloadSelectionPdf);
 
   // ============ Modal de detalhes ============
   var modal=document.createElement('div');

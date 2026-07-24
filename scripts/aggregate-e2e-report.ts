@@ -824,6 +824,15 @@ body.only-regressions tr.index-row:not([data-regression="1"]){display:none}
 .filter-bar label:hover{background:#e5e7eb}
 mark.search-hit{background:#fde68a;color:#78350f;padding:0 2px;border-radius:2px}
 kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid #d1d5db;border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;color:#374151}
+tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
+.col-sel{width:32px;text-align:center}
+#detail-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px}
+#detail-modal[open]{display:flex}
+#detail-modal .box{background:#fff;border-radius:10px;max-width:820px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.2)}
+#detail-modal h2{margin:0 0 8px 0;font-size:16px}
+#detail-modal dl{display:grid;grid-template-columns:180px 1fr;gap:6px 12px;font-size:13px;margin:12px 0}
+#detail-modal dt{color:#6b7280}#detail-modal dd{margin:0;font-family:ui-monospace,monospace}
+#detail-modal .close{float:right;background:#f3f4f6;border:1px solid #d1d5db;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px}
 </style></head><body>
 <h1 style="margin:0 0 8px 0;">Relatório agregado — E2E Playwright</h1>
 <p style="color:#6b7280;font-size:13px;">Gerado em ${esc(json.generatedAt)} · duração total ${Math.round(totals.totalDurationMs / 1000)}s</p>

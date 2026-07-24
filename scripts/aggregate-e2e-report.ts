@@ -34,15 +34,42 @@ type Spec = { title: string; file?: string; tests: Test[] };
 type Suite = { title: string; file?: string; specs?: Spec[]; suites?: Suite[] };
 type Report = { suites: Suite[] };
 
-const [, , inputPath, outDirArg] = process.argv;
+const argv = process.argv.slice(2);
+const positional = argv.filter((a) => !a.startsWith("--"));
+const flags = Object.fromEntries(
+  argv
+    .filter((a) => a.startsWith("--"))
+    .map((a) => {
+      const [k, ...rest] = a.replace(/^--/, "").split("=");
+      return [k, rest.join("=") || "true"];
+    }),
+) as Record<string, string>;
+const inputPath = positional[0];
+const outDirArg = positional[1];
+const prevPath = flags.prev;
 if (!inputPath) {
-  console.error("uso: bun scripts/aggregate-e2e-report.ts <playwright.json> [outDir]");
+  console.error(
+    "uso: bun scripts/aggregate-e2e-report.ts <playwright.json> [outDir] [--prev=<prev-aggregated.json>]",
+  );
   process.exit(2);
 }
 const outDir = resolve(outDirArg ?? "e2e-aggregated-out");
 mkdirSync(outDir, { recursive: true });
 
 const report = JSON.parse(readFileSync(inputPath, "utf8")) as Report;
+type PrevAggregated = {
+  generatedAt?: string;
+  totals?: { byKind?: Record<string, { failed: number; avgDurationMs: number }> };
+  tests?: { file: string; title: string; status: string; durationMs: number }[];
+};
+let prev: PrevAggregated | null = null;
+if (prevPath) {
+  try {
+    prev = JSON.parse(readFileSync(resolve(prevPath), "utf8")) as PrevAggregated;
+  } catch (e) {
+    console.error(`aviso: falha ao ler --prev=${prevPath}: ${(e as Error).message}`);
+  }
+}
 
 function walk(s: Suite, acc: Spec[] = []): Spec[] {
   for (const sub of s.suites ?? []) walk(sub, acc);

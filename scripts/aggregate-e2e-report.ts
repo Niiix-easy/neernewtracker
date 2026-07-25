@@ -1454,11 +1454,11 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function downloadSelectionCsv(){
     var sel=selectedRows();
     if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
-    var lines=[EXT_HEADER.join(',')];
+    var lines=[currentCols().join(',')];
     sel.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
-    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+EXT_HEADER.join(', '));
+    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+currentCols().join(', '));
   }
   function downloadSelectionXml(){
     var sel=selectedRows();

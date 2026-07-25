@@ -18,6 +18,7 @@ import {
 import {
   adminListPixRequests, adminDecidePixRequest,
 } from "@/lib/pix-payments.functions";
+import { PixEventsTimeline } from "@/components/pix/pix-events-timeline";
 
 export const Route = createFileRoute("/_authenticated/admin/pagamentos-pix")({
   head: () => ({ meta: [{ title: "Aprovação PIX — Admin" }] }),

@@ -83,31 +83,58 @@ export function BackgroundExportSchedulerButton<T>({
   );
 }
 
-const STATUS_META: Record<BgExportJob["status"], { icon: React.ComponentType<{ className?: string }>; cls: string; label: string }> = {
+const STATUS_META: Record<BgExportStatus, { icon: React.ComponentType<{ className?: string }>; cls: string; label: string }> = {
   pending:  { icon: CalendarClock, cls: "text-blue-600",    label: "Agendado" },
   running:  { icon: Loader2,       cls: "text-slate-600",   label: "Executando" },
+  retrying: { icon: RefreshCw,     cls: "text-amber-600",   label: "Aguardando retry" },
   done:     { icon: CheckCircle2,  cls: "text-emerald-600", label: "Concluído" },
   error:    { icon: AlertCircle,   cls: "text-red-600",     label: "Erro" },
   canceled: { icon: Ban,           cls: "text-amber-600",   label: "Cancelado" },
 };
 
+function formatCountdown(ms: number): string {
+  if (ms <= 0) return "agora";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}min`;
+  return `${Math.round(m / 60)}h`;
+}
+
 export function BackgroundExportsPanel() {
   const jobs = useBgJobs();
   useEffect(() => { startBgExportRunner(); }, []);
   if (jobs.length === 0) return null;
+  const now = Date.now();
   return (
     <div className="rounded-md border p-2 text-xs space-y-1" data-testid="bg-exports-panel" aria-live="polite">
       <div className="font-medium text-muted-foreground">Exportações agendadas</div>
       {jobs.map((j) => {
         const meta = STATUS_META[j.status];
         const Icon = meta.icon;
+        const attempts = j.attempts ?? 0;
+        const maxAttempts = j.maxAttempts ?? 5;
         return (
-          <div key={j.id} className="flex items-center gap-2" data-testid={`bg-export-${j.id}`} data-status={j.status}>
+          <div key={j.id} className="flex flex-wrap items-center gap-2" data-testid={`bg-export-${j.id}`} data-status={j.status}>
             <Icon className={`h-3.5 w-3.5 ${meta.cls} ${j.status === "running" ? "animate-spin" : ""}`} />
-            <span className={`w-20 shrink-0 ${meta.cls}`}>{meta.label}</span>
-            <span className="flex-1 truncate">{j.filename}</span>
-            <span className="text-muted-foreground">{new Date(j.runAt).toLocaleString("pt-BR")}</span>
-            {j.status === "pending" ? (
+            <span className={`w-24 shrink-0 ${meta.cls}`}>{meta.label}</span>
+            <span className="flex-1 min-w-[8rem] truncate">{j.filename}</span>
+            <span className="text-muted-foreground">
+              {j.status === "retrying" && j.nextRetryAt
+                ? `retry em ${formatCountdown(j.nextRetryAt - now)}`
+                : new Date(j.runAt).toLocaleString("pt-BR")}
+            </span>
+            {attempts > 0 && (
+              <span className="text-muted-foreground" title={j.errorKind ?? ""}>
+                tent. {attempts}/{maxAttempts}{j.errorKind ? ` · ${j.errorKind}` : ""}
+              </span>
+            )}
+            {(j.status === "error" || j.status === "canceled") && (
+              <Button variant="ghost" size="icon" onClick={() => retryBgJob(j.id)} aria-label="Tentar novamente" data-testid={`bg-export-retry-${j.id}`}>
+                <RotateCw className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {(j.status === "pending" || j.status === "retrying") ? (
               <Button variant="ghost" size="icon" onClick={() => cancelBgJob(j.id)} aria-label="Cancelar">
                 <X className="h-3.5 w-3.5" />
               </Button>

@@ -1128,7 +1128,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     setTimeout(function(){URL.revokeObjectURL(url);},1000);
   }
   function downloadCsv(){
-    var lines=[EXT_HEADER.join(',')];
+    var lines=[currentCols().join(',')];
     var visible=visibleRows();
     visible.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});

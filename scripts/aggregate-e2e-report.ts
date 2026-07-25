@@ -1053,12 +1053,15 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var q=(searchEl.value||'').trim().toLowerCase();
     var ks=selectedKinds();
     var kset={}; ks.forEach(function(k){kset[k]=1;});
+    var sts=selectedStatuses();
+    var sset={}; sts.forEach(function(s){sset[s]=1;});
     document.querySelectorAll('tr.test-row').forEach(function(r){
       var kind=r.getAttribute('data-kind')||'other';
       var passKind=!!kset[kind];
-      var hay=((r.getAttribute('data-file')||'')+' '+(r.getAttribute('data-title')||'')+' '+(r.getAttribute('data-test-id')||'')).toLowerCase();
+      var passStatus=!!sset[statusBucket(r)];
+      var hay=((r.getAttribute('data-file')||'')+' '+(r.getAttribute('data-title')||'')+' '+(r.getAttribute('data-test-id')||'')+' '+(r.getAttribute('data-classname')||'')+' '+(r.getAttribute('data-suite')||'')).toLowerCase();
       var passQ=!q || hay.indexOf(q)>=0;
-      var show=passKind && passQ;
+      var show=passKind && passStatus && passQ;
       r.style.display=show?'':'none';
       var next=r.nextElementSibling;
       if(next && next.classList.contains('test-row-error')) next.style.display=show?'':'none';

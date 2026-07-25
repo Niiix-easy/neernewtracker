@@ -75,6 +75,7 @@ import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_
 import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
+import { Route as AuthenticatedAdminPagamentosPixRouteImport } from './routes/_authenticated/admin.pagamentos-pix'
 import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminOfflineCacheMetricsRouteImport } from './routes/_authenticated/admin.offline-cache-metrics'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
@@ -488,6 +489,12 @@ const AuthenticatedAdminPixelEventsRoute =
     path: '/pixel-events',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPagamentosPixRoute =
+  AuthenticatedAdminPagamentosPixRouteImport.update({
+    id: '/pagamentos-pix',
+    path: '/pagamentos-pix',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminOfflineDownloadsRoute =
   AuthenticatedAdminOfflineDownloadsRouteImport.update({
     id: '/offline-downloads',
@@ -835,6 +842,7 @@ export interface FileRoutesByFullPath {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -950,6 +958,7 @@ export interface FileRoutesByTo {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1067,6 +1076,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/_authenticated/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/_authenticated/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1184,6 +1194,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1299,6 +1310,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1415,6 +1427,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/module-health'
     | '/_authenticated/admin/offline-cache-metrics'
     | '/_authenticated/admin/offline-downloads'
+    | '/_authenticated/admin/pagamentos-pix'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/planos-promocionais'
@@ -1968,6 +1981,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPixelEventsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/pagamentos-pix': {
+      id: '/_authenticated/admin/pagamentos-pix'
+      path: '/pagamentos-pix'
+      fullPath: '/admin/pagamentos-pix'
+      preLoaderRoute: typeof AuthenticatedAdminPagamentosPixRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/offline-downloads': {
       id: '/_authenticated/admin/offline-downloads'
       path: '/offline-downloads'
@@ -2367,6 +2387,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
   AuthenticatedAdminOfflineCacheMetricsRoute: typeof AuthenticatedAdminOfflineCacheMetricsRoute
   AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
+  AuthenticatedAdminPagamentosPixRoute: typeof AuthenticatedAdminPagamentosPixRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -2433,6 +2454,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminOfflineCacheMetricsRoute,
   AuthenticatedAdminOfflineDownloadsRoute:
     AuthenticatedAdminOfflineDownloadsRoute,
+  AuthenticatedAdminPagamentosPixRoute: AuthenticatedAdminPagamentosPixRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPlanosPromocionaisRoute:

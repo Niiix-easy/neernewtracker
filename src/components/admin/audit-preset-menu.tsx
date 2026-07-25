@@ -517,31 +517,49 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
             <div className="text-sm text-muted-foreground">Nenhum link gerado ainda.</div>
           ) : (
             <ul className="space-y-2 max-h-80 overflow-auto text-xs" data-testid="audit-preset-links-list">
-              {links.map((l) => (
+              {links.map((l) => {
+                const st = shareLinkStatus(l);
+                const expiryLabel = l.expiresAt
+                  ? (st === "expired"
+                      ? `expirado em ${new Date(l.expiresAt).toLocaleString("pt-BR")}`
+                      : `expira ${new Date(l.expiresAt).toLocaleString("pt-BR")}`)
+                  : "sem expiração";
+                return (
                 <li
                   key={l.id}
                   className="flex items-center gap-2 border rounded p-2"
                   data-testid={`audit-preset-link-${l.id}`}
                   data-revoked={l.revoked ? "true" : "false"}
+                  data-status={st}
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="font-mono truncate">{l.id}</div>
+                    <div className="font-mono truncate flex items-center gap-1">
+                      {l.id}
+                      {l.hasPassword && <span aria-label="Protegido por senha" title="Protegido por senha">🔒</span>}
+                    </div>
                     <div className="text-muted-foreground truncate">
                       {new Date(l.createdAt).toLocaleString("pt-BR")} · {l.presetNames.join(", ") || "(vazio)"} · {l.bytes} bytes
                     </div>
+                    <div
+                      className={
+                        st === "expired" ? "text-red-600" :
+                        st === "revoked" ? "text-amber-600" :
+                        "text-emerald-700"
+                      }
+                      data-testid={`audit-preset-link-validity-${l.id}`}
+                    >
+                      {st === "revoked" ? "revogado" : expiryLabel}
+                    </div>
                   </div>
-                  {l.revoked ? (
-                    <>
-                      <span className="text-amber-600">revogado</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => { deleteShareLinkRecord(l.id); refreshLinks(); }}
-                        aria-label="Remover registro"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </>
+                  {(l.revoked || st === "expired") ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { deleteShareLinkRecord(l.id); refreshLinks(); }}
+                      aria-label="Remover registro"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   ) : (
                     <Button
                       size="sm"

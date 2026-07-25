@@ -258,5 +258,18 @@ export const adminDecidePixRequest = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (updErr) throw new Error(updErr.message);
 
+    await supabase.from("pix_payment_events").insert({
+      request_id: req.id,
+      user_id: req.user_id,
+      event_type: "approved",
+      actor_user_id: userId,
+      message: data.note ?? `Assinatura ativada por ${data.durationDays} dia(s)`,
+      metadata: {
+        correlation_id: req.correlation_id,
+        period_end: end.toISOString(),
+        duration_days: data.durationDays,
+      },
+    } as never);
+
     return { ok: true, status: "approved" as const, periodEnd: end.toISOString() };
   });

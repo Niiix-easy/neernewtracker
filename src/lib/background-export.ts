@@ -196,6 +196,8 @@ async function runJob(job: BgExportJob): Promise<void> {
   rec.etaMs = undefined;
   pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
   write(list);
+  const controller = new AbortController();
+  controllers.set(job.id, controller);
   const columns: CsvColumn<BgExportRow>[] = job.keys.map((k, i) => ({
     key: k,
     header: job.header[i],
@@ -207,10 +209,13 @@ async function runJob(job: BgExportJob): Promise<void> {
       format: job.format,
       columns,
       rows: job.rows,
+      signal: controller.signal,
       onProgress: (p: DownloadProgress) => {
         const l = read();
         const r = l.find((x) => x.id === job.id);
         if (!r) return;
+        // Se foi cancelado durante a execução, não sobrescreva o estado.
+        if (r.status === "canceled") return;
         r.processed = p.processed;
         if (r.startedAt && p.processed > 0 && r.total) {
           const elapsed = Date.now() - r.startedAt;
@@ -223,14 +228,23 @@ async function runJob(job: BgExportJob): Promise<void> {
     });
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
-    if (r2) { r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2); }
-    notify("Exportação pronta", job.label ?? job.filename);
+    if (r2 && r2.status !== "canceled") {
+      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
+      notify("Exportação pronta", job.label ?? job.filename);
+    }
   } catch (e) {
     const kind = classifyError(e);
     const msg = (e as Error).message;
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
     if (!r2) return;
+    // Se o usuário cancelou, respeitar estado 'canceled'.
+    if (r2.status === "canceled" || kind === "aborted") {
+      r2.status = "canceled";
+      pushHistory(r2, "canceled", "Execução abortada");
+      write(l2);
+      return;
+    }
     const attempts = r2.attempts ?? 1;
     const maxAttempts = r2.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retriable = kind === "network" || kind === "quota" || kind === "unknown";
@@ -251,6 +265,8 @@ async function runJob(job: BgExportJob): Promise<void> {
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
     }
+  } finally {
+    controllers.delete(job.id);
   }
 }
 

@@ -111,6 +111,7 @@ export function cancelBgJob(id: string): boolean {
   j.nextRetryAt = undefined;
   pushHistory(j, "canceled", "Cancelado pelo usuário");
   write(list);
+  emitTerminal({ job: j, kind: "canceled" });
   return true;
 }
 

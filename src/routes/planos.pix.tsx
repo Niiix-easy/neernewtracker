@@ -21,6 +21,7 @@ import {
   listMyPixRequests,
   cancelMyPixRequest,
 } from "@/lib/pix-payments.functions";
+import { PixEventsTimeline } from "@/components/pix/pix-events-timeline";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
 
 const searchSchema = z.object({
@@ -291,23 +292,36 @@ function PixCheckoutPage() {
           ) : (
             <div className="divide-y">
               {myRequests.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
-                  <div className="flex-1 min-w-[200px]">
-                    <div className="font-medium">{r.plan_slug} · {fmtBRL(r.amount_cents)}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {new Date(r.created_at).toLocaleString("pt-BR")}
-                      {r.txid ? ` · txid ${r.txid}` : ""}
+                <div key={r.id} className="p-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex-1 min-w-[200px]">
+                      <div className="font-medium">{r.plan_slug} · {fmtBRL(r.amount_cents)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {new Date(r.created_at).toLocaleString("pt-BR")}
+                        {r.txid ? ` · txid ${r.txid}` : ""}
+                      </div>
+                      {r.decision_note && (
+                        <div className="mt-1 text-xs italic">Nota da equipe: {r.decision_note}</div>
+                      )}
                     </div>
-                    {r.decision_note && (
-                      <div className="mt-1 text-xs italic">Nota da equipe: {r.decision_note}</div>
+                    <StatusBadge status={r.status} />
+                    {r.status === "pending" && (
+                      <Button size="sm" variant="ghost" onClick={() => cancel.mutate(r.id)}>
+                        Cancelar
+                      </Button>
                     )}
                   </div>
-                  <StatusBadge status={r.status} />
-                  {r.status === "pending" && (
-                    <Button size="sm" variant="ghost" onClick={() => cancel.mutate(r.id)}>
-                      Cancelar
-                    </Button>
-                  )}
+                  <details className="mt-3 group" data-testid={`pix-history-toggle-${r.id}`}>
+                    <summary className="cursor-pointer text-xs text-primary hover:underline select-none">
+                      Ver histórico e próximo passo
+                    </summary>
+                    <div className="mt-3">
+                      <PixEventsTimeline
+                        requestId={r.id}
+                        refetchInterval={r.status === "pending" ? 15_000 : false}
+                      />
+                    </div>
+                  </details>
                 </div>
               ))}
             </div>

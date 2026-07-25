@@ -53,6 +53,30 @@ export const createPixRequest = createServerFn({ method: "POST" })
       .select("id, status, correlation_id, created_at")
       .single();
     if (error) throw new Error(error.message);
+
+    // Log de eventos: criação + comprovante (se enviado no ato)
+    const events: Array<Record<string, unknown>> = [
+      {
+        request_id: row.id,
+        user_id: userId,
+        event_type: "created",
+        actor_user_id: userId,
+        message: "Solicitação PIX criada",
+        metadata: { plan_slug: data.planSlug, amount_cents: data.amountCents, correlation_id: row.correlation_id },
+      },
+    ];
+    if (data.comprovanteUrl) {
+      events.push({
+        request_id: row.id,
+        user_id: userId,
+        event_type: "proof_submitted",
+        actor_user_id: userId,
+        message: "Comprovante enviado",
+        metadata: { comprovante_url: data.comprovanteUrl, txid: data.txid ?? null },
+      });
+    }
+    await supabase.from("pix_payment_events").insert(events as never);
+
     return row;
   });
 
@@ -73,14 +97,58 @@ export const cancelMyPixRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase
+    const { supabase, userId } = context;
+    const { error } = await supabase
       .from("pix_payment_requests")
       .update({ status: "canceled" })
       .eq("id", data.id)
-      .eq("user_id", context.userId)
+      .eq("user_id", userId)
       .eq("status", "pending");
     if (error) throw new Error(error.message);
+    await supabase.from("pix_payment_events").insert({
+      request_id: data.id,
+      user_id: userId,
+      event_type: "canceled",
+      actor_user_id: userId,
+      message: "Solicitação cancelada pelo usuário",
+    } as never);
     return { ok: true };
+  });
+
+export const listMyPixRequestEvents = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { requestId: string }) =>
+    z.object({ requestId: z.string().uuid() }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: rows, error } = await supabase
+      .from("pix_payment_events")
+      .select("id, event_type, message, metadata, actor_user_id, created_at, user_id")
+      .eq("request_id", data.requestId)
+      .order("created_at", { ascending: true })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).filter((r) => r.user_id === userId);
+  });
+
+export const listAdminPixRequestEvents = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { requestId: string }) =>
+    z.object({ requestId: z.string().uuid() }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Forbidden");
+    const { data: rows, error } = await supabase
+      .from("pix_payment_events")
+      .select("*")
+      .eq("request_id", data.requestId)
+      .order("created_at", { ascending: true })
+      .limit(500);
+    if (error) throw new Error(error.message);
+    return rows ?? [];
   });
 
 const listAdminSchema = z.object({
@@ -142,6 +210,14 @@ export const adminDecidePixRequest = createServerFn({ method: "POST" })
         })
         .eq("id", data.id);
       if (error) throw new Error(error.message);
+      await supabase.from("pix_payment_events").insert({
+        request_id: req.id,
+        user_id: req.user_id,
+        event_type: "rejected",
+        actor_user_id: userId,
+        message: data.note ?? "Solicitação recusada pelo administrador",
+        metadata: { correlation_id: req.correlation_id },
+      } as never);
       return { ok: true, status: "rejected" as const };
     }
 
@@ -181,6 +257,19 @@ export const adminDecidePixRequest = createServerFn({ method: "POST" })
       })
       .eq("id", data.id);
     if (updErr) throw new Error(updErr.message);
+
+    await supabase.from("pix_payment_events").insert({
+      request_id: req.id,
+      user_id: req.user_id,
+      event_type: "approved",
+      actor_user_id: userId,
+      message: data.note ?? `Assinatura ativada por ${data.durationDays} dia(s)`,
+      metadata: {
+        correlation_id: req.correlation_id,
+        period_end: end.toISOString(),
+        duration_days: data.durationDays,
+      },
+    } as never);
 
     return { ok: true, status: "approved" as const, periodEnd: end.toISOString() };
   });

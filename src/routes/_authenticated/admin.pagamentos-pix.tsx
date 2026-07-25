@@ -18,6 +18,7 @@ import {
 import {
   adminListPixRequests, adminDecidePixRequest,
 } from "@/lib/pix-payments.functions";
+import { PixEventsTimeline } from "@/components/pix/pix-events-timeline";
 
 export const Route = createFileRoute("/_authenticated/admin/pagamentos-pix")({
   head: () => ({ meta: [{ title: "Aprovação PIX — Admin" }] }),
@@ -164,6 +165,10 @@ function AdminPixPage() {
               <div>
                 <label className="text-xs text-muted-foreground">Nota (opcional, visível ao usuário)</label>
                 <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} />
+              </div>
+              <div className="border-t pt-3">
+                <div className="text-xs font-medium text-muted-foreground mb-2">Histórico de eventos</div>
+                <PixEventsTimeline requestId={current.id} scope="admin" refetchInterval={false} />
               </div>
             </div>
           )}

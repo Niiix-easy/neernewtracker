@@ -1,9 +1,17 @@
+import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban } from "lucide-react";
 import { listMyPixRequestEvents, listAdminPixRequestEvents } from "@/lib/pix-payments.functions";
 import { AsyncDownloadButton } from "@/components/async-download-progress";
 import { pixEventColumns, pixEventsFilename, type PixEventRow } from "@/lib/pix-events-export";
+import {
+  BackgroundExportSchedulerButton,
+  BackgroundExportsPanel,
+} from "@/components/background-export-scheduler";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const LABELS: Record<string, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
   created:         { label: "Solicitação criada",      hint: "Aguardando envio do comprovante e análise.", icon: Clock,        className: "text-slate-600" },
@@ -13,6 +21,8 @@ const LABELS: Record<string, { label: string; hint: string; icon: React.Componen
   canceled:        { label: "Cancelado",               hint: "Solicitação encerrada.",                      icon: Ban,          className: "text-amber-600" },
   note:            { label: "Nota",                    hint: "Mensagem adicional.",                          icon: Info,         className: "text-slate-500" },
 };
+
+const ALL_STATUS = ["created", "proof_submitted", "approved", "rejected", "canceled", "note"] as const;
 
 function nextStep(latest?: string) {
   switch (latest) {
@@ -41,9 +51,31 @@ export function PixEventsTimeline({
     refetchInterval: refetchInterval || false,
   });
 
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState<Set<string>>(new Set(ALL_STATUS));
+
+  const rows = data ?? [];
+  const filtered = useMemo(() => {
+    const fromTs = from ? new Date(from + "T00:00:00").getTime() : -Infinity;
+    const toTs = to ? new Date(to + "T23:59:59.999").getTime() : Infinity;
+    return rows.filter((r) => {
+      const t = new Date(r.created_at).getTime();
+      if (t < fromTs || t > toTs) return false;
+      if (!selectedStatus.has(r.event_type)) return false;
+      return true;
+    });
+  }, [rows, from, to, selectedStatus]);
+
+  const toggleStatus = (s: string) =>
+    setSelectedStatus((cur) => {
+      const n = new Set(cur);
+      if (n.has(s)) n.delete(s); else n.add(s);
+      return n;
+    });
+
   if (isLoading) return <div className="text-xs text-muted-foreground p-2">Carregando histórico…</div>;
   if (error) return <div className="text-xs text-red-600 p-2">Erro: {(error as Error).message}</div>;
-  const rows = data ?? [];
   const latest = rows[rows.length - 1]?.event_type;
 
   return (
@@ -53,31 +85,75 @@ export function PixEventsTimeline({
       </div>
 
       {rows.length > 0 && (
-        <div className="flex flex-wrap gap-2" data-testid="pix-events-exports">
-          <AsyncDownloadButton
-            label="Exportar CSV"
-            filename={pixEventsFilename(requestId, "csv")}
-            format="csv"
-            columns={pixEventColumns}
-            getRows={() => rows}
-            testId="pix-events-csv"
-          />
-          <AsyncDownloadButton
-            label="Exportar XLSX"
-            filename={pixEventsFilename(requestId, "xlsx")}
-            format="xlsx"
-            columns={pixEventColumns}
-            getRows={() => rows}
-            testId="pix-events-xlsx"
-          />
+        <div className="rounded-md border p-2 space-y-2 bg-muted/30" data-testid="pix-events-filters">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={`pix-from-${requestId}`} className="text-xs">De</Label>
+              <Input id={`pix-from-${requestId}`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8" data-testid="pix-filter-from" />
+            </div>
+            <div>
+              <Label htmlFor={`pix-to-${requestId}`} className="text-xs">Até</Label>
+              <Input id={`pix-to-${requestId}`} type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8" data-testid="pix-filter-to" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {ALL_STATUS.map((s) => (
+                <label key={s} className="inline-flex items-center gap-1">
+                  <Checkbox
+                    checked={selectedStatus.has(s)}
+                    onCheckedChange={() => toggleStatus(s)}
+                    data-testid={`pix-filter-status-${s}`}
+                  />
+                  <span>{LABELS[s]?.label ?? s}</span>
+                </label>
+              ))}
+            </div>
+            <div className="ml-auto text-xs text-muted-foreground" data-testid="pix-filter-count" aria-live="polite">
+              {filtered.length}/{rows.length}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2" data-testid="pix-events-exports">
+            <AsyncDownloadButton
+              label="Exportar CSV"
+              filename={pixEventsFilename(requestId, "csv")}
+              format="csv"
+              columns={pixEventColumns}
+              getRows={() => filtered}
+              testId="pix-events-csv"
+            />
+            <AsyncDownloadButton
+              label="Exportar XLSX"
+              filename={pixEventsFilename(requestId, "xlsx")}
+              format="xlsx"
+              columns={pixEventColumns}
+              getRows={() => filtered}
+              testId="pix-events-xlsx"
+            />
+            <BackgroundExportSchedulerButton
+              filenameBase={`pix-eventos-${requestId.slice(0, 8)}`}
+              format="csv"
+              columns={pixEventColumns}
+              getRows={() => filtered}
+              label="Agendar CSV"
+            />
+            <BackgroundExportSchedulerButton
+              filenameBase={`pix-eventos-${requestId.slice(0, 8)}`}
+              format="xlsx"
+              columns={pixEventColumns}
+              getRows={() => filtered}
+              label="Agendar XLSX"
+            />
+          </div>
+
+          <BackgroundExportsPanel />
         </div>
       )}
 
-      {rows.length === 0 ? (
-        <div className="text-xs text-muted-foreground p-2">Nenhum evento ainda.</div>
+      {filtered.length === 0 ? (
+        <div className="text-xs text-muted-foreground p-2">Nenhum evento no filtro aplicado.</div>
       ) : (
         <ol className="relative border-l border-border pl-4 space-y-3">
-          {rows.map((e) => {
+          {filtered.map((e) => {
             const meta = LABELS[e.event_type] ?? LABELS.note;
             const Icon = meta.icon;
             return (

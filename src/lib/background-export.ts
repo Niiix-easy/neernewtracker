@@ -84,12 +84,20 @@ export function listBgJobs(): BgExportJob[] {
   return read().sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// Controladores em memória para abortar jobs em execução.
+const controllers = new Map<string, AbortController>();
+
 export function cancelBgJob(id: string): boolean {
   const list = read();
   const j = list.find((x) => x.id === id);
-  if (!j || (j.status !== "pending" && j.status !== "retrying")) return false;
+  if (!j) return false;
+  if (j.status !== "pending" && j.status !== "retrying" && j.status !== "running") return false;
+  // Aborta imediatamente se estiver executando.
+  const ctrl = controllers.get(id);
+  if (ctrl) { try { ctrl.abort(); } catch { /* noop */ } controllers.delete(id); }
   j.status = "canceled";
-  pushHistory(j, "canceled");
+  j.nextRetryAt = undefined;
+  pushHistory(j, "canceled", "Cancelado pelo usuário");
   write(list);
   return true;
 }

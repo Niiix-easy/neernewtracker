@@ -56,6 +56,16 @@ export function subscribeBgExports(l: Listener): () => void {
   return () => { listeners.delete(l); };
 }
 
+export type BgJobTerminalEvent = { job: BgExportJob; kind: "done" | "error" | "canceled" };
+type TerminalListener = (ev: BgJobTerminalEvent) => void;
+const terminalListeners = new Set<TerminalListener>();
+export function subscribeBgJobTerminal(l: TerminalListener): () => void {
+  terminalListeners.add(l);
+  return () => { terminalListeners.delete(l); };
+}
+function emitTerminal(ev: BgJobTerminalEvent) { for (const l of terminalListeners) try { l(ev); } catch { /* noop */ } }
+
+
 function read(): BgExportJob[] {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "[]") as BgExportJob[]; } catch { return []; }
 }

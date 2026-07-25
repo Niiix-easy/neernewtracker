@@ -39,6 +39,7 @@ import {
   listShareLinks,
   revokeShareLink,
   deleteShareLinkRecord,
+  shareLinkStatus,
   type AuditPreset,
   type ShareLinkRecord,
 } from "@/lib/audit-sensitive-presets";
@@ -126,6 +127,8 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
   const [linksOpen, setLinksOpen] = useState(false);
   const [links, setLinks] = useState<ShareLinkRecord[]>([]);
+  const [linkExpiresDays, setLinkExpiresDays] = useState<number>(7);
+  const [linkPassword, setLinkPassword] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => setPresets(listPresets()), []);
@@ -140,12 +143,14 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
     const preview = parsePresetShareHash(hash);
     if (!preview) return;
     if (!window.confirm(`Importar ${preview.presets.length} preset(s) compartilhado(s)?`)) return;
-    const result = importPresetsFromShareLink(hash, { rename: true });
-    if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s).`);
-    if (result.skipped > 0) toast.warning(`${result.skipped} preset(s) ignorado(s).`);
-    for (const err of result.errors) toast.error(err);
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-    refresh();
+    void (async () => {
+      const result = await importPresetsFromShareLink(hash, { rename: true });
+      if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s).`);
+      if (result.skipped > 0) toast.warning(`${result.skipped} preset(s) ignorado(s).`);
+      for (const err of result.errors) toast.error(err);
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      refresh();
+    })();
   }, [refresh]);
 
   const openSaveDialog = useCallback(() => {
@@ -240,13 +245,21 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const copyLink = useCallback(async () => {
     if (selected.size === 0) { toast.error("Selecione ao menos um preset"); return; }
     try {
-      const { url, bytes, token } = buildPresetShareLink(Array.from(selected));
+      const expiresInMs = linkExpiresDays > 0 ? linkExpiresDays * 24 * 60 * 60 * 1000 : null;
+      const pwd = linkPassword.trim();
+      const { url, bytes, token, expiresAt, hasPassword } = await buildPresetShareLink(
+        Array.from(selected),
+        { expiresInMs, password: pwd || undefined },
+      );
       const ok = await copyToClipboard(url);
       refreshLinks();
-      if (ok) toast.success(`Link copiado (${bytes} bytes) — token ${token.slice(0, 12)}…`);
+      const parts = [`${bytes} bytes`, `token ${token.slice(0, 12)}…`];
+      if (expiresAt) parts.push(`expira ${new Date(expiresAt).toLocaleString("pt-BR")}`);
+      if (hasPassword) parts.push("🔒 com senha");
+      if (ok) toast.success(`Link copiado — ${parts.join(" · ")}`);
       else toast.warning("Sem permissão de clipboard. Abra 'Links compartilhados' e copie manualmente.");
     } catch (e) { toast.error((e as Error).message); }
-  }, [selected, refreshLinks]);
+  }, [selected, refreshLinks, linkExpiresDays, linkPassword]);
 
   const generateJsonFile = useCallback(async () => {
     const ids = selected.size > 0 ? Array.from(selected) : undefined;
@@ -327,6 +340,34 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
               <Button size="sm" variant="ghost" onClick={() => setBulkAction("delete")} data-testid="audit-preset-bulk-delete" className="text-destructive">
                 <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir
               </Button>
+              <div className="w-full flex flex-wrap items-center gap-2 pt-1 border-t mt-1 text-xs" data-testid="audit-preset-link-options">
+                <label className="flex items-center gap-1">
+                  Expira em
+                  <input
+                    type="number"
+                    min={0}
+                    max={365}
+                    value={linkExpiresDays}
+                    onChange={(e) => setLinkExpiresDays(Math.max(0, Math.min(365, Number(e.target.value) || 0)))}
+                    className="h-7 w-16 rounded border px-1 text-xs"
+                    data-testid="audit-preset-link-expiry"
+                    aria-label="Expiração em dias"
+                  />
+                  dias (0 = sem)
+                </label>
+                <label className="flex items-center gap-1">
+                  Senha
+                  <input
+                    type="password"
+                    value={linkPassword}
+                    onChange={(e) => setLinkPassword(e.target.value)}
+                    placeholder="opcional"
+                    className="h-7 w-32 rounded border px-1 text-xs"
+                    data-testid="audit-preset-link-password"
+                    aria-label="Senha opcional do link"
+                  />
+                </label>
+              </div>
             </div>
           )}
 
@@ -476,31 +517,49 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
             <div className="text-sm text-muted-foreground">Nenhum link gerado ainda.</div>
           ) : (
             <ul className="space-y-2 max-h-80 overflow-auto text-xs" data-testid="audit-preset-links-list">
-              {links.map((l) => (
+              {links.map((l) => {
+                const st = shareLinkStatus(l);
+                const expiryLabel = l.expiresAt
+                  ? (st === "expired"
+                      ? `expirado em ${new Date(l.expiresAt).toLocaleString("pt-BR")}`
+                      : `expira ${new Date(l.expiresAt).toLocaleString("pt-BR")}`)
+                  : "sem expiração";
+                return (
                 <li
                   key={l.id}
                   className="flex items-center gap-2 border rounded p-2"
                   data-testid={`audit-preset-link-${l.id}`}
                   data-revoked={l.revoked ? "true" : "false"}
+                  data-status={st}
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="font-mono truncate">{l.id}</div>
+                    <div className="font-mono truncate flex items-center gap-1">
+                      {l.id}
+                      {l.hasPassword && <span aria-label="Protegido por senha" title="Protegido por senha">🔒</span>}
+                    </div>
                     <div className="text-muted-foreground truncate">
                       {new Date(l.createdAt).toLocaleString("pt-BR")} · {l.presetNames.join(", ") || "(vazio)"} · {l.bytes} bytes
                     </div>
+                    <div
+                      className={
+                        st === "expired" ? "text-red-600" :
+                        st === "revoked" ? "text-amber-600" :
+                        "text-emerald-700"
+                      }
+                      data-testid={`audit-preset-link-validity-${l.id}`}
+                    >
+                      {st === "revoked" ? "revogado" : expiryLabel}
+                    </div>
                   </div>
-                  {l.revoked ? (
-                    <>
-                      <span className="text-amber-600">revogado</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => { deleteShareLinkRecord(l.id); refreshLinks(); }}
-                        aria-label="Remover registro"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </>
+                  {(l.revoked || st === "expired") ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { deleteShareLinkRecord(l.id); refreshLinks(); }}
+                      aria-label="Remover registro"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   ) : (
                     <Button
                       size="sm"
@@ -514,7 +573,8 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
                     </Button>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           <DialogFooter>

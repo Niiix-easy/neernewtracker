@@ -5,17 +5,21 @@
  * 15s se algum job venceu e o executa via `asyncDownload`. Quando o arquivo
  * fica pronto, dispara uma notificação nativa do navegador (se permitido).
  *
- * Limite conhecido: o browser não roda JS com a aba fechada; se o horário
- * agendado passar enquanto o app está fechado, o job é executado assim que
- * o usuário reabre a página.
+ * Retries automáticos: falhas de rede/permissão/quota são reprogramadas com
+ * backoff exponencial (30s, 2min, 8min, 30min, cap 2h) até `maxAttempts` (5).
+ * `status = "retrying"` sinaliza que o job está aguardando a próxima tentativa.
  */
 import { asyncDownload, type DownloadProgress } from "@/lib/async-download";
 import type { CsvColumn } from "@/lib/csv";
 
 const KEY = "neertracker.bg-export.jobs.v1";
 const MAX = 20;
+const DEFAULT_MAX_ATTEMPTS = 5;
+const BACKOFF_MS = [30_000, 120_000, 480_000, 1_800_000, 7_200_000];
 
 export type BgExportRow = Record<string, string | number | null>;
+export type BgExportStatus = "pending" | "running" | "retrying" | "done" | "error" | "canceled";
+export type BgExportErrorKind = "network" | "permission" | "quota" | "aborted" | "unknown";
 
 export type BgExportJob = {
   id: string;
@@ -26,10 +30,16 @@ export type BgExportJob = {
   header: string[];
   keys: string[];
   rows: BgExportRow[];
-  status: "pending" | "running" | "done" | "error" | "canceled";
+  status: BgExportStatus;
   error?: string;
+  errorKind?: BgExportErrorKind;
   completedAt?: number;
   label?: string;
+  attempts?: number;
+  maxAttempts?: number;
+  lastAttemptAt?: number;
+  nextRetryAt?: number;
+  history?: Array<{ at: number; status: BgExportStatus; message?: string; errorKind?: BgExportErrorKind }>;
 };
 
 type Listener = () => void;
@@ -47,6 +57,25 @@ function write(list: BgExportJob[]): void {
   try { localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX))); emit(); } catch { /* noop */ }
 }
 
+function pushHistory(job: BgExportJob, status: BgExportStatus, message?: string, errorKind?: BgExportErrorKind): void {
+  if (!job.history) job.history = [];
+  job.history.push({ at: Date.now(), status, message, errorKind });
+  if (job.history.length > 20) job.history = job.history.slice(-20);
+}
+
+export function classifyError(err: unknown): BgExportErrorKind {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? "").toLowerCase();
+  if (msg.includes("abort")) return "aborted";
+  if (msg.includes("network") || msg.includes("failed to fetch") || msg.includes("offline") || msg.includes("timeout")) return "network";
+  if (msg.includes("permission") || msg.includes("denied") || msg.includes("not allowed")) return "permission";
+  if (msg.includes("quota") || msg.includes("storage") || msg.includes("disk")) return "quota";
+  return "unknown";
+}
+
+function backoffFor(attempt: number): number {
+  return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+}
+
 export function listBgJobs(): BgExportJob[] {
   return read().sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -54,8 +83,23 @@ export function listBgJobs(): BgExportJob[] {
 export function cancelBgJob(id: string): boolean {
   const list = read();
   const j = list.find((x) => x.id === id);
-  if (!j || j.status !== "pending") return false;
+  if (!j || (j.status !== "pending" && j.status !== "retrying")) return false;
   j.status = "canceled";
+  pushHistory(j, "canceled");
+  write(list);
+  return true;
+}
+
+export function retryBgJob(id: string): boolean {
+  const list = read();
+  const j = list.find((x) => x.id === id);
+  if (!j || (j.status !== "error" && j.status !== "canceled")) return false;
+  j.status = "pending";
+  j.runAt = Date.now();
+  j.nextRetryAt = undefined;
+  j.error = undefined;
+  j.errorKind = undefined;
+  pushHistory(j, "pending", "Retentativa manual");
   write(list);
   return true;
 }
@@ -71,6 +115,7 @@ export function scheduleBgExport<T>(input: {
   columns: CsvColumn<T>[];
   rows: T[];
   label?: string;
+  maxAttempts?: number;
 }): BgExportJob {
   const keys = input.columns.map((c) => c.key);
   const header = input.columns.map((c) => c.header);
@@ -95,6 +140,9 @@ export function scheduleBgExport<T>(input: {
     header, keys, rows,
     status: "pending",
     label: input.label,
+    attempts: 0,
+    maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+    history: [{ at: Date.now(), status: "pending", message: "Agendado" }],
   };
   const all = read();
   all.push(job);
@@ -120,8 +168,11 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 async function runJob(job: BgExportJob): Promise<void> {
   const list = read();
   const rec = list.find((x) => x.id === job.id);
-  if (!rec || rec.status !== "pending") return;
+  if (!rec || (rec.status !== "pending" && rec.status !== "retrying")) return;
   rec.status = "running";
+  rec.attempts = (rec.attempts ?? 0) + 1;
+  rec.lastAttemptAt = Date.now();
+  pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
   write(list);
   const columns: CsvColumn<BgExportRow>[] = job.keys.map((k, i) => ({
     key: k,
@@ -138,13 +189,34 @@ async function runJob(job: BgExportJob): Promise<void> {
     });
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
-    if (r2) { r2.status = "done"; r2.completedAt = Date.now(); write(l2); }
+    if (r2) { r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2); }
     notify("Exportação pronta", job.label ?? job.filename);
   } catch (e) {
+    const kind = classifyError(e);
+    const msg = (e as Error).message;
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
-    if (r2) { r2.status = "error"; r2.error = (e as Error).message; write(l2); }
-    notify("Falha na exportação", (e as Error).message);
+    if (!r2) return;
+    const attempts = r2.attempts ?? 1;
+    const maxAttempts = r2.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+    const retriable = kind === "network" || kind === "quota" || kind === "unknown";
+    if (retriable && attempts < maxAttempts) {
+      const delay = backoffFor(attempts - 1);
+      r2.status = "retrying";
+      r2.nextRetryAt = Date.now() + delay;
+      r2.error = msg;
+      r2.errorKind = kind;
+      pushHistory(r2, "retrying", `Falha ${kind}: ${msg} — retry em ${Math.round(delay / 1000)}s`, kind);
+      write(l2);
+      notify("Exportação com falha — nova tentativa agendada", `${job.label ?? job.filename} (${kind})`);
+    } else {
+      r2.status = "error";
+      r2.error = msg;
+      r2.errorKind = kind;
+      pushHistory(r2, "error", msg, kind);
+      write(l2);
+      notify("Falha na exportação", `${kind}: ${msg}`);
+    }
   }
 }
 
@@ -155,7 +227,11 @@ export function startBgExportRunner(): void {
   const tick = () => {
     const now = Date.now();
     for (const j of read()) {
-      if (j.status === "pending" && j.runAt <= now) void runJob(j);
+      if (j.status === "pending" && j.runAt <= now) {
+        void runJob(j);
+      } else if (j.status === "retrying" && (j.nextRetryAt ?? 0) <= now) {
+        void runJob(j);
+      }
     }
   };
   tick();

@@ -280,6 +280,7 @@ export function importPresetsFromJson(raw: string, opts: { rename?: boolean } = 
 // ---- Share via link (payload no hash — não vaza no referer HTTP) ----
 
 const SHARE_MAX_BYTES = 8_000;
+const DEFAULT_SHARE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias
 
 function b64urlEncode(s: string): string {
   const bytes = new TextEncoder().encode(s);
@@ -294,11 +295,82 @@ function b64urlDecode(s: string): string {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
+function b64urlDecodeBytes(s: string): Uint8Array {
+  const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function b64urlEncodeBytes(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 
-export function buildPresetShareLink(
+async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 150_000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function encryptWithPassword(plaintext: string, password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext),
+  ));
+  const out = new Uint8Array(1 + 16 + 12 + ct.length);
+  out[0] = 1;
+  out.set(salt, 1);
+  out.set(iv, 17);
+  out.set(ct, 29);
+  return b64urlEncodeBytes(out);
+}
+
+async function decryptWithPassword(encoded: string, password: string): Promise<string | null> {
+  try {
+    const bytes = b64urlDecodeBytes(encoded);
+    if (bytes[0] !== 1 || bytes.length < 29) return null;
+    const salt = bytes.slice(1, 17);
+    const iv = bytes.slice(17, 29);
+    const ct = bytes.slice(29);
+    const key = await deriveKey(password, salt);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}
+
+export type BuildShareLinkOptions = {
+  origin?: string;
+  path?: string;
+  expiresInMs?: number | null; // null desativa expiração; default 7 dias
+  password?: string;
+};
+
+export type BuildShareLinkResult = {
+  url: string;
+  bytes: number;
+  truncated: boolean;
+  token: string;
+  expiresAt: number | null;
+  hasPassword: boolean;
+};
+
+export async function buildPresetShareLink(
   ids: string[],
-  opts: { origin?: string; path?: string } = {},
-): { url: string; bytes: number; truncated: boolean; token: string } {
+  opts: BuildShareLinkOptions = {},
+): Promise<BuildShareLinkResult> {
   const origin = opts.origin ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost");
   const path = opts.path ?? "/admin/audit-sensitive";
   const file = exportPresetsToFile(ids);
@@ -309,43 +381,102 @@ export function buildPresetShareLink(
     throw new Error(`Payload de compartilhamento excede ${SHARE_MAX_BYTES} bytes (${bytes}). Exporte via arquivo JSON.`);
   }
   const token = `lnk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  const url = `${origin}${path}#presets=${b64urlEncode(json)}&t=${token}`;
+  const expiresInMs = opts.expiresInMs === null ? null : (opts.expiresInMs ?? DEFAULT_SHARE_EXPIRY_MS);
+  const expiresAt = expiresInMs && expiresInMs > 0 ? Date.now() + expiresInMs : null;
+  const hasPassword = !!opts.password;
+  const payload = hasPassword ? await encryptWithPassword(json, opts.password!) : b64urlEncode(json);
+  const params = [
+    `${hasPassword ? "epresets" : "presets"}=${payload}`,
+    `t=${token}`,
+  ];
+  if (expiresAt) params.push(`e=${expiresAt.toString(36)}`);
+  const url = `${origin}${path}#${params.join("&")}`;
   recordShareLink({
     id: token,
     createdAt: Date.now(),
     presetIds: file.presets.map((p) => p.id),
     presetNames: file.presets.map((p) => p.name),
     bytes,
+    expiresAt,
+    hasPassword,
   });
-  return { url, bytes, truncated, token };
+  return { url, bytes, truncated, token, expiresAt, hasPassword };
+}
+
+export type ParsedShareHash =
+  | { kind: "plain"; file: PresetExportFile; token?: string; expiresAt: number | null }
+  | { kind: "encrypted"; encoded: string; token?: string; expiresAt: number | null }
+  | { kind: "invalid"; reason: "malformed" | "revoked" | "expired" | "schema" };
+
+function readHashParam(hash: string, name: string): string | undefined {
+  const m = hash.match(new RegExp(`(?:^#|&)${name}=([^&]+)`));
+  return m?.[1];
+}
+
+export function inspectPresetShareHash(hash: string): ParsedShareHash {
+  const token = readHashParam(hash, "t");
+  const expStr = readHashParam(hash, "e");
+  const expiresAt = expStr ? parseInt(expStr, 36) : null;
+  if (token) {
+    const rec = readShareLinks().find((x) => x.id === token);
+    if (rec?.revoked) return { kind: "invalid", reason: "revoked" };
+  }
+  if (expiresAt && Number.isFinite(expiresAt) && expiresAt < Date.now()) {
+    return { kind: "invalid", reason: "expired" };
+  }
+  const encEncrypted = readHashParam(hash, "epresets");
+  if (encEncrypted) return { kind: "encrypted", encoded: encEncrypted, token, expiresAt };
+  const encPlain = readHashParam(hash, "presets");
+  if (!encPlain) return { kind: "invalid", reason: "malformed" };
+  try {
+    const json = b64urlDecode(encPlain);
+    if (new TextEncoder().encode(json).length > SHARE_MAX_BYTES) return { kind: "invalid", reason: "malformed" };
+    const parsed = JSON.parse(json) as PresetExportFile;
+    if (parsed.schema !== "neertracker.audit-presets") return { kind: "invalid", reason: "schema" };
+    if (!Array.isArray(parsed.presets)) return { kind: "invalid", reason: "schema" };
+    if (!parsed.presets.every(isValidPreset)) return { kind: "invalid", reason: "schema" };
+    return { kind: "plain", file: parsed, token, expiresAt };
+  } catch {
+    return { kind: "invalid", reason: "malformed" };
+  }
 }
 
 export function parsePresetShareHash(hash: string): PresetExportFile | null {
-  const m = hash.match(/(?:^#|&)presets=([^&]+)/);
-  if (!m) return null;
-  const tokenMatch = hash.match(/(?:^#|&)t=([A-Za-z0-9_]+)/);
-  const token = tokenMatch?.[1];
-  if (token) {
-    const rec = readShareLinks().find((x) => x.id === token);
-    if (rec?.revoked) return null;
-  }
-  try {
-    const json = b64urlDecode(m[1]);
-    if (new TextEncoder().encode(json).length > SHARE_MAX_BYTES) return null;
-    const parsed = JSON.parse(json) as PresetExportFile;
-    if (parsed.schema !== "neertracker.audit-presets") return null;
-    if (!Array.isArray(parsed.presets)) return null;
-    if (!parsed.presets.every(isValidPreset)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  const r = inspectPresetShareHash(hash);
+  return r.kind === "plain" ? r.file : null;
 }
 
-export function importPresetsFromShareLink(hash: string, opts: { rename?: boolean } = {}): ImportResult {
-  const file = parsePresetShareHash(hash);
-  if (!file) return { imported: 0, skipped: 0, errors: ["Link de compartilhamento inválido, revogado ou expirado"] };
-  return importPresetsFromJson(JSON.stringify(file), opts);
+export async function importPresetsFromShareLink(
+  hash: string,
+  opts: { rename?: boolean; password?: string } = {},
+): Promise<ImportResult> {
+  const info = inspectPresetShareHash(hash);
+  if (info.kind === "invalid") {
+    const reasonMsg =
+      info.reason === "expired" ? "Link expirado" :
+      info.reason === "revoked" ? "Link revogado" :
+      info.reason === "schema"  ? "Payload com schema inválido" :
+      "Link malformado";
+    return { imported: 0, skipped: 0, errors: [reasonMsg] };
+  }
+  let json: string;
+  if (info.kind === "encrypted") {
+    if (!opts.password) return { imported: 0, skipped: 0, errors: ["Senha obrigatória para este link"] };
+    const dec = await decryptWithPassword(info.encoded, opts.password);
+    if (!dec) return { imported: 0, skipped: 0, errors: ["Senha incorreta ou payload corrompido"] };
+    try {
+      const parsed = JSON.parse(dec) as PresetExportFile;
+      if (parsed.schema !== "neertracker.audit-presets" || !Array.isArray(parsed.presets) || !parsed.presets.every(isValidPreset)) {
+        return { imported: 0, skipped: 0, errors: ["Payload com schema inválido"] };
+      }
+      json = JSON.stringify(parsed);
+    } catch {
+      return { imported: 0, skipped: 0, errors: ["Payload corrompido"] };
+    }
+  } else {
+    json = JSON.stringify(info.file);
+  }
+  return importPresetsFromJson(json, opts);
 }
 
 // ---- Share link registry (best-effort local revocation) ----
@@ -361,6 +492,8 @@ export type ShareLinkRecord = {
   bytes: number;
   revoked?: boolean;
   revokedAt?: number;
+  expiresAt?: number | null;
+  hasPassword?: boolean;
 };
 
 function readShareLinks(): ShareLinkRecord[] {
@@ -380,6 +513,12 @@ function recordShareLink(rec: ShareLinkRecord): void {
 
 export function listShareLinks(): ShareLinkRecord[] {
   return readShareLinks().sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function shareLinkStatus(rec: ShareLinkRecord): "expired" | "revoked" | "active" {
+  if (rec.revoked) return "revoked";
+  if (rec.expiresAt && rec.expiresAt < Date.now()) return "expired";
+  return "active";
 }
 
 export function revokeShareLink(id: string): boolean {

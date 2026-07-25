@@ -308,6 +308,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.status = "canceled";
       pushHistory(r2, "canceled", "Execução abortada");
       write(l2);
+      emitTerminal({ job: r2, kind: "canceled" });
       return;
     }
     const attempts = r2.attempts ?? 1;
@@ -329,6 +330,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       pushHistory(r2, "error", msg, kind);
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
+      emitTerminal({ job: r2, kind: "error" });
     }
   } finally {
     controllers.delete(job.id);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark, Copy, Pencil, Zap } from "lucide-react";
+import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark, Copy, Pencil, Zap, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { listMyPixRequestEvents, listAdminPixRequestEvents } from "@/lib/pix-payments.functions";
 import { AsyncDownloadButton } from "@/components/async-download-progress";

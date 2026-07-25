@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw } from "lucide-react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,7 @@ import type { CsvColumn } from "@/lib/csv";
 import {
   scheduleBgExport, listBgJobs, cancelBgJob, removeBgJob, retryBgJob,
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
+  downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
   type BgExportJob, type BgExportStatus,
 } from "@/lib/background-export";
 

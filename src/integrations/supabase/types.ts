@@ -2414,7 +2414,9 @@ export type Database = {
           current_period_start: string | null
           environment: string
           id: string
+          metadata: Json
           plan_slug: string | null
+          provider: string
           status: string
           stripe_customer_id: string | null
           stripe_price_id: string | null
@@ -2429,7 +2431,9 @@ export type Database = {
           current_period_start?: string | null
           environment?: string
           id?: string
+          metadata?: Json
           plan_slug?: string | null
+          provider?: string
           status?: string
           stripe_customer_id?: string | null
           stripe_price_id?: string | null
@@ -2444,7 +2448,9 @@ export type Database = {
           current_period_start?: string | null
           environment?: string
           id?: string
+          metadata?: Json
           plan_slug?: string | null
+          provider?: string
           status?: string
           stripe_customer_id?: string | null
           stripe_price_id?: string | null

@@ -298,7 +298,7 @@ function b64urlDecode(s: string): string {
 export function buildPresetShareLink(
   ids: string[],
   opts: { origin?: string; path?: string } = {},
-): { url: string; bytes: number; truncated: boolean } {
+): { url: string; bytes: number; truncated: boolean; token: string } {
   const origin = opts.origin ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost");
   const path = opts.path ?? "/admin/audit-sensitive";
   const file = exportPresetsToFile(ids);
@@ -308,13 +308,27 @@ export function buildPresetShareLink(
   if (truncated) {
     throw new Error(`Payload de compartilhamento excede ${SHARE_MAX_BYTES} bytes (${bytes}). Exporte via arquivo JSON.`);
   }
-  const url = `${origin}${path}#presets=${b64urlEncode(json)}`;
-  return { url, bytes, truncated };
+  const token = `lnk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const url = `${origin}${path}#presets=${b64urlEncode(json)}&t=${token}`;
+  recordShareLink({
+    id: token,
+    createdAt: Date.now(),
+    presetIds: file.presets.map((p) => p.id),
+    presetNames: file.presets.map((p) => p.name),
+    bytes,
+  });
+  return { url, bytes, truncated, token };
 }
 
 export function parsePresetShareHash(hash: string): PresetExportFile | null {
   const m = hash.match(/(?:^#|&)presets=([^&]+)/);
   if (!m) return null;
+  const tokenMatch = hash.match(/(?:^#|&)t=([A-Za-z0-9_]+)/);
+  const token = tokenMatch?.[1];
+  if (token) {
+    const rec = readShareLinks().find((x) => x.id === token);
+    if (rec?.revoked) return null;
+  }
   try {
     const json = b64urlDecode(m[1]);
     if (new TextEncoder().encode(json).length > SHARE_MAX_BYTES) return null;
@@ -330,6 +344,64 @@ export function parsePresetShareHash(hash: string): PresetExportFile | null {
 
 export function importPresetsFromShareLink(hash: string, opts: { rename?: boolean } = {}): ImportResult {
   const file = parsePresetShareHash(hash);
-  if (!file) return { imported: 0, skipped: 0, errors: ["Link de compartilhamento inválido ou expirado"] };
+  if (!file) return { imported: 0, skipped: 0, errors: ["Link de compartilhamento inválido, revogado ou expirado"] };
   return importPresetsFromJson(JSON.stringify(file), opts);
+}
+
+// ---- Share link registry (best-effort local revocation) ----
+
+const LINK_KEY = "neertracker.admin.sensitive.shareLinks.v1";
+const MAX_LINKS = 50;
+
+export type ShareLinkRecord = {
+  id: string;
+  createdAt: number;
+  presetIds: string[];
+  presetNames: string[];
+  bytes: number;
+  revoked?: boolean;
+  revokedAt?: number;
+};
+
+function readShareLinks(): ShareLinkRecord[] {
+  try {
+    const r = localStorage.getItem(LINK_KEY);
+    return r ? (JSON.parse(r) as ShareLinkRecord[]) : [];
+  } catch { return []; }
+}
+function writeShareLinks(l: ShareLinkRecord[]): void {
+  try { localStorage.setItem(LINK_KEY, JSON.stringify(l.slice(-MAX_LINKS))); } catch { /* noop */ }
+}
+function recordShareLink(rec: ShareLinkRecord): void {
+  const list = readShareLinks();
+  list.push(rec);
+  writeShareLinks(list);
+}
+
+export function listShareLinks(): ShareLinkRecord[] {
+  return readShareLinks().sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function revokeShareLink(id: string): boolean {
+  const list = readShareLinks();
+  const rec = list.find((x) => x.id === id);
+  if (!rec || rec.revoked) return false;
+  rec.revoked = true;
+  rec.revokedAt = Date.now();
+  writeShareLinks(list);
+  return true;
+}
+
+export function deleteShareLinkRecord(id: string): void {
+  writeShareLinks(readShareLinks().filter((x) => x.id !== id));
+}
+
+// ---- Snapshot / restore (undo para ações em lote) ----
+
+export function snapshotPresets(): AuditPreset[] {
+  return safeRead();
+}
+
+export function restorePresets(list: AuditPreset[]): void {
+  safeWrite(list.slice(0, MAX_PRESETS));
 }

@@ -105,13 +105,19 @@ export function cancelBgJob(id: string): boolean {
 export function retryBgJob(id: string): boolean {
   const list = read();
   const j = list.find((x) => x.id === id);
-  if (!j || (j.status !== "error" && j.status !== "canceled")) return false;
+  if (!j) return false;
+  if (j.status !== "error" && j.status !== "canceled") return false;
   j.status = "pending";
   j.runAt = Date.now();
   j.nextRetryAt = undefined;
   j.error = undefined;
   j.errorKind = undefined;
-  pushHistory(j, "pending", "Retentativa manual");
+  // Reset attempts para uma nova série de retentativas mantendo mesmos rows/filtros.
+  j.attempts = 0;
+  j.processed = 0;
+  j.startedAt = undefined;
+  j.etaMs = undefined;
+  pushHistory(j, "pending", "Reexecutar solicitado — mesmos filtros e dados");
   write(list);
   return true;
 }

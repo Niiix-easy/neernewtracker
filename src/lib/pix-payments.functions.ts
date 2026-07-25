@@ -53,6 +53,30 @@ export const createPixRequest = createServerFn({ method: "POST" })
       .select("id, status, correlation_id, created_at")
       .single();
     if (error) throw new Error(error.message);
+
+    // Log de eventos: criação + comprovante (se enviado no ato)
+    const events: Array<Record<string, unknown>> = [
+      {
+        request_id: row.id,
+        user_id: userId,
+        event_type: "created",
+        actor_user_id: userId,
+        message: "Solicitação PIX criada",
+        metadata: { plan_slug: data.planSlug, amount_cents: data.amountCents, correlation_id: row.correlation_id },
+      },
+    ];
+    if (data.comprovanteUrl) {
+      events.push({
+        request_id: row.id,
+        user_id: userId,
+        event_type: "proof_submitted",
+        actor_user_id: userId,
+        message: "Comprovante enviado",
+        metadata: { comprovante_url: data.comprovanteUrl, txid: data.txid ?? null },
+      });
+    }
+    await supabase.from("pix_payment_events").insert(events as never);
+
     return row;
   });
 

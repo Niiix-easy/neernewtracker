@@ -1345,6 +1345,35 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='n'){ e.preventDefault(); nextCidMatch(); return; }
     if(e.key==='N'){ e.preventDefault(); prevCidMatch(); return; }
     if(e.key==='q'){ e.preventDefault(); clearAll(); return; }
+    if(e.key==='e'){ e.preventDefault(); if(typeof downloadXlsx==='function') downloadXlsx(); return; }
+    if(e.key==='E'){ e.preventDefault(); if(typeof downloadSelectionXlsx==='function') downloadSelectionXlsx(); return; }
+    if(e.key==='h'){ e.preventDefault(); if(typeof openColsModal==='function') openColsModal(); return; }
+    if(e.key==='m'){ e.preventDefault(); if(typeof openPresetMgr==='function') openPresetMgr(); return; }
+    if(e.key==='P'){
+      e.preventDefault();
+      var name=prompt('Nome do preset:'); if(!name) return;
+      name=name.trim().slice(0,60); if(!name) return;
+      var list=readPresets().filter(function(x){return x.name!==name;});
+      list.push({name:name, query:currentQuery(), createdAt:Date.now()});
+      writePresets(list); refreshPresetSelect();
+      if(presetSel) presetSel.value=name;
+      if(typeof renderPresetMgr==='function') renderPresetMgr();
+      setFb('Preset "'+name+'" salvo');
+      return;
+    }
+    if(/^[1-9]$/.test(e.key)){
+      e.preventDefault();
+      var idx=parseInt(e.key,10)-1;
+      var list2=readPresets().slice().sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
+      var p=list2[idx];
+      if(!p){ announce('Nenhum preset na posição '+e.key); setFb('Nenhum preset na posição '+e.key); return; }
+      applyQuery(p.query||''); refreshPresetSelect();
+      if(presetSel) presetSel.value=p.name;
+      if(presetShare) presetShare.disabled=false;
+      if(presetDelete) presetDelete.disabled=false;
+      setFb('Preset #'+e.key+' "'+p.name+'" carregado');
+      return;
+    }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============

@@ -1331,6 +1331,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='p'){ e.preventDefault(); downloadSelectionPdf(); return; }
     if(e.key==='k'){ e.preventDefault(); downloadSelectionJson(); return; }
     if(e.key==='L'){ e.preventDefault(); shareSelectionLink(); return; }
+    if(e.key==='n'){ e.preventDefault(); nextCidMatch(); return; }
+    if(e.key==='N'){ e.preventDefault(); prevCidMatch(); return; }
+    if(e.key==='q'){ e.preventDefault(); clearAll(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============

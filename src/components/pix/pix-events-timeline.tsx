@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark } from "lucide-react";
+import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark, Copy, Pencil, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { listMyPixRequestEvents, listAdminPixRequestEvents } from "@/lib/pix-payments.functions";
 import { AsyncDownloadButton } from "@/components/async-download-progress";
+import { asyncDownload } from "@/lib/async-download";
 import { pixEventColumns, pixEventsFilename, type PixEventRow } from "@/lib/pix-events-export";
 import {
   BackgroundExportSchedulerButton,
@@ -18,9 +19,12 @@ import {
   listPixFilterPresets,
   savePixFilterPreset,
   deletePixFilterPreset,
+  renamePixFilterPreset,
+  duplicatePixFilterPreset,
   subscribePixFilterPresets,
   type PixFilterPreset,
 } from "@/lib/pix-filter-presets";
+import { getCachedPixEvents, setCachedPixEvents } from "@/lib/pix-events-cache";
 
 const LABELS: Record<string, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
   created:         { label: "Solicitação criada",      hint: "Aguardando envio do comprovante e análise.", icon: Clock,        className: "text-slate-600" },
@@ -63,9 +67,16 @@ export function PixEventsTimeline({
   refetchInterval?: number | false;
 }) {
   const fn = useServerFn(scope === "admin" ? listAdminPixRequestEvents : listMyPixRequestEvents);
+  const cached = useMemo(() => getCachedPixEvents(scope, requestId), [scope, requestId]);
   const { data, isLoading, error } = useQuery({
     queryKey: ["pix-events", scope, requestId],
-    queryFn: () => fn({ data: { requestId } }) as Promise<PixEventRow[]>,
+    queryFn: async () => {
+      const rows = (await fn({ data: { requestId } })) as PixEventRow[];
+      setCachedPixEvents(scope, requestId, rows);
+      return rows;
+    },
+    initialData: cached,
+    staleTime: 30_000,
     refetchInterval: refetchInterval || false,
   });
 
@@ -73,6 +84,7 @@ export function PixEventsTimeline({
   const [to, setTo] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<Set<string>>(new Set(ALL_STATUS));
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [activePresetId, setActivePresetId] = useState<string>("");
   const presets = useFilterPresets();
 
   const rows = data ?? [];
@@ -101,7 +113,8 @@ export function PixEventsTimeline({
     const name = window.prompt("Nome do preset de filtros PIX", suggested);
     if (!name) return;
     try {
-      savePixFilterPreset({ name, from, to, statuses: Array.from(selectedStatus) });
+      const p = savePixFilterPreset({ name, from, to, statuses: Array.from(selectedStatus) });
+      setActivePresetId(p.id);
       toast.success(`Preset "${name.trim()}" salvo`);
     } catch (e) {
       toast.error((e as Error).message);
@@ -112,15 +125,54 @@ export function PixEventsTimeline({
     setFrom(p.from ?? "");
     setTo(p.to ?? "");
     setSelectedStatus(new Set(p.statuses.length ? p.statuses : ALL_STATUS));
+    setActivePresetId(p.id);
     toast.info(`Preset "${p.name}" aplicado`);
   };
 
   const removePreset = (id: string, name: string) => {
     deletePixFilterPreset(id);
+    if (activePresetId === id) setActivePresetId("");
     toast.success(`Preset "${name}" removido`);
   };
 
-  if (isLoading) return <div className="text-xs text-muted-foreground p-2">Carregando histórico…</div>;
+  const renamePreset = (p: PixFilterPreset) => {
+    const name = window.prompt("Novo nome do preset", p.name);
+    if (!name || name.trim() === p.name) return;
+    try {
+      renamePixFilterPreset(p.id, name);
+      toast.success(`Preset renomeado para "${name.trim()}"`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const duplicatePreset = (p: PixFilterPreset) => {
+    try {
+      const copy = duplicatePixFilterPreset(p.id);
+      toast.success(`Preset duplicado: "${copy.name}"`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const exportNow = async (format: "csv" | "xlsx") => {
+    if (filtered.length === 0) { toast.error("Nada a exportar com o filtro atual"); return; }
+    const preset = presets.find((p) => p.id === activePresetId);
+    if (preset) toast.info(`Exportando com preset "${preset.name}"`);
+    try {
+      await asyncDownload<PixEventRow>({
+        filename: pixEventsFilename(requestId, format),
+        format,
+        columns: pixEventColumns,
+        rows: filtered,
+      });
+      toast.success(`Exportação ${format.toUpperCase()} concluída (${filtered.length} eventos)`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  if (isLoading && !cached) return <div className="text-xs text-muted-foreground p-2">Carregando histórico…</div>;
   if (error) return <div className="text-xs text-red-600 p-2">Erro: {(error as Error).message}</div>;
   const latest = rows[rows.length - 1]?.event_type;
   const visible = filtered.slice(0, visibleCount);
@@ -137,18 +189,18 @@ export function PixEventsTimeline({
           <div className="flex flex-wrap items-end gap-3">
             <div>
               <Label htmlFor={`pix-from-${requestId}`} className="text-xs">De</Label>
-              <Input id={`pix-from-${requestId}`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8" data-testid="pix-filter-from" />
+              <Input id={`pix-from-${requestId}`} type="date" value={from} onChange={(e) => { setFrom(e.target.value); setActivePresetId(""); }} className="h-8" data-testid="pix-filter-from" />
             </div>
             <div>
               <Label htmlFor={`pix-to-${requestId}`} className="text-xs">Até</Label>
-              <Input id={`pix-to-${requestId}`} type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8" data-testid="pix-filter-to" />
+              <Input id={`pix-to-${requestId}`} type="date" value={to} onChange={(e) => { setTo(e.target.value); setActivePresetId(""); }} className="h-8" data-testid="pix-filter-to" />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {ALL_STATUS.map((s) => (
                 <label key={s} className="inline-flex items-center gap-1">
                   <Checkbox
                     checked={selectedStatus.has(s)}
-                    onCheckedChange={() => toggleStatus(s)}
+                    onCheckedChange={() => { toggleStatus(s); setActivePresetId(""); }}
                     data-testid={`pix-filter-status-${s}`}
                   />
                   <span>{LABELS[s]?.label ?? s}</span>
@@ -164,6 +216,22 @@ export function PixEventsTimeline({
             <span className="text-xs text-muted-foreground inline-flex items-center gap-1">
               <Bookmark className="h-3.5 w-3.5" /> Presets:
             </span>
+            <select
+              className="h-7 text-xs border rounded px-1 bg-background"
+              value={activePresetId}
+              onChange={(e) => {
+                const p = presets.find((x) => x.id === e.target.value);
+                if (p) applyPreset(p);
+                else setActivePresetId("");
+              }}
+              data-testid="pix-filter-preset-select"
+              aria-label="Selecionar preset de filtros PIX"
+            >
+              <option value="">— selecionar —</option>
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
             {presets.length === 0 ? (
               <span className="text-xs text-muted-foreground italic">nenhum salvo</span>
             ) : (
@@ -176,6 +244,24 @@ export function PixEventsTimeline({
                     title={`De: ${p.from || "—"} · Até: ${p.to || "—"} · ${p.statuses.length} status`}
                   >
                     {p.name}
+                  </button>
+                  <button
+                    onClick={() => renamePreset(p)}
+                    aria-label={`Renomear preset ${p.name}`}
+                    className="text-muted-foreground hover:text-foreground"
+                    data-testid={`pix-filter-preset-rename-${p.id}`}
+                    title="Renomear"
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                  <button
+                    onClick={() => duplicatePreset(p)}
+                    aria-label={`Duplicar preset ${p.name}`}
+                    className="text-muted-foreground hover:text-foreground"
+                    data-testid={`pix-filter-preset-duplicate-${p.id}`}
+                    title="Duplicar"
+                  >
+                    <Copy className="h-3 w-3" />
                   </button>
                   <button
                     onClick={() => removePreset(p.id, p.name)}
@@ -194,6 +280,26 @@ export function PixEventsTimeline({
           </div>
 
           <div className="flex flex-wrap gap-2" data-testid="pix-events-exports">
+            <Button
+              variant="default"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => exportNow("csv")}
+              data-testid="pix-events-export-now-csv"
+              aria-label="Exportar CSV agora com o preset atual"
+            >
+              <Zap className="h-3.5 w-3.5 mr-1" /> Exportar agora (CSV)
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => exportNow("xlsx")}
+              data-testid="pix-events-export-now-xlsx"
+              aria-label="Exportar XLSX agora com o preset atual"
+            >
+              <Zap className="h-3.5 w-3.5 mr-1" /> Exportar agora (XLSX)
+            </Button>
             <AsyncDownloadButton
               label="Exportar CSV"
               filename={pixEventsFilename(requestId, "csv")}

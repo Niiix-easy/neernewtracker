@@ -65,3 +65,21 @@ export function deletePixFilterPreset(id: string): void {
 export function getPixFilterPreset(id: string): PixFilterPreset | null {
   return read().find((p) => p.id === id) ?? null;
 }
+
+export function renamePixFilterPreset(id: string, newName: string): PixFilterPreset {
+  const name = newName.trim().slice(0, MAX_NAME);
+  if (!name) throw new Error("Nome do preset é obrigatório");
+  const list = read();
+  const p = list.find((x) => x.id === id);
+  if (!p) throw new Error("Preset não encontrado");
+  p.name = name;
+  write(list);
+  return p;
+}
+
+export function duplicatePixFilterPreset(id: string, suffix = " (cópia)"): PixFilterPreset {
+  const src = getPixFilterPreset(id);
+  if (!src) throw new Error("Preset não encontrado");
+  const baseName = `${src.name}${suffix}`.slice(0, MAX_NAME);
+  return savePixFilterPreset({ name: baseName, from: src.from, to: src.to, statuses: src.statuses });
+}

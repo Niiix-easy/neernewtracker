@@ -46,3 +46,9 @@ export function setCachedPixEvents(scope: string, requestId: string, rows: PixEv
 export function clearPixEventsCache(): void {
   try { localStorage.removeItem(KEY); } catch { /* noop */ }
 }
+
+export function invalidatePixEventsCache(scope: string, requestId: string): void {
+  const k = keyOf(scope, requestId);
+  const list = readAll().filter((e) => e.key !== k);
+  writeAll(list);
+}

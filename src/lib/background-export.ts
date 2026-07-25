@@ -84,12 +84,20 @@ export function listBgJobs(): BgExportJob[] {
   return read().sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// Controladores em memória para abortar jobs em execução.
+const controllers = new Map<string, AbortController>();
+
 export function cancelBgJob(id: string): boolean {
   const list = read();
   const j = list.find((x) => x.id === id);
-  if (!j || (j.status !== "pending" && j.status !== "retrying")) return false;
+  if (!j) return false;
+  if (j.status !== "pending" && j.status !== "retrying" && j.status !== "running") return false;
+  // Aborta imediatamente se estiver executando.
+  const ctrl = controllers.get(id);
+  if (ctrl) { try { ctrl.abort(); } catch { /* noop */ } controllers.delete(id); }
   j.status = "canceled";
-  pushHistory(j, "canceled");
+  j.nextRetryAt = undefined;
+  pushHistory(j, "canceled", "Cancelado pelo usuário");
   write(list);
   return true;
 }
@@ -97,13 +105,19 @@ export function cancelBgJob(id: string): boolean {
 export function retryBgJob(id: string): boolean {
   const list = read();
   const j = list.find((x) => x.id === id);
-  if (!j || (j.status !== "error" && j.status !== "canceled")) return false;
+  if (!j) return false;
+  if (j.status !== "error" && j.status !== "canceled") return false;
   j.status = "pending";
   j.runAt = Date.now();
   j.nextRetryAt = undefined;
   j.error = undefined;
   j.errorKind = undefined;
-  pushHistory(j, "pending", "Retentativa manual");
+  // Reset attempts para uma nova série de retentativas mantendo mesmos rows/filtros.
+  j.attempts = 0;
+  j.processed = 0;
+  j.startedAt = undefined;
+  j.etaMs = undefined;
+  pushHistory(j, "pending", "Reexecutar solicitado — mesmos filtros e dados");
   write(list);
   return true;
 }
@@ -182,6 +196,8 @@ async function runJob(job: BgExportJob): Promise<void> {
   rec.etaMs = undefined;
   pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
   write(list);
+  const controller = new AbortController();
+  controllers.set(job.id, controller);
   const columns: CsvColumn<BgExportRow>[] = job.keys.map((k, i) => ({
     key: k,
     header: job.header[i],
@@ -193,10 +209,13 @@ async function runJob(job: BgExportJob): Promise<void> {
       format: job.format,
       columns,
       rows: job.rows,
+      signal: controller.signal,
       onProgress: (p: DownloadProgress) => {
         const l = read();
         const r = l.find((x) => x.id === job.id);
         if (!r) return;
+        // Se foi cancelado durante a execução, não sobrescreva o estado.
+        if (r.status === "canceled") return;
         r.processed = p.processed;
         if (r.startedAt && p.processed > 0 && r.total) {
           const elapsed = Date.now() - r.startedAt;
@@ -209,14 +228,23 @@ async function runJob(job: BgExportJob): Promise<void> {
     });
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
-    if (r2) { r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2); }
-    notify("Exportação pronta", job.label ?? job.filename);
+    if (r2 && r2.status !== "canceled") {
+      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
+      notify("Exportação pronta", job.label ?? job.filename);
+    }
   } catch (e) {
     const kind = classifyError(e);
     const msg = (e as Error).message;
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
     if (!r2) return;
+    // Se o usuário cancelou, respeitar estado 'canceled'.
+    if (r2.status === "canceled" || kind === "aborted") {
+      r2.status = "canceled";
+      pushHistory(r2, "canceled", "Execução abortada");
+      write(l2);
+      return;
+    }
     const attempts = r2.attempts ?? 1;
     const maxAttempts = r2.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retriable = kind === "network" || kind === "quota" || kind === "unknown";
@@ -237,6 +265,8 @@ async function runJob(job: BgExportJob): Promise<void> {
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
     }
+  } finally {
+    controllers.delete(job.id);
   }
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark, Copy, Pencil, Zap } from "lucide-react";
+import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban, Save, Trash2, Bookmark, Copy, Pencil, Zap, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { listMyPixRequestEvents, listAdminPixRequestEvents } from "@/lib/pix-payments.functions";
 import { AsyncDownloadButton } from "@/components/async-download-progress";
@@ -24,7 +24,7 @@ import {
   subscribePixFilterPresets,
   type PixFilterPreset,
 } from "@/lib/pix-filter-presets";
-import { getCachedPixEvents, setCachedPixEvents } from "@/lib/pix-events-cache";
+import { getCachedPixEvents, setCachedPixEvents, invalidatePixEventsCache } from "@/lib/pix-events-cache";
 
 const LABELS: Record<string, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
   created:         { label: "Solicitação criada",      hint: "Aguardando envio do comprovante e análise.", icon: Clock,        className: "text-slate-600" },
@@ -68,7 +68,7 @@ export function PixEventsTimeline({
 }) {
   const fn = useServerFn(scope === "admin" ? listAdminPixRequestEvents : listMyPixRequestEvents);
   const cached = useMemo(() => getCachedPixEvents(scope, requestId), [scope, requestId]);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["pix-events", scope, requestId],
     queryFn: async () => {
       const rows = (await fn({ data: { requestId } })) as PixEventRow[];
@@ -79,6 +79,12 @@ export function PixEventsTimeline({
     staleTime: 30_000,
     refetchInterval: refetchInterval || false,
   });
+
+  const handleRefresh = async () => {
+    invalidatePixEventsCache(scope, requestId);
+    await refetch();
+    toast.success("Timeline atualizada");
+  };
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -180,8 +186,22 @@ export function PixEventsTimeline({
 
   return (
     <div className="space-y-3" data-testid="pix-events-timeline">
-      <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-xs text-blue-900">
-        <strong>Próximo passo:</strong> {nextStep(latest)}
+      <div className="flex items-center gap-2">
+        <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-xs text-blue-900 flex-1">
+          <strong>Próximo passo:</strong> {nextStep(latest)}
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleRefresh}
+          disabled={isFetching}
+          data-testid="pix-events-refresh"
+          aria-label="Atualizar timeline forçando recarga do servidor"
+          title="Limpa o cache local e recarrega os eventos"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isFetching ? "animate-spin" : ""}`} />
+          Atualizar
+        </Button>
       </div>
 
       {rows.length > 0 && (

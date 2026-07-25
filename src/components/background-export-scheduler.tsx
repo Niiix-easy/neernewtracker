@@ -1,5 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -111,15 +111,60 @@ function formatEta(ms?: number): string {
   return `${m}min ${rs}s`;
 }
 
+const STATUS_OPTIONS: Array<{ value: BgExportStatus | "all"; label: string }> = [
+  { value: "all", label: "Todos" },
+  { value: "pending", label: "Agendado" },
+  { value: "running", label: "Executando" },
+  { value: "retrying", label: "Aguardando retry" },
+  { value: "done", label: "Concluído" },
+  { value: "error", label: "Erro" },
+  { value: "canceled", label: "Cancelado" },
+];
+
 export function BackgroundExportsPanel() {
   const jobs = useBgJobs();
   useEffect(() => { startBgExportRunner(); }, []);
+  const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<BgExportStatus | "all">("all");
+  const [errorFilter, setErrorFilter] = useState<string>("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  const errorKinds = useMemo(() => {
+    const set = new Set<string>();
+    for (const j of jobs) if (j.errorKind) set.add(j.errorKind);
+    return Array.from(set);
+  }, [jobs]);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    const fromTs = dateFrom ? new Date(dateFrom + "T00:00:00").getTime() : -Infinity;
+    const toTs = dateTo ? new Date(dateTo + "T23:59:59.999").getTime() : Infinity;
+    return jobs.filter((j) => {
+      if (statusFilter !== "all" && j.status !== statusFilter) return false;
+      if (errorFilter !== "all" && j.errorKind !== errorFilter) return false;
+      if (j.createdAt < fromTs || j.createdAt > toTs) return false;
+      if (term) {
+        const hay = `${j.filename} ${j.label ?? ""} ${j.error ?? ""} ${j.errorKind ?? ""} ${j.id}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [jobs, q, statusFilter, errorFilter, dateFrom, dateTo]);
+
+  const resetFilters = () => { setQ(""); setStatusFilter("all"); setErrorFilter("all"); setDateFrom(""); setDateTo(""); };
+
   if (jobs.length === 0) return null;
   const now = Date.now();
   return (
-    <div className="rounded-md border p-2 text-xs space-y-1" data-testid="bg-exports-panel" aria-live="polite">
-      <div className="flex items-center gap-2">
-        <div className="font-medium text-muted-foreground flex-1">Exportações agendadas</div>
+    <div className="rounded-md border p-2 text-xs space-y-2" data-testid="bg-exports-panel" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="font-medium text-muted-foreground flex-1">
+          Exportações agendadas
+          <span className="ml-1 text-[10px] text-muted-foreground" data-testid="bg-exports-count">
+            ({filtered.length}/{jobs.length})
+          </span>
+        </div>
         <Button
           variant="ghost" size="sm" className="h-6 text-xs"
           onClick={() => { downloadBgJobsHistoryCsv(); toast.success("Histórico CSV baixado"); }}
@@ -135,7 +180,62 @@ export function BackgroundExportsPanel() {
           <Download className="h-3 w-3 mr-1" /> JSON histórico
         </Button>
       </div>
-      {jobs.map((j) => {
+
+      <div className="flex flex-wrap items-center gap-2 border-t pt-2" data-testid="bg-exports-filters">
+        <div className="relative flex items-center">
+          <Search className="h-3 w-3 absolute left-2 text-muted-foreground pointer-events-none" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar por nome, erro ou id…"
+            className="h-7 pl-6 pr-2 text-xs w-56"
+            data-testid="bg-exports-search"
+            aria-label="Buscar jobs de exportação"
+          />
+        </div>
+        <label className="inline-flex items-center gap-1 text-muted-foreground">
+          <Filter className="h-3 w-3" />
+          <select
+            className="h-7 text-xs border rounded px-1 bg-background"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as BgExportStatus | "all")}
+            data-testid="bg-exports-filter-status"
+            aria-label="Filtrar por status"
+          >
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </label>
+        <select
+          className="h-7 text-xs border rounded px-1 bg-background"
+          value={errorFilter}
+          onChange={(e) => setErrorFilter(e.target.value)}
+          data-testid="bg-exports-filter-error"
+          aria-label="Filtrar por tipo de erro"
+        >
+          <option value="all">Todos os erros</option>
+          {errorKinds.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <Input
+          type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+          className="h-7 text-xs w-36" data-testid="bg-exports-filter-from" aria-label="Data inicial"
+        />
+        <Input
+          type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+          className="h-7 text-xs w-36" data-testid="bg-exports-filter-to" aria-label="Data final"
+        />
+        <Button
+          variant="ghost" size="sm" className="h-7 text-xs"
+          onClick={resetFilters} data-testid="bg-exports-filters-reset"
+        >
+          Limpar
+        </Button>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="text-muted-foreground italic py-1">Nenhum job corresponde aos filtros.</div>
+      ) : filtered.map((j) => {
         const meta = STATUS_META[j.status];
         const Icon = meta.icon;
         const attempts = j.attempts ?? 0;
@@ -144,6 +244,8 @@ export function BackgroundExportsPanel() {
         const processed = j.processed ?? 0;
         const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
         const showProgress = j.status === "running" && total > 0;
+        const cancellable = j.status === "pending" || j.status === "retrying" || j.status === "running";
+        const retriable = j.status === "error" || j.status === "canceled";
         return (
           <div key={j.id} className="space-y-0.5" data-testid={`bg-export-${j.id}`} data-status={j.status}>
             <div className="flex flex-wrap items-center gap-2">
@@ -160,17 +262,35 @@ export function BackgroundExportsPanel() {
                   tent. {attempts}/{maxAttempts}{j.errorKind ? ` · ${j.errorKind}` : ""}
                 </span>
               )}
-              {(j.status === "error" || j.status === "canceled") && (
-                <Button variant="ghost" size="icon" onClick={() => retryBgJob(j.id)} aria-label="Tentar novamente" data-testid={`bg-export-retry-${j.id}`}>
-                  <RotateCw className="h-3.5 w-3.5" />
+              {retriable && (
+                <Button
+                  variant="ghost" size="sm" className="h-6 text-xs"
+                  onClick={() => { retryBgJob(j.id); toast.success("Reexecutando com os mesmos filtros"); }}
+                  aria-label="Reexecutar exportação com os mesmos filtros"
+                  data-testid={`bg-export-retry-${j.id}`}
+                >
+                  <RotateCw className="h-3.5 w-3.5 mr-1" /> Reexecutar
                 </Button>
               )}
-              {(j.status === "pending" || j.status === "retrying") ? (
-                <Button variant="ghost" size="icon" onClick={() => cancelBgJob(j.id)} aria-label="Cancelar">
-                  <X className="h-3.5 w-3.5" />
+              {cancellable ? (
+                <Button
+                  variant="ghost" size="sm" className="h-6 text-xs"
+                  onClick={() => {
+                    const ok = cancelBgJob(j.id);
+                    if (ok) toast.info(j.status === "running" ? "Exportação cancelada" : "Job cancelado");
+                  }}
+                  aria-label="Cancelar exportação em andamento"
+                  data-testid={`bg-export-cancel-${j.id}`}
+                >
+                  <Ban className="h-3.5 w-3.5 mr-1" /> Cancelar
                 </Button>
               ) : (
-                <Button variant="ghost" size="icon" onClick={() => removeBgJob(j.id)} aria-label="Remover">
+                <Button
+                  variant="ghost" size="icon"
+                  onClick={() => removeBgJob(j.id)}
+                  aria-label="Remover"
+                  data-testid={`bg-export-remove-${j.id}`}
+                >
                   <X className="h-3.5 w-3.5" />
                 </Button>
               )}

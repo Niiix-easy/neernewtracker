@@ -2,15 +2,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, FileUp, Info, XCircle, Ban } from "lucide-react";
 import { listMyPixRequestEvents, listAdminPixRequestEvents } from "@/lib/pix-payments.functions";
-
-type EventRow = {
-  id: string;
-  event_type: string;
-  message: string | null;
-  metadata: Record<string, unknown> | null;
-  actor_user_id: string | null;
-  created_at: string;
-};
+import { AsyncDownloadButton } from "@/components/async-download-progress";
+import { pixEventColumns, pixEventsFilename, type PixEventRow } from "@/lib/pix-events-export";
 
 const LABELS: Record<string, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
   created:         { label: "Solicitação criada",      hint: "Aguardando envio do comprovante e análise.", icon: Clock,        className: "text-slate-600" },
@@ -44,7 +37,7 @@ export function PixEventsTimeline({
   const fn = useServerFn(scope === "admin" ? listAdminPixRequestEvents : listMyPixRequestEvents);
   const { data, isLoading, error } = useQuery({
     queryKey: ["pix-events", scope, requestId],
-    queryFn: () => fn({ data: { requestId } }) as Promise<EventRow[]>,
+    queryFn: () => fn({ data: { requestId } }) as Promise<PixEventRow[]>,
     refetchInterval: refetchInterval || false,
   });
 
@@ -58,6 +51,28 @@ export function PixEventsTimeline({
       <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-xs text-blue-900">
         <strong>Próximo passo:</strong> {nextStep(latest)}
       </div>
+
+      {rows.length > 0 && (
+        <div className="flex flex-wrap gap-2" data-testid="pix-events-exports">
+          <AsyncDownloadButton
+            label="Exportar CSV"
+            filename={pixEventsFilename(requestId, "csv")}
+            format="csv"
+            columns={pixEventColumns}
+            getRows={() => rows}
+            testId="pix-events-csv"
+          />
+          <AsyncDownloadButton
+            label="Exportar XLSX"
+            filename={pixEventsFilename(requestId, "xlsx")}
+            format="xlsx"
+            columns={pixEventColumns}
+            getRows={() => rows}
+            testId="pix-events-xlsx"
+          />
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <div className="text-xs text-muted-foreground p-2">Nenhum evento ainda.</div>
       ) : (

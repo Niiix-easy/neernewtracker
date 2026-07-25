@@ -97,14 +97,58 @@ export const cancelMyPixRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase
+    const { supabase, userId } = context;
+    const { error } = await supabase
       .from("pix_payment_requests")
       .update({ status: "canceled" })
       .eq("id", data.id)
-      .eq("user_id", context.userId)
+      .eq("user_id", userId)
       .eq("status", "pending");
     if (error) throw new Error(error.message);
+    await supabase.from("pix_payment_events").insert({
+      request_id: data.id,
+      user_id: userId,
+      event_type: "canceled",
+      actor_user_id: userId,
+      message: "Solicitação cancelada pelo usuário",
+    } as never);
     return { ok: true };
+  });
+
+export const listMyPixRequestEvents = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { requestId: string }) =>
+    z.object({ requestId: z.string().uuid() }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: rows, error } = await supabase
+      .from("pix_payment_events")
+      .select("id, event_type, message, metadata, actor_user_id, created_at, user_id")
+      .eq("request_id", data.requestId)
+      .order("created_at", { ascending: true })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).filter((r) => r.user_id === userId);
+  });
+
+export const listAdminPixRequestEvents = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { requestId: string }) =>
+    z.object({ requestId: z.string().uuid() }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Forbidden");
+    const { data: rows, error } = await supabase
+      .from("pix_payment_events")
+      .select("*")
+      .eq("request_id", data.requestId)
+      .order("created_at", { ascending: true })
+      .limit(500);
+    if (error) throw new Error(error.message);
+    return rows ?? [];
   });
 
 const listAdminSchema = z.object({

@@ -21,6 +21,7 @@ import {
   listMyPixRequests,
   cancelMyPixRequest,
 } from "@/lib/pix-payments.functions";
+import { PixEventsTimeline } from "@/components/pix/pix-events-timeline";
 import { listPublicPlans } from "@/lib/subscription-plans.functions";
 
 const searchSchema = z.object({

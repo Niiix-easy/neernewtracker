@@ -1089,6 +1089,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       status:r.getAttribute('data-status')||'',
       kind:r.getAttribute('data-kind')||'',
       file:r.getAttribute('data-file')||'',
+      classname:r.getAttribute('data-classname')||'',
+      suite:r.getAttribute('data-suite')||'',
+      flaky:r.getAttribute('data-flaky')==='1',
       title:r.getAttribute('data-title')||'',
       testId:r.getAttribute('data-test-id')||'',
       durationMs:Number(r.getAttribute('data-duration-ms'))||0,
@@ -1101,6 +1104,10 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       traces:(r.getAttribute('data-traces')||'').split('|').filter(Boolean),
       videos:(r.getAttribute('data-videos')||'').split('|').filter(Boolean),
     };
+  }
+  var EXT_HEADER=['status','flaky','kind','suite','classname','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+  function rowToCsvCells(o){
+    return [o.status,o.flaky?'1':'0',o.kind,o.suite,o.classname,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(',');
   }
   function triggerDownload(blob, name){
     var url=URL.createObjectURL(blob);

@@ -40,6 +40,10 @@ export type BgExportJob = {
   lastAttemptAt?: number;
   nextRetryAt?: number;
   history?: Array<{ at: number; status: BgExportStatus; message?: string; errorKind?: BgExportErrorKind }>;
+  processed?: number;
+  total?: number;
+  startedAt?: number;
+  etaMs?: number;
 };
 
 type Listener = () => void;

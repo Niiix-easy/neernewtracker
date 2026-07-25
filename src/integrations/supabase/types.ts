@@ -1682,6 +1682,66 @@ export type Database = {
         }
         Relationships: []
       }
+      pix_payment_requests: {
+        Row: {
+          amount_cents: number
+          comprovante_url: string | null
+          correlation_id: string | null
+          created_at: string
+          currency: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          note: string | null
+          payer_name: string | null
+          pix_key: string
+          plan_slug: string
+          status: string
+          txid: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_cents: number
+          comprovante_url?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          currency?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          note?: string | null
+          payer_name?: string | null
+          pix_key: string
+          plan_slug: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_cents?: number
+          comprovante_url?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          currency?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          note?: string | null
+          payer_name?: string | null
+          pix_key?: string
+          plan_slug?: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       pixel_events: {
         Row: {
           created_at: string

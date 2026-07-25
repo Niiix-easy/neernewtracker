@@ -884,6 +884,13 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="json" checked> json</label>
     <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="other" checked> other</label>
   </span>
+  <span role="group" aria-label="Filtrar por status" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">Status:</span>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="passed" checked> passed</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="failed" checked> failed</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="flaky" checked> flaky</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="skipped" checked> skipped</label>
+  </span>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Copia a URL atual com todos os filtros, ordenação e thresholds">🔗 Copiar link atual</button>
   <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
   <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>

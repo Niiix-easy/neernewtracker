@@ -295,6 +295,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     if (r2 && r2.status !== "canceled") {
       r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
       notify("Exportação pronta", job.label ?? job.filename);
+      emitTerminal({ job: r2, kind: "done" });
     }
   } catch (e) {
     const kind = classifyError(e);

@@ -140,12 +140,14 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
     const preview = parsePresetShareHash(hash);
     if (!preview) return;
     if (!window.confirm(`Importar ${preview.presets.length} preset(s) compartilhado(s)?`)) return;
-    const result = importPresetsFromShareLink(hash, { rename: true });
-    if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s).`);
-    if (result.skipped > 0) toast.warning(`${result.skipped} preset(s) ignorado(s).`);
-    for (const err of result.errors) toast.error(err);
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-    refresh();
+    void (async () => {
+      const result = await importPresetsFromShareLink(hash, { rename: true });
+      if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s).`);
+      if (result.skipped > 0) toast.warning(`${result.skipped} preset(s) ignorado(s).`);
+      for (const err of result.errors) toast.error(err);
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      refresh();
+    })();
   }, [refresh]);
 
   const openSaveDialog = useCallback(() => {

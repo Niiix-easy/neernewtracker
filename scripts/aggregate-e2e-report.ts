@@ -912,7 +912,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   </span>
   <span id="selection-hint" role="status" aria-live="polite" style="font-size:11px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;padding:2px 8px;border-radius:9999px;">Selecione ao menos 1 teste para habilitar exportações</span>
   <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
-  <button type="button" id="clear-all" style="background:#fef2f2;border:1px solid #fca5a5;color:#7f1d1d;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Limpa seleção, filtros, busca, ordenação e cid-search (atalho: X maiúsculo com Shift)">🧹 Limpar tudo</button>
+  <button type="button" id="clear-all" style="background:#fef2f2;border:1px solid #fca5a5;color:#7f1d1d;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Limpa seleção, filtros, busca, ordenação e cid-search">🧹 Limpar tudo</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>
     <select id="preset-select" style="padding:2px 4px;font-size:12px;max-width:180px;" aria-label="Carregar preset salvo"><option value="">— selecione —</option></select>

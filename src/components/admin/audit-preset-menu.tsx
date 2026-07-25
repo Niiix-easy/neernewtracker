@@ -242,7 +242,7 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const copyLink = useCallback(async () => {
     if (selected.size === 0) { toast.error("Selecione ao menos um preset"); return; }
     try {
-      const { url, bytes, token } = buildPresetShareLink(Array.from(selected));
+      const { url, bytes, token } = await buildPresetShareLink(Array.from(selected));
       const ok = await copyToClipboard(url);
       refreshLinks();
       if (ok) toast.success(`Link copiado (${bytes} bytes) — token ${token.slice(0, 12)}…`);

@@ -572,6 +572,19 @@ function diagLinks(r: Row): string {
 }
 
 const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function classnameOf(r: Row) {
+  const b = basename(r.file);
+  return b.replace(/\.[^.]+$/, "");
+}
+function suiteOf(r: Row) {
+  const d = r.file ? dirname(r.file) : "";
+  return d && d !== "." ? d : basename(r.file);
+}
+function isFlaky(r: Row) {
+  // Playwright expõe status="flaky" quando um teste falha e passa em retry.
+  // Fallback: retries > 0 e status final "passed" também é flakiness aparente.
+  return r.status === "flaky" || (r.retries > 0 && r.status === "passed");
+}
 function dataAttrs(r: Row) {
   const attrs: string[] = [];
   attrs.push(`data-status="${esc(r.status)}"`);
@@ -583,8 +596,11 @@ function dataAttrs(r: Row) {
   if (typeof r.durationDeltaPct === "number") attrs.push(`data-delta-pct="${r.durationDeltaPct}"`);
   if (r.newFailure) attrs.push(`data-new-failure="1"`);
   if (r.fixed) attrs.push(`data-fixed="1"`);
+  if (isFlaky(r)) attrs.push(`data-flaky="1"`);
   attrs.push(`data-test-id="${esc(testIdOf(r))}"`);
   attrs.push(`data-file="${esc(basename(r.file))}"`);
+  attrs.push(`data-classname="${esc(classnameOf(r))}"`);
+  attrs.push(`data-suite="${esc(suiteOf(r))}"`);
   attrs.push(`data-title="${esc(r.title)}"`);
   attrs.push(`data-correlation-ids="${esc(r.correlationIds.join(","))}"`);
   attrs.push(`data-traces="${esc(r.diagnostics.traces.map((t) => t.relPath ?? "").filter(Boolean).join("|"))}"`);

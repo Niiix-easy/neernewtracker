@@ -127,6 +127,8 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
   const [linksOpen, setLinksOpen] = useState(false);
   const [links, setLinks] = useState<ShareLinkRecord[]>([]);
+  const [linkExpiresDays, setLinkExpiresDays] = useState<number>(7);
+  const [linkPassword, setLinkPassword] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => setPresets(listPresets()), []);

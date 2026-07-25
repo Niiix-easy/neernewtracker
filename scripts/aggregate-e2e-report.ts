@@ -1635,18 +1635,27 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(cidStatus) cidStatus.textContent=(cidCursor+1)+'/'+cidMatches.length;
   }
   function nextCidMatch(){
-    if(!cidMatches.length){ runCidSearch(); return; }
+    if(!cidMatches.length){ runCidSearch(); if(!cidMatches.length){ announce('Nenhum correlationId encontrado'); return; } }
     cidCursor=(cidCursor+1)%cidMatches.length;
     scrollToCidMatch();
+    announce('correlationId '+(cidCursor+1)+' de '+cidMatches.length);
   }
+  function prevCidMatch(){
+    if(!cidMatches.length){ runCidSearch(); if(!cidMatches.length){ announce('Nenhum correlationId encontrado'); return; } }
+    cidCursor=(cidCursor-1+cidMatches.length)%cidMatches.length;
+    scrollToCidMatch();
+    announce('correlationId '+(cidCursor+1)+' de '+cidMatches.length);
+  }
+  var cidSearchPrev=document.getElementById('cid-search-prev');
   if(cidSearch){
     cidSearch.addEventListener('input',runCidSearch);
     cidSearch.addEventListener('keydown',function(e){
-      if(e.key==='Enter'){ e.preventDefault(); nextCidMatch(); }
+      if(e.key==='Enter'){ e.preventDefault(); if(e.shiftKey) prevCidMatch(); else nextCidMatch(); }
       if(e.key==='Escape'){ cidSearch.value=''; runCidSearch(); }
     });
   }
   if(cidSearchNext) cidSearchNext.addEventListener('click',nextCidMatch);
+  if(cidSearchPrev) cidSearchPrev.addEventListener('click',prevCidMatch);
 
 
 

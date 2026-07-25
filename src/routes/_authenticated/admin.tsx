@@ -360,6 +360,12 @@ function AdminPage() {
           desc="Cancelar, reativar e trocar de plano de qualquer usuário."
         />
         <AdminNavCard
+          to="/admin/pagamentos-pix"
+          icon={<Users className="h-5 w-5" />}
+          title="Pagamentos PIX"
+          desc="Aprove ou recuse solicitações manuais de PIX e ative assinaturas."
+        />
+        <AdminNavCard
           to="/admin/planos-promocionais"
           icon={<Bell className="h-5 w-5" />}
           title="Planos promocionais"

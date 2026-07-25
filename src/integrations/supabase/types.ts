@@ -1682,6 +1682,66 @@ export type Database = {
         }
         Relationships: []
       }
+      pix_payment_requests: {
+        Row: {
+          amount_cents: number
+          comprovante_url: string | null
+          correlation_id: string | null
+          created_at: string
+          currency: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          note: string | null
+          payer_name: string | null
+          pix_key: string
+          plan_slug: string
+          status: string
+          txid: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_cents: number
+          comprovante_url?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          currency?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          note?: string | null
+          payer_name?: string | null
+          pix_key: string
+          plan_slug: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_cents?: number
+          comprovante_url?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          currency?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          note?: string | null
+          payer_name?: string | null
+          pix_key?: string
+          plan_slug?: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       pixel_events: {
         Row: {
           created_at: string
@@ -2354,7 +2414,9 @@ export type Database = {
           current_period_start: string | null
           environment: string
           id: string
+          metadata: Json
           plan_slug: string | null
+          provider: string
           status: string
           stripe_customer_id: string | null
           stripe_price_id: string | null
@@ -2369,7 +2431,9 @@ export type Database = {
           current_period_start?: string | null
           environment?: string
           id?: string
+          metadata?: Json
           plan_slug?: string | null
+          provider?: string
           status?: string
           stripe_customer_id?: string | null
           stripe_price_id?: string | null
@@ -2384,7 +2448,9 @@ export type Database = {
           current_period_start?: string | null
           environment?: string
           id?: string
+          metadata?: Json
           plan_slug?: string | null
+          provider?: string
           status?: string
           stripe_customer_id?: string | null
           stripe_price_id?: string | null

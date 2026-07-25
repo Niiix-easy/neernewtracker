@@ -16,6 +16,7 @@ import { Route as LgpdRouteImport } from './routes/lgpd'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as PlanosPixRouteImport } from './routes/planos.pix'
 import { Route as AuthResetRouteImport } from './routes/auth.reset'
 import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticated/webhooks'
 import { Route as AuthenticatedVendasMpRouteImport } from './routes/_authenticated/vendas-mp'
@@ -74,6 +75,7 @@ import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_
 import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
+import { Route as AuthenticatedAdminPagamentosPixRouteImport } from './routes/_authenticated/admin.pagamentos-pix'
 import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminOfflineCacheMetricsRouteImport } from './routes/_authenticated/admin.offline-cache-metrics'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
@@ -156,6 +158,11 @@ const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const PlanosPixRoute = PlanosPixRouteImport.update({
+  id: '/pix',
+  path: '/pix',
+  getParentRoute: () => PlanosRoute,
 } as any)
 const AuthResetRoute = AuthResetRouteImport.update({
   id: '/reset',
@@ -482,6 +489,12 @@ const AuthenticatedAdminPixelEventsRoute =
     path: '/pixel-events',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminPagamentosPixRoute =
+  AuthenticatedAdminPagamentosPixRouteImport.update({
+    id: '/pagamentos-pix',
+    path: '/pagamentos-pix',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminOfflineDownloadsRoute =
   AuthenticatedAdminOfflineDownloadsRouteImport.update({
     id: '/offline-downloads',
@@ -773,7 +786,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
-  '/planos': typeof PlanosRoute
+  '/planos': typeof PlanosRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
@@ -799,6 +812,7 @@ export interface FileRoutesByFullPath {
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
@@ -828,6 +842,7 @@ export interface FileRoutesByFullPath {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -887,7 +902,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
-  '/planos': typeof PlanosRoute
+  '/planos': typeof PlanosRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
@@ -913,6 +928,7 @@ export interface FileRoutesByTo {
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
@@ -942,6 +958,7 @@ export interface FileRoutesByTo {
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1003,7 +1020,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
   '/lgpd': typeof LgpdRoute
-  '/planos': typeof PlanosRoute
+  '/planos': typeof PlanosRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
@@ -1029,6 +1046,7 @@ export interface FileRoutesById {
   '/_authenticated/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/planos/pix': typeof PlanosPixRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/_authenticated/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
@@ -1058,6 +1076,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
   '/_authenticated/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/_authenticated/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
   '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -1145,6 +1164,7 @@ export interface FileRouteTypes {
     | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
+    | '/planos/pix'
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
     | '/admin/api-catalog'
@@ -1174,6 +1194,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1259,6 +1280,7 @@ export interface FileRouteTypes {
     | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
+    | '/planos/pix'
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
     | '/admin/api-catalog'
@@ -1288,6 +1310,7 @@ export interface FileRouteTypes {
     | '/admin/module-health'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
     | '/admin/planos-promocionais'
@@ -1374,6 +1397,7 @@ export interface FileRouteTypes {
     | '/_authenticated/vendas-mp'
     | '/_authenticated/webhooks'
     | '/auth/reset'
+    | '/planos/pix'
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-destinations'
     | '/_authenticated/admin/api-catalog'
@@ -1403,6 +1427,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/module-health'
     | '/_authenticated/admin/offline-cache-metrics'
     | '/_authenticated/admin/offline-downloads'
+    | '/_authenticated/admin/pagamentos-pix'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
     | '/_authenticated/admin/planos-promocionais'
@@ -1464,7 +1489,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
   LgpdRoute: typeof LgpdRoute
-  PlanosRoute: typeof PlanosRoute
+  PlanosRoute: typeof PlanosRouteWithChildren
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
@@ -1542,6 +1567,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/planos/pix': {
+      id: '/planos/pix'
+      path: '/pix'
+      fullPath: '/planos/pix'
+      preLoaderRoute: typeof PlanosPixRouteImport
+      parentRoute: typeof PlanosRoute
     }
     '/auth/reset': {
       id: '/auth/reset'
@@ -1949,6 +1981,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPixelEventsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/pagamentos-pix': {
+      id: '/_authenticated/admin/pagamentos-pix'
+      path: '/pagamentos-pix'
+      fullPath: '/admin/pagamentos-pix'
+      preLoaderRoute: typeof AuthenticatedAdminPagamentosPixRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/offline-downloads': {
       id: '/_authenticated/admin/offline-downloads'
       path: '/offline-downloads'
@@ -2348,6 +2387,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
   AuthenticatedAdminOfflineCacheMetricsRoute: typeof AuthenticatedAdminOfflineCacheMetricsRoute
   AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
+  AuthenticatedAdminPagamentosPixRoute: typeof AuthenticatedAdminPagamentosPixRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
   AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
@@ -2414,6 +2454,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminOfflineCacheMetricsRoute,
   AuthenticatedAdminOfflineDownloadsRoute:
     AuthenticatedAdminOfflineDownloadsRoute,
+  AuthenticatedAdminPagamentosPixRoute: AuthenticatedAdminPagamentosPixRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
   AuthenticatedAdminPlanosPromocionaisRoute:
@@ -2581,12 +2622,23 @@ const AuthRouteChildren: AuthRouteChildren = {
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
+interface PlanosRouteChildren {
+  PlanosPixRoute: typeof PlanosPixRoute
+}
+
+const PlanosRouteChildren: PlanosRouteChildren = {
+  PlanosPixRoute: PlanosPixRoute,
+}
+
+const PlanosRouteWithChildren =
+  PlanosRoute._addFileChildren(PlanosRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
   LgpdRoute: LgpdRoute,
-  PlanosRoute: PlanosRoute,
+  PlanosRoute: PlanosRouteWithChildren,
   ResetPasswordRoute: ResetPasswordRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiAdminAuditRoute: ApiAdminAuditRoute,
@@ -2618,13 +2670,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

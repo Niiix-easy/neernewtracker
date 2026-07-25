@@ -141,6 +141,11 @@ function PublicPlansPage() {
                   <Button asChild className="w-full" variant={promo || p.highlight ? "default" : "outline"}>
                     <Link to="/auth">{promo ? "Ativar agora" : "Começar"}</Link>
                   </Button>
+                  {!promo && (
+                    <Button asChild className="w-full" variant="secondary">
+                      <Link to="/planos/pix" search={{ plan: p.slug }}>Pagar por PIX</Link>
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             );

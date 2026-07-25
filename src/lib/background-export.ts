@@ -257,3 +257,70 @@ export function startBgExportRunner(): void {
   tick();
   window.setInterval(tick, 15_000);
 }
+
+/** Constrói linhas planas do histórico dos jobs (para CSV/JSON). */
+export function buildBgJobsHistoryRows(): Array<Record<string, string | number>> {
+  const rows: Array<Record<string, string | number>> = [];
+  for (const j of listBgJobs()) {
+    const hist = j.history ?? [];
+    if (hist.length === 0) {
+      rows.push({
+        job_id: j.id, filename: j.filename, format: j.format,
+        status: j.status, attempts: j.attempts ?? 0, max_attempts: j.maxAttempts ?? 0,
+        error_kind: j.errorKind ?? "", error: j.error ?? "",
+        created_at: new Date(j.createdAt).toISOString(),
+        run_at: new Date(j.runAt).toISOString(),
+        completed_at: j.completedAt ? new Date(j.completedAt).toISOString() : "",
+        event_at: "", event_status: "", event_message: "",
+      });
+      continue;
+    }
+    for (const h of hist) {
+      rows.push({
+        job_id: j.id, filename: j.filename, format: j.format,
+        status: j.status, attempts: j.attempts ?? 0, max_attempts: j.maxAttempts ?? 0,
+        error_kind: j.errorKind ?? "", error: j.error ?? "",
+        created_at: new Date(j.createdAt).toISOString(),
+        run_at: new Date(j.runAt).toISOString(),
+        completed_at: j.completedAt ? new Date(j.completedAt).toISOString() : "",
+        event_at: new Date(h.at).toISOString(),
+        event_status: h.status,
+        event_message: h.message ?? "",
+      });
+    }
+  }
+  return rows;
+}
+
+export function downloadBgJobsHistoryJson(): void {
+  const data = { exportedAt: new Date().toISOString(), jobs: listBgJobs() };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `bg-exports-history-${new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-")}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadBgJobsHistoryCsv(): void {
+  const rows = buildBgJobsHistoryRows();
+  const headers = [
+    "job_id", "filename", "format", "status", "attempts", "max_attempts",
+    "error_kind", "error", "created_at", "run_at", "completed_at",
+    "event_at", "event_status", "event_message",
+  ];
+  const esc = (v: unknown) => {
+    const s = String(v ?? "");
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const body = rows.map((r) => headers.map((h) => esc(r[h])).join(",")).join("\n");
+  const csv = "\ufeff" + headers.join(",") + "\n" + body;
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `bg-exports-history-${new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-")}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

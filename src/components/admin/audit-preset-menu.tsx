@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Save, Trash2, Copy, Star, Share2, Upload, Download } from "lucide-react";
+import { Bookmark, Save, Trash2, Copy, Star, Upload, Download, Link2, ListRestart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,13 +34,86 @@ import {
   buildPresetShareLink,
   parsePresetShareHash,
   importPresetsFromShareLink,
+  snapshotPresets,
+  restorePresets,
+  listShareLinks,
+  revokeShareLink,
+  deleteShareLinkRecord,
   type AuditPreset,
+  type ShareLinkRecord,
 } from "@/lib/audit-sensitive-presets";
 
 export type AuditPresetMenuProps = {
   currentSearch: Record<string, unknown>;
   onLoad: (preset: AuditPreset) => void;
 };
+
+type BulkAction = "delete" | "favorite" | "unfavorite" | "duplicate";
+
+const BULK_LABEL: Record<BulkAction, { title: string; verb: string }> = {
+  delete:     { title: "Excluir presets",      verb: "excluir" },
+  favorite:   { title: "Favoritar presets",    verb: "favoritar" },
+  unfavorite: { title: "Desfavoritar presets", verb: "desfavoritar" },
+  duplicate:  { title: "Duplicar presets",     verb: "duplicar" },
+};
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    const perms = (navigator as unknown as {
+      permissions?: { query: (x: { name: string }) => Promise<PermissionStatus> };
+    }).permissions;
+    if (perms?.query) {
+      try {
+        const st = await perms.query({ name: "clipboard-write" as PermissionName });
+        if (st.state === "denied") return false;
+      } catch { /* nome não suportado — ignora */ }
+    }
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch { return false; }
+}
+
+async function saveJsonFile(
+  defaultName: string,
+  contents: string,
+): Promise<"picker" | "anchor" | "error" | "canceled"> {
+  const w = window as unknown as {
+    showSaveFilePicker?: (opts: {
+      suggestedName: string;
+      types: unknown[];
+    }) => Promise<{
+      createWritable: () => Promise<{
+        write: (d: string) => Promise<void>;
+        close: () => Promise<void>;
+      }>;
+    }>;
+  };
+  try {
+    if (typeof w.showSaveFilePicker === "function") {
+      const handle = await w.showSaveFilePicker({
+        suggestedName: defaultName,
+        types: [{ description: "Presets JSON", accept: { "application/json": [".json"] } }],
+      });
+      const ws = await handle.createWritable();
+      await ws.write(contents);
+      await ws.close();
+      return "picker";
+    }
+  } catch (e) {
+    if ((e as Error).name === "AbortError") return "canceled";
+    /* cai no anchor */
+  }
+  try {
+    const blob = new Blob([contents], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = defaultName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return "anchor";
+  } catch { return "error"; }
+}
 
 export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps) {
   const [presets, setPresets] = useState<AuditPreset[]>([]);
@@ -50,12 +123,16 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
+  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  const [linksOpen, setLinksOpen] = useState(false);
+  const [links, setLinks] = useState<ShareLinkRecord[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => setPresets(listPresets()), []);
-  useEffect(() => { refresh(); }, [refresh]);
+  const refreshLinks = useCallback(() => setLinks(listShareLinks()), []);
+  useEffect(() => { refresh(); refreshLinks(); }, [refresh, refreshLinks]);
 
-  // Auto-import from shared link on mount.
+  // Auto-import de link compartilhado.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const hash = window.location.hash;
@@ -67,7 +144,6 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
     if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s).`);
     if (result.skipped > 0) toast.warning(`${result.skipped} preset(s) ignorado(s).`);
     for (const err of result.errors) toast.error(err);
-    // Limpa o hash para não reimportar em navegações internas.
     history.replaceState(null, "", window.location.pathname + window.location.search);
     refresh();
   }, [refresh]);
@@ -85,8 +161,7 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
     const trimmed = nameDraft.trim();
     if (!trimmed) { setSaveError("Nome é obrigatório"); return; }
     if (presets.some((p) => p.name === trimmed)) {
-      setSaveError("Já existe um preset com esse nome");
-      return;
+      setSaveError("Já existe um preset com esse nome"); return;
     }
     try {
       const p = savePreset(trimmed, currentSearch);
@@ -94,75 +169,95 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
       setSaveOpen(false);
       setNameDraft("");
       refresh();
-    } catch (e) {
-      setSaveError((e as Error).message);
-    }
+    } catch (e) { setSaveError((e as Error).message); }
   }, [nameDraft, currentSearch, presets, refresh]);
 
+  const undoToast = useCallback(
+    (msg: string, snap: AuditPreset[]) => {
+      toast.success(msg, {
+        action: {
+          label: "Desfazer",
+          onClick: () => { restorePresets(snap); refresh(); toast.info("Ação desfeita"); },
+        },
+        duration: 8000,
+      });
+    },
+    [refresh],
+  );
+
   const handleDelete = useCallback((id: string, name: string) => {
+    const snap = snapshotPresets();
     deletePreset(id);
-    toast.success(`Preset "${name}" removido`);
     setSelected((s) => { const n = new Set(s); n.delete(id); return n; });
     refresh();
-  }, [refresh]);
+    undoToast(`Preset "${name}" removido`, snap);
+  }, [refresh, undoToast]);
 
   const handleDuplicate = useCallback((id: string) => {
+    const snap = snapshotPresets();
     try {
       const copy = duplicatePreset(id);
-      if (copy) { toast.success(`Duplicado como "${copy.name}"`); refresh(); }
+      if (copy) { refresh(); undoToast(`Duplicado como "${copy.name}"`, snap); }
     } catch (e) { toast.error((e as Error).message); }
-  }, [refresh]);
+  }, [refresh, undoToast]);
 
   const handleToggleFav = useCallback((id: string) => {
+    const snap = snapshotPresets();
     const now = toggleFavorite(id);
-    toast.success(now ? "Marcado como favorito" : "Removido dos favoritos");
     refresh();
-  }, [refresh]);
+    undoToast(now ? "Marcado como favorito" : "Removido dos favoritos", snap);
+  }, [refresh, undoToast]);
 
-  const toggleSel = (id: string) => setSelected((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
-    return n;
-  });
+  const toggleSel = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
 
-  const bulkDelete = useCallback(() => {
-    if (selected.size === 0) return;
-    if (!window.confirm(`Excluir ${selected.size} preset(s)?`)) return;
-    const n = deletePresets(Array.from(selected));
-    toast.success(`${n} preset(s) removido(s)`);
-    setSelected(new Set());
+  const runBulk = useCallback((action: BulkAction) => {
+    const ids = Array.from(selected);
+    if (ids.length === 0) return;
+    const snap = snapshotPresets();
+    let msg = "";
+    if (action === "delete") {
+      const n = deletePresets(ids);
+      msg = `${n} preset(s) removido(s)`;
+      setSelected(new Set());
+    } else if (action === "favorite" || action === "unfavorite") {
+      const n = setFavoriteBulk(ids, action === "favorite");
+      msg = `${n} preset(s) ${action === "favorite" ? "favoritado(s)" : "desfavoritado(s)"}`;
+    } else if (action === "duplicate") {
+      let n = 0;
+      for (const id of ids) { try { if (duplicatePreset(id)) n++; } catch { /* limite */ } }
+      msg = `${n} preset(s) duplicado(s)`;
+    }
     refresh();
-  }, [selected, refresh]);
+    setBulkAction(null);
+    undoToast(msg, snap);
+  }, [selected, refresh, undoToast]);
 
-  const bulkFavorite = useCallback((favorite: boolean) => {
-    if (selected.size === 0) return;
-    const n = setFavoriteBulk(Array.from(selected), favorite);
-    toast.success(`${n} preset(s) ${favorite ? "favoritado(s)" : "desfavoritado(s)"}`);
-    refresh();
-  }, [selected, refresh]);
-
-  const shareLink = useCallback(() => {
-    if (selected.size === 0) return toast.error("Selecione ao menos um preset");
+  const copyLink = useCallback(async () => {
+    if (selected.size === 0) { toast.error("Selecione ao menos um preset"); return; }
     try {
-      const { url, bytes } = buildPresetShareLink(Array.from(selected));
-      navigator.clipboard.writeText(url).then(
-        () => toast.success(`Link copiado (${bytes} bytes)`),
-        () => toast.error("Falha ao copiar — copie manualmente"),
-      );
+      const { url, bytes, token } = buildPresetShareLink(Array.from(selected));
+      const ok = await copyToClipboard(url);
+      refreshLinks();
+      if (ok) toast.success(`Link copiado (${bytes} bytes) — token ${token.slice(0, 12)}…`);
+      else toast.warning("Sem permissão de clipboard. Abra 'Links compartilhados' e copie manualmente.");
     } catch (e) { toast.error((e as Error).message); }
-  }, [selected]);
+  }, [selected, refreshLinks]);
 
-  const downloadFile = useCallback(() => {
+  const generateJsonFile = useCallback(async () => {
     const ids = selected.size > 0 ? Array.from(selected) : undefined;
     const json = serializePresetsJson(ids);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `presets-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`Arquivo gerado (${ids?.length ?? presets.length} preset(s))`);
+    const count = ids?.length ?? presets.length;
+    const suggested = `presets-${count}-${new Date().toISOString().slice(0, 10)}.json`;
+    const outcome = await saveJsonFile(suggested, json);
+    if (outcome === "picker") toast.success(`Arquivo salvo (${count} preset(s))`);
+    else if (outcome === "anchor") toast.success(`Arquivo baixado (${count} preset(s))`);
+    else if (outcome === "canceled") toast.info("Geração cancelada");
+    else toast.error("Falha ao gerar arquivo");
   }, [selected, presets.length]);
 
   const onFileChosen = useCallback((f: File) => {
@@ -174,12 +269,19 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   }, []);
 
   const runImport = useCallback(() => {
+    const snap = snapshotPresets();
     const result = importPresetsFromJson(importText, { rename: true });
-    if (result.imported > 0) toast.success(`${result.imported} preset(s) importado(s)`);
+    if (result.imported > 0) undoToast(`${result.imported} preset(s) importado(s)`, snap);
     if (result.skipped > 0) toast.warning(`${result.skipped} ignorado(s)`);
     for (const err of result.errors) toast.error(err);
     if (result.imported > 0) { setImportOpen(false); setImportText(""); refresh(); }
-  }, [importText, refresh]);
+  }, [importText, refresh, undoToast]);
+
+  const previewNames = Array.from(selected)
+    .map((id) => presets.find((p) => p.id === id)?.name)
+    .filter(Boolean) as string[];
+
+  const activeLinksCount = links.filter((l) => !l.revoked).length;
 
   return (
     <>
@@ -194,44 +296,42 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-96 max-h-[70vh] overflow-y-auto">
           <DropdownMenuLabel>Presets salvos</DropdownMenuLabel>
-          <DropdownMenuItem
-            onSelect={(e) => { e.preventDefault(); openSaveDialog(); }}
-            data-testid="audit-preset-save"
-          >
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); openSaveDialog(); }} data-testid="audit-preset-save">
             <Save className="h-4 w-4 mr-2" /> Salvar preset atual…
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(e) => { e.preventDefault(); setImportOpen(true); }}
-            data-testid="audit-preset-import"
-          >
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setImportOpen(true); }} data-testid="audit-preset-import">
             <Upload className="h-4 w-4 mr-2" /> Importar de arquivo/texto…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={(e) => { e.preventDefault(); refreshLinks(); setLinksOpen(true); }} data-testid="audit-preset-links">
+            <Link2 className="h-4 w-4 mr-2" /> Links compartilhados… ({activeLinksCount} ativo{activeLinksCount === 1 ? "" : "s"})
           </DropdownMenuItem>
           <DropdownMenuSeparator />
 
           {selected.size > 0 && (
             <div className="px-2 py-1 flex flex-wrap gap-1 bg-muted/50" data-testid="audit-preset-bulkbar">
-              <Button size="sm" variant="ghost" onClick={() => bulkFavorite(true)} data-testid="audit-preset-bulk-fav">
+              <Button size="sm" variant="ghost" onClick={() => setBulkAction("favorite")} data-testid="audit-preset-bulk-fav">
                 <Star className="h-3.5 w-3.5 mr-1" /> Favoritar
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => bulkFavorite(false)} data-testid="audit-preset-bulk-unfav">
+              <Button size="sm" variant="ghost" onClick={() => setBulkAction("unfavorite")} data-testid="audit-preset-bulk-unfav">
                 Desfavoritar
               </Button>
-              <Button size="sm" variant="ghost" onClick={shareLink} data-testid="audit-preset-bulk-share">
-                <Share2 className="h-3.5 w-3.5 mr-1" /> Compartilhar
+              <Button size="sm" variant="ghost" onClick={() => setBulkAction("duplicate")} data-testid="audit-preset-bulk-dup">
+                <Copy className="h-3.5 w-3.5 mr-1" /> Duplicar
               </Button>
-              <Button size="sm" variant="ghost" onClick={downloadFile} data-testid="audit-preset-bulk-download">
-                <Download className="h-3.5 w-3.5 mr-1" /> Baixar
+              <Button size="sm" variant="ghost" onClick={copyLink} data-testid="audit-preset-bulk-copylink">
+                <Link2 className="h-3.5 w-3.5 mr-1" /> Copiar link
               </Button>
-              <Button size="sm" variant="ghost" onClick={bulkDelete} data-testid="audit-preset-bulk-delete" className="text-destructive">
+              <Button size="sm" variant="ghost" onClick={generateJsonFile} data-testid="audit-preset-bulk-json">
+                <Download className="h-3.5 w-3.5 mr-1" /> Gerar JSON
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setBulkAction("delete")} data-testid="audit-preset-bulk-delete" className="text-destructive">
                 <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir
               </Button>
             </div>
           )}
 
           {presets.length === 0 ? (
-            <DropdownMenuItem disabled data-testid="audit-preset-empty">
-              Nenhum preset salvo
-            </DropdownMenuItem>
+            <DropdownMenuItem disabled data-testid="audit-preset-empty">Nenhum preset salvo</DropdownMenuItem>
           ) : (
             presets.map((p) => (
               <div key={p.id} className="flex items-center gap-1 px-2 py-1 hover:bg-accent/50" data-testid={`audit-preset-row-${p.id}`}>
@@ -265,13 +365,12 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {/* Save */}
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
         <DialogContent data-testid="audit-preset-save-dialog" aria-describedby="audit-preset-save-desc">
           <DialogHeader>
             <DialogTitle>Salvar preset</DialogTitle>
-            <DialogDescription id="audit-preset-save-desc">
-              Dê um nome ao preset para reencontrá-lo depois.
-            </DialogDescription>
+            <DialogDescription id="audit-preset-save-desc">Dê um nome ao preset para reencontrá-lo depois.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="audit-preset-name">Nome do preset</Label>
@@ -287,9 +386,7 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
               aria-invalid={saveError ? "true" : "false"}
             />
             {saveError && (
-              <p data-testid="audit-preset-save-error" role="alert" aria-live="assertive" className="text-xs text-destructive">
-                {saveError}
-              </p>
+              <p data-testid="audit-preset-save-error" role="alert" aria-live="assertive" className="text-xs text-destructive">{saveError}</p>
             )}
           </div>
           <DialogFooter>
@@ -299,6 +396,7 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
         </DialogContent>
       </Dialog>
 
+      {/* Import */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent data-testid="audit-preset-import-dialog">
           <DialogHeader>
@@ -329,9 +427,98 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setImportOpen(false)}>Cancelar</Button>
-            <Button onClick={runImport} disabled={!importText.trim()} data-testid="audit-preset-import-confirm">
-              Importar
+            <Button onClick={runImport} disabled={!importText.trim()} data-testid="audit-preset-import-confirm">Importar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk confirm com preview */}
+      <Dialog open={!!bulkAction} onOpenChange={(o) => { if (!o) setBulkAction(null); }}>
+        <DialogContent data-testid="audit-preset-bulk-dialog" aria-describedby="audit-preset-bulk-desc">
+          <DialogHeader>
+            <DialogTitle>{bulkAction ? BULK_LABEL[bulkAction].title : ""}</DialogTitle>
+            <DialogDescription id="audit-preset-bulk-desc">
+              Confirme a ação para {selected.size} preset(s). Você poderá desfazer imediatamente após.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-60 overflow-auto rounded border p-2 text-xs" data-testid="audit-preset-bulk-preview">
+            <ul className="space-y-1">
+              {previewNames.slice(0, 50).map((n) => <li key={n} className="truncate">• {n}</li>)}
+              {previewNames.length > 50 && (
+                <li className="text-muted-foreground">… e mais {previewNames.length - 50}</li>
+              )}
+            </ul>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkAction(null)}>Cancelar</Button>
+            <Button
+              variant={bulkAction === "delete" ? "destructive" : "default"}
+              onClick={() => bulkAction && runBulk(bulkAction)}
+              data-testid="audit-preset-bulk-confirm"
+            >
+              Confirmar {bulkAction ? BULK_LABEL[bulkAction].verb : ""}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Links compartilhados */}
+      <Dialog open={linksOpen} onOpenChange={setLinksOpen}>
+        <DialogContent data-testid="audit-preset-links-dialog">
+          <DialogHeader>
+            <DialogTitle>Links de compartilhamento</DialogTitle>
+            <DialogDescription>
+              Revogue links para que este dispositivo recuse importações a partir deles.
+              A revogação é local — links já baixados em outros dispositivos continuam funcionando.
+            </DialogDescription>
+          </DialogHeader>
+          {links.length === 0 ? (
+            <div className="text-sm text-muted-foreground">Nenhum link gerado ainda.</div>
+          ) : (
+            <ul className="space-y-2 max-h-80 overflow-auto text-xs" data-testid="audit-preset-links-list">
+              {links.map((l) => (
+                <li
+                  key={l.id}
+                  className="flex items-center gap-2 border rounded p-2"
+                  data-testid={`audit-preset-link-${l.id}`}
+                  data-revoked={l.revoked ? "true" : "false"}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono truncate">{l.id}</div>
+                    <div className="text-muted-foreground truncate">
+                      {new Date(l.createdAt).toLocaleString("pt-BR")} · {l.presetNames.join(", ") || "(vazio)"} · {l.bytes} bytes
+                    </div>
+                  </div>
+                  {l.revoked ? (
+                    <>
+                      <span className="text-amber-600">revogado</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => { deleteShareLinkRecord(l.id); refreshLinks(); }}
+                        aria-label="Remover registro"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        if (revokeShareLink(l.id)) { toast.success("Link revogado"); refreshLinks(); }
+                      }}
+                      data-testid={`audit-preset-link-revoke-${l.id}`}
+                    >
+                      <ListRestart className="h-3.5 w-3.5 mr-1" /> Revogar
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setLinksOpen(false)}>Fechar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

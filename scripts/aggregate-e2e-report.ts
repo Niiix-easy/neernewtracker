@@ -572,6 +572,19 @@ function diagLinks(r: Row): string {
 }
 
 const regressionIds = new Set((diff?.regressions ?? []).map((r) => r.testId));
+function classnameOf(r: Row) {
+  const b = basename(r.file);
+  return b.replace(/\.[^.]+$/, "");
+}
+function suiteOf(r: Row) {
+  const d = r.file ? dirname(r.file) : "";
+  return d && d !== "." ? d : basename(r.file);
+}
+function isFlaky(r: Row) {
+  // Playwright expõe status="flaky" quando um teste falha e passa em retry.
+  // Fallback: retries > 0 e status final "passed" também é flakiness aparente.
+  return r.status === "flaky" || (r.retries > 0 && r.status === "passed");
+}
 function dataAttrs(r: Row) {
   const attrs: string[] = [];
   attrs.push(`data-status="${esc(r.status)}"`);
@@ -583,8 +596,11 @@ function dataAttrs(r: Row) {
   if (typeof r.durationDeltaPct === "number") attrs.push(`data-delta-pct="${r.durationDeltaPct}"`);
   if (r.newFailure) attrs.push(`data-new-failure="1"`);
   if (r.fixed) attrs.push(`data-fixed="1"`);
+  if (isFlaky(r)) attrs.push(`data-flaky="1"`);
   attrs.push(`data-test-id="${esc(testIdOf(r))}"`);
   attrs.push(`data-file="${esc(basename(r.file))}"`);
+  attrs.push(`data-classname="${esc(classnameOf(r))}"`);
+  attrs.push(`data-suite="${esc(suiteOf(r))}"`);
   attrs.push(`data-title="${esc(r.title)}"`);
   attrs.push(`data-correlation-ids="${esc(r.correlationIds.join(","))}"`);
   attrs.push(`data-traces="${esc(r.diagnostics.traces.map((t) => t.relPath ?? "").filter(Boolean).join("|"))}"`);
@@ -868,6 +884,13 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="json" checked> json</label>
     <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="kind-cb" value="other" checked> other</label>
   </span>
+  <span role="group" aria-label="Filtrar por status" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
+    <span style="font-size:12px;color:#374151;">Status:</span>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="passed" checked> passed</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="failed" checked> failed</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="flaky" checked> flaky</label>
+    <label style="background:transparent;border:0;padding:0;"><input type="checkbox" class="status-cb" value="skipped" checked> skipped</label>
+  </span>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Copia a URL atual com todos os filtros, ordenação e thresholds">🔗 Copiar link atual</button>
   <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
   <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>
@@ -882,12 +905,14 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <input type="file" id="import-selection-file" accept="application/json,.json" style="position:absolute;left:-9999px;" aria-label="Arquivo JSON de seleção">
   <span role="search" aria-label="Buscar correlationId" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">cid:</span>
-    <input type="search" id="cid-search" placeholder="ex: cid-abc123" style="padding:2px 6px;font-size:12px;width:180px;" aria-label="Buscar correlationId no relatório (Enter para navegar)">
-    <button type="button" id="cid-search-next" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Ir para próximo (Enter)">▶</button>
+    <input type="search" id="cid-search" placeholder="ex: cid-abc123" style="padding:2px 6px;font-size:12px;width:180px;" aria-label="Buscar correlationId no relatório (Enter próximo, Shift+Enter anterior)">
+    <button type="button" id="cid-search-prev" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Anterior (Shift+Enter ou N)" aria-label="correlationId anterior">◀</button>
+    <button type="button" id="cid-search-next" style="background:transparent;border:0;cursor:pointer;font-size:12px;color:#1d4ed8;" title="Próximo (Enter ou n)" aria-label="Próximo correlationId">▶</button>
     <span id="cid-search-status" style="font-size:11px;color:#6b7280;min-width:60px;" aria-live="polite"></span>
   </span>
   <span id="selection-hint" role="status" aria-live="polite" style="font-size:11px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;padding:2px 8px;border-radius:9999px;">Selecione ao menos 1 teste para habilitar exportações</span>
-  <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura todos os filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
+  <button type="button" id="reset-filters" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Restaura filtros, busca e ordenação para o padrão e limpa a URL">↺ Resetar</button>
+  <button type="button" id="clear-all" style="background:#fef2f2;border:1px solid #fca5a5;color:#7f1d1d;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Limpa seleção, filtros, busca, ordenação e cid-search">🧹 Limpar tudo</button>
   <span role="group" aria-label="Presets de filtros" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">Preset:</span>
     <select id="preset-select" style="padding:2px 4px;font-size:12px;max-width:180px;" aria-label="Carregar preset salvo"><option value="">— selecione —</option></select>
@@ -898,7 +923,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
-  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>X</kbd> XML sel · <kbd>k</kbd> JSON sel · <kbd>p</kbd> PDF sel · <kbd>L</kbd> link sel · <kbd>x</kbd> resetar · <kbd>Esc</kbd> limpar busca</span>
+  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>X</kbd> XML sel · <kbd>k</kbd> JSON sel · <kbd>p</kbd> PDF sel · <kbd>L</kbd> link sel · <kbd>n</kbd>/<kbd>N</kbd> cid próx/ant · <kbd>x</kbd> resetar · <kbd>q</kbd> limpar tudo · <kbd>Esc</kbd> limpar busca</span>
 </div>
 <div id="sr-live" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;"></div>
 <script>
@@ -923,6 +948,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var presetShare=document.getElementById('preset-share');
   var presetDelete=document.getElementById('preset-delete');
   var kindCbs=Array.prototype.slice.call(document.querySelectorAll('.kind-cb'));
+  var statusCbs=Array.prototype.slice.call(document.querySelectorAll('.status-cb'));
+  var clearAllBtn=document.getElementById('clear-all');
   var PRESETS_KEY='e2e-report.presets.v1';
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
@@ -936,8 +963,21 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var allowed=params.get('kinds').split(',').filter(Boolean);
     kindCbs.forEach(function(cb){ cb.checked=allowed.indexOf(cb.value)>=0; });
   }
+  if(params.get('statuses')){
+    var allowedSt=params.get('statuses').split(',').filter(Boolean);
+    statusCbs.forEach(function(cb){ cb.checked=allowedSt.indexOf(cb.value)>=0; });
+  }
   var defaultMinMs=${REGRESSION_MIN_MS}, defaultMinPct=${REGRESSION_MIN_PCT};
   function selectedKinds(){ return kindCbs.filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;}); }
+  function selectedStatuses(){ return statusCbs.filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;}); }
+  function statusBucket(r){
+    if(r.getAttribute('data-flaky')==='1') return 'flaky';
+    var s=r.getAttribute('data-status')||'';
+    if(s==='failed'||s==='timedOut') return 'failed';
+    if(s==='skipped') return 'skipped';
+    if(s==='flaky') return 'flaky';
+    return 'passed';
+  }
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');
@@ -950,6 +990,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(q) p.set('q', q); else p.delete('q');
     var ks=selectedKinds();
     if(ks.length && ks.length<kindCbs.length) p.set('kinds', ks.join(',')); else p.delete('kinds');
+    var sts=selectedStatuses();
+    if(sts.length && sts.length<statusCbs.length) p.set('statuses', sts.join(',')); else p.delete('statuses');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }
@@ -1011,12 +1053,15 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var q=(searchEl.value||'').trim().toLowerCase();
     var ks=selectedKinds();
     var kset={}; ks.forEach(function(k){kset[k]=1;});
+    var sts=selectedStatuses();
+    var sset={}; sts.forEach(function(s){sset[s]=1;});
     document.querySelectorAll('tr.test-row').forEach(function(r){
       var kind=r.getAttribute('data-kind')||'other';
       var passKind=!!kset[kind];
-      var hay=((r.getAttribute('data-file')||'')+' '+(r.getAttribute('data-title')||'')+' '+(r.getAttribute('data-test-id')||'')).toLowerCase();
+      var passStatus=!!sset[statusBucket(r)];
+      var hay=((r.getAttribute('data-file')||'')+' '+(r.getAttribute('data-title')||'')+' '+(r.getAttribute('data-test-id')||'')+' '+(r.getAttribute('data-classname')||'')+' '+(r.getAttribute('data-suite')||'')).toLowerCase();
       var passQ=!q || hay.indexOf(q)>=0;
-      var show=passKind && passQ;
+      var show=passKind && passStatus && passQ;
       r.style.display=show?'':'none';
       var next=r.nextElementSibling;
       if(next && next.classList.contains('test-row-error')) next.style.display=show?'':'none';
@@ -1044,6 +1089,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       status:r.getAttribute('data-status')||'',
       kind:r.getAttribute('data-kind')||'',
       file:r.getAttribute('data-file')||'',
+      classname:r.getAttribute('data-classname')||'',
+      suite:r.getAttribute('data-suite')||'',
+      flaky:r.getAttribute('data-flaky')==='1',
       title:r.getAttribute('data-title')||'',
       testId:r.getAttribute('data-test-id')||'',
       durationMs:Number(r.getAttribute('data-duration-ms'))||0,
@@ -1057,6 +1105,10 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       videos:(r.getAttribute('data-videos')||'').split('|').filter(Boolean),
     };
   }
+  var EXT_HEADER=['status','flaky','kind','suite','classname','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+  function rowToCsvCells(o){
+    return [o.status,o.flaky?'1':'0',o.kind,o.suite,o.classname,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(',');
+  }
   function triggerDownload(blob, name){
     var url=URL.createObjectURL(blob);
     var a=document.createElement('a');
@@ -1065,13 +1117,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     setTimeout(function(){URL.revokeObjectURL(url);},1000);
   }
   function downloadCsv(){
-    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
-    var lines=[header.join(',')];
+    var lines=[EXT_HEADER.join(',')];
     var visible=visibleRows();
-    visible.forEach(function(r){
-      var o=rowToObj(r);
-      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
-    });
+    visible.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-visible-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
     shareFb.textContent='CSV gerado com '+visible.length+' testes';
@@ -1157,12 +1205,40 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     searchEl.value=p.get('q')||'';
     var ks=p.get('kinds'); var allowed=ks?ks.split(',').filter(Boolean):null;
     kindCbs.forEach(function(cb){ cb.checked=allowed?allowed.indexOf(cb.value)>=0:true; });
+    var sts=p.get('statuses'); var allowedSt=sts?sts.split(',').filter(Boolean):null;
+    statusCbs.forEach(function(cb){ cb.checked=allowedSt?allowedSt.indexOf(cb.value)>=0:true; });
+    // Restaurar seleção via ?sel=
+    var selRaw=p.get('sel');
+    document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+    if(selRaw){
+      var sids={}; selRaw.split(',').filter(Boolean).forEach(function(id){sids[id]=1;});
+      document.querySelectorAll('tr.test-row').forEach(function(r){
+        var id=r.getAttribute('data-test-id')||'';
+        var cb=r.querySelector('.row-sel');
+        if(cb && sids[id]) cb.checked=true;
+      });
+    }
     apply();
+    if(typeof updateSelection==='function') updateSelection();
   }
   function resetAll(){
     history.replaceState(null,'',location.pathname+location.hash);
     applyQuery('');
-    shareFb.textContent='Filtros resetados'; setTimeout(function(){shareFb.textContent='';},1800);
+    shareFb.textContent='Filtros resetados'; announce('Filtros, busca e ordenação resetados');
+    setTimeout(function(){shareFb.textContent='';},1800);
+  }
+  function clearAll(){
+    // Zera seleção + filtros + busca + ordenação + cid-search
+    document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+    var selAll=document.getElementById('sel-all'); if(selAll) selAll.checked=false;
+    if(cidSearch){ cidSearch.value=''; }
+    cidMatches=[]; cidCursor=-1; clearCidHighlights();
+    if(cidStatus) cidStatus.textContent='';
+    history.replaceState(null,'',location.pathname+location.hash);
+    applyQuery('');
+    if(typeof updateSelection==='function') updateSelection();
+    shareFb.textContent='Tudo limpo'; announce('Seleção, filtros, busca e ordenação limpos — relatório restaurado ao estado inicial');
+    setTimeout(function(){shareFb.textContent='';},2200);
   }
   function copyText(text, msg){
     var announceMsg=msg||'Copiado';
@@ -1198,10 +1274,12 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   sortEl.addEventListener('change',apply);
   searchEl.addEventListener('input',apply);
   kindCbs.forEach(function(cb){cb.addEventListener('change',apply);});
+  statusCbs.forEach(function(cb){cb.addEventListener('change',apply);});
   share.addEventListener('click',function(){ copyText(location.href,'Link copiado'); });
   dlBtn.addEventListener('click',downloadCsv);
   dlJsonBtn.addEventListener('click',downloadJson);
   resetBtn.addEventListener('click',resetAll);
+  if(clearAllBtn) clearAllBtn.addEventListener('click',clearAll);
   presetSel.addEventListener('change',function(){
     var name=presetSel.value;
     presetShare.disabled=!name; presetDelete.disabled=!name;
@@ -1253,6 +1331,9 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='p'){ e.preventDefault(); downloadSelectionPdf(); return; }
     if(e.key==='k'){ e.preventDefault(); downloadSelectionJson(); return; }
     if(e.key==='L'){ e.preventDefault(); shareSelectionLink(); return; }
+    if(e.key==='n'){ e.preventDefault(); nextCidMatch(); return; }
+    if(e.key==='N'){ e.preventDefault(); prevCidMatch(); return; }
+    if(e.key==='q'){ e.preventDefault(); clearAll(); return; }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============
@@ -1362,15 +1443,11 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function downloadSelectionCsv(){
     var sel=selectedRows();
     if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
-    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
-    var lines=[header.join(',')];
-    sel.forEach(function(r){
-      var o=rowToObj(r);
-      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
-    });
+    var lines=[EXT_HEADER.join(',')];
+    sel.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
-    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s)');
+    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+EXT_HEADER.join(', '));
   }
   function downloadSelectionXml(){
     var sel=selectedRows();
@@ -1558,18 +1635,27 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(cidStatus) cidStatus.textContent=(cidCursor+1)+'/'+cidMatches.length;
   }
   function nextCidMatch(){
-    if(!cidMatches.length){ runCidSearch(); return; }
+    if(!cidMatches.length){ runCidSearch(); if(!cidMatches.length){ announce('Nenhum correlationId encontrado'); return; } }
     cidCursor=(cidCursor+1)%cidMatches.length;
     scrollToCidMatch();
+    announce('correlationId '+(cidCursor+1)+' de '+cidMatches.length);
   }
+  function prevCidMatch(){
+    if(!cidMatches.length){ runCidSearch(); if(!cidMatches.length){ announce('Nenhum correlationId encontrado'); return; } }
+    cidCursor=(cidCursor-1+cidMatches.length)%cidMatches.length;
+    scrollToCidMatch();
+    announce('correlationId '+(cidCursor+1)+' de '+cidMatches.length);
+  }
+  var cidSearchPrev=document.getElementById('cid-search-prev');
   if(cidSearch){
     cidSearch.addEventListener('input',runCidSearch);
     cidSearch.addEventListener('keydown',function(e){
-      if(e.key==='Enter'){ e.preventDefault(); nextCidMatch(); }
+      if(e.key==='Enter'){ e.preventDefault(); if(e.shiftKey) prevCidMatch(); else nextCidMatch(); }
       if(e.key==='Escape'){ cidSearch.value=''; runCidSearch(); }
     });
   }
   if(cidSearchNext) cidSearchNext.addEventListener('click',nextCidMatch);
+  if(cidSearchPrev) cidSearchPrev.addEventListener('click',prevCidMatch);
 
 
 

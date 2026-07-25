@@ -44,6 +44,8 @@ export type BgExportJob = {
   total?: number;
   startedAt?: number;
   etaMs?: number;
+  meta?: { filters?: unknown; requestId?: string; source?: string };
+  notifiedAt?: number;
 };
 
 type Listener = () => void;

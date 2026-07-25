@@ -1731,21 +1731,13 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     '<p style="font-size:11px;color:#6b7280;margin-top:10px;">Atalhos: <kbd>1</kbd>..<kbd>9</kbd> carrega preset por posição · <kbd>Shift+P</kbd> salva atual · ★ marca favorito.</p>'+
   '</div>';
   document.body.appendChild(presetModal);
-  function renderPresetMgr(){
-    var list=readPresets().slice().sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
-    var wrap=presetModal.querySelector('#preset-mgr-list'); wrap.innerHTML='';
-    var empty=presetModal.querySelector('#preset-mgr-empty'); empty.style.display=list.length?'none':'';
-    list.forEach(function(p,i){
-      var row=document.createElement('div');
-      row.style.cssText='display:flex;gap:6px;align-items:center;border:1px solid #e5e7eb;border-radius:6px;padding:6px 8px;';
-      var pos=(i+1<=9)?('<span style="font-family:monospace;font-size:11px;background:#f3f4f6;padding:2px 5px;border-radius:9999px;color:#374151;">#'+(i+1)+'</span>'):'';
-      row.innerHTML=pos+' <b style="flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+xmlEscape(p.name)+'">'+xmlEscape(p.name)+'</b>'+
-        '<span style="font-size:11px;color:#6b7280;">'+(p.createdAt?new Date(p.createdAt).toLocaleString():'')+'</span>'+
-        '<button type="button" class="pmg-load" data-name="'+xmlEscape(p.name)+'" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Carregar</button>'+
-        '<button type="button" class="pmg-rename" data-name="'+xmlEscape(p.name)+'" style="background:#f5f3ff;border:1px solid #ddd6fe;color:#5b21b6;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Renomear</button>'+
-        '<button type="button" class="pmg-share" data-name="'+xmlEscape(p.name)+'" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">🔗</button>'+
-        '<button type="button" class="pmg-delete" data-name="'+xmlEscape(p.name)+'" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Excluir</button>';
-      wrap.appendChild(row);
+  function pmgState(){
+    return {
+      q:((presetModal.querySelector('#preset-mgr-search')||{}).value||'').trim().toLowerCase(),
+      sort:((presetModal.querySelector('#preset-mgr-sort')||{}).value||'favDate'),
+      onlyFav:!!((presetModal.querySelector('#preset-mgr-only-fav')||{}).checked)
+    };
+  }
   function pmgState(){
     return {
       q:((presetModal.querySelector('#preset-mgr-search')||{}).value||'').trim().toLowerCase(),

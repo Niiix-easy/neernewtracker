@@ -340,6 +340,34 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
               <Button size="sm" variant="ghost" onClick={() => setBulkAction("delete")} data-testid="audit-preset-bulk-delete" className="text-destructive">
                 <Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir
               </Button>
+              <div className="w-full flex flex-wrap items-center gap-2 pt-1 border-t mt-1 text-xs" data-testid="audit-preset-link-options">
+                <label className="flex items-center gap-1">
+                  Expira em
+                  <input
+                    type="number"
+                    min={0}
+                    max={365}
+                    value={linkExpiresDays}
+                    onChange={(e) => setLinkExpiresDays(Math.max(0, Math.min(365, Number(e.target.value) || 0)))}
+                    className="h-7 w-16 rounded border px-1 text-xs"
+                    data-testid="audit-preset-link-expiry"
+                    aria-label="Expiração em dias"
+                  />
+                  dias (0 = sem)
+                </label>
+                <label className="flex items-center gap-1">
+                  Senha
+                  <input
+                    type="password"
+                    value={linkPassword}
+                    onChange={(e) => setLinkPassword(e.target.value)}
+                    placeholder="opcional"
+                    className="h-7 w-32 rounded border px-1 text-xs"
+                    data-testid="audit-preset-link-password"
+                    aria-label="Senha opcional do link"
+                  />
+                </label>
+              </div>
             </div>
           )}
 

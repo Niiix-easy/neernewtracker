@@ -948,6 +948,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var presetShare=document.getElementById('preset-share');
   var presetDelete=document.getElementById('preset-delete');
   var kindCbs=Array.prototype.slice.call(document.querySelectorAll('.kind-cb'));
+  var statusCbs=Array.prototype.slice.call(document.querySelectorAll('.status-cb'));
+  var clearAllBtn=document.getElementById('clear-all');
   var PRESETS_KEY='e2e-report.presets.v1';
   var params=new URLSearchParams(location.search);
   if(params.get('failed')==='1') onlyFailed.checked=true;
@@ -961,8 +963,21 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     var allowed=params.get('kinds').split(',').filter(Boolean);
     kindCbs.forEach(function(cb){ cb.checked=allowed.indexOf(cb.value)>=0; });
   }
+  if(params.get('statuses')){
+    var allowedSt=params.get('statuses').split(',').filter(Boolean);
+    statusCbs.forEach(function(cb){ cb.checked=allowedSt.indexOf(cb.value)>=0; });
+  }
   var defaultMinMs=${REGRESSION_MIN_MS}, defaultMinPct=${REGRESSION_MIN_PCT};
   function selectedKinds(){ return kindCbs.filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;}); }
+  function selectedStatuses(){ return statusCbs.filter(function(cb){return cb.checked;}).map(function(cb){return cb.value;}); }
+  function statusBucket(r){
+    if(r.getAttribute('data-flaky')==='1') return 'flaky';
+    var s=r.getAttribute('data-status')||'';
+    if(s==='failed'||s==='timedOut') return 'failed';
+    if(s==='skipped') return 'skipped';
+    if(s==='flaky') return 'flaky';
+    return 'passed';
+  }
   function syncUrl(){
     var p=new URLSearchParams(location.search);
     if(onlyFailed.checked) p.set('failed','1'); else p.delete('failed');

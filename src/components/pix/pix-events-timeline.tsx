@@ -24,7 +24,7 @@ import {
   subscribePixFilterPresets,
   type PixFilterPreset,
 } from "@/lib/pix-filter-presets";
-import { getCachedPixEvents, setCachedPixEvents } from "@/lib/pix-events-cache";
+import { getCachedPixEvents, setCachedPixEvents, invalidatePixEventsCache } from "@/lib/pix-events-cache";
 
 const LABELS: Record<string, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
   created:         { label: "Solicitação criada",      hint: "Aguardando envio do comprovante e análise.", icon: Clock,        className: "text-slate-600" },
@@ -68,7 +68,7 @@ export function PixEventsTimeline({
 }) {
   const fn = useServerFn(scope === "admin" ? listAdminPixRequestEvents : listMyPixRequestEvents);
   const cached = useMemo(() => getCachedPixEvents(scope, requestId), [scope, requestId]);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["pix-events", scope, requestId],
     queryFn: async () => {
       const rows = (await fn({ data: { requestId } })) as PixEventRow[];
@@ -79,6 +79,12 @@ export function PixEventsTimeline({
     staleTime: 30_000,
     refetchInterval: refetchInterval || false,
   });
+
+  const handleRefresh = async () => {
+    invalidatePixEventsCache(scope, requestId);
+    await refetch();
+    toast.success("Timeline atualizada");
+  };
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");

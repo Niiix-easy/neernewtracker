@@ -2,6 +2,10 @@
  * Presets de filtros/ordenação/escopo para /admin/audit-sensitive.
  * Persistidos em localStorage. Campos voláteis (cursor, page, autoResume)
  * NÃO são gravados — presets devem ser estáveis entre sessões/reloads.
+ *
+ * Suporta: duplicar, favoritar em lote, excluir em lote, exportar/importar
+ * JSON e compartilhar via link (payload base64 no hash) com validação de
+ * schema e limites para uso seguro em outro dispositivo.
  */
 
 export type AuditPresetSearch = {
@@ -25,10 +29,14 @@ export type AuditPreset = {
   id: string;
   name: string;
   createdAt: number;
+  favorite?: boolean;
   search: AuditPresetSearch;
 };
 
 const KEY = "neertracker.admin.sensitive.presets.v1";
+const SCHEMA_VERSION = 1;
+const MAX_PRESETS = 200;
+const MAX_NAME = 60;
 
 function safeRead(): AuditPreset[] {
   try {
@@ -50,7 +58,10 @@ function safeWrite(list: AuditPreset[]): void {
 }
 
 export function listPresets(): AuditPreset[] {
-  return safeRead().sort((a, b) => b.createdAt - a.createdAt);
+  return safeRead().sort((a, b) => {
+    if (!!b.favorite !== !!a.favorite) return b.favorite ? 1 : -1;
+    return b.createdAt - a.createdAt;
+  });
 }
 
 export function getPreset(id: string): AuditPreset | null {
@@ -69,12 +80,17 @@ export function sanitizeForPreset(search: Record<string, unknown>): AuditPresetS
   return out as AuditPresetSearch;
 }
 
+function genId(): string {
+  return `preset_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function savePreset(name: string, search: Record<string, unknown>): AuditPreset {
-  const trimmed = name.trim().slice(0, 60);
+  const trimmed = name.trim().slice(0, MAX_NAME);
   if (!trimmed) throw new Error("Nome do preset é obrigatório");
   const list = safeRead();
+  if (list.length >= MAX_PRESETS) throw new Error(`Limite de ${MAX_PRESETS} presets atingido`);
   const preset: AuditPreset = {
-    id: `preset_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    id: genId(),
     name: trimmed,
     createdAt: Date.now(),
     search: sanitizeForPreset(search),
@@ -89,6 +105,231 @@ export function deletePreset(id: string): void {
   safeWrite(list);
 }
 
+export function deletePresets(ids: string[]): number {
+  const set = new Set(ids);
+  const before = safeRead();
+  const after = before.filter((p) => !set.has(p.id));
+  safeWrite(after);
+  return before.length - after.length;
+}
+
+export function duplicatePreset(id: string): AuditPreset | null {
+  const src = getPreset(id);
+  if (!src) return null;
+  const list = safeRead();
+  if (list.length >= MAX_PRESETS) throw new Error(`Limite de ${MAX_PRESETS} presets atingido`);
+  const baseName = `${src.name} (cópia)`.slice(0, MAX_NAME);
+  let name = baseName;
+  let n = 2;
+  while (list.some((p) => p.name === name)) {
+    name = `${baseName.slice(0, MAX_NAME - 4)} ${n++}`;
+  }
+  const copy: AuditPreset = {
+    ...src,
+    id: genId(),
+    name,
+    createdAt: Date.now(),
+    favorite: false,
+  };
+  list.push(copy);
+  safeWrite(list);
+  return copy;
+}
+
+export function toggleFavorite(id: string): boolean {
+  const list = safeRead();
+  const p = list.find((x) => x.id === id);
+  if (!p) return false;
+  p.favorite = !p.favorite;
+  safeWrite(list);
+  return !!p.favorite;
+}
+
+export function setFavoriteBulk(ids: string[], favorite: boolean): number {
+  const set = new Set(ids);
+  const list = safeRead();
+  let changed = 0;
+  for (const p of list) {
+    if (set.has(p.id) && !!p.favorite !== favorite) {
+      p.favorite = favorite;
+      changed++;
+    }
+  }
+  safeWrite(list);
+  return changed;
+}
+
 export function clearPresets(): void {
   safeWrite([]);
+}
+
+// ---------------- Export / Import / Share ----------------
+
+export type PresetExportFile = {
+  schema: "neertracker.audit-presets";
+  version: number;
+  exportedAt: number;
+  presets: AuditPreset[];
+};
+
+function isValidSearch(x: unknown): x is AuditPresetSearch {
+  if (!x || typeof x !== "object") return false;
+  for (const [k, v] of Object.entries(x as Record<string, unknown>)) {
+    if (typeof k !== "string" || k.length > 60) return false;
+    if (v === null || v === undefined) continue;
+    if (typeof v === "number") { if (!Number.isFinite(v)) return false; continue; }
+    if (typeof v !== "string") return false;
+    if (v.length > 500) return false;
+  }
+  return true;
+}
+
+function isValidPreset(x: unknown): x is AuditPreset {
+  if (!x || typeof x !== "object") return false;
+  const p = x as Record<string, unknown>;
+  return (
+    typeof p.id === "string" && p.id.length > 0 && p.id.length <= 80 &&
+    typeof p.name === "string" && p.name.length > 0 && p.name.length <= MAX_NAME &&
+    typeof p.createdAt === "number" && Number.isFinite(p.createdAt) &&
+    (p.favorite === undefined || typeof p.favorite === "boolean") &&
+    isValidSearch(p.search)
+  );
+}
+
+export function exportPresetsToFile(ids?: string[]): PresetExportFile {
+  const all = safeRead();
+  const chosen = ids && ids.length ? all.filter((p) => ids.includes(p.id)) : all;
+  return {
+    schema: "neertracker.audit-presets",
+    version: SCHEMA_VERSION,
+    exportedAt: Date.now(),
+    presets: chosen,
+  };
+}
+
+export function serializePresetsJson(ids?: string[]): string {
+  return JSON.stringify(exportPresetsToFile(ids), null, 2);
+}
+
+export type ImportResult = { imported: number; skipped: number; errors: string[] };
+
+export function importPresetsFromJson(raw: string, opts: { rename?: boolean } = {}): ImportResult {
+  const errors: string[] = [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { imported: 0, skipped: 0, errors: ["Arquivo inválido: JSON malformado"] };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { imported: 0, skipped: 0, errors: ["Arquivo inválido: estrutura inesperada"] };
+  }
+  const file = parsed as Partial<PresetExportFile>;
+  if (file.schema !== "neertracker.audit-presets") {
+    return { imported: 0, skipped: 0, errors: ["Arquivo não é um preset válido do NeerTracker"] };
+  }
+  if (typeof file.version !== "number" || file.version > SCHEMA_VERSION) {
+    return { imported: 0, skipped: 0, errors: [`Versão de schema não suportada: ${String(file.version)}`] };
+  }
+  if (!Array.isArray(file.presets)) {
+    return { imported: 0, skipped: 0, errors: ["Arquivo inválido: 'presets' ausente"] };
+  }
+  const list = safeRead();
+  const existingNames = new Set(list.map((p) => p.name));
+  let imported = 0;
+  let skipped = 0;
+  for (const raw of file.presets) {
+    if (list.length >= MAX_PRESETS) {
+      errors.push(`Limite de ${MAX_PRESETS} presets atingido — importação interrompida`);
+      break;
+    }
+    if (!isValidPreset(raw)) {
+      skipped++;
+      errors.push("Preset ignorado: falhou validação de schema");
+      continue;
+    }
+    let name = raw.name;
+    if (existingNames.has(name)) {
+      if (opts.rename) {
+        let i = 2;
+        let candidate = `${name} (importado)`.slice(0, MAX_NAME);
+        while (existingNames.has(candidate)) {
+          candidate = `${name} (importado ${i++})`.slice(0, MAX_NAME);
+        }
+        name = candidate;
+      } else {
+        skipped++;
+        continue;
+      }
+    }
+    const copy: AuditPreset = {
+      id: genId(),
+      name,
+      createdAt: Date.now(),
+      favorite: !!raw.favorite,
+      search: sanitizeForPreset(raw.search as Record<string, unknown>),
+    };
+    list.push(copy);
+    existingNames.add(name);
+    imported++;
+  }
+  safeWrite(list);
+  return { imported, skipped, errors };
+}
+
+// ---- Share via link (payload no hash — não vaza no referer HTTP) ----
+
+const SHARE_MAX_BYTES = 8_000;
+
+function b64urlEncode(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(s: string): string {
+  const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+export function buildPresetShareLink(
+  ids: string[],
+  opts: { origin?: string; path?: string } = {},
+): { url: string; bytes: number; truncated: boolean } {
+  const origin = opts.origin ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost");
+  const path = opts.path ?? "/admin/audit-sensitive";
+  const file = exportPresetsToFile(ids);
+  const json = JSON.stringify(file);
+  const bytes = new TextEncoder().encode(json).length;
+  const truncated = bytes > SHARE_MAX_BYTES;
+  if (truncated) {
+    throw new Error(`Payload de compartilhamento excede ${SHARE_MAX_BYTES} bytes (${bytes}). Exporte via arquivo JSON.`);
+  }
+  const url = `${origin}${path}#presets=${b64urlEncode(json)}`;
+  return { url, bytes, truncated };
+}
+
+export function parsePresetShareHash(hash: string): PresetExportFile | null {
+  const m = hash.match(/(?:^#|&)presets=([^&]+)/);
+  if (!m) return null;
+  try {
+    const json = b64urlDecode(m[1]);
+    if (new TextEncoder().encode(json).length > SHARE_MAX_BYTES) return null;
+    const parsed = JSON.parse(json) as PresetExportFile;
+    if (parsed.schema !== "neertracker.audit-presets") return null;
+    if (!Array.isArray(parsed.presets)) return null;
+    if (!parsed.presets.every(isValidPreset)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function importPresetsFromShareLink(hash: string, opts: { rename?: boolean } = {}): ImportResult {
+  const file = parsePresetShareHash(hash);
+  if (!file) return { imported: 0, skipped: 0, errors: ["Link de compartilhamento inválido ou expirado"] };
+  return importPresetsFromJson(JSON.stringify(file), opts);
 }

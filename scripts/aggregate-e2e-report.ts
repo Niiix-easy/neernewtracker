@@ -990,6 +990,8 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(q) p.set('q', q); else p.delete('q');
     var ks=selectedKinds();
     if(ks.length && ks.length<kindCbs.length) p.set('kinds', ks.join(',')); else p.delete('kinds');
+    var sts=selectedStatuses();
+    if(sts.length && sts.length<statusCbs.length) p.set('statuses', sts.join(',')); else p.delete('statuses');
     var qs=p.toString();
     history.replaceState(null,'', location.pathname + (qs?('?'+qs):'') + location.hash);
   }

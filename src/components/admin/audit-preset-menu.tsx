@@ -573,7 +573,8 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
                     </Button>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           <DialogFooter>

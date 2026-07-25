@@ -893,16 +893,21 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   </span>
   <button type="button" id="share-link" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Copia a URL atual com todos os filtros, ordenação e thresholds">🔗 Copiar link atual</button>
   <button type="button" id="download-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ CSV (visíveis)</button>
+  <button type="button" id="download-xlsx" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Baixa XLSX (Excel) com filtros/ordenação atuais e mesmas colunas do CSV (atalho: e)">📊 XLSX (visíveis)</button>
   <button type="button" id="download-json" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ JSON (visíveis)</button>
   <button type="button" id="download-snapshot" style="background:#fdf4ff;border:1px solid #f5d0fe;color:#86198f;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Baixa HTML estático com filtros/ordenação e destaques aplicados, sem scripts, para compartilhar offline">💾 Snapshot HTML</button>
   <button type="button" id="copy-selection" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia correlationId + trace/video das linhas selecionadas (atalho: y)">📋 Copiar seleção (<span id="sel-count">0</span>)</button>
   <button type="button" id="download-selection-csv" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa CSV apenas com os testes selecionados (atalho: s)">⬇️ CSV (seleção)</button>
+  <button type="button" id="download-selection-xlsx" style="background:#f0fdfa;border:1px solid #5eead4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa XLSX apenas com os testes selecionados (atalho: E)">📊 XLSX (seleção)</button>
   <button type="button" id="download-selection-xml" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa XML apenas com os testes selecionados (atalho: X)">⬇️ XML (seleção)</button>
   <button type="button" id="download-selection-pdf" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Abre PDF (via print) apenas com os testes selecionados (atalho: p)">🧾 PDF (seleção)</button>
   <button type="button" id="download-selection-json" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Baixa JSON apenas com os testes selecionados (atalho: k)">⬇️ JSON (seleção)</button>
   <button type="button" id="share-selection-link" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" disabled title="Copia link compartilhável com filtros, ordenação e seleção atuais (atalho: L)">🔗 Link (seleção)</button>
+  <button type="button" id="open-columns-picker" style="background:#f5f3ff;border:1px solid #ddd6fe;color:#5b21b6;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Escolhe quais colunas aparecem nas exportações CSV/XLSX (atalho: h)">🧩 Colunas</button>
+  <button type="button" id="open-preset-manager" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Gerenciar presets: renomear, excluir, importar/exportar (atalho: m)">📚 Gerenciar presets</button>
   <label for="import-selection-file" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Importa JSON exportado deste relatório e restaura seleção + filtros/busca/ordenação">📥 Importar JSON</label>
   <input type="file" id="import-selection-file" accept="application/json,.json" style="position:absolute;left:-9999px;" aria-label="Arquivo JSON de seleção">
+  <input type="file" id="import-presets-file" accept="application/json,.json" style="position:absolute;left:-9999px;" aria-label="Arquivo JSON de presets">
   <span role="search" aria-label="Buscar correlationId" style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;padding:6px 10px;border-radius:6px;border:1px solid #e5e7eb;">
     <span style="font-size:12px;color:#374151;">cid:</span>
     <input type="search" id="cid-search" placeholder="ex: cid-abc123" style="padding:2px 6px;font-size:12px;width:180px;" aria-label="Buscar correlationId no relatório (Enter próximo, Shift+Enter anterior)">
@@ -923,7 +928,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   <span id="filter-counter" style="color:#6b7280;font-size:12px;" aria-live="polite"></span>
   <span id="share-feedback" style="color:#059669;font-size:12px;" aria-live="polite"></span>
   <span id="threshold-label" style="color:#92400e;font-size:12px;background:#fef3c7;padding:2px 8px;border-radius:9999px;" aria-live="polite">regressão: Δ ≥ ${REGRESSION_MIN_MS}ms e ≥ ${REGRESSION_MIN_PCT}%</span>
-  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>X</kbd> XML sel · <kbd>k</kbd> JSON sel · <kbd>p</kbd> PDF sel · <kbd>L</kbd> link sel · <kbd>n</kbd>/<kbd>N</kbd> cid próx/ant · <kbd>x</kbd> resetar · <kbd>q</kbd> limpar tudo · <kbd>Esc</kbd> limpar busca</span>
+  <span style="color:#6b7280;font-size:11px;">Atalhos: <kbd>/</kbd> busca · <kbd>f</kbd> falhas · <kbd>r</kbd> regressões · <kbd>g</kbd> colapsar · <kbd>c</kbd> CSV · <kbd>e</kbd> XLSX · <kbd>j</kbd> JSON · <kbd>l</kbd> link · <kbd>a</kbd>/<kbd>A</kbd> (des)selecionar · <kbd>y</kbd> copiar · <kbd>s</kbd> CSV sel · <kbd>E</kbd> XLSX sel · <kbd>X</kbd> XML sel · <kbd>k</kbd> JSON sel · <kbd>p</kbd> PDF sel · <kbd>L</kbd> link sel · <kbd>P</kbd> salvar preset · <kbd>m</kbd> gerenciar presets · <kbd>1</kbd>..<kbd>9</kbd> carregar preset · <kbd>h</kbd> colunas · <kbd>n</kbd>/<kbd>N</kbd> cid próx/ant · <kbd>x</kbd> resetar · <kbd>q</kbd> limpar tudo · <kbd>Esc</kbd> limpar busca</span>
 </div>
 <div id="sr-live" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;"></div>
 <script>
@@ -1106,8 +1111,14 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     };
   }
   var EXT_HEADER=['status','flaky','kind','suite','classname','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+  function currentCols(){ return (typeof activeCols!=='undefined' && activeCols && activeCols.length)?activeCols:EXT_HEADER; }
   function rowToCsvCells(o){
-    return [o.status,o.flaky?'1':'0',o.kind,o.suite,o.classname,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(',');
+    return currentCols().map(function(k){
+      var v=o[k];
+      if(Array.isArray(v)) return v.join('|');
+      if(v===true) return '1'; if(v===false) return '0';
+      return v==null?'':v;
+    }).map(csvEscape).join(',');
   }
   function triggerDownload(blob, name){
     var url=URL.createObjectURL(blob);
@@ -1117,7 +1128,7 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     setTimeout(function(){URL.revokeObjectURL(url);},1000);
   }
   function downloadCsv(){
-    var lines=[EXT_HEADER.join(',')];
+    var lines=[currentCols().join(',')];
     var visible=visibleRows();
     visible.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
@@ -1334,6 +1345,35 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     if(e.key==='n'){ e.preventDefault(); nextCidMatch(); return; }
     if(e.key==='N'){ e.preventDefault(); prevCidMatch(); return; }
     if(e.key==='q'){ e.preventDefault(); clearAll(); return; }
+    if(e.key==='e'){ e.preventDefault(); if(typeof downloadXlsx==='function') downloadXlsx(); return; }
+    if(e.key==='E'){ e.preventDefault(); if(typeof downloadSelectionXlsx==='function') downloadSelectionXlsx(); return; }
+    if(e.key==='h'){ e.preventDefault(); if(typeof openColsModal==='function') openColsModal(); return; }
+    if(e.key==='m'){ e.preventDefault(); if(typeof openPresetMgr==='function') openPresetMgr(); return; }
+    if(e.key==='P'){
+      e.preventDefault();
+      var name=prompt('Nome do preset:'); if(!name) return;
+      name=name.trim().slice(0,60); if(!name) return;
+      var list=readPresets().filter(function(x){return x.name!==name;});
+      list.push({name:name, query:currentQuery(), createdAt:Date.now()});
+      writePresets(list); refreshPresetSelect();
+      if(presetSel) presetSel.value=name;
+      if(typeof renderPresetMgr==='function') renderPresetMgr();
+      setFb('Preset "'+name+'" salvo');
+      return;
+    }
+    if(/^[1-9]$/.test(e.key)){
+      e.preventDefault();
+      var idx=parseInt(e.key,10)-1;
+      var list2=readPresets().slice().sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
+      var p=list2[idx];
+      if(!p){ announce('Nenhum preset na posição '+e.key); setFb('Nenhum preset na posição '+e.key); return; }
+      applyQuery(p.query||''); refreshPresetSelect();
+      if(presetSel) presetSel.value=p.name;
+      if(presetShare) presetShare.disabled=false;
+      if(presetDelete) presetDelete.disabled=false;
+      setFb('Preset #'+e.key+' "'+p.name+'" carregado');
+      return;
+    }
   });
 
   // ============ Seleção múltipla + coluna de checkbox ============
@@ -1443,11 +1483,11 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function downloadSelectionCsv(){
     var sel=selectedRows();
     if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
-    var lines=[EXT_HEADER.join(',')];
+    var lines=[currentCols().join(',')];
     sel.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
-    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+EXT_HEADER.join(', '));
+    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+currentCols().join(', '));
   }
   function downloadSelectionXml(){
     var sel=selectedRows();
@@ -1594,6 +1634,238 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       reader.readAsText(f);
     });
   }
+
+  // ============ Seletor de colunas (CSV/XLSX) ============
+  var COLS_KEY='e2e-report.cols.v1';
+  function readCols(){
+    try{ var l=JSON.parse(localStorage.getItem(COLS_KEY)||'null'); if(Array.isArray(l)&&l.length) return l.filter(function(k){return EXT_HEADER.indexOf(k)>=0;}); }catch(e){}
+    return EXT_HEADER.slice();
+  }
+  function writeCols(l){ try{ localStorage.setItem(COLS_KEY,JSON.stringify(l)); }catch(e){} }
+  var activeCols=readCols();
+  function pickCells(o){
+    return activeCols.map(function(k){
+      var v=o[k];
+      if(Array.isArray(v)) return v.join('|');
+      if(v===true) return '1'; if(v===false) return '0';
+      return v==null?'':v;
+    });
+  }
+  function rowToCsvCellsPicked(o){ return pickCells(o).map(csvEscape).join(','); }
+  var colsModal=document.createElement('div');
+  colsModal.id='cols-modal';
+  colsModal.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center;';
+  colsModal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="cols-title" style="background:#fff;max-width:520px;width:92%;max-height:80vh;overflow:auto;border-radius:8px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'+
+      '<h2 id="cols-title" style="margin:0;font-size:16px;">Colunas de exportação (CSV/XLSX)</h2>'+
+      '<button type="button" id="cols-close" style="background:transparent;border:0;font-size:14px;cursor:pointer;" aria-label="Fechar">✕</button>'+
+    '</div>'+
+    '<p style="font-size:12px;color:#6b7280;margin:0 0 10px 0;">Escolha os campos que aparecem em CSV e XLSX (visíveis + seleção). A ordem é preservada.</p>'+
+    '<div id="cols-list" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px;"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:12px;">'+
+      '<button type="button" id="cols-all" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">Marcar todas</button>'+
+      '<button type="button" id="cols-none" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">Desmarcar</button>'+
+      '<button type="button" id="cols-reset" style="background:#f3f4f6;border:1px solid #d1d5db;color:#111827;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">Padrão</button>'+
+      '<div style="flex:1"></div>'+
+      '<button type="button" id="cols-save" style="background:#059669;border:1px solid #059669;color:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px;">Salvar</button>'+
+    '</div>'+
+  '</div>';
+  document.body.appendChild(colsModal);
+  function renderColsList(){
+    var wrap=colsModal.querySelector('#cols-list'); wrap.innerHTML='';
+    EXT_HEADER.forEach(function(k){
+      var id='col-cb-'+k;
+      var lbl=document.createElement('label');
+      lbl.style.cssText='display:flex;gap:6px;align-items:center;padding:4px 6px;border:1px solid #e5e7eb;border-radius:4px;';
+      lbl.innerHTML='<input type="checkbox" id="'+id+'" data-col="'+k+'" '+(activeCols.indexOf(k)>=0?'checked':'')+'><span style="font-family:monospace;font-size:12px;">'+k+'</span>';
+      wrap.appendChild(lbl);
+    });
+  }
+  function openColsModal(){ renderColsList(); colsModal.style.display='flex'; setTimeout(function(){var b=colsModal.querySelector('#cols-close');if(b)b.focus();},0); }
+  function closeColsModal(){ colsModal.style.display='none'; }
+  colsModal.addEventListener('click',function(e){ if(e.target===colsModal) closeColsModal(); });
+  colsModal.querySelector('#cols-close').addEventListener('click',closeColsModal);
+  colsModal.querySelector('#cols-all').addEventListener('click',function(){ colsModal.querySelectorAll('input[data-col]').forEach(function(cb){cb.checked=true;}); });
+  colsModal.querySelector('#cols-none').addEventListener('click',function(){ colsModal.querySelectorAll('input[data-col]').forEach(function(cb){cb.checked=false;}); });
+  colsModal.querySelector('#cols-reset').addEventListener('click',function(){ activeCols=EXT_HEADER.slice(); renderColsList(); });
+  colsModal.querySelector('#cols-save').addEventListener('click',function(){
+    var picked=[]; EXT_HEADER.forEach(function(k){ var cb=colsModal.querySelector('input[data-col="'+k+'"]'); if(cb&&cb.checked) picked.push(k); });
+    if(!picked.length){ setFb('Selecione ao menos uma coluna'); return; }
+    activeCols=picked; writeCols(activeCols); closeColsModal();
+    setFb(activeCols.length+' coluna(s) selecionada(s) para CSV/XLSX');
+  });
+  var openColsBtn=document.getElementById('open-columns-picker');
+  if(openColsBtn) openColsBtn.addEventListener('click',openColsModal);
+
+  // ============ Gerenciador de presets ============
+  var presetModal=document.createElement('div');
+  presetModal.id='preset-modal';
+  presetModal.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center;';
+  presetModal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="preset-mgr-title" style="background:#fff;max-width:640px;width:94%;max-height:82vh;overflow:auto;border-radius:8px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'+
+      '<h2 id="preset-mgr-title" style="margin:0;font-size:16px;">Gerenciar presets</h2>'+
+      '<button type="button" id="preset-mgr-close" style="background:transparent;border:0;font-size:14px;cursor:pointer;" aria-label="Fechar">✕</button>'+
+    '</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'+
+      '<button type="button" id="preset-mgr-save" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Salva o estado atual (atalho: Shift+P)">💾 Salvar atual</button>'+
+      '<button type="button" id="preset-mgr-export" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Exportar JSON</button>'+
+      '<label for="import-presets-file" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">📥 Importar JSON</label>'+
+    '</div>'+
+    '<div id="preset-mgr-list" style="display:flex;flex-direction:column;gap:6px;"></div>'+
+    '<p id="preset-mgr-empty" style="font-size:12px;color:#6b7280;display:none;">Nenhum preset salvo ainda.</p>'+
+    '<p style="font-size:11px;color:#6b7280;margin-top:10px;">Atalhos rápidos: <kbd>1</kbd>..<kbd>9</kbd> carrega o preset por posição · <kbd>Shift+P</kbd> salva o atual.</p>'+
+  '</div>';
+  document.body.appendChild(presetModal);
+  function renderPresetMgr(){
+    var list=readPresets().slice().sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
+    var wrap=presetModal.querySelector('#preset-mgr-list'); wrap.innerHTML='';
+    var empty=presetModal.querySelector('#preset-mgr-empty'); empty.style.display=list.length?'none':'';
+    list.forEach(function(p,i){
+      var row=document.createElement('div');
+      row.style.cssText='display:flex;gap:6px;align-items:center;border:1px solid #e5e7eb;border-radius:6px;padding:6px 8px;';
+      var pos=(i+1<=9)?('<span style="font-family:monospace;font-size:11px;background:#f3f4f6;padding:2px 5px;border-radius:9999px;color:#374151;">#'+(i+1)+'</span>'):'';
+      row.innerHTML=pos+' <b style="flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+xmlEscape(p.name)+'">'+xmlEscape(p.name)+'</b>'+
+        '<span style="font-size:11px;color:#6b7280;">'+(p.createdAt?new Date(p.createdAt).toLocaleString():'')+'</span>'+
+        '<button type="button" class="pmg-load" data-name="'+xmlEscape(p.name)+'" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Carregar</button>'+
+        '<button type="button" class="pmg-rename" data-name="'+xmlEscape(p.name)+'" style="background:#f5f3ff;border:1px solid #ddd6fe;color:#5b21b6;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Renomear</button>'+
+        '<button type="button" class="pmg-share" data-name="'+xmlEscape(p.name)+'" style="background:#f0fdfa;border:1px solid #99f6e4;color:#115e59;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">🔗</button>'+
+        '<button type="button" class="pmg-delete" data-name="'+xmlEscape(p.name)+'" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">Excluir</button>';
+      wrap.appendChild(row);
+    });
+  }
+  function openPresetMgr(){ renderPresetMgr(); presetModal.style.display='flex'; setTimeout(function(){var b=presetModal.querySelector('#preset-mgr-close');if(b)b.focus();},0); }
+  function closePresetMgr(){ presetModal.style.display='none'; }
+  presetModal.addEventListener('click',function(e){
+    if(e.target===presetModal){ closePresetMgr(); return; }
+    var t=e.target;
+    if(!t.dataset) return;
+    var name=t.dataset.name;
+    if(t.classList.contains('pmg-load')){
+      var p=readPresets().find(function(x){return x.name===name;});
+      if(p){ applyQuery(p.query||''); refreshPresetSelect(); presetSel.value=name; presetShare.disabled=false; presetDelete.disabled=false; setFb('Preset "'+name+'" carregado'); closePresetMgr(); }
+    } else if(t.classList.contains('pmg-rename')){
+      var nn=prompt('Novo nome:',name); if(!nn) return; nn=nn.trim().slice(0,60); if(!nn||nn===name) return;
+      var list=readPresets();
+      if(list.some(function(x){return x.name===nn;})){ alert('Já existe um preset com esse nome.'); return; }
+      list.forEach(function(x){ if(x.name===name){ x.name=nn; x.updatedAt=Date.now(); } });
+      writePresets(list); refreshPresetSelect(); renderPresetMgr(); setFb('Preset renomeado para "'+nn+'"');
+    } else if(t.classList.contains('pmg-share')){
+      var p2=readPresets().find(function(x){return x.name===name;}); if(!p2) return;
+      var url=location.origin+location.pathname+(p2.query?('?'+p2.query):'')+'#preset='+encodeURIComponent(name);
+      copyText(url,'Link do preset copiado');
+    } else if(t.classList.contains('pmg-delete')){
+      if(!confirm('Excluir preset "'+name+'"?')) return;
+      writePresets(readPresets().filter(function(x){return x.name!==name;}));
+      refreshPresetSelect(); renderPresetMgr(); setFb('Preset "'+name+'" excluído');
+    }
+  });
+  presetModal.querySelector('#preset-mgr-close').addEventListener('click',closePresetMgr);
+  presetModal.querySelector('#preset-mgr-save').addEventListener('click',function(){
+    var name=prompt('Nome do preset:'); if(!name) return;
+    name=name.trim().slice(0,60); if(!name) return;
+    var list=readPresets().filter(function(x){return x.name!==name;});
+    list.push({name:name, query:currentQuery(), createdAt:Date.now()});
+    writePresets(list); refreshPresetSelect(); presetSel.value=name; renderPresetMgr(); setFb('Preset "'+name+'" salvo');
+  });
+  presetModal.querySelector('#preset-mgr-export').addEventListener('click',function(){
+    var list=readPresets();
+    var payload={ generatedAt:new Date().toISOString(), version:1, count:list.length, presets:list };
+    var blob=new Blob([JSON.stringify(payload,null,2)+'\\n'],{type:'application/json;charset=utf-8'});
+    triggerDownload(blob,'e2e-report-presets-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
+    setFb('Exportado '+list.length+' preset(s)');
+  });
+  var importPresetsInput=document.getElementById('import-presets-file');
+  if(importPresetsInput){
+    importPresetsInput.addEventListener('change',function(){
+      var f=importPresetsInput.files && importPresetsInput.files[0]; if(!f) return;
+      var reader=new FileReader();
+      reader.onload=function(){
+        try{
+          var data=JSON.parse(String(reader.result||''));
+          var incoming=Array.isArray(data)?data:(Array.isArray(data.presets)?data.presets:[]);
+          if(!incoming.length){ throw new Error('nenhum preset encontrado'); }
+          var current=readPresets();
+          var byName={}; current.forEach(function(p){byName[p.name]=p;});
+          var added=0, replaced=0;
+          incoming.forEach(function(p){
+            if(!p||typeof p.name!=='string'||typeof p.query!=='string') return;
+            var name=p.name.trim().slice(0,60); if(!name) return;
+            if(byName[name]){
+              if(confirm('Preset "'+name+'" já existe — substituir?')){ byName[name].query=p.query; byName[name].updatedAt=Date.now(); replaced++; }
+            } else {
+              current.push({name:name, query:p.query, createdAt:p.createdAt||Date.now()}); added++;
+            }
+          });
+          writePresets(current); refreshPresetSelect(); renderPresetMgr();
+          setFb('Importado: '+added+' novo(s), '+replaced+' substituído(s)');
+        }catch(err){
+          setFb('Falha ao importar presets: '+(err&&err.message?err.message:'formato inválido'));
+        }finally{ importPresetsInput.value=''; }
+      };
+      reader.onerror=function(){ setFb('Não foi possível ler o arquivo'); importPresetsInput.value=''; };
+      reader.readAsText(f);
+    });
+  }
+  var openPresetMgrBtn=document.getElementById('open-preset-manager');
+  if(openPresetMgrBtn) openPresetMgrBtn.addEventListener('click',openPresetMgr);
+
+  // ============ Exportação XLSX (SpreadsheetML 2003 XML) ============
+  // Formato XML compatível com Excel/Sheets/Numbers, preserva hyperlinks reais
+  // (traces/videos) via ss:HRef. Extensão .xls é aceita por todos e evita a
+  // complexidade de escrever um zip .xlsx dentro do navegador.
+  function xmlAttr(v){ return xmlEscape(v); }
+  function xmlCell(v, isNumber, href){
+    var t=isNumber?'Number':'String';
+    var val = isNumber ? v : xmlEscape(String(v==null?'':v));
+    if(href){
+      return '<Cell ss:HRef="'+xmlAttr(href)+'"><Data ss:Type="String">'+val+'</Data></Cell>';
+    }
+    return '<Cell><Data ss:Type="'+t+'">'+val+'</Data></Cell>';
+  }
+  var XLSX_NUMERIC=['durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct'];
+  function rowToXlsxCells(o){
+    return activeCols.map(function(k){
+      var v=o[k];
+      if(k==='traces'||k==='videos'){
+        var arr=Array.isArray(v)?v:[]; var first=arr[0]||'';
+        return xmlCell(arr.join(' | '), false, first||undefined);
+      }
+      if(Array.isArray(v)) return xmlCell(v.join('|'), false);
+      if(v===true) return xmlCell(1,true); if(v===false) return xmlCell(0,true);
+      if(XLSX_NUMERIC.indexOf(k)>=0 && v!=null && v!=='' && !isNaN(Number(v))) return xmlCell(Number(v), true);
+      return xmlCell(v==null?'':v, false);
+    }).join('');
+  }
+  function buildXlsx(rows, sheetName){
+    var head='<?xml version="1.0"?>\\n<?mso-application progid="Excel.Sheet"?>\\n'+
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">'+
+      '<Styles><Style ss:ID="hdr"><Font ss:Bold="1"/><Interior ss:Color="#F3F4F6" ss:Pattern="Solid"/></Style></Styles>'+
+      '<Worksheet ss:Name="'+xmlAttr(sheetName||'E2E')+'"><Table>';
+    var headerRow='<Row>'+activeCols.map(function(k){return '<Cell ss:StyleID="hdr"><Data ss:Type="String">'+xmlEscape(k)+'</Data></Cell>';}).join('')+'</Row>';
+    var body=rows.map(function(r){ return '<Row>'+rowToXlsxCells(rowToObj(r))+'</Row>'; }).join('');
+    return head+headerRow+body+'</Table></Worksheet></Workbook>';
+  }
+  function downloadXlsxRows(rows, base){
+    if(!rows.length){ announce('Nada para exportar'); setFb('Nada para exportar'); return; }
+    var xml=buildXlsx(rows, base);
+    // Extensão .xls porque o corpo é SpreadsheetML 2003 XML (Excel/Sheets abrem
+    // nativamente); usar .xlsx com este corpo dispara warning no Excel moderno.
+    var blob=new Blob(['\\ufeff'+xml],{type:'application/vnd.ms-excel'});
+    triggerDownload(blob,'e2e-'+base+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xls');
+    setFb('XLSX gerado com '+rows.length+' teste(s) · '+activeCols.length+' coluna(s)');
+  }
+  function downloadXlsx(){ downloadXlsxRows(visibleRows(), 'visible'); }
+  function downloadSelectionXlsx(){
+    var sel=selectedRows();
+    if(!sel.length){ announce('Seleção vazia — selecione ao menos 1 teste'); return; }
+    downloadXlsxRows(sel, 'selection');
+  }
+  var xlsxBtn=document.getElementById('download-xlsx');
+  var xlsxSelBtn=document.getElementById('download-selection-xlsx');
+  if(xlsxBtn) xlsxBtn.addEventListener('click',downloadXlsx);
+  if(xlsxSelBtn) xlsxSelBtn.addEventListener('click',downloadSelectionXlsx);
+  // Atualizar tooltip do CSV para refletir seletor de colunas
+  if(dlBtn) dlBtn.title='CSV com as colunas selecionadas em 🧩 Colunas (atalho: c)';
 
   // ============ Busca por correlationId no relatório ============
   var cidSearch=document.getElementById('cid-search');

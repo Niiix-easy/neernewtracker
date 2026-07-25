@@ -1205,12 +1205,40 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     searchEl.value=p.get('q')||'';
     var ks=p.get('kinds'); var allowed=ks?ks.split(',').filter(Boolean):null;
     kindCbs.forEach(function(cb){ cb.checked=allowed?allowed.indexOf(cb.value)>=0:true; });
+    var sts=p.get('statuses'); var allowedSt=sts?sts.split(',').filter(Boolean):null;
+    statusCbs.forEach(function(cb){ cb.checked=allowedSt?allowedSt.indexOf(cb.value)>=0:true; });
+    // Restaurar seleção via ?sel=
+    var selRaw=p.get('sel');
+    document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+    if(selRaw){
+      var sids={}; selRaw.split(',').filter(Boolean).forEach(function(id){sids[id]=1;});
+      document.querySelectorAll('tr.test-row').forEach(function(r){
+        var id=r.getAttribute('data-test-id')||'';
+        var cb=r.querySelector('.row-sel');
+        if(cb && sids[id]) cb.checked=true;
+      });
+    }
     apply();
+    if(typeof updateSelection==='function') updateSelection();
   }
   function resetAll(){
     history.replaceState(null,'',location.pathname+location.hash);
     applyQuery('');
-    shareFb.textContent='Filtros resetados'; setTimeout(function(){shareFb.textContent='';},1800);
+    shareFb.textContent='Filtros resetados'; announce('Filtros, busca e ordenação resetados');
+    setTimeout(function(){shareFb.textContent='';},1800);
+  }
+  function clearAll(){
+    // Zera seleção + filtros + busca + ordenação + cid-search
+    document.querySelectorAll('.row-sel').forEach(function(cb){ cb.checked=false; });
+    var selAll=document.getElementById('sel-all'); if(selAll) selAll.checked=false;
+    if(cidSearch){ cidSearch.value=''; }
+    cidMatches=[]; cidCursor=-1; clearCidHighlights();
+    if(cidStatus) cidStatus.textContent='';
+    history.replaceState(null,'',location.pathname+location.hash);
+    applyQuery('');
+    if(typeof updateSelection==='function') updateSelection();
+    shareFb.textContent='Tudo limpo'; announce('Seleção, filtros, busca e ordenação limpos — relatório restaurado ao estado inicial');
+    setTimeout(function(){shareFb.textContent='';},2200);
   }
   function copyText(text, msg){
     var announceMsg=msg||'Copiado';

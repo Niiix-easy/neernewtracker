@@ -176,6 +176,10 @@ async function runJob(job: BgExportJob): Promise<void> {
   rec.status = "running";
   rec.attempts = (rec.attempts ?? 0) + 1;
   rec.lastAttemptAt = Date.now();
+  rec.startedAt = Date.now();
+  rec.processed = 0;
+  rec.total = job.rows.length;
+  rec.etaMs = undefined;
   pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
   write(list);
   const columns: CsvColumn<BgExportRow>[] = job.keys.map((k, i) => ({
@@ -189,7 +193,19 @@ async function runJob(job: BgExportJob): Promise<void> {
       format: job.format,
       columns,
       rows: job.rows,
-      onProgress: (_p: DownloadProgress) => { /* silent */ },
+      onProgress: (p: DownloadProgress) => {
+        const l = read();
+        const r = l.find((x) => x.id === job.id);
+        if (!r) return;
+        r.processed = p.processed;
+        if (r.startedAt && p.processed > 0 && r.total) {
+          const elapsed = Date.now() - r.startedAt;
+          const rate = p.processed / elapsed;
+          const remaining = Math.max(0, r.total - p.processed);
+          r.etaMs = rate > 0 ? Math.round(remaining / rate) : undefined;
+        }
+        write(l);
+      },
     });
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);

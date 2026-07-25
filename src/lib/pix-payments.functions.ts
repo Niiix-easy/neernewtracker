@@ -210,6 +210,14 @@ export const adminDecidePixRequest = createServerFn({ method: "POST" })
         })
         .eq("id", data.id);
       if (error) throw new Error(error.message);
+      await supabase.from("pix_payment_events").insert({
+        request_id: req.id,
+        user_id: req.user_id,
+        event_type: "rejected",
+        actor_user_id: userId,
+        message: data.note ?? "Solicitação recusada pelo administrador",
+        metadata: { correlation_id: req.correlation_id },
+      } as never);
       return { ok: true, status: "rejected" as const };
     }
 

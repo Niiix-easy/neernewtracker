@@ -1410,15 +1410,11 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   function downloadSelectionCsv(){
     var sel=selectedRows();
     if(!sel.length){ announce("Seleção vazia — selecione ao menos 1 teste"); return; }
-    var header=['status','kind','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
-    var lines=[header.join(',')];
-    sel.forEach(function(r){
-      var o=rowToObj(r);
-      lines.push([o.status,o.kind,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(','));
-    });
+    var lines=[EXT_HEADER.join(',')];
+    sel.forEach(function(r){ lines.push(rowToCsvCells(rowToObj(r))); });
     var blob=new Blob([lines.join('\\n')+'\\n'],{type:'text/csv;charset=utf-8'});
     triggerDownload(blob,'e2e-selection-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv');
-    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s)');
+    setFb('CSV gerado com '+sel.length+' teste(s) selecionado(s) · colunas: '+EXT_HEADER.join(', '));
   }
   function downloadSelectionXml(){
     var sel=selectedRows();

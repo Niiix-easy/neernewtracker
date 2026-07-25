@@ -1111,8 +1111,14 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
     };
   }
   var EXT_HEADER=['status','flaky','kind','suite','classname','file','title','testId','durationMs','prevDurationMs','durationDeltaMs','durationDeltaPct','regression','newFailure','correlationIds','traces','videos'];
+  function currentCols(){ return (typeof activeCols!=='undefined' && activeCols && activeCols.length)?activeCols:EXT_HEADER; }
   function rowToCsvCells(o){
-    return [o.status,o.flaky?'1':'0',o.kind,o.suite,o.classname,o.file,o.title,o.testId,o.durationMs,o.prevDurationMs==null?'':o.prevDurationMs,o.durationDeltaMs==null?'':o.durationDeltaMs,o.durationDeltaPct==null?'':o.durationDeltaPct,o.regression?'1':'0',o.newFailure?'1':'0',o.correlationIds.join('|'),o.traces.join('|'),o.videos.join('|')].map(csvEscape).join(',');
+    return currentCols().map(function(k){
+      var v=o[k];
+      if(Array.isArray(v)) return v.join('|');
+      if(v===true) return '1'; if(v===false) return '0';
+      return v==null?'':v;
+    }).map(csvEscape).join(',');
   }
   function triggerDownload(blob, name){
     var url=URL.createObjectURL(blob);

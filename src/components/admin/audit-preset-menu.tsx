@@ -245,13 +245,21 @@ export function AuditPresetMenu({ currentSearch, onLoad }: AuditPresetMenuProps)
   const copyLink = useCallback(async () => {
     if (selected.size === 0) { toast.error("Selecione ao menos um preset"); return; }
     try {
-      const { url, bytes, token } = await buildPresetShareLink(Array.from(selected));
+      const expiresInMs = linkExpiresDays > 0 ? linkExpiresDays * 24 * 60 * 60 * 1000 : null;
+      const pwd = linkPassword.trim();
+      const { url, bytes, token, expiresAt, hasPassword } = await buildPresetShareLink(
+        Array.from(selected),
+        { expiresInMs, password: pwd || undefined },
+      );
       const ok = await copyToClipboard(url);
       refreshLinks();
-      if (ok) toast.success(`Link copiado (${bytes} bytes) — token ${token.slice(0, 12)}…`);
+      const parts = [`${bytes} bytes`, `token ${token.slice(0, 12)}…`];
+      if (expiresAt) parts.push(`expira ${new Date(expiresAt).toLocaleString("pt-BR")}`);
+      if (hasPassword) parts.push("🔒 com senha");
+      if (ok) toast.success(`Link copiado — ${parts.join(" · ")}`);
       else toast.warning("Sem permissão de clipboard. Abra 'Links compartilhados' e copie manualmente.");
     } catch (e) { toast.error((e as Error).message); }
-  }, [selected, refreshLinks]);
+  }, [selected, refreshLinks, linkExpiresDays, linkPassword]);
 
   const generateJsonFile = useCallback(async () => {
     const ids = selected.size > 0 ? Array.from(selected) : undefined;

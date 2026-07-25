@@ -186,8 +186,22 @@ export function PixEventsTimeline({
 
   return (
     <div className="space-y-3" data-testid="pix-events-timeline">
-      <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-xs text-blue-900">
-        <strong>Próximo passo:</strong> {nextStep(latest)}
+      <div className="flex items-center gap-2">
+        <div className="rounded-md bg-blue-50 border border-blue-200 p-2 text-xs text-blue-900 flex-1">
+          <strong>Próximo passo:</strong> {nextStep(latest)}
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleRefresh}
+          disabled={isFetching}
+          data-testid="pix-events-refresh"
+          aria-label="Atualizar timeline forçando recarga do servidor"
+          title="Limpa o cache local e recarrega os eventos"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isFetching ? "animate-spin" : ""}`} />
+          Atualizar
+        </Button>
       </div>
 
       {rows.length > 0 && (

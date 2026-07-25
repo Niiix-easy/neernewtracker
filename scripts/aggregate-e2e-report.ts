@@ -1274,10 +1274,12 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   sortEl.addEventListener('change',apply);
   searchEl.addEventListener('input',apply);
   kindCbs.forEach(function(cb){cb.addEventListener('change',apply);});
+  statusCbs.forEach(function(cb){cb.addEventListener('change',apply);});
   share.addEventListener('click',function(){ copyText(location.href,'Link copiado'); });
   dlBtn.addEventListener('click',downloadCsv);
   dlJsonBtn.addEventListener('click',downloadJson);
   resetBtn.addEventListener('click',resetAll);
+  if(clearAllBtn) clearAllBtn.addEventListener('click',clearAll);
   presetSel.addEventListener('change',function(){
     var name=presetSel.value;
     presetShare.disabled=!name; presetDelete.disabled=!name;

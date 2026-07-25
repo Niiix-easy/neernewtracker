@@ -1702,19 +1702,33 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   var presetModal=document.createElement('div');
   presetModal.id='preset-modal';
   presetModal.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center;';
-  presetModal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="preset-mgr-title" style="background:#fff;max-width:640px;width:94%;max-height:82vh;overflow:auto;border-radius:8px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);">'+
+  presetModal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="preset-mgr-title" style="background:#fff;max-width:720px;width:94%;max-height:82vh;overflow:auto;border-radius:8px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);">'+
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'+
       '<h2 id="preset-mgr-title" style="margin:0;font-size:16px;">Gerenciar presets</h2>'+
       '<button type="button" id="preset-mgr-close" style="background:transparent;border:0;font-size:14px;cursor:pointer;" aria-label="Fechar">✕</button>'+
     '</div>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">'+
       '<button type="button" id="preset-mgr-save" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;" title="Salva o estado atual (atalho: Shift+P)">💾 Salvar atual</button>'+
       '<button type="button" id="preset-mgr-export" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Exportar JSON</button>'+
       '<label for="import-presets-file" style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">📥 Importar JSON</label>'+
     '</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">'+
+      '<input type="search" id="preset-mgr-search" placeholder="🔍 Buscar por nome…" aria-label="Buscar presets por nome" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px;">'+
+      '<label style="font-size:12px;color:#374151;display:inline-flex;gap:4px;align-items:center;">Ordenar:'+
+        '<select id="preset-mgr-sort" style="padding:3px 6px;font-size:12px;border:1px solid #e5e7eb;border-radius:4px;" aria-label="Ordenar presets">'+
+          '<option value="favDate">★ Favoritos + recentes</option>'+
+          '<option value="date">Mais recentes</option>'+
+          '<option value="dateAsc">Mais antigos</option>'+
+          '<option value="name">Nome (A→Z)</option>'+
+          '<option value="nameDesc">Nome (Z→A)</option>'+
+        '</select>'+
+      '</label>'+
+      '<label style="font-size:12px;color:#374151;display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" id="preset-mgr-only-fav"> só favoritos</label>'+
+      '<span id="preset-mgr-count" aria-live="polite" style="font-size:11px;color:#6b7280;"></span>'+
+    '</div>'+
     '<div id="preset-mgr-list" style="display:flex;flex-direction:column;gap:6px;"></div>'+
-    '<p id="preset-mgr-empty" style="font-size:12px;color:#6b7280;display:none;">Nenhum preset salvo ainda.</p>'+
-    '<p style="font-size:11px;color:#6b7280;margin-top:10px;">Atalhos rápidos: <kbd>1</kbd>..<kbd>9</kbd> carrega o preset por posição · <kbd>Shift+P</kbd> salva o atual.</p>'+
+    '<p id="preset-mgr-empty" style="font-size:12px;color:#6b7280;display:none;">Nenhum preset encontrado.</p>'+
+    '<p style="font-size:11px;color:#6b7280;margin-top:10px;">Atalhos: <kbd>1</kbd>..<kbd>9</kbd> carrega preset por posição · <kbd>Shift+P</kbd> salva atual · ★ marca favorito.</p>'+
   '</div>';
   document.body.appendChild(presetModal);
   function renderPresetMgr(){

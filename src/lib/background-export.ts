@@ -44,6 +44,8 @@ export type BgExportJob = {
   total?: number;
   startedAt?: number;
   etaMs?: number;
+  meta?: { filters?: unknown; requestId?: string; source?: string };
+  notifiedAt?: number;
 };
 
 type Listener = () => void;
@@ -53,6 +55,16 @@ export function subscribeBgExports(l: Listener): () => void {
   listeners.add(l);
   return () => { listeners.delete(l); };
 }
+
+export type BgJobTerminalEvent = { job: BgExportJob; kind: "done" | "error" | "canceled" };
+type TerminalListener = (ev: BgJobTerminalEvent) => void;
+const terminalListeners = new Set<TerminalListener>();
+export function subscribeBgJobTerminal(l: TerminalListener): () => void {
+  terminalListeners.add(l);
+  return () => { terminalListeners.delete(l); };
+}
+function emitTerminal(ev: BgJobTerminalEvent) { for (const l of terminalListeners) try { l(ev); } catch { /* noop */ } }
+
 
 function read(): BgExportJob[] {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "[]") as BgExportJob[]; } catch { return []; }
@@ -99,6 +111,7 @@ export function cancelBgJob(id: string): boolean {
   j.nextRetryAt = undefined;
   pushHistory(j, "canceled", "Cancelado pelo usuário");
   write(list);
+  emitTerminal({ job: j, kind: "canceled" });
   return true;
 }
 
@@ -134,6 +147,7 @@ export function scheduleBgExport<T>(input: {
   rows: T[];
   label?: string;
   maxAttempts?: number;
+  meta?: { filters?: unknown; requestId?: string; source?: string };
 }): BgExportJob {
   const keys = input.columns.map((c) => c.key);
   const header = input.columns.map((c) => c.header);
@@ -160,6 +174,7 @@ export function scheduleBgExport<T>(input: {
     label: input.label,
     attempts: 0,
     maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+    meta: input.meta,
     history: [{ at: Date.now(), status: "pending", message: "Agendado" }],
   };
   const all = read();
@@ -167,6 +182,55 @@ export function scheduleBgExport<T>(input: {
   write(all);
   return job;
 }
+
+/** Regenera o arquivo de um job já concluído a partir das linhas armazenadas. */
+export async function redownloadBgJob(id: string): Promise<boolean> {
+  const j = read().find((x) => x.id === id);
+  if (!j || j.status !== "done") return false;
+  const { asyncDownload } = await import("@/lib/async-download");
+  const columns: CsvColumn<BgExportRow>[] = j.keys.map((k, i) => ({
+    key: k, header: j.header[i], value: (r) => (r[k] ?? "") as string | number,
+  }));
+  await asyncDownload<BgExportRow>({
+    filename: j.filename, format: j.format, columns, rows: j.rows,
+  });
+  return true;
+}
+
+/** Remove jobs por idade e/ou status. Retorna quantos foram removidos. */
+export function pruneBgJobs(input: { olderThanDays?: number; statuses?: BgExportStatus[] }): number {
+  const list = read();
+  const cutoff = input.olderThanDays != null ? Date.now() - input.olderThanDays * 86_400_000 : Infinity;
+  const statuses = input.statuses && input.statuses.length ? new Set(input.statuses) : null;
+  const kept = list.filter((j) => {
+    const ageOld = input.olderThanDays != null ? j.createdAt < cutoff : false;
+    const statusMatch = statuses ? statuses.has(j.status) : true;
+    const shouldRemove = statuses
+      ? (input.olderThanDays != null ? ageOld && statusMatch : statusMatch)
+      : ageOld;
+    // Nunca remover jobs em execução/pendentes de forma silenciosa
+    if (shouldRemove && (j.status === "running" || j.status === "pending" || j.status === "retrying")) return true;
+    return !shouldRemove;
+  });
+  const removed = list.length - kept.length;
+  if (removed > 0) write(kept);
+  return removed;
+}
+
+/** Cancela em lote uma lista de jobs (por ids). */
+export function cancelBgJobs(ids: string[]): number {
+  let n = 0;
+  for (const id of ids) if (cancelBgJob(id)) n++;
+  return n;
+}
+
+/** Reexecuta em lote. */
+export function retryBgJobs(ids: string[]): number {
+  let n = 0;
+  for (const id of ids) if (retryBgJob(id)) n++;
+  return n;
+}
+
 
 function notify(title: string, body: string) {
   try {
@@ -231,6 +295,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     if (r2 && r2.status !== "canceled") {
       r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
       notify("Exportação pronta", job.label ?? job.filename);
+      emitTerminal({ job: r2, kind: "done" });
     }
   } catch (e) {
     const kind = classifyError(e);
@@ -243,6 +308,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.status = "canceled";
       pushHistory(r2, "canceled", "Execução abortada");
       write(l2);
+      emitTerminal({ job: r2, kind: "canceled" });
       return;
     }
     const attempts = r2.attempts ?? 1;
@@ -264,6 +330,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       pushHistory(r2, "error", msg, kind);
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
+      emitTerminal({ job: r2, kind: "error" });
     }
   } finally {
     controllers.delete(job.id);

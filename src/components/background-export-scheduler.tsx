@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +12,11 @@ import {
   scheduleBgExport, listBgJobs, cancelBgJob, removeBgJob, retryBgJob,
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
   downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
+  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
+  subscribeBgJobTerminal,
   type BgExportJob, type BgExportStatus,
 } from "@/lib/background-export";
+
 
 function useBgJobs(): BgExportJob[] {
   return useSyncExternalStore(
@@ -129,6 +132,36 @@ export function BackgroundExportsPanel() {
   const [errorFilter, setErrorFilter] = useState<string>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [cleanupDays, setCleanupDays] = useState(7);
+  const [cleanupStatuses, setCleanupStatuses] = useState<Record<BgExportStatus, boolean>>({
+    pending: false, running: false, retrying: false, done: true, error: true, canceled: true,
+  });
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Notificações persistentes em transições terminais.
+  useEffect(() => {
+    const openJob = (id: string) => {
+      setSelectedId(id);
+      requestAnimationFrame(() => {
+        panelRef.current?.querySelector(`[data-testid="bg-export-${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    };
+    const unsub = subscribeBgJobTerminal((ev) => {
+      const j = ev.job;
+      const title = ev.kind === "done" ? "Exportação concluída" : ev.kind === "error" ? "Falha na exportação" : "Exportação cancelada";
+      const desc = `${j.label ?? j.filename}${j.errorKind ? ` · ${j.errorKind}` : ""}`;
+      const fn = ev.kind === "done" ? toast.success : ev.kind === "error" ? toast.error : toast.info;
+      fn(title, {
+        description: desc,
+        duration: Infinity,
+        action: { label: "Abrir", onClick: () => openJob(j.id) },
+        id: `bg-terminal-${j.id}`,
+      });
+    });
+    return () => unsub();
+  }, []);
 
   const errorKinds = useMemo(() => {
     const set = new Set<string>();
@@ -152,12 +185,34 @@ export function BackgroundExportsPanel() {
     });
   }, [jobs, q, statusFilter, errorFilter, dateFrom, dateTo]);
 
+  const selected = useMemo(() => jobs.find((j) => j.id === selectedId) ?? null, [jobs, selectedId]);
   const resetFilters = () => { setQ(""); setStatusFilter("all"); setErrorFilter("all"); setDateFrom(""); setDateTo(""); };
+
+  const bulkCancel = () => {
+    const ids = filtered.filter((j) => j.status === "pending" || j.status === "retrying" || j.status === "running").map((j) => j.id);
+    if (ids.length === 0) { toast.info("Nenhum job em execução na lista atual"); return; }
+    const n = cancelBgJobs(ids);
+    toast.success(`${n} job(s) cancelado(s)`);
+  };
+  const bulkRetry = () => {
+    const ids = filtered.filter((j) => j.status === "error" || j.status === "canceled").map((j) => j.id);
+    if (ids.length === 0) { toast.info("Nenhum job elegível para reexecução"); return; }
+    const n = retryBgJobs(ids);
+    toast.success(`${n} job(s) reenfileirado(s)`);
+  };
+
+  const doCleanup = () => {
+    const statuses = (Object.keys(cleanupStatuses) as BgExportStatus[]).filter((s) => cleanupStatuses[s]);
+    if (statuses.length === 0) { toast.error("Selecione ao menos um status"); return; }
+    const removed = pruneBgJobs({ olderThanDays: cleanupDays, statuses });
+    toast.success(`${removed} job(s) removido(s)`);
+    setCleanupOpen(false);
+  };
 
   if (jobs.length === 0) return null;
   const now = Date.now();
   return (
-    <div className="rounded-md border p-2 text-xs space-y-2" data-testid="bg-exports-panel" aria-live="polite">
+    <div ref={panelRef} className="rounded-md border p-2 text-xs space-y-2" data-testid="bg-exports-panel" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2">
         <div className="font-medium text-muted-foreground flex-1">
           Exportações agendadas
@@ -165,6 +220,15 @@ export function BackgroundExportsPanel() {
             ({filtered.length}/{jobs.length})
           </span>
         </div>
+        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={bulkRetry} data-testid="bg-exports-bulk-retry">
+          <RotateCw className="h-3 w-3 mr-1" /> Reexecutar filtrados
+        </Button>
+        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={bulkCancel} data-testid="bg-exports-bulk-cancel">
+          <Ban className="h-3 w-3 mr-1" /> Cancelar filtrados
+        </Button>
+        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setCleanupOpen(true)} data-testid="bg-exports-cleanup">
+          <Trash2 className="h-3 w-3 mr-1" /> Limpar histórico
+        </Button>
         <Button
           variant="ghost" size="sm" className="h-6 text-xs"
           onClick={() => { downloadBgJobsHistoryCsv(); toast.success("Histórico CSV baixado"); }}
@@ -246,12 +310,33 @@ export function BackgroundExportsPanel() {
         const showProgress = j.status === "running" && total > 0;
         const cancellable = j.status === "pending" || j.status === "retrying" || j.status === "running";
         const retriable = j.status === "error" || j.status === "canceled";
+        const isSelected = selectedId === j.id;
         return (
-          <div key={j.id} className="space-y-0.5" data-testid={`bg-export-${j.id}`} data-status={j.status}>
+          <div
+            key={j.id}
+            className={`space-y-0.5 rounded ${isSelected ? "bg-muted/60 ring-1 ring-primary/40" : ""}`}
+            data-testid={`bg-export-${j.id}`} data-status={j.status}
+          >
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="p-0.5 text-muted-foreground hover:text-foreground"
+                onClick={() => setSelectedId(isSelected ? null : j.id)}
+                aria-expanded={isSelected}
+                aria-label={isSelected ? "Ocultar detalhes" : "Mostrar detalhes"}
+                data-testid={`bg-export-toggle-${j.id}`}
+              >
+                {isSelected ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </button>
               <Icon className={`h-3.5 w-3.5 ${meta.cls} ${j.status === "running" ? "animate-spin" : ""}`} />
               <span className={`w-24 shrink-0 ${meta.cls}`}>{meta.label}</span>
-              <span className="flex-1 min-w-[8rem] truncate">{j.filename}</span>
+              <button
+                type="button"
+                className="flex-1 min-w-[8rem] truncate text-left hover:underline"
+                onClick={() => setSelectedId(isSelected ? null : j.id)}
+              >
+                {j.filename}
+              </button>
               <span className="text-muted-foreground">
                 {j.status === "retrying" && j.nextRetryAt
                   ? `retry em ${formatCountdown(j.nextRetryAt - now)}`
@@ -312,9 +397,133 @@ export function BackgroundExportsPanel() {
                 </span>
               </div>
             )}
+            {isSelected && (
+              <JobDetails job={j} onRedownload={async () => {
+                try {
+                  const ok = await redownloadBgJob(j.id);
+                  if (ok) toast.success("Download refeito");
+                  else toast.error("Job não está pronto para download");
+                } catch (e) { toast.error((e as Error).message); }
+              }} />
+            )}
           </div>
         );
       })}
+
+      <Dialog open={cleanupOpen} onOpenChange={setCleanupOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Limpar histórico de exportações</DialogTitle>
+            <DialogDescription>
+              Remove jobs mais antigos que o intervalo escolhido cujos status estejam selecionados.
+              Jobs em execução, agendados ou aguardando retry são preservados.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="cleanup-days">Mais antigos que (dias)</Label>
+              <Input
+                id="cleanup-days" type="number" min={0} max={365}
+                value={cleanupDays}
+                onChange={(e) => setCleanupDays(Math.max(0, Number(e.target.value) || 0))}
+                data-testid="bg-cleanup-days"
+              />
+            </div>
+            <div>
+              <Label>Status a remover</Label>
+              <div className="mt-1 grid grid-cols-2 gap-1 text-xs">
+                {(Object.keys(cleanupStatuses) as BgExportStatus[]).map((s) => (
+                  <label key={s} className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={cleanupStatuses[s]}
+                      onChange={(e) => setCleanupStatuses((prev) => ({ ...prev, [s]: e.target.checked }))}
+                      data-testid={`bg-cleanup-status-${s}`}
+                    />
+                    {STATUS_META[s].label}
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setCleanupOpen(false)}>Cancelar</Button>
+            <Button onClick={doCleanup} data-testid="bg-cleanup-confirm">
+              <Trash2 className="h-4 w-4 mr-2" /> Remover
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
+function JobDetails({ job, onRedownload }: { job: BgExportJob; onRedownload: () => void }) {
+  const rows = job.total ?? job.rows.length;
+  const meta = job.meta;
+  return (
+    <div className="ml-6 mt-1 space-y-2 rounded border bg-muted/30 p-2" data-testid={`bg-export-details-${job.id}`}>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+        <Field label="ID">{job.id}</Field>
+        <Field label="Formato">{job.format.toUpperCase()}</Field>
+        <Field label="Arquivo">{job.filename}</Field>
+        <Field label="Linhas">{rows}</Field>
+        <Field label="Criado">{new Date(job.createdAt).toLocaleString("pt-BR")}</Field>
+        <Field label="Executa em">{new Date(job.runAt).toLocaleString("pt-BR")}</Field>
+        {job.startedAt && <Field label="Iniciado">{new Date(job.startedAt).toLocaleString("pt-BR")}</Field>}
+        {job.completedAt && <Field label="Concluído">{new Date(job.completedAt).toLocaleString("pt-BR")}</Field>}
+        {meta?.requestId && <Field label="requestId">{meta.requestId}</Field>}
+        {meta?.source && <Field label="Origem">{meta.source}</Field>}
+      </div>
+
+      {job.status === "done" && (
+        <Button size="sm" variant="outline" onClick={onRedownload} data-testid={`bg-export-redownload-${job.id}`}>
+          <Download className="h-3.5 w-3.5 mr-1" /> Baixar novamente
+        </Button>
+      )}
+
+      {meta?.filters !== undefined && (
+        <details className="text-[11px]">
+          <summary className="cursor-pointer text-muted-foreground">Filtros usados</summary>
+          <pre className="mt-1 max-h-40 overflow-auto rounded bg-background p-2 text-[10px]">
+            {JSON.stringify(meta.filters, null, 2)}
+          </pre>
+        </details>
+      )}
+
+      {job.error && (
+        <details open className="text-[11px]">
+          <summary className="cursor-pointer text-red-600">Erro completo{job.errorKind ? ` (${job.errorKind})` : ""}</summary>
+          <pre className="mt-1 max-h-40 overflow-auto rounded bg-background p-2 text-[10px] text-red-700">
+            {job.error}
+          </pre>
+        </details>
+      )}
+
+      {job.history && job.history.length > 0 && (
+        <details className="text-[11px]">
+          <summary className="cursor-pointer text-muted-foreground">Histórico ({job.history.length})</summary>
+          <ul className="mt-1 space-y-0.5">
+            {job.history.slice().reverse().map((h, i) => (
+              <li key={i} className="tabular-nums">
+                <span className="text-muted-foreground">{new Date(h.at).toLocaleString("pt-BR")}</span>
+                {" · "}<span>{h.status}</span>
+                {h.message ? <> — {h.message}</> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="text-[11px]">
+      <div className="text-muted-foreground uppercase tracking-wide">{label}</div>
+      <div className="font-mono break-all">{children}</div>
+    </div>
+  );
+}
+

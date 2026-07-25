@@ -1836,25 +1836,48 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
       var reader=new FileReader();
       reader.onload=function(){
         try{
-          var data=JSON.parse(String(reader.result||''));
-          var incoming=Array.isArray(data)?data:(Array.isArray(data.presets)?data.presets:[]);
-          if(!incoming.length){ throw new Error('nenhum preset encontrado'); }
+          var raw=String(reader.result||'');
+          if(raw.length>2*1024*1024) throw new Error('arquivo excede 2MB');
+          var data=JSON.parse(raw);
+          // Schema: { version:number, presets:[{ name:string(1..60), query:string(<=4KB), createdAt?:number, favorite?:boolean }] }
+          if(!data || typeof data!=='object' || Array.isArray(data)) throw new Error('raiz deve ser objeto');
+          if(data.version!=null && typeof data.version!=='number') throw new Error('campo version inválido');
+          if(!Array.isArray(data.presets)) throw new Error('campo "presets" ausente ou não é array');
+          if(data.presets.length>500) throw new Error('máximo 500 presets por arquivo');
+          var errors=[];
+          var validated=[];
+          data.presets.forEach(function(p,idx){
+            if(!p || typeof p!=='object'){ errors.push('#'+idx+': item não é objeto'); return; }
+            if(typeof p.name!=='string' || !p.name.trim()){ errors.push('#'+idx+': name inválido'); return; }
+            if(typeof p.query!=='string'){ errors.push('#'+idx+': query inválido'); return; }
+            if(p.query.length>4096){ errors.push('#'+idx+': query excede 4KB'); return; }
+            if(p.createdAt!=null && typeof p.createdAt!=='number'){ errors.push('#'+idx+': createdAt inválido'); return; }
+            if(p.favorite!=null && typeof p.favorite!=='boolean'){ errors.push('#'+idx+': favorite inválido'); return; }
+            validated.push({
+              name:p.name.trim().slice(0,60),
+              query:p.query,
+              createdAt:typeof p.createdAt==='number'?p.createdAt:Date.now(),
+              favorite:!!p.favorite
+            });
+          });
+          if(!validated.length) throw new Error('nenhum preset válido'+(errors.length?' ('+errors.slice(0,3).join('; ')+')':''));
           var current=readPresets();
           var byName={}; current.forEach(function(p){byName[p.name]=p;});
           var added=0, replaced=0;
-          incoming.forEach(function(p){
-            if(!p||typeof p.name!=='string'||typeof p.query!=='string') return;
-            var name=p.name.trim().slice(0,60); if(!name) return;
-            if(byName[name]){
-              if(confirm('Preset "'+name+'" já existe — substituir?')){ byName[name].query=p.query; byName[name].updatedAt=Date.now(); replaced++; }
+          validated.forEach(function(p){
+            if(byName[p.name]){
+              if(confirm('Preset "'+p.name+'" já existe — substituir?')){ byName[p.name].query=p.query; byName[p.name].favorite=p.favorite; byName[p.name].updatedAt=Date.now(); replaced++; }
             } else {
-              current.push({name:name, query:p.query, createdAt:p.createdAt||Date.now()}); added++;
+              current.push(p); added++;
             }
           });
           writePresets(current); refreshPresetSelect(); renderPresetMgr();
-          setFb('Importado: '+added+' novo(s), '+replaced+' substituído(s)');
+          var msg='Importado: '+added+' novo(s), '+replaced+' substituído(s)';
+          if(errors.length) msg+=' · '+errors.length+' inválido(s) ignorado(s)';
+          setFb(msg); announce(msg);
         }catch(err){
-          setFb('Falha ao importar presets: '+(err&&err.message?err.message:'formato inválido'));
+          var em='Falha ao importar presets: '+(err&&err.message?err.message:'formato inválido');
+          setFb(em); announce(em);
         }finally{ importPresetsInput.value=''; }
       };
       reader.onerror=function(){ setFb('Não foi possível ler o arquivo'); importPresetsInput.value=''; };
@@ -1863,6 +1886,90 @@ tr.test-row{cursor:pointer}tr.test-row:hover{background:#f9fafb}
   }
   var openPresetMgrBtn=document.getElementById('open-preset-manager');
   if(openPresetMgrBtn) openPresetMgrBtn.addEventListener('click',openPresetMgr);
+
+  // ============ Modal de prévia de exportação ============
+  var previewModal=document.createElement('div');
+  previewModal.id='preview-modal';
+  previewModal.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;align-items:center;justify-content:center;';
+  previewModal.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="preview-title" style="background:#fff;max-width:960px;width:96%;max-height:88vh;overflow:auto;border-radius:8px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">'+
+      '<h2 id="preview-title" style="margin:0;font-size:16px;">Prévia da exportação</h2>'+
+      '<button type="button" id="preview-close" style="background:transparent;border:0;font-size:14px;cursor:pointer;" aria-label="Fechar">✕</button>'+
+    '</div>'+
+    '<div id="preview-summary" style="font-size:12px;color:#374151;margin-bottom:8px;" aria-live="polite"></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">'+
+      '<label style="font-size:12px;color:#374151;">Escopo:'+
+        '<select id="preview-scope" style="margin-left:4px;padding:3px 6px;font-size:12px;border:1px solid #e5e7eb;border-radius:4px;">'+
+          '<option value="visible">Visíveis (filtrados)</option>'+
+          '<option value="selection">Seleção</option>'+
+        '</select>'+
+      '</label>'+
+      '<label style="font-size:12px;color:#374151;">Mostrar:'+
+        '<select id="preview-rows" style="margin-left:4px;padding:3px 6px;font-size:12px;border:1px solid #e5e7eb;border-radius:4px;">'+
+          '<option value="10">10 linhas</option>'+
+          '<option value="25" selected>25 linhas</option>'+
+          '<option value="50">50 linhas</option>'+
+          '<option value="100">100 linhas</option>'+
+        '</select>'+
+      '</label>'+
+      '<button type="button" id="preview-do-csv" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">⬇️ Baixar CSV</button>'+
+      '<button type="button" id="preview-do-xlsx" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:12px;">📊 Baixar XLSX</button>'+
+    '</div>'+
+    '<div style="overflow:auto;max-height:56vh;border:1px solid #e5e7eb;border-radius:6px;">'+
+      '<table id="preview-table" style="border-collapse:collapse;font-size:12px;width:100%;"><thead></thead><tbody></tbody></table>'+
+    '</div>'+
+    '<p style="font-size:11px;color:#6b7280;margin-top:8px;">Amostra dos dados que serão exportados com as colunas escolhidas em 🧩 Colunas. Hyperlinks (traces/videos) aparecem como links azuis; o XLSX preserva o primeiro link de cada célula.</p>'+
+  '</div>';
+  document.body.appendChild(previewModal);
+  function truncate(v,max){ v=String(v==null?'':v); return v.length>max?(v.slice(0,max-1)+'…'):v; }
+  function previewRows(){
+    var scope=(previewModal.querySelector('#preview-scope')||{}).value||'visible';
+    if(scope==='selection' && typeof selectedRows==='function'){ return selectedRows(); }
+    return visibleRows();
+  }
+  function renderPreview(){
+    var rows=previewRows();
+    var limit=Number((previewModal.querySelector('#preview-rows')||{}).value||25);
+    var cols=currentCols();
+    var summary=previewModal.querySelector('#preview-summary');
+    var scope=(previewModal.querySelector('#preview-scope')||{}).value||'visible';
+    summary.textContent=(scope==='selection'?'Seleção':'Visíveis')+': '+rows.length+' linha(s) · '+cols.length+' coluna(s) · exibindo '+Math.min(limit,rows.length);
+    var thead=previewModal.querySelector('#preview-table thead');
+    var tbody=previewModal.querySelector('#preview-table tbody');
+    thead.innerHTML='<tr>'+cols.map(function(c){return '<th style="text-align:left;padding:4px 6px;background:#f9fafb;border-bottom:1px solid #e5e7eb;position:sticky;top:0;">'+xmlEscape(c)+'</th>';}).join('')+'</tr>';
+    var slice=rows.slice(0,limit);
+    tbody.innerHTML=slice.map(function(r){
+      var o=rowToObj(r);
+      return '<tr>'+cols.map(function(k){
+        var v=o[k];
+        if((k==='traces'||k==='videos') && Array.isArray(v) && v.length){
+          return '<td style="padding:4px 6px;border-bottom:1px solid #f3f4f6;">'+v.slice(0,3).map(function(u,i){return '<a href="'+xmlEscape(u)+'" target="_blank" rel="noopener" style="color:#1d4ed8;">#'+(i+1)+'</a>';}).join(' ')+(v.length>3?' +'+(v.length-3):'')+'</td>';
+        }
+        if(Array.isArray(v)) v=v.join('|');
+        if(v===true) v='true'; else if(v===false) v='false';
+        return '<td style="padding:4px 6px;border-bottom:1px solid #f3f4f6;white-space:nowrap;">'+xmlEscape(truncate(v,80))+'</td>';
+      }).join('')+'</tr>';
+    }).join('') || '<tr><td colspan="'+cols.length+'" style="padding:12px;text-align:center;color:#6b7280;">Nenhuma linha para exibir</td></tr>';
+  }
+  function openPreview(){ renderPreview(); previewModal.style.display='flex'; setTimeout(function(){var b=previewModal.querySelector('#preview-close');if(b)b.focus();},0); announce('Prévia da exportação aberta'); }
+  function closePreview(){ previewModal.style.display='none'; }
+  previewModal.addEventListener('click',function(e){ if(e.target===previewModal) closePreview(); });
+  previewModal.querySelector('#preview-close').addEventListener('click',closePreview);
+  previewModal.querySelector('#preview-scope').addEventListener('change',renderPreview);
+  previewModal.querySelector('#preview-rows').addEventListener('change',renderPreview);
+  previewModal.querySelector('#preview-do-csv').addEventListener('click',function(){
+    var scope=(previewModal.querySelector('#preview-scope')||{}).value||'visible';
+    closePreview();
+    if(scope==='selection' && typeof downloadSelectionCsv==='function'){ downloadSelectionCsv(); }
+    else { downloadCsv(); }
+  });
+  previewModal.querySelector('#preview-do-xlsx').addEventListener('click',function(){
+    var scope=(previewModal.querySelector('#preview-scope')||{}).value||'visible';
+    closePreview();
+    if(scope==='selection'){ downloadSelectionXlsx(); } else { downloadXlsx(); }
+  });
+  var previewBtn=document.getElementById('preview-export');
+  if(previewBtn) previewBtn.addEventListener('click',openPreview);
 
   // ============ Exportação XLSX (SpreadsheetML 2003 XML) ============
   // Formato XML compatível com Excel/Sheets/Numbers, preserva hyperlinks reais

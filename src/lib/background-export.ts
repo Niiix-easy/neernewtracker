@@ -282,6 +282,7 @@ async function runJob(job: BgExportJob): Promise<void> {
         // Se foi cancelado durante a execução, não sobrescreva o estado.
         if (r.status === "canceled") return;
         r.processed = p.processed;
+        r.phase = p.phase;
         if (r.startedAt && p.processed > 0 && r.total) {
           const elapsed = Date.now() - r.startedAt;
           const rate = p.processed / elapsed;

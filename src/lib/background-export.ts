@@ -423,3 +423,39 @@ export function downloadBgJobsHistoryCsv(): void {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export type BgJobsStats = {
+  total: number;
+  done: number;
+  error: number;
+  canceled: number;
+  running: number;
+  pending: number;
+  retrying: number;
+  avgDurationMs: number;
+  totalRows: number;
+};
+
+export function computeBgJobsStats(jobs: BgExportJob[]): BgJobsStats {
+  const s: BgJobsStats = {
+    total: jobs.length, done: 0, error: 0, canceled: 0, running: 0, pending: 0, retrying: 0,
+    avgDurationMs: 0, totalRows: 0,
+  };
+  let durSum = 0, durN = 0;
+  for (const j of jobs) {
+    s[j.status]++;
+    s.totalRows += j.total ?? j.rows.length;
+    if (j.startedAt && j.completedAt) { durSum += j.completedAt - j.startedAt; durN++; }
+  }
+  s.avgDurationMs = durN > 0 ? Math.round(durSum / durN) : 0;
+  return s;
+}
+
+/** Baixa novamente todos os jobs concluídos informados, em sequência. */
+export async function redownloadBgJobs(ids: string[]): Promise<number> {
+  let n = 0;
+  for (const id of ids) {
+    try { if (await redownloadBgJob(id)) n++; } catch { /* continua */ }
+  }
+  return n;
+}

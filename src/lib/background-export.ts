@@ -44,6 +44,7 @@ export type BgExportJob = {
   total?: number;
   startedAt?: number;
   etaMs?: number;
+  phase?: "preparing" | "streaming" | "packaging" | "done" | "error" | "canceled";
   meta?: { filters?: unknown; requestId?: string; source?: string };
   notifiedAt?: number;
 };

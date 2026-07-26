@@ -593,3 +593,65 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+function BgExportsStats({
+  jobs, period, onPeriodChange,
+}: {
+  jobs: BgExportJob[];
+  period: "1d" | "7d" | "30d" | "all";
+  onPeriodChange: (p: "1d" | "7d" | "30d" | "all") => void;
+}) {
+  const scoped = useMemo(() => {
+    if (period === "all") return jobs;
+    const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
+    const cutoff = Date.now() - days * 86_400_000;
+    return jobs.filter((j) => j.createdAt >= cutoff);
+  }, [jobs, period]);
+  const s = useMemo(() => computeBgJobsStats(scoped), [scoped]);
+  const successRate = s.total > 0 ? Math.round((s.done / s.total) * 100) : 0;
+  const avgSec = Math.round(s.avgDurationMs / 1000);
+  const options: Array<{ v: typeof period; label: string }> = [
+    { v: "1d", label: "24h" }, { v: "7d", label: "7 dias" }, { v: "30d", label: "30 dias" }, { v: "all", label: "Tudo" },
+  ];
+  return (
+    <div className="rounded border bg-muted/20 p-2 space-y-1" data-testid="bg-exports-stats">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-muted-foreground">Resumo</span>
+        <div className="flex items-center gap-1" role="tablist" aria-label="Período do resumo">
+          {options.map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              role="tab"
+              aria-selected={period === o.v}
+              className={`text-[10px] px-1.5 py-0.5 rounded border ${period === o.v ? "bg-primary text-primary-foreground border-primary" : "bg-background"}`}
+              onClick={() => onPeriodChange(o.v)}
+              data-testid={`bg-exports-stats-period-${o.v}`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
+        <StatCard label="Total" value={s.total} />
+        <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" />
+        <StatCard label="Falhados" value={s.error} cls="text-red-600" />
+        <StatCard label="Cancelados" value={s.canceled} cls="text-amber-600" />
+        <StatCard label="Em execução" value={s.running + s.pending + s.retrying} />
+        <StatCard label="Sucesso" value={`${successRate}%`} />
+        <StatCard label="Duração média" value={avgSec > 0 ? `${avgSec}s` : "—"} />
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ label, value, cls }: { label: string; value: string | number; cls?: string }) {
+  return (
+    <div className="rounded bg-background border px-2 py-1">
+      <div className="text-[9px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={`font-mono tabular-nums text-xs ${cls ?? ""}`}>{value}</div>
+    </div>
+  );
+}
+
+

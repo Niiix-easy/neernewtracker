@@ -12,7 +12,8 @@ import {
   scheduleBgExport, listBgJobs, cancelBgJob, removeBgJob, retryBgJob,
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
   downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
-  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
+  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob, redownloadBgJobs,
+  computeBgJobsStats,
   subscribeBgJobTerminal,
   type BgExportJob, type BgExportStatus,
 } from "@/lib/background-export";

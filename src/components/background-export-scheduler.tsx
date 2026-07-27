@@ -1340,6 +1340,15 @@ function BgExportsStats({
             <Button
               variant="outline" size="sm" className="h-6 text-xs"
               disabled={auditReport !== null}
+              onClick={() => { void openAuditPreview(); }}
+              data-testid="bg-exports-audit-report-preview"
+            >
+              <Eye className="h-3 w-3 mr-1" />
+              {auditReport === "preview" ? "Carregando…" : "Prévia do relatório"}
+            </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
               onClick={() => { void generateAuditReport("html"); }}
               data-testid="bg-exports-audit-report-html"
             >
@@ -1355,8 +1364,119 @@ function BgExportsStats({
               <FileText className="h-3 w-3 mr-1" />
               {auditReport === "pdf" ? "Gerando…" : "Relatório PDF"}
             </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("csv"); }}
+              data-testid="bg-exports-audit-report-csv"
+            >
+              <Download className="h-3 w-3 mr-1" />
+              {auditReport === "csv" ? "Gerando…" : "Auditoria CSV"}
+            </Button>
           </>
         )}
+
+        <Dialog
+          open={auditInput !== null}
+          onOpenChange={(open) => { if (!open) closeAuditPreview(); }}
+        >
+          <DialogContent className="max-w-4xl" data-testid="bg-exports-audit-preview-dialog">
+            <DialogHeader>
+              <DialogTitle>Prévia do relatório de auditoria</DialogTitle>
+              <DialogDescription>
+                Correlação <code>{scopedAuditInput?.correlationId}</code> · resumo, linha do tempo,
+                status por job_id e SHA-256 antes do download.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-attempt">Tentativa</Label>
+                <select
+                  id="audit-attempt"
+                  className="h-7 rounded border bg-background px-1 text-xs"
+                  value={auditAttempt === "all" ? "all" : String(auditAttempt)}
+                  onChange={(e) => {
+                    const v = e.target.value === "all" ? "all" : Number(e.target.value);
+                    setAuditAttempt(v);
+                    if (auditInput) issueAuditLink(auditInput, auditTtl);
+                  }}
+                  data-testid="bg-exports-audit-preview-attempt"
+                >
+                  <option value="all">Todas ({auditInput?.entries.length ?? 0})</option>
+                  {(auditInput?.entries ?? []).map((e, i) => (
+                    <option key={`${e.at}-${i}`} value={i + 1}>
+                      #{i + 1} · {new Date(e.at).toLocaleString("pt-BR", { hour12: false })} · {e.status}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-ttl">Validade do link (s)</Label>
+                <Input
+                  id="audit-ttl"
+                  type="number" min={10} max={3600}
+                  className="h-7 w-28 text-xs"
+                  value={auditTtl}
+                  onChange={(e) => setAuditTtl(Math.max(10, Number(e.target.value) || 10))}
+                  data-testid="bg-exports-audit-preview-ttl"
+                />
+              </div>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { if (auditInput) issueAuditLink(auditInput, auditTtl); }}
+                data-testid="bg-exports-audit-preview-renew"
+              >
+                <RefreshCw className="h-3 w-3 mr-1" /> Renovar link
+              </Button>
+              <span
+                className={`text-[11px] ${auditLinkExpired ? "text-destructive" : "text-muted-foreground"}`}
+                data-testid="bg-exports-audit-preview-link-status"
+                role="status"
+              >
+                {auditLinkExpired
+                  ? "Link expirado — renove para baixar"
+                  : `Link válido por ${Math.ceil(auditLinkRemainingMs / 1000)}s`}
+              </span>
+            </div>
+
+            <iframe
+              title="Prévia do relatório de auditoria"
+              srcDoc={previewHtml}
+              className="h-[420px] w-full rounded border bg-white"
+              sandbox=""
+              data-testid="bg-exports-audit-preview-frame"
+            />
+
+            <DialogFooter className="gap-2">
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("html"); }}
+                data-testid="bg-exports-audit-preview-download-html"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar HTML
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("pdf"); }}
+                data-testid="bg-exports-audit-preview-download-pdf"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar PDF
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("csv"); }}
+                data-testid="bg-exports-audit-preview-download-csv"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar CSV
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
 
         {canResumeCsv && csvState.kind !== "running" && (
           <>

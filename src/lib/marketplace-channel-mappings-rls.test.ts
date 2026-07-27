@@ -30,6 +30,7 @@ function migrationsWithTable(): Array<{ file: string; sql: string }> {
 function statements(): Array<{ file: string; stmt: string }> {
   return migrationsWithTable().flatMap(({ file, sql }) =>
     sql
+      .replace(/--[^\n]*/g, " ")
       .split(";")
       .map((s) => s.replace(/\s+/g, " ").trim())
       .filter((s) => s.includes(TABLE))

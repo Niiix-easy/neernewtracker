@@ -815,6 +815,40 @@ function BgExportsStats({
     toast.info("Checkpoint do export descartado");
   };
 
+  /** Geração do relatório de auditoria (HTML/PDF) da correlação exibida no painel. */
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | null>(null);
+  const generateAuditReport = async (kind: "html" | "pdf") => {
+    if (csvState.kind === "idle") return;
+    const correlationId = csvState.correlationId;
+    setAuditReport(kind);
+    try {
+      let jobRecords: ExportAuditJobRecord[] = [];
+      try {
+        const res = await listExportJobRecords({
+          data: { correlationId: correlationId.split("~")[0], limit: 500 },
+        });
+        jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
+      } catch {
+        // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+      }
+      const input = {
+        correlationId,
+        entries: selectAuditEntries(correlationId),
+        timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
+        jobRecords,
+      };
+      if (kind === "html") downloadExportAuditReportHtml(input);
+      else await downloadExportAuditReportPdf(input);
+      toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
+    } catch (err) {
+      toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+
+
   const runCsvExport = async (resume = false, rerunOf?: string) => {
     const total = Math.max(filteredJobs.length, 1);
     const controller = new AbortController();

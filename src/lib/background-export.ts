@@ -942,11 +942,14 @@ export async function verifyDownloadedCsv(
   enabled = true,
 ): Promise<BgCsvVerification> {
   if (!enabled) return { status: "skipped", expectedSha256 };
-  if (typeof blob?.text !== "function") {
-    return { status: "unavailable", expectedSha256, reason: "Blob.text() indisponível neste navegador" };
+  if (typeof blob?.arrayBuffer !== "function") {
+    return { status: "unavailable", expectedSha256, reason: "Blob.arrayBuffer() indisponível neste navegador" };
   }
   try {
-    const text = await blob.text();
+    // `ignoreBOM` preserva o BOM inicial do CSV — `Blob.text()` o removeria e
+    // produziria um hash diferente do conteúdo realmente gravado no arquivo.
+    const buf = await blob.arrayBuffer();
+    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(buf);
     const actualSha256 = await sha256Hex(text);
     return {
       status: actualSha256 === expectedSha256 ? "ok" : "mismatch",

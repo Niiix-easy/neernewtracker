@@ -533,6 +533,12 @@ export type BgStatsSummaryOptions = {
   selectedPeriod?: BgStatsPeriod;
   /** Descrição do escopo (filtros aplicados) que originou os jobs. */
   scopeLabel?: string;
+  /** Inclui seção opcional com os job_ids correspondentes aos filtros. */
+  includeJobIds?: boolean;
+  /** Status selecionado no painel (usado para rotular a seção de job_ids). */
+  selectedStatus?: BgExportStatus | "all";
+  /** Progresso da geração (jobs processados / total). */
+  onProgress?: (p: { processed: number; total: number; phase: "resumo" | "job_ids" | "arquivo" }) => void;
 };
 
 const BG_PERIOD_LABELS: Record<BgStatsPeriod, string> = {
@@ -568,6 +574,28 @@ export function buildBgStatsSummaryRows(
   });
 }
 
+/** Linhas da seção opcional de auditoria com os job_ids do escopo atual. */
+export function buildBgJobIdRows(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): Array<Record<string, string | number>> {
+  const scoped = scopeJobsByPeriod(jobs, opts.selectedPeriod ?? "all");
+  return scoped
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((j) => ({
+      job_id: j.id,
+      status: j.status,
+      periodo_id: opts.selectedPeriod ?? "all",
+      filtro_status: opts.selectedStatus ?? "all",
+      arquivo: j.filename,
+      rotulo: j.label ?? "",
+      criado_em: new Date(j.createdAt).toISOString(),
+      linhas: j.total ?? j.rows.length,
+      tentativas: j.attempts ?? 0,
+      erro: j.error ?? "",
+    }));
+}
 
 function downloadTextFile(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: mime });
@@ -579,32 +607,55 @@ function downloadTextFile(filename: string, content: string, mime: string): void
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const csvEsc = (v: unknown) => {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+function csvBlock(rows: Array<Record<string, string | number>>): string {
+  const headers = Object.keys(rows[0] ?? {});
+  if (headers.length === 0) return "";
+  return headers.join(",") + "\n" + rows.map((r) => headers.map((h) => csvEsc(r[h])).join(",")).join("\n");
+}
+
 /** Gera o conteúdo CSV do resumo (testável, sem DOM). */
 export function buildBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): string {
-  const rows = buildBgStatsSummaryRows(jobs, opts);
-  const headers = Object.keys(rows[0] ?? { periodo: "" });
-  const esc = (v: unknown) => {
-    const s = String(v ?? "");
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "\ufeff" + headers.join(",") + "\n" +
-    rows.map((r) => headers.map((h) => esc(r[h])).join(",")).join("\n");
+  const summary = buildBgStatsSummaryRows(jobs, opts);
+  opts.onProgress?.({ processed: jobs.length, total: jobs.length, phase: "resumo" });
+  let csv = "\ufeff" + csvBlock(summary);
+  if (opts.includeJobIds) {
+    const idRows = buildBgJobIdRows(jobs, opts);
+    opts.onProgress?.({ processed: idRows.length, total: idRows.length, phase: "job_ids" });
+    csv += `\n\n# job_ids (${idRows.length}) — periodo=${opts.selectedPeriod ?? "all"} status=${opts.selectedStatus ?? "all"}\n`;
+    csv += idRows.length > 0 ? csvBlock(idRows) : "job_id\n";
+  }
+  return csv;
 }
+
+export type BgStatsCsvResult = { filename: string; jobs: number; jobIds: number; bytes: number };
 
 /**
  * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
  * já filtrados no painel e destacando o período/aba selecionado.
  */
-export function downloadBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): void {
+export function downloadBgStatsCsv(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): BgStatsCsvResult {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
-  downloadTextFile(
-    `bg-exports-resumo${suffix}-${stamp}.csv`,
-    buildBgStatsCsv(jobs, opts),
-    "text/csv;charset=utf-8;",
-  );
-
+  const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
+  const csv = buildBgStatsCsv(jobs, opts);
+  opts.onProgress?.({ processed: jobs.length, total: jobs.length, phase: "arquivo" });
+  downloadTextFile(filename, csv, "text/csv;charset=utf-8;");
+  return {
+    filename,
+    jobs: jobs.length,
+    jobIds: opts.includeJobIds ? buildBgJobIdRows(jobs, opts).length : 0,
+    bytes: new Blob([csv]).size,
+  };
 }
+
 
 /* ---------- Download em lote retomável ---------- */
 

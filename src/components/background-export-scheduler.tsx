@@ -386,6 +386,8 @@ export function BackgroundExportsPanel() {
       <BgExportsStats
         jobs={jobs}
         filteredJobs={filtered}
+        statusFilter={statusFilter}
+
         scopeLabel={[
           q.trim() ? `busca="${q.trim()}"` : null,
           statusFilter !== "all" ? `status=${statusFilter}` : null,
@@ -703,11 +705,12 @@ function StageLogs({ job }: { job: BgExportJob }) {
 }
 
 function BgExportsStats({
-  jobs, filteredJobs, scopeLabel, period, onPeriodChange, onApplyFilter,
+  jobs, filteredJobs, scopeLabel, statusFilter, period, onPeriodChange, onApplyFilter,
 }: {
   jobs: BgExportJob[];
   filteredJobs: BgExportJob[];
   scopeLabel: string;
+  statusFilter: BgExportStatus | "all";
   period: BgStatsPeriod;
   onPeriodChange: (p: BgStatsPeriod) => void;
   onApplyFilter: (status: BgExportStatus | "all", period: BgStatsPeriod) => void;
@@ -720,6 +723,42 @@ function BgExportsStats({
   const options: Array<{ v: BgStatsPeriod; label: string }> = [
     { v: "1d", label: "24h" }, { v: "7d", label: "7 dias" }, { v: "30d", label: "30 dias" }, { v: "all", label: "Tudo" },
   ];
+
+  const [includeIds, setIncludeIds] = useState(false);
+  const [csvState, setCsvState] = useState<
+    | { kind: "idle" }
+    | { kind: "running"; phase: string; processed: number; total: number }
+    | { kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number }
+  >({ kind: "idle" });
+
+  const runCsvExport = async () => {
+    const total = Math.max(filteredJobs.length, 1);
+    setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total });
+    // Cede um frame para a UI pintar o estado inicial antes da geração.
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const res = downloadBgStatsCsv(filteredJobs, {
+        selectedPeriod: period,
+        scopeLabel,
+        selectedStatus: statusFilter,
+        includeJobIds: includeIds,
+        onProgress: ({ processed, total: t, phase }) => {
+          const labels: Record<string, string> = {
+            resumo: "Calculando totais por status",
+            job_ids: "Listando job_ids para auditoria",
+            arquivo: "Gerando arquivo",
+          };
+          setCsvState({ kind: "running", phase: labels[phase] ?? phase, processed, total: Math.max(t, 1) });
+        },
+      });
+      setCsvState({ kind: "ready", ...res });
+      toast.success(`Resumo exportado (${res.jobs} job(s) filtrados)`);
+    } catch (e) {
+      setCsvState({ kind: "idle" });
+      toast.error(`Falha ao exportar resumo: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   return (
     <div className="rounded border bg-muted/20 p-2 space-y-1" data-testid="bg-exports-stats">
       <div className="flex flex-wrap items-center gap-2">
@@ -739,18 +778,62 @@ function BgExportsStats({
             </button>
           ))}
         </div>
+        <label className="flex items-center gap-1 text-[10px] text-muted-foreground ml-auto">
+          <input
+            type="checkbox"
+            checked={includeIds}
+            onChange={(e) => setIncludeIds(e.target.checked)}
+            data-testid="bg-exports-stats-csv-ids"
+          />
+          Incluir job_ids
+        </label>
         <Button
-          variant="ghost" size="sm" className="h-6 text-xs ml-auto"
-          onClick={() => {
-            downloadBgStatsCsv(filteredJobs, { selectedPeriod: period, scopeLabel });
-            toast.success(`Resumo exportado em CSV (${filteredJobs.length} job(s) filtrados)`);
-          }}
-
+          variant="ghost" size="sm" className="h-6 text-xs"
+          disabled={csvState.kind === "running"}
+          onClick={runCsvExport}
           data-testid="bg-exports-stats-csv"
         >
-          <Download className="h-3 w-3 mr-1" /> Exportar resumo CSV
+          <Download className="h-3 w-3 mr-1" />
+          {csvState.kind === "running" ? "Exportando…" : "Exportar resumo CSV"}
         </Button>
       </div>
+
+      {csvState.kind === "running" && (
+        <div className="space-y-0.5" role="status" aria-live="polite" data-testid="bg-exports-stats-csv-progress">
+          <div className="flex justify-between text-[10px] text-muted-foreground">
+            <span>{csvState.phase}</span>
+            <span className="font-mono tabular-nums">{csvState.processed}/{csvState.total}</span>
+          </div>
+          <div className="h-1 w-full rounded bg-muted overflow-hidden">
+            <div
+              className="h-full bg-primary transition-all"
+              style={{ width: `${Math.min(100, Math.round((csvState.processed / csvState.total) * 100))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {csvState.kind === "ready" && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px]"
+          role="status" aria-live="polite"
+          data-testid="bg-exports-stats-csv-summary"
+        >
+          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+          <span>
+            Arquivo pronto: <span className="font-mono">{csvState.filename}</span> — {csvState.jobs} job(s) processados
+            {csvState.jobIds > 0 ? `, ${csvState.jobIds} job_id(s) na seção de auditoria` : ""} ({(csvState.bytes / 1024).toFixed(1)} KB)
+          </span>
+          <Button
+            size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"
+            onClick={() => setCsvState({ kind: "idle" })}
+            data-testid="bg-exports-stats-csv-dismiss"
+          >
+            Fechar
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
         <StatCard label="Total" value={s.total} onClick={() => onApplyFilter("all", period)} testid="stat-total" />
         <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" onClick={() => onApplyFilter("done", period)} testid="stat-done" />

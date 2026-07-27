@@ -153,7 +153,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           READINESS_TREND_LIMIT: "25"
-        run: bash scripts/readiness-trend.sh artifacts/readiness-trend.html || echo "trend: skip (sem histórico)"
+        run: |
+          bash scripts/readiness-trend.sh artifacts/readiness-trend.html || echo "trend: skip (sem histórico)"
+
       - name: Upload runbook
         uses: actions/upload-artifact@v4
         with:

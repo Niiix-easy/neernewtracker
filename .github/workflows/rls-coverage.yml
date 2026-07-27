@@ -88,3 +88,37 @@ jobs:
             exit 1
           fi
           echo "✓ Nenhum leak de client.server em *.functions.ts."
+
+      - name: Install deps
+        run: bun install --frozen-lockfile
+
+      - name: Regressão marketplace_channel_mappings (GRANTs + RLS fail-closed)
+        run: bunx vitest run src/lib/marketplace-channel-mappings-rls.test.ts
+
+      - name: Live check — anon sem privilégios em marketplace_channel_mappings
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          if [ -z "$PGHOST" ]; then
+            echo "::warning::SUPABASE_DB_* secrets missing; skipping live GRANT check."
+            exit 0
+          fi
+          set -euo pipefail
+          BAD=$(psql -tA -c "
+            SELECT priv FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS priv
+            WHERE has_table_privilege('anon','public.marketplace_channel_mappings', priv);
+          ")
+          if [ -n "$BAD" ]; then
+            echo "::error::anon possui privilégios em marketplace_channel_mappings: $BAD"
+            exit 1
+          fi
+          RLS=$(psql -tA -c "SELECT relrowsecurity FROM pg_class WHERE relname='marketplace_channel_mappings';")
+          if [ "$RLS" != "t" ]; then
+            echo "::error::RLS desabilitado em marketplace_channel_mappings"
+            exit 1
+          fi
+          echo "✓ anon sem privilégios e RLS habilitado em marketplace_channel_mappings."

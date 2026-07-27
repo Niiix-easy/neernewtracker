@@ -74,4 +74,29 @@ describe("BackgroundExportsPanel", () => {
     expect(text).toContain("Gerar arquivo");
     expect(text).toContain("boom");
   });
+
+  it("exportar resumo CSV mostra progresso e resumo de arquivo pronto", async () => {
+    // Evita download real em jsdom.
+    const createURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<BackgroundExportsPanel />);
+    await waitFor(() => expect(screen.getByTestId("bg-exports-stats-csv")).toBeTruthy());
+
+    // Habilita a seção opcional de job_ids.
+    fireEvent.click(screen.getByTestId("bg-exports-stats-csv-ids"));
+    fireEvent.click(screen.getByTestId("bg-exports-stats-csv"));
+
+    await waitFor(() => expect(screen.getByTestId("bg-exports-stats-csv-summary")).toBeTruthy());
+    const summary = screen.getByTestId("bg-exports-stats-csv-summary").textContent ?? "";
+    expect(summary).toContain("Arquivo pronto");
+    expect(summary).toContain("3 job(s) processados");
+    expect(summary).toContain("3 job_id(s)");
+    expect(createURL).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("bg-exports-stats-csv-dismiss"));
+    await waitFor(() => expect(screen.queryByTestId("bg-exports-stats-csv-summary")).toBeNull());
+  });
 });
+

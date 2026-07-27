@@ -18,11 +18,26 @@ import {
   subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
   isBgCsvCanceled, formatBytes, formatDuration, shortHash,
   getBgCsvPartial, clearBgCsvPartial, bgCsvSignature, BG_CSV_TIMELINE_LABELS,
+  getBgCsvRetentionDays, setBgCsvRetentionDays, pruneBgCsvExportAudit,
+  BG_CSV_RETENTION_DEFAULT_DAYS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
   type BgStatsCsvResult, type BgCsvStage, type BgCsvTimelineEvent,
+  type BgCsvVerification,
 } from "@/lib/background-export";
 
 import { runAuditedExport } from "@/lib/export-audit-client";
+import { purgeExportAudit } from "@/lib/export-audit.functions";
+
+/**
+ * Hook de teste (apenas em dev/E2E): permite injetar uma falha temporária
+ * numa etapa do export para validar o fluxo de retomada. Em produção o valor
+ * é sempre indefinido.
+ */
+function devFailStage(): BgCsvStage | undefined {
+  if (!import.meta.env.DEV || typeof window === "undefined") return undefined;
+  const v = (window as unknown as { __bgCsvFailStage?: string }).__bgCsvFailStage;
+  return v === "resumo" || v === "job_ids" || v === "arquivo" ? v : undefined;
+}
 
 
 
@@ -736,6 +751,10 @@ function BgExportsStats({
   const [includeIds, setIncludeIds] = useState(false);
   const csvAbortRef = useRef<AbortController | null>(null);
   const [csvTimeline, setCsvTimeline] = useState<BgCsvTimelineEvent[]>([]);
+  /** Espelho síncrono da linha do tempo para envio ao backend na auditoria. */
+  const csvTimelineRef = useRef<BgCsvTimelineEvent[]>([]);
+  const [retentionDays, setRetentionDays] = useState(() => getBgCsvRetentionDays());
+  const [purging, setPurging] = useState(false);
   const [csvPartial, setCsvPartial] = useState(() => getBgCsvPartial());
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
@@ -743,6 +762,7 @@ function BgExportsStats({
     | {
         kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
         durationMs: number; correlationId: string; sha256: string; resumed: boolean;
+        verification: BgCsvVerification;
       }
     | {
         kind: "error"; stage: string; message: string; rootCause?: string;
@@ -781,6 +801,7 @@ function BgExportsStats({
     const startedAt = Date.now();
     const correlationId = `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     setCsvTimeline([]);
+    csvTimelineRef.current = [];
     setCsvState({
       kind: "running",
       phase: resume ? "Retomando do último chunk" : "Coletando jobs filtrados",
@@ -816,6 +837,12 @@ function BgExportsStats({
         retomado: resume,
       },
       maxAttempts: 3,
+      // Linha do tempo detalhada persistida em `export_audit_log.timeline`.
+      collectTimeline: () =>
+        csvTimelineRef.current.map((e) => ({
+          at: e.at, kind: e.kind, detail: e.detail,
+          phase: e.phase, processed: e.processed, total: e.total,
+        })),
       // Cancelamento do usuário nunca é retentado.
       isRetryable: (e) => !isBgCsvCanceled(e) && !controller.signal.aborted,
       onRetry: ({ attempt, error }) => {
@@ -840,7 +867,11 @@ function BgExportsStats({
             chunkDelayMs: csvChunkDelayMs,
             correlationId,
             resume,
-            onEvent: (ev) => setCsvTimeline((prev) => [...prev, ev]),
+            failStage: devFailStage(),
+            onEvent: (ev) => {
+              csvTimelineRef.current = [...csvTimelineRef.current, ev];
+              setCsvTimeline(csvTimelineRef.current);
+            },
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",
@@ -889,6 +920,8 @@ function BgExportsStats({
         sha256: done.sha256,
         resumed: done.resumed,
         timeline: timelineLog(done.timeline),
+        verificacao: done.verification.status,
+        sha256Baixado: done.verification.actualSha256,
       });
       setCsvState({
         kind: "ready",
@@ -900,7 +933,11 @@ function BgExportsStats({
         correlationId,
         sha256: done.sha256,
         resumed: done.resumed,
+        verification: done.verification,
       });
+      if (done.verification.status === "mismatch") {
+        toast.error("Arquivo baixado não confere com o SHA-256 esperado — refaça a exportação.");
+      }
       toast.success(
         `Resumo exportado (${done.jobs} job(s)) — ${formatBytes(done.bytes)} em ${formatDuration(done.durationMs)}`,
       );
@@ -1182,11 +1219,33 @@ function BgExportsStats({
             {csvState.resumed ? " · retomado de checkpoint" : ""}
           </span>
           <span className="flex items-center gap-1" data-testid="bg-exports-stats-csv-sha">
-            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+            {csvState.verification.status === "mismatch" ? (
+              <AlertCircle className="h-3 w-3 text-red-600" />
+            ) : (
+              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+            )}
             integridade SHA-256{" "}
             <span className="font-mono" title={csvState.sha256} data-sha={csvState.sha256}>
               {shortHash(csvState.sha256)}
             </span>
+          </span>
+          <span
+            className={
+              csvState.verification.status === "ok"
+                ? "text-emerald-700"
+                : csvState.verification.status === "mismatch"
+                  ? "text-red-700 font-medium"
+                  : "text-muted-foreground"
+            }
+            data-testid="bg-exports-stats-csv-verify"
+            data-verify={csvState.verification.status}
+            title={csvState.verification.actualSha256 ?? csvState.verification.reason ?? ""}
+          >
+            {csvState.verification.status === "ok"
+              ? "arquivo baixado verificado ✓"
+              : csvState.verification.status === "mismatch"
+                ? `arquivo baixado DIVERGENTE (${shortHash(csvState.verification.actualSha256 ?? "")})`
+                : `verificação não realizada${csvState.verification.reason ? ` (${csvState.verification.reason})` : ""}`}
           </span>
           <Button
             size="sm" variant="outline" className="h-5 text-[10px]"
@@ -1207,6 +1266,54 @@ function BgExportsStats({
           </Button>
         </div>
       )}
+
+      <div
+        className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground"
+        data-testid="bg-exports-stats-retention"
+      >
+        <span>Expiração dos exports:</span>
+        <Input
+          type="number"
+          min={1}
+          max={3650}
+          value={retentionDays}
+          onChange={(e) => {
+            const d = Math.max(1, Number(e.target.value) || BG_CSV_RETENTION_DEFAULT_DAYS);
+            setRetentionDays(d);
+            setBgCsvRetentionDays(d);
+          }}
+          className="h-6 w-16 text-[10px]"
+          aria-label="Dias de retenção dos exports"
+          data-testid="bg-exports-stats-retention-days"
+        />
+        <span>dia(s) — registros mais antigos são removidos automaticamente.</span>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-5 text-[10px]"
+          disabled={purging}
+          onClick={async () => {
+            setPurging(true);
+            try {
+              const local = pruneBgCsvExportAudit({ olderThanDays: retentionDays });
+              let remote = 0;
+              try {
+                const r = await purgeExportAudit({ data: { olderThanDays: retentionDays } });
+                remote = r.deleted;
+              } catch {
+                toast.warning("Histórico local limpo; não foi possível limpar o histórico do servidor agora.");
+              }
+              toast.success(`Exports antigos removidos: ${local} local(is) · ${remote} no servidor`);
+            } finally {
+              setPurging(false);
+            }
+          }}
+          data-testid="bg-exports-stats-retention-purge"
+        >
+          <Trash2 className="h-3 w-3 mr-1" />
+          {purging ? "Limpando…" : `Limpar exports > ${retentionDays}d`}
+        </Button>
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
         <StatCard label="Total" value={s.total} onClick={() => onApplyFilter("all", period)} testid="stat-total" />

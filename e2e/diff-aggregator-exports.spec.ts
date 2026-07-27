@@ -212,5 +212,3 @@ test.describe("diff aggregator — exports", () => {
     await expect(page.locator("#comparison-panel.show")).toBeVisible();
   });
 });
-
-});

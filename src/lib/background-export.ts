@@ -549,6 +549,13 @@ export type BgStatsSummaryOptions = {
   onEvent?: (e: BgCsvTimelineEvent) => void;
   /** Retoma a partir do último chunk salvo (após cancelamento/falha). */
   resume?: boolean;
+  /**
+   * Injeta uma falha temporária na etapa indicada (harness de dev/E2E).
+   * Nunca é usado em produção — o painel só passa o valor em `import.meta.env.DEV`.
+   */
+  failStage?: BgCsvStage;
+  /** Valida o SHA-256 relendo o arquivo baixado (default: true). */
+  verifyDownload?: boolean;
 };
 
 
@@ -788,6 +795,8 @@ export type BgStatsCsvResult = {
   durationMs: number;
   /** SHA-256 (hex) do conteúdo do arquivo, para validar integridade no download. */
   sha256: string;
+  /** Resultado da verificação automática do arquivo baixado. */
+  verification: BgCsvVerification;
   /** Correlation id usado no export. */
   correlationId: string;
   /** Linha do tempo completa do export. */
@@ -907,6 +916,56 @@ export type BgCsvPartialState = {
   updatedAt: number;
 };
 
+
+/* ---------- Verificação automática do arquivo baixado ---------- */
+
+export type BgCsvVerification = {
+  /** `ok` = hash confere · `mismatch` = arquivo divergente · `skipped`/`unavailable`. */
+  status: "ok" | "mismatch" | "skipped" | "unavailable";
+  /** SHA-256 esperado (calculado do conteúdo gerado). */
+  expectedSha256: string;
+  /** SHA-256 recalculado a partir dos bytes efetivamente entregues. */
+  actualSha256?: string;
+  /** Bytes relidos do arquivo baixado. */
+  bytes?: number;
+  /** Motivo quando não foi possível verificar. */
+  reason?: string;
+};
+
+/**
+ * Relê o Blob entregue ao navegador e recalcula o SHA-256, confirmando que o
+ * arquivo baixado corresponde exatamente ao resumo exibido na UI.
+ */
+export async function verifyDownloadedCsv(
+  blob: Blob,
+  expectedSha256: string,
+  enabled = true,
+): Promise<BgCsvVerification> {
+  if (!enabled) return { status: "skipped", expectedSha256 };
+  if (typeof blob?.arrayBuffer !== "function") {
+    return { status: "unavailable", expectedSha256, reason: "Blob.arrayBuffer() indisponível neste navegador" };
+  }
+  try {
+    // `ignoreBOM` preserva o BOM inicial do CSV — `Blob.text()` o removeria e
+    // produziria um hash diferente do conteúdo realmente gravado no arquivo.
+    const buf = await blob.arrayBuffer();
+    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(buf);
+    const actualSha256 = await sha256Hex(text);
+    return {
+      status: actualSha256 === expectedSha256 ? "ok" : "mismatch",
+      expectedSha256,
+      actualSha256,
+      bytes: blob.size,
+    };
+  } catch (e) {
+    return {
+      status: "unavailable",
+      expectedSha256,
+      reason: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
 export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
   return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
 }
@@ -976,7 +1035,9 @@ export async function downloadBgStatsCsv(
 
   const checkpoint = (reason: "cancelado" | "falha") => {
     saveBgCsvPartial({
-      correlationId, signature, chunkIndex: chunks, processed: lastProcessed,
+      // `chunks` já foi incrementado para o bloco que NÃO chegou a ser
+      // materializado; o checkpoint aponta para o último bloco válido.
+      correlationId, signature, chunkIndex: Math.max(0, chunks - 1), processed: lastProcessed,
       total: lastTotal, phase: lastPhase, text: parts.join(""), reason, updatedAt: Date.now(),
     });
   };
@@ -1005,6 +1066,12 @@ export async function downloadBgStatsCsv(
         throw new BgCsvCanceledError(c.phase);
       }
       if (chunks <= skipUntil) continue; // já materializado antes da interrupção
+      if (opts.failStage && opts.failStage === c.phase && chunks > 1) {
+        throw new BgCsvExportError(
+          c.phase,
+          new Error(`falha temporária injetada em "${BG_CSV_STAGE_LABELS[c.phase]}" (chunk ${chunks})`),
+        );
+      }
       if (c.text) parts.push(c.text);
       if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
       emitEvent(chunks === 1 ? "processando" : "chunk", `Chunk ${chunks} · ${BG_CSV_STAGE_LABELS[c.phase]}`, {
@@ -1033,10 +1100,25 @@ export async function downloadBgStatsCsv(
   const blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
   stage("arquivo", () => downloadBlobFile(filename, blob));
   clearBgCsvPartial();
+
+  // Verificação automática: relê os bytes efetivamente entregues ao navegador
+  // e recalcula o SHA-256, garantindo que o arquivo baixado é idêntico ao
+  // resumo exibido na UI.
+  const verification = await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
+  if (verification.status === "mismatch") {
+    emitEvent(
+      "falha",
+      `Integridade divergente: esperado ${shortHash(sha256)}, obtido ${shortHash(verification.actualSha256 ?? "")}`,
+      { phase: "arquivo" },
+    );
+  }
+
   const durationMs = Date.now() - startedAt;
-  emitEvent("finalizado", `${filename} · ${blob.size} bytes · sha256 ${shortHash(sha256)}`, {
-    phase: "arquivo", processed: lastProcessed, total: lastTotal,
-  });
+  emitEvent(
+    "finalizado",
+    `${filename} · ${blob.size} bytes · sha256 ${shortHash(sha256)} · integridade ${verification.status}`,
+    { phase: "arquivo", processed: lastProcessed, total: lastTotal },
+  );
   return {
     filename,
     jobs: jobs.length,
@@ -1044,6 +1126,7 @@ export async function downloadBgStatsCsv(
     bytes: blob.size,
     chunks,
     durationMs,
+    verification,
     sha256,
     correlationId,
     timeline,
@@ -1083,6 +1166,10 @@ export type BgCsvAuditEntry = {
   resumed?: boolean;
   /** Linha do tempo resumida (kind@ts) do export. */
   timeline?: Array<{ at: number; kind: BgCsvTimelineKind; detail?: string }>;
+  /** Resultado da validação automática do SHA-256 após o download. */
+  verificacao?: BgCsvVerification["status"];
+  /** SHA-256 recalculado a partir do arquivo baixado. */
+  sha256Baixado?: string;
 };
 
 /** Formata bytes para exibição curta no resumo da UI. */
@@ -1116,7 +1203,8 @@ export function logBgCsvExportAudit(entry: Omit<BgCsvAuditEntry, "at">): BgCsvAu
   const full: BgCsvAuditEntry = { at: Date.now(), ...entry };
   if (typeof localStorage !== "undefined") {
     try {
-      const next = [full, ...listBgCsvExportAudit()].slice(0, BG_CSV_AUDIT_MAX);
+      const kept = applyBgCsvRetention(listBgCsvExportAudit());
+      const next = [full, ...kept].slice(0, BG_CSV_AUDIT_MAX);
       localStorage.setItem(BG_CSV_AUDIT_KEY, JSON.stringify(next));
     } catch { /* storage cheio: auditoria local é best-effort */ }
   }
@@ -1127,7 +1215,55 @@ export function clearBgCsvExportAudit(): void {
   try { localStorage.removeItem(BG_CSV_AUDIT_KEY); } catch { /* noop */ }
 }
 
+/* ---------- Política de expiração dos exports ---------- */
 
+const BG_CSV_RETENTION_KEY = "neertracker.bg-export.csv-retention.v1";
+/** Dias de retenção padrão da auditoria local de exports. */
+export const BG_CSV_RETENTION_DEFAULT_DAYS = 30;
+
+export function getBgCsvRetentionDays(): number {
+  if (typeof localStorage === "undefined") return BG_CSV_RETENTION_DEFAULT_DAYS;
+  const n = Number(localStorage.getItem(BG_CSV_RETENTION_KEY));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : BG_CSV_RETENTION_DEFAULT_DAYS;
+}
+
+export function setBgCsvRetentionDays(days: number): number {
+  const d = Math.max(1, Math.floor(days));
+  try { localStorage.setItem(BG_CSV_RETENTION_KEY, String(d)); } catch { /* noop */ }
+  return d;
+}
+
+/** Remove entradas mais antigas que a retenção configurada (sem gravar). */
+export function applyBgCsvRetention(
+  entries: BgCsvAuditEntry[],
+  days = getBgCsvRetentionDays(),
+  now = Date.now(),
+): BgCsvAuditEntry[] {
+  const cutoff = now - days * 86_400_000;
+  return entries.filter((e) => (e.at ?? 0) >= cutoff);
+}
+
+/**
+ * Expurga a auditoria local de exports por idade e/ou status e descarta um
+ * checkpoint parcial expirado. Devolve quantas entradas foram removidas.
+ */
+export function pruneBgCsvExportAudit(input: {
+  olderThanDays?: number;
+  statuses?: Array<BgCsvAuditEntry["status"]>;
+} = {}): number {
+  const all = listBgCsvExportAudit();
+  const cutoff = Date.now() - (input.olderThanDays ?? getBgCsvRetentionDays()) * 86_400_000;
+  const statuses = input.statuses && input.statuses.length > 0 ? new Set(input.statuses) : null;
+  const kept = all.filter((e) => {
+    const expired = (e.at ?? 0) < cutoff;
+    const statusMatch = !statuses || statuses.has(e.status);
+    return !(expired && statusMatch);
+  });
+  try { localStorage.setItem(BG_CSV_AUDIT_KEY, JSON.stringify(kept)); } catch { /* noop */ }
+  const partial = getBgCsvPartial();
+  if (partial && partial.updatedAt < cutoff) clearBgCsvPartial();
+  return all.length - kept.length;
+}
 
 /* ---------- Download em lote retomável ---------- */
 

@@ -102,3 +102,27 @@ export async function loginAdminOrMock(page: Page, base: string): Promise<void> 
   await page.getByRole("button", { name: /entrar/i }).click();
   await page.waitForURL(/\/(resumo|admin|dashboard|marketplaces)/i, { timeout: 15_000 });
 }
+
+/**
+ * Injeta a sessão mockada como cookie + localStorage no origin atual.
+ * Devolve `false` quando o modo mock está desligado, permitindo que o teste
+ * caia no fluxo de login real.
+ */
+export async function attachMockAuthCookie(page: Page): Promise<boolean> {
+  if (!MOCK_ENABLED) return false;
+  const session = fakeSession();
+  await installMockAuthRoutes(page.context());
+  await seedMockSession(page);
+  try {
+    await page.context().addCookies([
+      {
+        name: STORAGE_KEY,
+        value: encodeURIComponent(JSON.stringify(session)),
+        url: page.url().startsWith("http") ? new URL(page.url()).origin : "http://localhost:8080",
+      },
+    ]);
+  } catch {
+    // cookie é best-effort — localStorage já cobre clientes SPA
+  }
+  return true;
+}

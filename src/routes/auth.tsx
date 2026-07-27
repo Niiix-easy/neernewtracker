@@ -244,7 +244,7 @@ function SignUpForm() {
               O cadastro é apenas por convite — use o link de um afiliado.
             </p>
             {form.formState.errors.invite && (
-              <p className="text-xs text-destructive">{form.formState.errors.invite.message}</p>
+              <p className="text-xs text-destructive">{String(form.formState.errors.invite.message ?? "")}</p>
             )}
           </div>
           <div className="space-y-2">

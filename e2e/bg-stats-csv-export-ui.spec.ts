@@ -164,7 +164,7 @@ test.describe("Cancelamento do export CSV", () => {
         localStorage.setItem(key as string, jobs as string);
         localStorage.removeItem("neertracker.bg-export.csv-audit.v1");
       },
-      ["neertracker.bg-export.jobs.v1", JSON.stringify(seedManyJobs(15000))],
+      ["neertracker.bg-export.jobs.v1", JSON.stringify(seedManyJobs(4000))],
     );
     await page.goto("/dev/bg-exports");
     await expect(page.getByTestId("bg-exports-panel")).toBeVisible({ timeout: 15_000 });

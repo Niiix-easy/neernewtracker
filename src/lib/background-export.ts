@@ -882,9 +882,8 @@ function sha256Fallback(bytes: Uint8Array): string {
   return H.map((x) => x.toString(16).padStart(8, "0")).join("");
 }
 
-/** SHA-256 hex de um texto UTF-8 (usa WebCrypto quando disponível). */
-export async function sha256Hex(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
+/** SHA-256 hex de bytes arbitrários (usa WebCrypto quando disponível). */
+export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
   const subtle = (globalThis.crypto as Crypto | undefined)?.subtle;
   if (subtle) {
     try {
@@ -893,6 +892,11 @@ export async function sha256Hex(text: string): Promise<string> {
     } catch { /* cai no fallback */ }
   }
   return sha256Fallback(bytes);
+}
+
+/** SHA-256 hex de um texto UTF-8 (usa WebCrypto quando disponível). */
+export async function sha256Hex(text: string): Promise<string> {
+  return sha256Bytes(new TextEncoder().encode(text));
 }
 
 /** Encurta o hash para exibição na UI (primeiros/últimos 8 caracteres). */

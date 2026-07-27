@@ -69,3 +69,31 @@ describe("códigos de convite", () => {
     );
   });
 });
+
+describe("convite de 1 hora", () => {
+  it("gera link com token e valida o formato do token", () => {
+    const url = buildInviteUrl("https://app.test/", "NER1234", "invabc12345678");
+    expect(url).toBe("https://app.test/auth?tab=signup&ref=NER1234&inv=invabc12345678");
+    expect(normalizeInviteToken("invabc12345678")).toBe("invabc12345678");
+    expect(normalizeInviteToken("curto")).toBeNull();
+    expect(normalizeInviteToken(null)).toBeNull();
+  });
+
+  it("indicações não contadas ficam fora da cota do ciclo", () => {
+    const base = Date.parse("2026-07-01T10:00:00Z");
+    const rows = Array.from({ length: 3 }, (_, i) => ({
+      id: `s${i}`,
+      created_at: new Date(base + i * 1000).toISOString(),
+      referred_user_id: `u${i}`,
+      counted: i !== 1,
+      reason: i === 1 ? "convite_expirado" : null,
+    }));
+    expect(countedSignups(rows)).toHaveLength(2);
+    expect(computeReferralProgress(countedSignups(rows), base + 5000).currentCount).toBe(2);
+  });
+
+  it("descreve o motivo de não contabilização", () => {
+    expect(describeSignupReason("convite_expirado")).toMatch(/1 hora/);
+    expect(describeSignupReason(null)).toBe("—");
+  });
+});

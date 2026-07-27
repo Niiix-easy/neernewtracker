@@ -47,7 +47,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Timer, History, Languages } from "lucide-react";
+import { Timer, Languages } from "lucide-react";
 import { useAuth } from "@/lib/mock-auth";
 
 const mainItems = [

@@ -109,7 +109,18 @@ export async function runAuditedExport<T>(
     perform,
     onRateLimited,
     onRetry,
+    collectTimeline,
   } = opts;
+
+  /** Linha do tempo enviada ao backend (limitada para não estourar o payload). */
+  const timelineOf = (): ExportTimelineEntry[] | undefined => {
+    try {
+      const t = collectTimeline?.();
+      return t && t.length > 0 ? t.slice(-500) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   // 1. Rate limit gate.
   try {
@@ -191,6 +202,7 @@ export async function runAuditedExport<T>(
             rowCount: out?.rowCount ?? null,
             latencyMs: Date.now() - startedAt,
             attempt: attempts,
+            timeline: timelineOf(),
           },
         }).catch(() => undefined);
       }
@@ -207,6 +219,7 @@ export async function runAuditedExport<T>(
               errorMessage: lastError,
               latencyMs: Date.now() - startedAt,
               attempt: attempts,
+              timeline: timelineOf(),
             },
           }).catch(() => undefined);
         }

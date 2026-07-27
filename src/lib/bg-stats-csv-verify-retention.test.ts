@@ -56,6 +56,12 @@ describe("verifyDownloadedCsv", () => {
     expect(v.actualSha256).not.toBe(v.expectedSha256);
   });
 
+  it("preserva o BOM do CSV ao reler o arquivo baixado", async () => {
+    const content = "\ufeffperiodo,total\n24h,3\n";
+    const v = await verifyDownloadedCsv(new Blob([content], { type: "text/csv" }), await sha256(content));
+    expect(v.status).toBe("ok");
+  });
+
   it("permite desligar a verificação", async () => {
     const v = await verifyDownloadedCsv(new Blob(["x"]), "abc", false);
     expect(v.status).toBe("skipped");

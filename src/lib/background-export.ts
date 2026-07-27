@@ -286,6 +286,7 @@ async function runJob(job: BgExportJob): Promise<void> {
   rec.total = job.rows.length;
   rec.etaMs = undefined;
   pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
+  pushStage(rec, { phase: "preparing", level: "info", message: `Início da tentativa #${rec.attempts}`, attempt: rec.attempts, processed: 0 });
   write(list);
   const controller = new AbortController();
   controllers.set(job.id, controller);
@@ -309,6 +310,13 @@ async function runJob(job: BgExportJob): Promise<void> {
         if (r.status === "canceled") return;
         r.processed = p.processed;
         r.phase = p.phase;
+        pushStage(r, {
+          phase: p.phase,
+          level: p.phase === "error" ? "error" : "info",
+          message: p.message,
+          attempt: r.attempts,
+          processed: p.processed,
+        });
         if (r.startedAt && p.processed > 0 && r.total) {
           const elapsed = Date.now() - r.startedAt;
           const rate = p.processed / elapsed;
@@ -321,7 +329,9 @@ async function runJob(job: BgExportJob): Promise<void> {
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
     if (r2 && r2.status !== "canceled") {
-      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
+      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done");
+      pushStage(r2, { phase: "done", level: "info", message: "Arquivo entregue ao navegador", attempt: r2.attempts, processed: r2.processed });
+      write(l2);
       notify("Exportação pronta", job.label ?? job.filename);
       emitTerminal({ job: r2, kind: "done" });
     }

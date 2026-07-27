@@ -916,6 +916,53 @@ export type BgCsvPartialState = {
   updatedAt: number;
 };
 
+
+/* ---------- Verificação automática do arquivo baixado ---------- */
+
+export type BgCsvVerification = {
+  /** `ok` = hash confere · `mismatch` = arquivo divergente · `skipped`/`unavailable`. */
+  status: "ok" | "mismatch" | "skipped" | "unavailable";
+  /** SHA-256 esperado (calculado do conteúdo gerado). */
+  expectedSha256: string;
+  /** SHA-256 recalculado a partir dos bytes efetivamente entregues. */
+  actualSha256?: string;
+  /** Bytes relidos do arquivo baixado. */
+  bytes?: number;
+  /** Motivo quando não foi possível verificar. */
+  reason?: string;
+};
+
+/**
+ * Relê o Blob entregue ao navegador e recalcula o SHA-256, confirmando que o
+ * arquivo baixado corresponde exatamente ao resumo exibido na UI.
+ */
+export async function verifyDownloadedCsv(
+  blob: Blob,
+  expectedSha256: string,
+  enabled = true,
+): Promise<BgCsvVerification> {
+  if (!enabled) return { status: "skipped", expectedSha256 };
+  if (typeof blob?.text !== "function") {
+    return { status: "unavailable", expectedSha256, reason: "Blob.text() indisponível neste navegador" };
+  }
+  try {
+    const text = await blob.text();
+    const actualSha256 = await sha256Hex(text);
+    return {
+      status: actualSha256 === expectedSha256 ? "ok" : "mismatch",
+      expectedSha256,
+      actualSha256,
+      bytes: blob.size,
+    };
+  } catch (e) {
+    return {
+      status: "unavailable",
+      expectedSha256,
+      reason: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
 export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
   return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
 }

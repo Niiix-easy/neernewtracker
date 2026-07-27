@@ -386,6 +386,8 @@ export function BackgroundExportsPanel() {
       <BgExportsStats
         jobs={jobs}
         filteredJobs={filtered}
+        statusFilter={statusFilter}
+
         scopeLabel={[
           q.trim() ? `busca="${q.trim()}"` : null,
           statusFilter !== "all" ? `status=${statusFilter}` : null,

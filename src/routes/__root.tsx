@@ -15,6 +15,8 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../lib/mock-auth";
 import { NotificationsProvider } from "../lib/notifications";
 import { ThemeProvider } from "../lib/theme";
+import { I18nProvider } from "../lib/i18n";
+import { CurrencyProvider } from "../lib/currency";
 
 function NotFoundComponent() {
   return (
@@ -138,9 +140,13 @@ function RootComponent() {
       <ThemeProvider>
         <AuthProvider>
           <NotificationsProvider>
+            <I18nProvider>
+            <CurrencyProvider>
             {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
             <Outlet />
             <Toaster position="top-right" richColors closeButton />
+            </CurrencyProvider>
+            </I18nProvider>
           </NotificationsProvider>
         </AuthProvider>
       </ThemeProvider>

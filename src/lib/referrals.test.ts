@@ -73,7 +73,7 @@ describe("códigos de convite", () => {
   });
 });
 
-describe("convite de 1 hora", () => {
+describe("convite de 24 horas", () => {
   it("gera link com token e valida o formato do token", () => {
     const url = buildInviteUrl("https://app.test/", "NER1234", "invabc12345678");
     expect(url).toBe("https://app.test/auth?tab=signup&ref=NER1234&inv=invabc12345678");
@@ -96,7 +96,7 @@ describe("convite de 1 hora", () => {
   });
 
   it("descreve o motivo de não contabilização", () => {
-    expect(describeSignupReason("convite_expirado")).toMatch(/1 hora/);
+    expect(describeSignupReason("convite_expirado")).toMatch(/24 horas/);
     expect(describeSignupReason(null)).toBe("—");
   });
 });

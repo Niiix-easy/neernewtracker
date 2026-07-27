@@ -104,7 +104,7 @@ export function normalizeReferralCode(raw: string | null | undefined): string | 
 }
 
 /** Validade do link de convite e do acesso concedido ao indicado. */
-export const INVITE_TTL_MS = 15 * 60 * 1000; // 15 minutos
+export const INVITE_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas (link de afiliado)
 export const REFERRED_ACCESS_MS = 15 * 60 * 1000; // 15 minutos (somente leitura)
 
 export function buildInviteUrl(origin: string, code: string, token?: string): string {
@@ -126,7 +126,7 @@ export type ReferralSignupRow = ReferralSignup & {
 };
 
 export const SIGNUP_REASON_LABELS: Record<string, string> = {
-  convite_expirado: "Convite expirado (link vale 1 hora)",
+  convite_expirado: "Convite expirado (link vale 24 horas)",
   convite_ja_utilizado: "Link de convite já utilizado",
   convite_inexistente: "Convite inexistente",
   auto_indicacao: "Auto-indicação não conta",

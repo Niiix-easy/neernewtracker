@@ -12,10 +12,11 @@ import {
   scheduleBgExport, listBgJobs, cancelBgJob, removeBgJob, retryBgJob,
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
   downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
-  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob, redownloadBgJobs,
-  computeBgJobsStats,
+  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
+  computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs,
+  redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
   subscribeBgJobTerminal,
-  type BgExportJob, type BgExportStatus,
+  type BgExportJob, type BgExportStatus, type BgStatsPeriod,
 } from "@/lib/background-export";
 
 

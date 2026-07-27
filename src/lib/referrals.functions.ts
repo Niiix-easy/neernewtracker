@@ -55,8 +55,10 @@ export const validateInviteCode = createServerFn({ method: "POST" })
     const token = normalizeInviteToken(data.token);
     if (!token) return { valid: false as const, reason: "convite_inexistente" as const };
 
-    const client = await publicClient();
-    const { data: rows, error } = await client.rpc("referral_invite_status", { _token: token });
+    // A RPC é SECURITY DEFINER e não é mais executável por visitantes anônimos:
+    // a validação do convite acontece somente aqui, no servidor.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await supabaseAdmin.rpc("referral_invite_status", { _token: token });
     if (error) return { valid: false as const, reason: "convite_inexistente" as const };
     const row = Array.isArray(rows) ? rows[0] : rows;
     if (!row) return { valid: false as const, reason: "convite_inexistente" as const };

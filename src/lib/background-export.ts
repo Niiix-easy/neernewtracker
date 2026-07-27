@@ -597,14 +597,17 @@ export function buildBgJobIdRows(
     }));
 }
 
-function downloadTextFile(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
+function downloadBlobFile(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadTextFile(filename: string, content: string, mime: string): void {
+  downloadBlobFile(filename, new Blob([content], { type: mime }));
 }
 
 const csvEsc = (v: unknown) => {
@@ -618,43 +621,198 @@ function csvBlock(rows: Array<Record<string, string | number>>): string {
   return headers.join(",") + "\n" + rows.map((r) => headers.map((h) => csvEsc(r[h])).join(",")).join("\n");
 }
 
-/** Gera o conteúdo CSV do resumo (testável, sem DOM). */
-export function buildBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): string {
-  const summary = buildBgStatsSummaryRows(jobs, opts);
-  opts.onProgress?.({ processed: jobs.length, total: jobs.length, phase: "resumo" });
-  let csv = "\ufeff" + csvBlock(summary);
-  if (opts.includeJobIds) {
-    const idRows = buildBgJobIdRows(jobs, opts);
-    opts.onProgress?.({ processed: idRows.length, total: idRows.length, phase: "job_ids" });
-    csv += `\n\n# job_ids (${idRows.length}) — periodo=${opts.selectedPeriod ?? "all"} status=${opts.selectedStatus ?? "all"}\n`;
-    csv += idRows.length > 0 ? csvBlock(idRows) : "job_id\n";
+/* ---------- Geração em streaming (baixa memória) ---------- */
+
+export type BgCsvStage = "resumo" | "job_ids" | "arquivo";
+
+/** Erro de exportação com a etapa exata em que ocorreu, para mensagem detalhada na UI. */
+export class BgCsvExportError extends Error {
+  readonly stage: BgCsvStage;
+  readonly detail: string;
+  constructor(stage: BgCsvStage, cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`Falha na etapa "${BG_CSV_STAGE_LABELS[stage]}": ${detail}`);
+    this.name = "BgCsvExportError";
+    this.stage = stage;
+    this.detail = detail;
   }
-  return csv;
 }
 
-export type BgStatsCsvResult = { filename: string; jobs: number; jobIds: number; bytes: number };
+export const BG_CSV_STAGE_LABELS: Record<BgCsvStage, string> = {
+  resumo: "Calculando totais por status",
+  job_ids: "Listando job_ids para auditoria",
+  arquivo: "Gerando arquivo",
+};
+
+export type BgCsvChunk = { text: string; processed: number; total: number; phase: BgCsvStage };
+
+/** Linhas por bloco emitido — mantém o pico de memória baixo em exports grandes. */
+const BG_CSV_CHUNK_ROWS = 200;
+
+function stage<T>(s: BgCsvStage, fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    throw e instanceof BgCsvExportError ? e : new BgCsvExportError(s, e);
+  }
+}
+
+/**
+ * Emite o CSV do resumo em pedaços, sem materializar o arquivo inteiro em
+ * memória. A concatenação dos pedaços é idêntica a `buildBgStatsCsv`.
+ */
+export function* streamBgStatsCsv(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): Generator<BgCsvChunk> {
+  const summary = stage("resumo", () => buildBgStatsSummaryRows(jobs, opts));
+  const idRows = opts.includeJobIds
+    ? stage("job_ids", () => buildBgJobIdRows(jobs, opts))
+    : [];
+  const total = summary.length + idRows.length + 1;
+  let processed = 0;
+
+  const sumHeaders = Object.keys(summary[0] ?? {});
+  yield { text: "\ufeff" + sumHeaders.join(","), processed, total, phase: "resumo" };
+
+  for (let i = 0; i < summary.length; i += BG_CSV_CHUNK_ROWS) {
+    const batch = summary.slice(i, i + BG_CSV_CHUNK_ROWS);
+    processed += batch.length;
+    yield {
+      text: "\n" + batch.map((r) => sumHeaders.map((h) => csvEsc(r[h])).join(",")).join("\n"),
+      processed, total, phase: "resumo",
+    };
+  }
+
+  if (opts.includeJobIds) {
+    yield {
+      text: `\n\n# job_ids (${idRows.length}) — periodo=${opts.selectedPeriod ?? "all"} status=${opts.selectedStatus ?? "all"}\n`,
+      processed, total, phase: "job_ids",
+    };
+    if (idRows.length === 0) {
+      yield { text: "job_id\n", processed, total, phase: "job_ids" };
+    } else {
+      const idHeaders = Object.keys(idRows[0]);
+      yield { text: idHeaders.join(","), processed, total, phase: "job_ids" };
+      for (let i = 0; i < idRows.length; i += BG_CSV_CHUNK_ROWS) {
+        const batch = idRows.slice(i, i + BG_CSV_CHUNK_ROWS);
+        processed += batch.length;
+        yield {
+          text: "\n" + batch.map((r) => idHeaders.map((h) => csvEsc(r[h])).join(",")).join("\n"),
+          processed, total, phase: "job_ids",
+        };
+      }
+    }
+  }
+
+  processed = total;
+  yield { text: "", processed, total, phase: "arquivo" };
+}
+
+/** Gera o conteúdo CSV do resumo (testável, sem DOM). */
+export function buildBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): string {
+  const parts: string[] = [];
+  for (const c of streamBgStatsCsv(jobs, opts)) {
+    parts.push(c.text);
+    opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
+  }
+  return parts.join("");
+}
+
+export type BgStatsCsvResult = {
+  filename: string;
+  jobs: number;
+  jobIds: number;
+  bytes: number;
+  chunks: number;
+};
 
 /**
  * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
  * já filtrados no painel e destacando o período/aba selecionado.
+ * A geração é feita em streaming, cedendo o event loop entre blocos para que
+ * a barra de progresso (processados/total) continue pintando.
  */
-export function downloadBgStatsCsv(
+export async function downloadBgStatsCsv(
   jobs: BgExportJob[],
   opts: BgStatsSummaryOptions = {},
-): BgStatsCsvResult {
+): Promise<BgStatsCsvResult> {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
   const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
-  const csv = buildBgStatsCsv(jobs, opts);
-  opts.onProgress?.({ processed: jobs.length, total: jobs.length, phase: "arquivo" });
-  downloadTextFile(filename, csv, "text/csv;charset=utf-8;");
+
+  const parts: string[] = [];
+  let chunks = 0;
+  let jobIds = 0;
+  for (const c of streamBgStatsCsv(jobs, opts)) {
+    if (c.text) parts.push(c.text);
+    if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
+    chunks++;
+    opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
+    // Cede o event loop periodicamente para não travar a UI em exports grandes.
+    if (chunks % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const blob = stage("arquivo", () => new Blob(parts, { type: "text/csv;charset=utf-8;" }));
+  stage("arquivo", () => downloadBlobFile(filename, blob));
   return {
     filename,
     jobs: jobs.length,
-    jobIds: opts.includeJobIds ? buildBgJobIdRows(jobs, opts).length : 0,
-    bytes: new Blob([csv]).size,
+    jobIds: opts.includeJobIds ? Math.max(0, jobIds) : 0,
+    bytes: blob.size,
+    chunks,
   };
 }
+
+/* ---------- Trilha de auditoria local dos exports de resumo ---------- */
+
+const BG_CSV_AUDIT_KEY = "neertracker.bg-export.csv-audit.v1";
+const BG_CSV_AUDIT_MAX = 100;
+
+export type BgCsvAuditEntry = {
+  at: number;
+  correlationId: string;
+  route: string;
+  periodoId: BgStatsPeriod;
+  statusFiltro: BgExportStatus | "all";
+  escopo: string;
+  jobs: number;
+  jobIds: number;
+  incluiJobIds: boolean;
+  status: "success" | "error";
+  attempts: number;
+  filename?: string;
+  bytes?: number;
+  stage?: BgCsvStage;
+  error?: string;
+};
+
+export function listBgCsvExportAudit(): BgCsvAuditEntry[] {
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(BG_CSV_AUDIT_KEY) ?? "[]");
+    return Array.isArray(raw) ? (raw as BgCsvAuditEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Registra um export de resumo (filtros, período, status, contagens) para rastreio. */
+export function logBgCsvExportAudit(entry: Omit<BgCsvAuditEntry, "at">): BgCsvAuditEntry {
+  const full: BgCsvAuditEntry = { at: Date.now(), ...entry };
+  if (typeof localStorage !== "undefined") {
+    try {
+      const next = [full, ...listBgCsvExportAudit()].slice(0, BG_CSV_AUDIT_MAX);
+      localStorage.setItem(BG_CSV_AUDIT_KEY, JSON.stringify(next));
+    } catch { /* storage cheio: auditoria local é best-effort */ }
+  }
+  return full;
+}
+
+export function clearBgCsvExportAudit(): void {
+  try { localStorage.removeItem(BG_CSV_AUDIT_KEY); } catch { /* noop */ }
+}
+
 
 
 /* ---------- Download em lote retomável ---------- */

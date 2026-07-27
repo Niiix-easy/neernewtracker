@@ -40,6 +40,7 @@ export type BgExportJob = {
   lastAttemptAt?: number;
   nextRetryAt?: number;
   history?: Array<{ at: number; status: BgExportStatus; message?: string; errorKind?: BgExportErrorKind }>;
+  stageLog?: BgStageEntry[];
   processed?: number;
   total?: number;
   startedAt?: number;

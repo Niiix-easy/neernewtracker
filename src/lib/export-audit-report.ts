@@ -204,7 +204,9 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
 </style></head>
 <body>
   <h1>Auditoria do export</h1>
-  <p class="sub">Correlação <code>${esc(input.correlationId)}</code> · gerado em ${esc(ts(generatedAt))}</p>
+  <p class="sub">Correlação <code>${esc(input.correlationId)}</code>${
+    input.attemptIndex ? ` · tentativa #${input.attemptIndex}` : ""
+  } · gerado em ${esc(ts(generatedAt))}</p>
   <div class="cards">
     <div class="card"><b>${input.entries.length}</b><span>execuções</span></div>
     <div class="card"><b>${ok}</b><span>concluídas</span></div>
@@ -213,6 +215,8 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
     <div class="card"><b>${input.jobRecords.length}</b><span>registros por job_id</span></div>
     <div class="card"><b>${esc(last?.sha256 ? last.sha256.slice(0, 12) : "—")}</b><span>SHA-256 (último)</span></div>
   </div>
+  <h2>Resumo do export</h2>
+  ${table(AUDIT_OVERVIEW_HEADERS, buildOverviewRows(input), "Sem dados de resumo.")}
   <h2>Execuções</h2>
   ${table(AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada para esta correlação.")}
   <h2>Linha do tempo</h2>
@@ -221,6 +225,7 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
   ${table(AUDIT_JOB_HEADERS, buildJobRows(input), "Sem registros por job_id (modo detalhado desligado ou sem dados).")}
 </body></html>`;
 }
+
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);

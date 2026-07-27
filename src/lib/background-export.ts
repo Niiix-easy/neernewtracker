@@ -669,7 +669,7 @@ export function* streamBgStatsCsv(
   const idRows = opts.includeJobIds
     ? stage("job_ids", () => buildBgJobIdRows(jobs, opts))
     : [];
-  const total = summary.length + idRows.length + 1;
+  const total = summary.length + idRows.length;
   let processed = 0;
 
   const sumHeaders = Object.keys(summary[0] ?? {});

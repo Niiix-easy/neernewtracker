@@ -133,9 +133,9 @@ describe("CSV do resumo por período", () => {
     const calls = onProgress.mock.calls.map((c) => c[0]);
     const phases = [...new Set(calls.map((c) => c.phase))];
     expect(phases).toEqual(["resumo", "job_ids", "arquivo"]);
-    // 4 linhas de resumo + 3 job_ids
-    expect(calls.at(-1)?.total).toBe(8);
-    expect(calls.at(-1)?.processed).toBe(8);
+    // 4 linhas de resumo + 5 job_ids
+    expect(calls.at(-1)?.total).toBe(9);
+    expect(calls.at(-1)?.processed).toBe(9);
     // Progresso nunca regride.
     const seq = calls.map((c) => c.processed);
     expect(seq).toEqual([...seq].sort((a, b) => a - b));

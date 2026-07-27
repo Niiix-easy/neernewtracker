@@ -36,7 +36,8 @@ function seedJobs() {
 }
 
 async function openPanel(page: Page) {
-  await page.goto("/");
+  await page.goto(ROUTE, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await page.evaluate(
     ([key, jobs]) => {
       localStorage.setItem(key as string, jobs as string);

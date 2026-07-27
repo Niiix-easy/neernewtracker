@@ -756,6 +756,10 @@ function BgExportsStats({
   ];
 
   const [includeIds, setIncludeIds] = useState(false);
+  const [fileFormat, setFileFormat] = useState<BgExportFileFormat>("csv");
+  const [detailedAudit, setDetailedAudit] = useState(false);
+  const queue = useBgExportQueue();
+  const notifications = useOptionalNotifications();
   const csvAbortRef = useRef<AbortController | null>(null);
   const [csvTimeline, setCsvTimeline] = useState<BgCsvTimelineEvent[]>([]);
   /** Espelho síncrono da linha do tempo para envio ao backend na auditoria. */
@@ -765,19 +769,23 @@ function BgExportsStats({
   const [csvPartial, setCsvPartial] = useState(() => getBgCsvPartial());
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
-    | { kind: "running"; phase: string; processed: number; total: number; attempt: number; correlationId: string }
+    | {
+        kind: "running"; phase: string; processed: number; total: number;
+        attempt: number; correlationId: string; format: BgExportFileFormat; queued?: boolean;
+      }
     | {
         kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
         durationMs: number; correlationId: string; sha256: string; resumed: boolean;
-        verification: BgCsvVerification;
+        verification: BgCsvVerification; format: BgExportFileFormat;
       }
     | {
         kind: "error"; stage: string; message: string; rootCause?: string;
         attempts: number; durationMs: number; correlationId: string; resumable: boolean;
+        format: BgExportFileFormat;
       }
     | {
         kind: "canceled"; stage: string; attempts: number; durationMs: number;
-        correlationId: string; resumable: boolean;
+        correlationId: string; resumable: boolean; format: BgExportFileFormat;
       }
   >({ kind: "idle" });
 
@@ -792,6 +800,7 @@ function BgExportsStats({
 
   const currentSignature = bgCsvSignature({
     selectedPeriod: period, selectedStatus: statusFilter, includeJobIds: includeIds, scopeLabel,
+    fileFormat,
   });
   const canResumeCsv = Boolean(csvPartial && csvPartial.signature === currentSignature);
 

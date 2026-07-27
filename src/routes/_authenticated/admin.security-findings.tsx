@@ -136,6 +136,20 @@ function SecurityFindingsPage() {
     downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
   }
 
+  /** XLSX com findings, evidências (políticas/trechos) e timestamps. */
+  async function exportSecurityXlsx() {
+    try {
+      const { downloadSecurityAuditXlsx } = await import("@/lib/security-audit-xlsx");
+      const name = await downloadSecurityAuditXlsx({
+        rows: filtered.map((r) => ({ ...r, correlation_id: null })),
+        filter: q || undefined,
+      });
+      toast.success(`Relatório gerado: ${name}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao gerar XLSX.");
+    }
+  }
+
   async function exportPdf() {
     const [{ default: jsPDF }, autoTableModule] = await Promise.all([
       import("jspdf"),

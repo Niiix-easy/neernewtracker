@@ -827,6 +827,7 @@ function BgExportsStats({
   const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "xlsx" | "preview" | null>(null);
   const [auditSections, setAuditSections] = useState<AuditReportSection[]>([...AUDIT_REPORT_SECTIONS]);
   const [auditJobId, setAuditJobId] = useState<string>("");
+  const [auditBackendToken, setAuditBackendToken] = useState<string | null>(null);
   const [auditInput, setAuditInput] = useState<ExportAuditReportInput | null>(null);
   const [auditAttempt, setAuditAttempt] = useState<number | "all">("all");
   const [auditTtl, setAuditTtl] = useState<number>(REPORT_LINK_DEFAULT_TTL_SECONDS);

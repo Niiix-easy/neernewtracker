@@ -290,6 +290,9 @@ export function BackgroundExportsPanel() {
         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("retry")} data-testid="bg-exports-bulk-retry">
           <RotateCw className="h-3 w-3 mr-1" /> Reexecutar filtrados
         </Button>
+        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("retry-failed")} data-testid="bg-exports-bulk-retry-failed">
+          <AlertCircle className="h-3 w-3 mr-1" /> Reexecutar falhados
+        </Button>
         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("cancel")} data-testid="bg-exports-bulk-cancel">
           <Ban className="h-3 w-3 mr-1" /> Cancelar filtrados
         </Button>

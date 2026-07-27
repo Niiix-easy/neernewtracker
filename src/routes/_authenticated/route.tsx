@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { NotificationsBell } from "@/components/notifications-bell";
+import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useAuth } from "@/lib/mock-auth";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -61,6 +62,7 @@ function AuthenticatedLayout() {
             </div>
           </header>
           <main className="flex-1 p-6">
+            <ReadOnlyBanner />
             <Outlet />
           </main>
         </div>

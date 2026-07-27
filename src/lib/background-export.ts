@@ -543,6 +543,12 @@ export type BgStatsSummaryOptions = {
   signal?: AbortSignal;
   /** Atraso artificial entre blocos (harness de E2E); 0 em produção. */
   chunkDelayMs?: number;
+  /** Identificador de correlação exibido na UI e gravado na auditoria. */
+  correlationId?: string;
+  /** Recebe cada evento da linha do tempo do export. */
+  onEvent?: (e: BgCsvTimelineEvent) => void;
+  /** Retoma a partir do último chunk salvo (após cancelamento/falha). */
+  resume?: boolean;
 };
 
 

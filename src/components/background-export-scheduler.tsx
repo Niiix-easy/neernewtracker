@@ -1186,6 +1186,29 @@ function BgExportsStats({
             <RefreshCw className="h-3 w-3 mr-1" /> Reexecutar export
           </Button>
         )}
+        {csvState.kind !== "idle" && (
+          <>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("html"); }}
+              data-testid="bg-exports-audit-report-html"
+            >
+              <FileText className="h-3 w-3 mr-1" />
+              {auditReport === "html" ? "Gerando…" : "Relatório HTML"}
+            </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("pdf"); }}
+              data-testid="bg-exports-audit-report-pdf"
+            >
+              <FileText className="h-3 w-3 mr-1" />
+              {auditReport === "pdf" ? "Gerando…" : "Relatório PDF"}
+            </Button>
+          </>
+        )}
+
         {canResumeCsv && csvState.kind !== "running" && (
           <>
             <Button

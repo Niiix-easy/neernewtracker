@@ -29,9 +29,13 @@ import { runAuditedExport } from "@/lib/export-audit-client";
 import { purgeExportAudit } from "@/lib/export-audit.functions";
 import { recordExportJobRecords, listExportJobRecords } from "@/lib/export-job-records.functions";
 import {
-  selectAuditEntries, downloadExportAuditReportHtml, downloadExportAuditReportPdf,
-  type ExportAuditJobRecord,
+  selectAuditEntries, selectAttempt, buildExportAuditReportHtml,
+  downloadExportAuditReportHtml, downloadExportAuditReportPdf, downloadExportAuditCsv,
+  issueReportDownloadLink, revokeReportDownloadLink, pruneReportDownloadLinks,
+  ReportLinkError, REPORT_LINK_DEFAULT_TTL_SECONDS,
+  type ExportAuditJobRecord, type ExportAuditReportInput, type ReportDownloadLink,
 } from "@/lib/export-audit-report";
+
 
 import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
 import {

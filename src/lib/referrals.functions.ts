@@ -118,7 +118,9 @@ export const getMyReferral = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .order("granted_at", { ascending: false });
 
-    const { data: invites } = await supabase
+    // referral_invites é server-only (sem acesso via Data API); leitura escopada ao dono.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: invites } = await supabaseAdmin
       .from("referral_invites")
       .select("token, issued_at, expires_at, used_at")
       .eq("referrer_user_id", userId)

@@ -736,6 +736,10 @@ function BgExportsStats({
   const [includeIds, setIncludeIds] = useState(false);
   const csvAbortRef = useRef<AbortController | null>(null);
   const [csvTimeline, setCsvTimeline] = useState<BgCsvTimelineEvent[]>([]);
+  /** Espelho síncrono da linha do tempo para envio ao backend na auditoria. */
+  const csvTimelineRef = useRef<BgCsvTimelineEvent[]>([]);
+  const [retentionDays, setRetentionDays] = useState(() => getBgCsvRetentionDays());
+  const [purging, setPurging] = useState(false);
   const [csvPartial, setCsvPartial] = useState(() => getBgCsvPartial());
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
@@ -743,6 +747,7 @@ function BgExportsStats({
     | {
         kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
         durationMs: number; correlationId: string; sha256: string; resumed: boolean;
+        verification: BgCsvVerification;
       }
     | {
         kind: "error"; stage: string; message: string; rootCause?: string;
@@ -781,6 +786,7 @@ function BgExportsStats({
     const startedAt = Date.now();
     const correlationId = `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     setCsvTimeline([]);
+    csvTimelineRef.current = [];
     setCsvState({
       kind: "running",
       phase: resume ? "Retomando do último chunk" : "Coletando jobs filtrados",
@@ -816,6 +822,12 @@ function BgExportsStats({
         retomado: resume,
       },
       maxAttempts: 3,
+      // Linha do tempo detalhada persistida em `export_audit_log.timeline`.
+      collectTimeline: () =>
+        csvTimelineRef.current.map((e) => ({
+          at: e.at, kind: e.kind, detail: e.detail,
+          phase: e.phase, processed: e.processed, total: e.total,
+        })),
       // Cancelamento do usuário nunca é retentado.
       isRetryable: (e) => !isBgCsvCanceled(e) && !controller.signal.aborted,
       onRetry: ({ attempt, error }) => {
@@ -840,7 +852,11 @@ function BgExportsStats({
             chunkDelayMs: csvChunkDelayMs,
             correlationId,
             resume,
-            onEvent: (ev) => setCsvTimeline((prev) => [...prev, ev]),
+            failStage: devFailStage(),
+            onEvent: (ev) => {
+              csvTimelineRef.current = [...csvTimelineRef.current, ev];
+              setCsvTimeline(csvTimelineRef.current);
+            },
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",
@@ -889,6 +905,8 @@ function BgExportsStats({
         sha256: done.sha256,
         resumed: done.resumed,
         timeline: timelineLog(done.timeline),
+        verificacao: done.verification.status,
+        sha256Baixado: done.verification.actualSha256,
       });
       setCsvState({
         kind: "ready",
@@ -900,7 +918,11 @@ function BgExportsStats({
         correlationId,
         sha256: done.sha256,
         resumed: done.resumed,
+        verification: done.verification,
       });
+      if (done.verification.status === "mismatch") {
+        toast.error("Arquivo baixado não confere com o SHA-256 esperado — refaça a exportação.");
+      }
       toast.success(
         `Resumo exportado (${done.jobs} job(s)) — ${formatBytes(done.bytes)} em ${formatDuration(done.durationMs)}`,
       );

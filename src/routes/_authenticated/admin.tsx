@@ -1168,7 +1168,7 @@ const ALERT_COLUMNS: CsvColumn<AlertItem>[] = [
 
 function CorrelationAlertsPanel() {
   const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/_authenticated/admin" });
+  const navigate = Route.useNavigate();
   const q = search.alertsQ;
   const sortBy = search.alertsSortBy as "count" | "lastAt" | "provider" | "correlationId";
   const sortDir = search.alertsSortDir as "asc" | "desc";

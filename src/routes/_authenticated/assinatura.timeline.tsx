@@ -81,8 +81,8 @@ function eventBadge(t: string): "default" | "outline" | "secondary" | "destructi
 const CACHE_KEY = "nertracker:timeline:last";
 
 function TimelinePage() {
-  const search = useSearch({ from: "/_authenticated/assinatura/timeline" });
-  const navigate = useNavigate({ from: "/_authenticated/assinatura/timeline" });
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const fn = useServerFn(getSubscriptionTimeline);
 
   const [events, setEvents] = useState<Ev[]>([]);

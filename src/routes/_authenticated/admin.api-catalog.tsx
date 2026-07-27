@@ -1023,8 +1023,8 @@ function HistoryPanel({
   }, [cloudItems, localItems]);
 
   // Filtros persistidos na URL (compartilháveis). status/viewports/flags/tags como CSV.
-  const search = useSearch({ from: "/_authenticated/admin/api-catalog" });
-  const navigate = useNavigate({ from: "/_authenticated/admin/api-catalog" });
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
 
   const csvToSet = (s: string) => new Set(s.split(",").map((x) => x.trim()).filter(Boolean));
   const [statusSet, setStatusSet] = useState<Set<string>>(() => csvToSet(search.hstatus));

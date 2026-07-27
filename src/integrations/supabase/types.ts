@@ -533,6 +533,7 @@ export type Database = {
           correlation_id: string | null
           created_at: string
           error_message: string | null
+          expires_at: string | null
           filters: Json
           finished_at: string | null
           format: string
@@ -547,6 +548,7 @@ export type Database = {
           scope: string | null
           started_at: string
           status: string
+          timeline: Json
           user_id: string
         }
         Insert: {
@@ -556,6 +558,7 @@ export type Database = {
           correlation_id?: string | null
           created_at?: string
           error_message?: string | null
+          expires_at?: string | null
           filters?: Json
           finished_at?: string | null
           format: string
@@ -570,6 +573,7 @@ export type Database = {
           scope?: string | null
           started_at?: string
           status?: string
+          timeline?: Json
           user_id: string
         }
         Update: {
@@ -579,6 +583,7 @@ export type Database = {
           correlation_id?: string | null
           created_at?: string
           error_message?: string | null
+          expires_at?: string | null
           filters?: Json
           finished_at?: string | null
           format?: string
@@ -593,6 +598,7 @@ export type Database = {
           scope?: string | null
           started_at?: string
           status?: string
+          timeline?: Json
           user_id?: string
         }
         Relationships: []
@@ -3039,6 +3045,10 @@ export type Database = {
       is_account_member: {
         Args: { _account_id: string; _user_id: string }
         Returns: boolean
+      }
+      purge_export_audit: {
+        Args: { _older_than_days?: number; _statuses?: string[] }
+        Returns: number
       }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }

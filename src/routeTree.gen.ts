@@ -42,6 +42,7 @@ import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authenticated/assistente'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authenticated/alertas-vendas'
+import { Route as AuthenticatedAfiliadosCiclosRouteImport } from './routes/_authenticated/afiliados-ciclos'
 import { Route as AuthenticatedAfiliadosRouteImport } from './routes/_authenticated/afiliados'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
@@ -299,6 +300,12 @@ const AuthenticatedAlertasVendasRoute =
   AuthenticatedAlertasVendasRouteImport.update({
     id: '/alertas-vendas',
     path: '/alertas-vendas',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAfiliadosCiclosRoute =
+  AuthenticatedAfiliadosCiclosRouteImport.update({
+    id: '/afiliados-ciclos',
+    path: '/afiliados-ciclos',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAfiliadosRoute = AuthenticatedAfiliadosRouteImport.update({
@@ -816,6 +823,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/afiliados': typeof AuthenticatedAfiliadosRoute
+  '/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -936,6 +944,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/afiliados': typeof AuthenticatedAfiliadosRoute
+  '/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -1058,6 +1067,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/afiliados': typeof AuthenticatedAfiliadosRoute
+  '/_authenticated/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
@@ -1180,6 +1190,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin'
     | '/afiliados'
+    | '/afiliados-ciclos'
     | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
@@ -1300,6 +1311,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin'
     | '/afiliados'
+    | '/afiliados-ciclos'
     | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
@@ -1421,6 +1433,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/_authenticated/admin'
     | '/_authenticated/afiliados'
+    | '/_authenticated/afiliados-ciclos'
     | '/_authenticated/alertas-vendas'
     | '/_authenticated/assinatura'
     | '/_authenticated/assistente'
@@ -1798,6 +1811,13 @@ declare module '@tanstack/react-router' {
       path: '/alertas-vendas'
       fullPath: '/alertas-vendas'
       preLoaderRoute: typeof AuthenticatedAlertasVendasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/afiliados-ciclos': {
+      id: '/_authenticated/afiliados-ciclos'
+      path: '/afiliados-ciclos'
+      fullPath: '/afiliados-ciclos'
+      preLoaderRoute: typeof AuthenticatedAfiliadosCiclosRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/afiliados': {
@@ -2639,6 +2659,7 @@ const AuthenticatedNotificacoesRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
   AuthenticatedAfiliadosRoute: typeof AuthenticatedAfiliadosRoute
+  AuthenticatedAfiliadosCiclosRoute: typeof AuthenticatedAfiliadosCiclosRoute
   AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRouteWithChildren
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
@@ -2667,6 +2688,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
   AuthenticatedAfiliadosRoute: AuthenticatedAfiliadosRoute,
+  AuthenticatedAfiliadosCiclosRoute: AuthenticatedAfiliadosCiclosRoute,
   AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRouteWithChildren,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,

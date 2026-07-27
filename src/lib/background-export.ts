@@ -556,6 +556,8 @@ export type BgStatsSummaryOptions = {
   failStage?: BgCsvStage;
   /** Valida o SHA-256 relendo o arquivo baixado (default: true). */
   verifyDownload?: boolean;
+  /** Formato final do arquivo entregue (mesma linha do tempo e SHA-256). */
+  fileFormat?: BgExportFileFormat;
 };
 
 

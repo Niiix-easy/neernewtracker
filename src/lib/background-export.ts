@@ -579,21 +579,31 @@ function downloadTextFile(filename: string, content: string, mime: string): void
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Exporta as estatísticas do resumo (todos os períodos) em CSV. */
-export function downloadBgStatsCsv(jobs: BgExportJob[]): void {
-  const rows = buildBgStatsSummaryRows(jobs);
+/** Gera o conteúdo CSV do resumo (testável, sem DOM). */
+export function buildBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): string {
+  const rows = buildBgStatsSummaryRows(jobs, opts);
   const headers = Object.keys(rows[0] ?? { periodo: "" });
   const esc = (v: unknown) => {
     const s = String(v ?? "");
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const csv = "\ufeff" + headers.join(",") + "\n" +
+  return "\ufeff" + headers.join(",") + "\n" +
     rows.map((r) => headers.map((h) => esc(r[h])).join(",")).join("\n");
+}
+
+/**
+ * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
+ * já filtrados no painel e destacando o período/aba selecionado.
+ */
+export function downloadBgStatsCsv(jobs: BgExportJob[], opts: BgStatsSummaryOptions = {}): void {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
+  const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
   downloadTextFile(
-    `bg-exports-resumo-${new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-")}.csv`,
-    csv,
+    `bg-exports-resumo${suffix}-${stamp}.csv`,
+    buildBgStatsCsv(jobs, opts),
     "text/csv;charset=utf-8;",
   );
+
 }
 
 /* ---------- Download em lote retomável ---------- */

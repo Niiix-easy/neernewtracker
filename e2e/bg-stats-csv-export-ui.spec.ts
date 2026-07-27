@@ -68,6 +68,9 @@ test.describe("Export CSV do resumo pela UI", () => {
     await expect(summary).toContainText("Arquivo pronto");
     await expect(summary).toContainText("6 job(s) processados");
     await expect(summary).toContainText("6 job_id(s)");
+    // Métricas de execução (tempo total e tamanho do arquivo) no resumo final.
+    await expect(page.getByTestId("bg-exports-stats-csv-size")).toContainText(/\d+(\.\d+)?\s(B|KB|MB)/);
+    await expect(page.getByTestId("bg-exports-stats-csv-duration")).toContainText(/\d+(\.\d+)?\s(ms|s)/);
     await expect(page.getByTestId("bg-exports-stats-csv-progress")).toHaveCount(0);
     await expect(page.getByTestId("bg-exports-stats-csv-error")).toHaveCount(0);
 
@@ -115,6 +118,8 @@ test.describe("Export CSV do resumo pela UI", () => {
       incluiJobIds: true,
       status: "success",
     });
+    expect(typeof audit[0].durationMs).toBe("number");
+    expect(audit[0].bytes).toBeGreaterThan(0);
     expect(String(audit[0].correlationId)).toMatch(/^exp_/);
   });
 

@@ -31,6 +31,10 @@ export type ExportAuditReportInput = {
   timeline: BgCsvTimelineEvent[];
   jobRecords: ExportAuditJobRecord[];
   generatedAt?: number;
+  /** Filtros usados no export (exibidos na aba de resumo). */
+  filters?: Record<string, unknown>;
+  /** Quando definido (1-based), o relatório cobre apenas essa tentativa. */
+  attemptIndex?: number;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -46,6 +50,23 @@ export function selectAuditEntries(correlationId: string, all = listBgCsvExportA
     .filter((e) => e.correlationId === correlationId || e.correlationId.split("~")[0] === base)
     .sort((a, b) => a.at - b.at);
 }
+
+/**
+ * Restringe o relatório a uma tentativa específica (1-based) da mesma correlação.
+ * A linha do tempo passa a ser a registrada naquela tentativa, quando existir.
+ */
+export function selectAttempt(input: ExportAuditReportInput, attemptIndex: number): ExportAuditReportInput {
+  const entry = input.entries[attemptIndex - 1];
+  if (!entry) throw new Error(`Tentativa ${attemptIndex} não encontrada para ${input.correlationId}`);
+  const isLast = attemptIndex === input.entries.length;
+  const timeline: BgCsvTimelineEvent[] = entry.timeline?.length
+    ? entry.timeline.map((t) => ({
+        at: t.at, kind: t.kind, label: BG_CSV_TIMELINE_LABELS[t.kind] ?? t.kind, detail: t.detail,
+      }))
+    : isLast ? input.timeline : [];
+  return { ...input, entries: [entry], timeline, attemptIndex };
+}
+
 
 function esc(v: unknown): string {
   return String(v ?? "")

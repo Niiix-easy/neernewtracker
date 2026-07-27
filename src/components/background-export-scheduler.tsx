@@ -1138,9 +1138,18 @@ function BgExportsStats({
             {" "}(tentativas: {csvState.attempts} · {formatDuration(csvState.durationMs)} · correlação{" "}
             <span className="font-mono">{csvState.correlationId}</span>)
           </span>
+          {csvState.resumable && (
+            <Button
+              size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-error-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" /> Retomar do último chunk
+            </Button>
+          )}
           <Button
-            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
-            onClick={runCsvExport}
+            size="sm" variant="outline" className={`h-5 text-[10px] ${csvState.resumable ? "" : "ml-auto"}`}
+            onClick={() => { void runCsvExport(false); }}
             data-testid="bg-exports-stats-csv-retry"
           >
             <RotateCw className="h-3 w-3 mr-1" />
@@ -1170,9 +1179,25 @@ function BgExportsStats({
             {" · "}<span data-testid="bg-exports-stats-csv-size">{formatBytes(csvState.bytes)}</span>
             {" · "}<span data-testid="bg-exports-stats-csv-duration">{formatDuration(csvState.durationMs)}</span>
             {" · "}auditoria <span className="font-mono">{csvState.correlationId}</span>
+            {csvState.resumed ? " · retomado de checkpoint" : ""}
           </span>
-
-
+          <span className="flex items-center gap-1" data-testid="bg-exports-stats-csv-sha">
+            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+            integridade SHA-256{" "}
+            <span className="font-mono" title={csvState.sha256} data-sha={csvState.sha256}>
+              {shortHash(csvState.sha256)}
+            </span>
+          </span>
+          <Button
+            size="sm" variant="outline" className="h-5 text-[10px]"
+            onClick={() => {
+              void navigator.clipboard?.writeText(csvState.sha256);
+              toast.success("SHA-256 copiado");
+            }}
+            data-testid="bg-exports-stats-csv-sha-copy"
+          >
+            Copiar hash
+          </Button>
           <Button
             size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"
             onClick={() => setCsvState({ kind: "idle" })}

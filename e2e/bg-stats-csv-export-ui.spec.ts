@@ -68,6 +68,9 @@ test.describe("Export CSV do resumo pela UI", () => {
     await expect(summary).toContainText("Arquivo pronto");
     await expect(summary).toContainText("6 job(s) processados");
     await expect(summary).toContainText("6 job_id(s)");
+    // Métricas de execução (tempo total e tamanho do arquivo) no resumo final.
+    await expect(page.getByTestId("bg-exports-stats-csv-size")).toContainText(/\d+(\.\d+)?\s(B|KB|MB)/);
+    await expect(page.getByTestId("bg-exports-stats-csv-duration")).toContainText(/\d+(\.\d+)?\s(ms|s)/);
     await expect(page.getByTestId("bg-exports-stats-csv-progress")).toHaveCount(0);
     await expect(page.getByTestId("bg-exports-stats-csv-error")).toHaveCount(0);
 
@@ -115,6 +118,8 @@ test.describe("Export CSV do resumo pela UI", () => {
       incluiJobIds: true,
       status: "success",
     });
+    expect(typeof audit[0].durationMs).toBe("number");
+    expect(audit[0].bytes).toBeGreaterThan(0);
     expect(String(audit[0].correlationId)).toMatch(/^exp_/);
   });
 
@@ -133,5 +138,56 @@ test.describe("Export CSV do resumo pela UI", () => {
     expect(csv).toContain("status=error");
     expect(csv).toContain("e1");
     expect(csv).not.toContain("d1");
+  });
+});
+
+test.describe("Cancelamento do export CSV", () => {
+  /** Volume alto para que a geração em streaming dure o suficiente para o clique. */
+  function seedManyJobs(n: number) {
+    const now = Date.now();
+    return Array.from({ length: n }, (_, i) => ({
+      id: `b${i}`,
+      createdAt: now - 60_000,
+      runAt: now - 60_000,
+      filename: `b${i}.csv`,
+      format: "csv",
+      header: ["A"],
+      keys: ["a"],
+      rows: [],
+      total: 1,
+      status: i % 5 === 0 ? "error" : "done",
+      attempts: 1,
+      maxAttempts: 5,
+    }));
+  }
+
+  test("botão cancelar interrompe o export e a UI finaliza em estado cancelado", async ({ page }) => {
+    await page.goto("/dev/bg-exports?csvDelay=40", { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(
+      ([key, jobs]) => {
+        localStorage.setItem(key as string, jobs as string);
+        localStorage.removeItem("neertracker.bg-export.csv-audit.v1");
+      },
+      ["neertracker.bg-export.jobs.v1", JSON.stringify(seedManyJobs(2000))],
+    );
+    await page.goto("/dev/bg-exports?csvDelay=40");
+    await expect(page.getByTestId("bg-exports-panel")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByTestId("bg-exports-stats-period-all").click();
+    await page.getByTestId("bg-exports-stats-csv-ids").check();
+    await page.getByTestId("bg-exports-stats-csv").click();
+    await page.getByTestId("bg-exports-stats-csv-cancel").click({ timeout: 10_000 });
+
+    const canceled = page.getByTestId("bg-exports-stats-csv-canceled");
+    await expect(canceled).toBeVisible({ timeout: 20_000 });
+    await expect(canceled).toContainText("Exportação cancelada");
+    await expect(canceled).toContainText("nenhum arquivo foi gerado");
+    await expect(page.getByTestId("bg-exports-stats-csv-progress")).toHaveCount(0);
+    await expect(page.getByTestId("bg-exports-stats-csv-summary")).toHaveCount(0);
+
+    const audit = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "[]"), AUDIT_KEY);
+    expect(audit[0]).toMatchObject({ status: "canceled" });
+    expect(typeof audit[0].durationMs).toBe("number");
   });
 });

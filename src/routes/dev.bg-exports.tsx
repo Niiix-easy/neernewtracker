@@ -29,6 +29,10 @@ export const Route = createFileRoute("/dev/bg-exports")({
 });
 
 function DevBgExports() {
+  const csvDelay = Number(
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("csvDelay") : 0,
+  ) || 0;
+
   if (!import.meta.env.DEV) {
     return (
       <main className="p-6">
@@ -41,7 +45,7 @@ function DevBgExports() {
   return (
     <main className="p-6 space-y-4 max-w-3xl mx-auto">
       <h1 className="text-lg font-semibold">Harness · Exportações em segundo plano</h1>
-      <BackgroundExportsPanel />
+      <BackgroundExportsPanel csvChunkDelayMs={csvDelay} />
     </main>
   );
 }

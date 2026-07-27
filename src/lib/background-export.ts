@@ -539,7 +539,12 @@ export type BgStatsSummaryOptions = {
   selectedStatus?: BgExportStatus | "all";
   /** Progresso da geração (jobs processados / total). */
   onProgress?: (p: { processed: number; total: number; phase: "resumo" | "job_ids" | "arquivo" }) => void;
+  /** Permite cancelar um export em andamento (botão "Cancelar" no painel). */
+  signal?: AbortSignal;
+  /** Atraso artificial entre blocos (harness de E2E); 0 em produção. */
+  chunkDelayMs?: number;
 };
+
 
 const BG_PERIOD_LABELS: Record<BgStatsPeriod, string> = {
   "1d": "24h", "7d": "7 dias", "30d": "30 dias", all: "Tudo",
@@ -625,18 +630,65 @@ function csvBlock(rows: Array<Record<string, string | number>>): string {
 
 export type BgCsvStage = "resumo" | "job_ids" | "arquivo";
 
+/**
+ * Percorre a cadeia de `cause` e devolve a mensagem da causa mais profunda,
+ * junto com a trilha completa (`Falha X ← Falha Y`) para diagnóstico.
+ */
+export function describeRootCause(cause: unknown): { detail: string; rootCause: string; chain: string[] } {
+  const chain: string[] = [];
+  let current: unknown = cause;
+  const seen = new Set<unknown>();
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    const msg = current instanceof Error ? current.message : String(current);
+    if (msg && chain.at(-1) !== msg) chain.push(msg);
+    current = current instanceof Error ? (current as Error & { cause?: unknown }).cause : undefined;
+  }
+  if (chain.length === 0) chain.push("erro desconhecido");
+  return { detail: chain[0], rootCause: chain[chain.length - 1], chain };
+}
+
 /** Erro de exportação com a etapa exata em que ocorreu, para mensagem detalhada na UI. */
 export class BgCsvExportError extends Error {
   readonly stage: BgCsvStage;
+  /** Mensagem imediata da falha. */
   readonly detail: string;
-  constructor(stage: BgCsvStage, cause: unknown) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
-    super(`Falha na etapa "${BG_CSV_STAGE_LABELS[stage]}": ${detail}`);
+  /** Mensagem da causa mais profunda (causa raiz). */
+  readonly rootCause: string;
+  /** Cadeia completa de causas, da mais externa para a mais profunda. */
+  readonly chain: string[];
+  /** Quantas tentativas já haviam sido feitas quando a falha ocorreu. */
+  attempts: number;
+  constructor(stage: BgCsvStage, cause: unknown, attempts = 1) {
+    const { detail, rootCause, chain } = describeRootCause(cause);
+    const suffix = rootCause && rootCause !== detail ? ` (causa raiz: ${rootCause})` : "";
+    super(`Falha na etapa "${BG_CSV_STAGE_LABELS[stage]}": ${detail}${suffix}`);
     this.name = "BgCsvExportError";
     this.stage = stage;
     this.detail = detail;
+    this.rootCause = rootCause;
+    this.chain = chain;
+    this.attempts = attempts;
+    this.cause = cause;
+  }
+  /** Mensagem pronta para a UI, com causa raiz e número de tentativas. */
+  describe(attempts = this.attempts): string {
+    const root = this.rootCause && this.rootCause !== this.detail ? ` · causa raiz: ${this.rootCause}` : "";
+    return `${this.detail}${root} · ${attempts} tentativa(s)`;
   }
 }
+
+/** Cancelamento explícito do usuário — não deve ser retentado. */
+export class BgCsvCanceledError extends Error {
+  readonly stage: BgCsvStage;
+  constructor(stage: BgCsvStage) {
+    super(`Exportação cancelada em "${BG_CSV_STAGE_LABELS[stage]}"`);
+    this.name = "BgCsvCanceledError";
+    this.stage = stage;
+  }
+}
+
+export const isBgCsvCanceled = (e: unknown): e is BgCsvCanceledError => e instanceof BgCsvCanceledError;
 
 export const BG_CSV_STAGE_LABELS: Record<BgCsvStage, string> = {
   resumo: "Calculando totais por status",
@@ -645,6 +697,7 @@ export const BG_CSV_STAGE_LABELS: Record<BgCsvStage, string> = {
 };
 
 export type BgCsvChunk = { text: string; processed: number; total: number; phase: BgCsvStage };
+
 
 /** Linhas por bloco emitido — mantém o pico de memória baixo em exports grandes. */
 const BG_CSV_CHUNK_ROWS = 200;
@@ -725,18 +778,22 @@ export type BgStatsCsvResult = {
   jobIds: number;
   bytes: number;
   chunks: number;
+  /** Tempo total de execução do export, em milissegundos. */
+  durationMs: number;
 };
 
 /**
  * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
  * já filtrados no painel e destacando o período/aba selecionado.
  * A geração é feita em streaming, cedendo o event loop entre blocos para que
- * a barra de progresso (processados/total) continue pintando.
+ * a barra de progresso (processados/total) continue pintando e para que um
+ * cancelamento (`opts.signal`) seja observado entre os pedaços.
  */
 export async function downloadBgStatsCsv(
   jobs: BgExportJob[],
   opts: BgStatsSummaryOptions = {},
 ): Promise<BgStatsCsvResult> {
+  const startedAt = Date.now();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
   const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
@@ -745,13 +802,16 @@ export async function downloadBgStatsCsv(
   let chunks = 0;
   let jobIds = 0;
   for (const c of streamBgStatsCsv(jobs, opts)) {
+    if (opts.signal?.aborted) throw new BgCsvCanceledError(c.phase);
     if (c.text) parts.push(c.text);
     if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
     chunks++;
     opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
     // Cede o event loop periodicamente para não travar a UI em exports grandes.
-    if (chunks % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+    const delay = opts.chunkDelayMs ?? 0;
+    if (delay > 0 || chunks % 4 === 0) await new Promise((r) => setTimeout(r, delay));
   }
+  if (opts.signal?.aborted) throw new BgCsvCanceledError("arquivo");
 
   const blob = stage("arquivo", () => new Blob(parts, { type: "text/csv;charset=utf-8;" }));
   stage("arquivo", () => downloadBlobFile(filename, blob));
@@ -761,6 +821,7 @@ export async function downloadBgStatsCsv(
     jobIds: opts.includeJobIds ? Math.max(0, jobIds) : 0,
     bytes: blob.size,
     chunks,
+    durationMs: Date.now() - startedAt,
   };
 }
 
@@ -779,13 +840,34 @@ export type BgCsvAuditEntry = {
   jobs: number;
   jobIds: number;
   incluiJobIds: boolean;
-  status: "success" | "error";
+  status: "success" | "error" | "canceled";
   attempts: number;
   filename?: string;
+  /** Tamanho final do arquivo em bytes. */
   bytes?: number;
+  /** Tempo total de execução do export, em milissegundos. */
+  durationMs?: number;
   stage?: BgCsvStage;
   error?: string;
+  /** Causa raiz da falha, quando houver cadeia de erros. */
+  rootCause?: string;
 };
+
+/** Formata bytes para exibição curta no resumo da UI. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/** Formata uma duração em ms para exibição curta no resumo da UI. */
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const m = Math.floor(ms / 60_000);
+  return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
+}
+
 
 export function listBgCsvExportAudit(): BgCsvAuditEntry[] {
   if (typeof localStorage === "undefined") return [];

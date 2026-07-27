@@ -152,7 +152,8 @@ describe("CSV do resumo por período", () => {
     const opts = { selectedPeriod: "all" as const, includeJobIds: true };
     const chunks = [...streamBgStatsCsv(JOBS, opts)];
     expect(chunks.length).toBeGreaterThan(2);
-    expect(chunks.map((c) => c.text).join("")).toBe(buildBgStatsCsv(JOBS, opts));
+    const norm = (t: string) => t.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<ts>");
+    expect(norm(chunks.map((c) => c.text).join(""))).toBe(norm(buildBgStatsCsv(JOBS, opts)));
     expect(chunks.at(-1)?.phase).toBe("arquivo");
   });
 

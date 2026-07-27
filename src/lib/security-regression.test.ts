@@ -88,7 +88,7 @@ describe.skipIf(!HAS_DB)("security findings regression", () => {
       );
       expect(anonGrant, `${t} concede escrita a anon`).toBe("false|false|false");
     }
-  });
+  }, 30000);
 
   it("pixel_events_no_insert_policy_review — anon/authenticated não conseguem INSERT/UPDATE/DELETE", () => {
     // Não deve haver policies INSERT/UPDATE/DELETE para public/anon/authenticated.

@@ -389,6 +389,7 @@ export function BackgroundExportsPanel({ csvChunkDelayMs = 0 }: { csvChunkDelayM
       )}
 
       <BgExportsStats
+        csvChunkDelayMs={csvChunkDelayMs}
         jobs={jobs}
         filteredJobs={filtered}
         statusFilter={statusFilter}
@@ -710,8 +711,10 @@ function StageLogs({ job }: { job: BgExportJob }) {
 }
 
 function BgExportsStats({
-  jobs, filteredJobs, scopeLabel, statusFilter, period, onPeriodChange, onApplyFilter,
+  jobs, filteredJobs, scopeLabel, statusFilter, period, onPeriodChange, onApplyFilter, csvChunkDelayMs = 0,
 }: {
+  /** Atraso artificial entre blocos do streaming (harness de E2E). */
+  csvChunkDelayMs?: number;
   jobs: BgExportJob[];
   filteredJobs: BgExportJob[];
   scopeLabel: string;

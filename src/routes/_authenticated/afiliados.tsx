@@ -41,7 +41,7 @@ function AfiliadosPage() {
   const load = async () => {
     setLoading(true);
     try {
-      setData(await getMyReferral({ data: {} } as never));
+      setData(await getMyReferral());
     } catch (err) {
       toast.error(`Falha ao carregar afiliados: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -80,7 +80,7 @@ function AfiliadosPage() {
   const claim = async () => {
     setClaiming(true);
     try {
-      const res = await claimReferralReward({ data: {} } as never);
+      const res = await claimReferralReward();
       if (res.granted) {
         toast.success(`Assinatura liberada até ${fmt(res.periodEnd)}!`);
         await load();

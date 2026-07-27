@@ -7,11 +7,11 @@ import {
 function jobs(n: number): BgExportJob[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `job_${i}`,
+    filename: `job_${i}.csv`,
+    rows: [],
+    total: i,
     status: i % 3 === 0 ? "done" : i % 3 === 1 ? "error" : "canceled",
     createdAt: Date.now() - i * 1000,
-    updatedAt: Date.now(),
-    format: "csv",
-    progress: 100,
   })) as unknown as BgExportJob[];
 }
 

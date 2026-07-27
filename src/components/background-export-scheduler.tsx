@@ -15,9 +15,12 @@ import {
   cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
   computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
   redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
-  subscribeBgJobTerminal,
+  subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
+  type BgStatsCsvResult, type BgCsvStage,
 } from "@/lib/background-export";
+import { runAuditedExport } from "@/lib/export-audit-client";
+
 
 
 function useBgJobs(): BgExportJob[] {

@@ -16,9 +16,10 @@ import {
   computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
   redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
   subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
-  isBgCsvCanceled, formatBytes, formatDuration,
+  isBgCsvCanceled, formatBytes, formatDuration, shortHash,
+  getBgCsvPartial, clearBgCsvPartial, bgCsvSignature, BG_CSV_TIMELINE_LABELS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
-  type BgStatsCsvResult, type BgCsvStage,
+  type BgStatsCsvResult, type BgCsvStage, type BgCsvTimelineEvent,
 } from "@/lib/background-export";
 
 import { runAuditedExport } from "@/lib/export-audit-client";
@@ -734,18 +735,23 @@ function BgExportsStats({
 
   const [includeIds, setIncludeIds] = useState(false);
   const csvAbortRef = useRef<AbortController | null>(null);
+  const [csvTimeline, setCsvTimeline] = useState<BgCsvTimelineEvent[]>([]);
+  const [csvPartial, setCsvPartial] = useState(() => getBgCsvPartial());
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
-    | { kind: "running"; phase: string; processed: number; total: number; attempt: number }
+    | { kind: "running"; phase: string; processed: number; total: number; attempt: number; correlationId: string }
     | {
         kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
-        durationMs: number; correlationId: string;
+        durationMs: number; correlationId: string; sha256: string; resumed: boolean;
       }
     | {
         kind: "error"; stage: string; message: string; rootCause?: string;
-        attempts: number; durationMs: number; correlationId: string;
+        attempts: number; durationMs: number; correlationId: string; resumable: boolean;
       }
-    | { kind: "canceled"; stage: string; attempts: number; durationMs: number; correlationId: string }
+    | {
+        kind: "canceled"; stage: string; attempts: number; durationMs: number;
+        correlationId: string; resumable: boolean;
+      }
   >({ kind: "idle" });
 
   const cancelCsvExport = () => {
@@ -757,12 +763,29 @@ function BgExportsStats({
     );
   };
 
-  const runCsvExport = async () => {
+  const currentSignature = bgCsvSignature({
+    selectedPeriod: period, selectedStatus: statusFilter, includeJobIds: includeIds, scopeLabel,
+  });
+  const canResumeCsv = Boolean(csvPartial && csvPartial.signature === currentSignature);
+
+  const discardCsvPartial = () => {
+    clearBgCsvPartial();
+    setCsvPartial(null);
+    toast.info("Checkpoint do export descartado");
+  };
+
+  const runCsvExport = async (resume = false) => {
     const total = Math.max(filteredJobs.length, 1);
     const controller = new AbortController();
     csvAbortRef.current = controller;
     const startedAt = Date.now();
-    setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total, attempt: 1 });
+    const correlationId = `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    setCsvTimeline([]);
+    setCsvState({
+      kind: "running",
+      phase: resume ? "Retomando do último chunk" : "Coletando jobs filtrados",
+      processed: 0, total, attempt: 1, correlationId,
+    });
     // Cede um frame para a UI pintar o estado inicial antes da geração.
     await new Promise((r) => setTimeout(r, 30));
 
@@ -783,12 +806,14 @@ function BgExportsStats({
     const res = await runAuditedExport({
       format: "csv",
       scope: "bg-exports-resumo",
+      correlationId,
       filters: {
         periodo_id: period,
         status_selecionados: statusFilter,
         escopo: scopeLabel,
         jobs: filteredJobs.length,
         inclui_job_ids: includeIds,
+        retomado: resume,
       },
       maxAttempts: 3,
       // Cancelamento do usuário nunca é retentado.
@@ -801,6 +826,7 @@ function BgExportsStats({
           processed: 0,
           total,
           attempt: attempt + 1,
+          correlationId,
         });
       },
       perform: async ({ attempt }) => {
@@ -812,6 +838,9 @@ function BgExportsStats({
             includeJobIds: includeIds,
             signal: controller.signal,
             chunkDelayMs: csvChunkDelayMs,
+            correlationId,
+            resume,
+            onEvent: (ev) => setCsvTimeline((prev) => [...prev, ev]),
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",
@@ -819,6 +848,7 @@ function BgExportsStats({
                 processed,
                 total: Math.max(t, 1),
                 attempt,
+                correlationId,
               });
             },
           });
@@ -841,11 +871,14 @@ function BgExportsStats({
     csvAbortRef.current = null;
     const durationMs = Date.now() - startedAt;
     const done = last as BgStatsCsvResult | null;
+    const timelineLog = (evs: BgCsvTimelineEvent[]) =>
+      evs.map((e) => ({ at: e.at, kind: e.kind, detail: e.detail }));
 
     if (res.status === "success" && done) {
+      setCsvPartial(null);
       logBgCsvExportAudit({
         ...auditBase,
-        correlationId: res.correlationId,
+        correlationId,
         jobs: done.jobs,
         jobIds: done.jobIds,
         status: "success",
@@ -853,19 +886,36 @@ function BgExportsStats({
         filename: done.filename,
         bytes: done.bytes,
         durationMs: done.durationMs,
+        sha256: done.sha256,
+        resumed: done.resumed,
+        timeline: timelineLog(done.timeline),
       });
-      setCsvState({ kind: "ready", ...done, durationMs: done.durationMs, correlationId: res.correlationId });
+      setCsvState({
+        kind: "ready",
+        filename: done.filename,
+        jobs: done.jobs,
+        jobIds: done.jobIds,
+        bytes: done.bytes,
+        durationMs: done.durationMs,
+        correlationId,
+        sha256: done.sha256,
+        resumed: done.resumed,
+      });
       toast.success(
         `Resumo exportado (${done.jobs} job(s)) — ${formatBytes(done.bytes)} em ${formatDuration(done.durationMs)}`,
       );
       return;
     }
 
+    const partial = getBgCsvPartial();
+    setCsvPartial(partial);
+    const resumable = Boolean(partial && partial.signature === currentSignature);
+
     if (canceledStage) {
       const stageLabel = BG_CSV_STAGE_LABELS[canceledStage as BgCsvStage];
       logBgCsvExportAudit({
         ...auditBase,
-        correlationId: res.correlationId,
+        correlationId,
         jobs: filteredJobs.length,
         jobIds: 0,
         status: "canceled",
@@ -879,7 +929,8 @@ function BgExportsStats({
         stage: stageLabel,
         attempts: Math.max(res.attempts, 1),
         durationMs,
-        correlationId: res.correlationId,
+        correlationId,
+        resumable,
       });
       toast.info(`Exportação cancelada em ${stageLabel}`);
       return;
@@ -896,7 +947,7 @@ function BgExportsStats({
 
     logBgCsvExportAudit({
       ...auditBase,
-      correlationId: res.correlationId,
+      correlationId,
       jobs: filteredJobs.length,
       jobIds: 0,
       status: "error",
@@ -913,7 +964,8 @@ function BgExportsStats({
       rootCause,
       attempts,
       durationMs,
-      correlationId: res.correlationId,
+      correlationId,
+      resumable,
     });
     toast.error(
       `Falha ao exportar resumo (${stageLabel}): ${message}${rootCause ? ` · causa raiz: ${rootCause}` : ""} · ${attempts} tentativa(s)`,
@@ -954,12 +1006,31 @@ function BgExportsStats({
         <Button
           variant="ghost" size="sm" className="h-6 text-xs"
           disabled={csvState.kind === "running"}
-          onClick={runCsvExport}
+          onClick={() => { void runCsvExport(false); }}
           data-testid="bg-exports-stats-csv"
         >
           <Download className="h-3 w-3 mr-1" />
           {csvState.kind === "running" ? "Exportando…" : "Exportar resumo CSV"}
         </Button>
+        {canResumeCsv && csvState.kind !== "running" && (
+          <>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" />
+              Retomar do chunk {csvPartial?.chunkIndex}
+            </Button>
+            <Button
+              variant="ghost" size="sm" className="h-6 text-[10px]"
+              onClick={discardCsvPartial}
+              data-testid="bg-exports-stats-csv-resume-discard"
+            >
+              Descartar checkpoint
+            </Button>
+          </>
+        )}
       </div>
 
       {csvState.kind === "running" && (
@@ -985,7 +1056,33 @@ function BgExportsStats({
               style={{ width: `${Math.min(100, Math.round((csvState.processed / csvState.total) * 100))}%` }}
             />
           </div>
+          <div className="text-[10px] text-muted-foreground">
+            correlação <span className="font-mono">{csvState.correlationId}</span>
+          </div>
         </div>
+      )}
+
+      {csvTimeline.length > 0 && csvState.kind !== "idle" && (
+        <details className="rounded border bg-background/60 px-2 py-1" data-testid="bg-exports-stats-csv-timeline">
+          <summary className="cursor-pointer text-[10px] text-muted-foreground">
+            Linha do tempo do export ({csvTimeline.length} evento(s))
+          </summary>
+          <ol className="mt-1 space-y-0.5 max-h-40 overflow-auto">
+            {csvTimeline.map((ev, i) => (
+              <li
+                key={`${ev.at}-${i}`}
+                className="flex gap-2 text-[10px]"
+                data-testid={`bg-exports-stats-csv-timeline-${ev.kind}`}
+              >
+                <span className="font-mono text-muted-foreground tabular-nums">
+                  {new Date(ev.at).toLocaleTimeString("pt-BR", { hour12: false })}
+                </span>
+                <span className="font-medium">{BG_CSV_TIMELINE_LABELS[ev.kind]}</span>
+                {ev.detail ? <span className="text-muted-foreground">{ev.detail}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
 
       {csvState.kind === "canceled" && (
@@ -1000,9 +1097,18 @@ function BgExportsStats({
             {" "}({csvState.attempts} tentativa(s) · {formatDuration(csvState.durationMs)} · correlação{" "}
             <span className="font-mono">{csvState.correlationId}</span>)
           </span>
+          {csvState.resumable && (
+            <Button
+              size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-canceled-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" /> Retomar do último chunk
+            </Button>
+          )}
           <Button
-            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
-            onClick={runCsvExport}
+            size="sm" variant="outline" className={`h-5 text-[10px] ${csvState.resumable ? "" : "ml-auto"}`}
+            onClick={() => { void runCsvExport(false); }}
             data-testid="bg-exports-stats-csv-canceled-retry"
           >
             <RotateCw className="h-3 w-3 mr-1" /> Exportar novamente
@@ -1032,9 +1138,18 @@ function BgExportsStats({
             {" "}(tentativas: {csvState.attempts} · {formatDuration(csvState.durationMs)} · correlação{" "}
             <span className="font-mono">{csvState.correlationId}</span>)
           </span>
+          {csvState.resumable && (
+            <Button
+              size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-error-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" /> Retomar do último chunk
+            </Button>
+          )}
           <Button
-            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
-            onClick={runCsvExport}
+            size="sm" variant="outline" className={`h-5 text-[10px] ${csvState.resumable ? "" : "ml-auto"}`}
+            onClick={() => { void runCsvExport(false); }}
             data-testid="bg-exports-stats-csv-retry"
           >
             <RotateCw className="h-3 w-3 mr-1" />
@@ -1064,9 +1179,25 @@ function BgExportsStats({
             {" · "}<span data-testid="bg-exports-stats-csv-size">{formatBytes(csvState.bytes)}</span>
             {" · "}<span data-testid="bg-exports-stats-csv-duration">{formatDuration(csvState.durationMs)}</span>
             {" · "}auditoria <span className="font-mono">{csvState.correlationId}</span>
+            {csvState.resumed ? " · retomado de checkpoint" : ""}
           </span>
-
-
+          <span className="flex items-center gap-1" data-testid="bg-exports-stats-csv-sha">
+            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+            integridade SHA-256{" "}
+            <span className="font-mono" title={csvState.sha256} data-sha={csvState.sha256}>
+              {shortHash(csvState.sha256)}
+            </span>
+          </span>
+          <Button
+            size="sm" variant="outline" className="h-5 text-[10px]"
+            onClick={() => {
+              void navigator.clipboard?.writeText(csvState.sha256);
+              toast.success("SHA-256 copiado");
+            }}
+            data-testid="bg-exports-stats-csv-sha-copy"
+          >
+            Copiar hash
+          </Button>
           <Button
             size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"
             onClick={() => setCsvState({ kind: "idle" })}

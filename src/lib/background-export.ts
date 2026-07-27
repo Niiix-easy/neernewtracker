@@ -520,6 +520,9 @@ export function retryFailedBgJobs(ids: string[]): number {
 
 export type BgStatsPeriod = "1d" | "7d" | "30d" | "all";
 
+/** Formatos suportados no export do resumo (mesma verificação por SHA-256). */
+export type BgExportFileFormat = "csv" | "xlsx";
+
 export function scopeJobsByPeriod(jobs: BgExportJob[], period: BgStatsPeriod): BgExportJob[] {
   if (period === "all") return jobs;
   const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;

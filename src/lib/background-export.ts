@@ -808,6 +808,8 @@ export type BgStatsCsvResult = {
   timeline: BgCsvTimelineEvent[];
   /** Indica que o export retomou de um ponto salvo. */
   resumed: boolean;
+  /** Formato do arquivo entregue. */
+  fileFormat: BgExportFileFormat;
 };
 
 /* ---------- Linha do tempo do export ---------- */
@@ -1022,7 +1024,7 @@ export async function buildBgStatsXlsxBytes(
 }
 
 export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
-  return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
+  return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? "", opts.fileFormat ?? "csv"].join("|");
 }
 
 export function getBgCsvPartial(): BgCsvPartialState | null {
@@ -1204,6 +1206,7 @@ export async function downloadBgStatsCsv(
     correlationId,
     timeline,
     resumed: Boolean(resumable),
+    fileFormat: opts.fileFormat === "xlsx" ? "xlsx" : "csv",
   };
 }
 

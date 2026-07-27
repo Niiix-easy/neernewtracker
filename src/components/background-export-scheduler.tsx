@@ -154,9 +154,10 @@ export function BackgroundExportsPanel() {
     pending: false, running: false, retrying: false, done: true, error: true, canceled: true,
   });
   const panelRef = useRef<HTMLDivElement>(null);
-  const [confirmAction, setConfirmAction] = useState<null | { kind: "cancel" | "retry" | "redownload"; ids: string[] }>(null);
+  const [confirmAction, setConfirmAction] = useState<null | { kind: "cancel" | "retry" | "retry-failed" | "redownload"; ids: string[] }>(null);
   const lockRef = useRef<{ kind: string; until: number } | null>(null);
-  const [statsPeriod, setStatsPeriod] = useState<"1d" | "7d" | "30d" | "all">("7d");
+  const [statsPeriod, setStatsPeriod] = useState<BgStatsPeriod>("7d");
+  const [resume, setResume] = useState(() => (typeof window === "undefined" ? null : getBgResumeState()));
 
   // Notificações persistentes em transições terminais.
   useEffect(() => {

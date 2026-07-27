@@ -16,9 +16,10 @@ import {
   computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
   redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
   subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
-  isBgCsvCanceled, formatBytes, formatDuration,
+  isBgCsvCanceled, formatBytes, formatDuration, shortHash,
+  getBgCsvPartial, clearBgCsvPartial, bgCsvSignature, BG_CSV_TIMELINE_LABELS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
-  type BgStatsCsvResult, type BgCsvStage,
+  type BgStatsCsvResult, type BgCsvStage, type BgCsvTimelineEvent,
 } from "@/lib/background-export";
 
 import { runAuditedExport } from "@/lib/export-audit-client";

@@ -795,6 +795,8 @@ export type BgStatsCsvResult = {
   durationMs: number;
   /** SHA-256 (hex) do conteúdo do arquivo, para validar integridade no download. */
   sha256: string;
+  /** Resultado da verificação automática do arquivo baixado. */
+  verification: BgCsvVerification;
   /** Correlation id usado no export. */
   correlationId: string;
   /** Linha do tempo completa do export. */

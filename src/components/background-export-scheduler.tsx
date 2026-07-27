@@ -951,6 +951,32 @@ function BgExportsStats({
     const timelineLog = (evs: BgCsvTimelineEvent[]) =>
       evs.map((e) => ({ at: e.at, kind: e.kind, detail: e.detail }));
 
+    /** Modo detalhado: grava um registro por job_id no backend. */
+    const sendJobRecords = async () => {
+      if (!detailedAudit || filteredJobs.length === 0) return;
+      try {
+        await recordExportJobRecords({
+          data: {
+            correlationId,
+            records: filteredJobs.slice(0, 500).map((j) => ({
+              jobId: j.id,
+              jobStatus: j.status,
+              attempts: j.attempts ?? 0,
+              errorMessage: j.error ? String(j.error).slice(0, 1000) : null,
+              jobStartedAt: j.startedAt ? new Date(j.startedAt).toISOString() : null,
+              jobFinishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+            })),
+          },
+        });
+      } catch {
+        // trilha detalhada é auxiliar — nunca derruba o export
+      }
+    };
+
+    const notifyResult = (level: "success" | "warning" | "error", title: string, body: string) => {
+      notifications?.notify({ level, title, body });
+    };
+
     if (res.status === "success" && done) {
       setCsvPartial(null);
       logBgCsvExportAudit({
@@ -968,7 +994,10 @@ function BgExportsStats({
         timeline: timelineLog(done.timeline),
         verificacao: done.verification.status,
         sha256Baixado: done.verification.actualSha256,
+        formato: done.fileFormat,
       });
+      void sendJobRecords();
+      finishBgQueueEntry(queueId, "done", `${done.filename} · ${formatBytes(done.bytes)}`);
       setCsvState({
         kind: "ready",
         filename: done.filename,
@@ -980,7 +1009,13 @@ function BgExportsStats({
         sha256: done.sha256,
         resumed: done.resumed,
         verification: done.verification,
+        format: done.fileFormat,
       });
+      notifyResult(
+        done.verification.status === "mismatch" ? "warning" : "success",
+        `Export ${done.fileFormat.toUpperCase()} concluído`,
+        `${done.filename} · ${formatBytes(done.bytes)} · sha256 ${shortHash(done.sha256)} · integridade ${done.verification.status} · correlação ${correlationId}`,
+      );
       if (done.verification.status === "mismatch") {
         toast.error("Arquivo baixado não confere com o SHA-256 esperado — refaça a exportação.");
       }
@@ -1007,6 +1042,8 @@ function BgExportsStats({
         stage: canceledStage,
         error: `Cancelado pelo usuário em ${stageLabel}`,
       });
+      void sendJobRecords();
+      finishBgQueueEntry(queueId, "canceled", `Cancelado em ${stageLabel}`);
       setCsvState({
         kind: "canceled",
         stage: stageLabel,
@@ -1014,7 +1051,13 @@ function BgExportsStats({
         durationMs,
         correlationId,
         resumable,
+        format,
       });
+      notifyResult(
+        "warning",
+        "Export cancelado",
+        `Cancelado em ${stageLabel} · correlação ${correlationId}`,
+      );
       toast.info(`Exportação cancelada em ${stageLabel}`);
       return;
     }
@@ -1040,6 +1083,8 @@ function BgExportsStats({
       error: message,
       rootCause,
     });
+    void sendJobRecords();
+    finishBgQueueEntry(queueId, "error", `${stageLabel}: ${message}`);
     setCsvState({
       kind: "error",
       stage: stageLabel,
@@ -1049,10 +1094,20 @@ function BgExportsStats({
       durationMs,
       correlationId,
       resumable,
+      format,
     });
+    notifyResult(
+      "error",
+      "Falha no export",
+      `${stageLabel}: ${message}${rootCause ? ` · causa raiz: ${rootCause}` : ""} · ${attempts} tentativa(s) · correlação ${correlationId}`,
+    );
     toast.error(
       `Falha ao exportar resumo (${stageLabel}): ${message}${rootCause ? ` · causa raiz: ${rootCause}` : ""} · ${attempts} tentativa(s)`,
     );
+    } finally {
+      releaseSlot();
+      csvAbortRef.current = null;
+    }
   };
 
 

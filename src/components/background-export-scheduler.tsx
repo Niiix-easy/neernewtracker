@@ -385,10 +385,19 @@ export function BackgroundExportsPanel() {
 
       <BgExportsStats
         jobs={jobs}
+        filteredJobs={filtered}
+        scopeLabel={[
+          q.trim() ? `busca="${q.trim()}"` : null,
+          statusFilter !== "all" ? `status=${statusFilter}` : null,
+          errorFilter !== "all" ? `erro=${errorFilter}` : null,
+          dateFrom ? `de=${dateFrom}` : null,
+          dateTo ? `ate=${dateTo}` : null,
+        ].filter(Boolean).join("; ") || "sem filtros (todos os jobs)"}
         period={statsPeriod}
         onPeriodChange={setStatsPeriod}
         onApplyFilter={applyStatFilter}
       />
+
 
       {filtered.length === 0 ? (
         <div className="text-muted-foreground italic py-1">Nenhum job corresponde aos filtros.</div>
@@ -694,14 +703,17 @@ function StageLogs({ job }: { job: BgExportJob }) {
 }
 
 function BgExportsStats({
-  jobs, period, onPeriodChange, onApplyFilter,
+  jobs, filteredJobs, scopeLabel, period, onPeriodChange, onApplyFilter,
 }: {
   jobs: BgExportJob[];
+  filteredJobs: BgExportJob[];
+  scopeLabel: string;
   period: BgStatsPeriod;
   onPeriodChange: (p: BgStatsPeriod) => void;
   onApplyFilter: (status: BgExportStatus | "all", period: BgStatsPeriod) => void;
 }) {
   const scoped = useMemo(() => scopeJobsByPeriod(jobs, period), [jobs, period]);
+
   const s = useMemo(() => computeBgJobsStats(scoped), [scoped]);
   const successRate = s.total > 0 ? Math.round((s.done / s.total) * 100) : 0;
   const avgSec = Math.round(s.avgDurationMs / 1000);
@@ -729,7 +741,11 @@ function BgExportsStats({
         </div>
         <Button
           variant="ghost" size="sm" className="h-6 text-xs ml-auto"
-          onClick={() => { downloadBgStatsCsv(jobs); toast.success("Resumo por período exportado em CSV"); }}
+          onClick={() => {
+            downloadBgStatsCsv(filteredJobs, { selectedPeriod: period, scopeLabel });
+            toast.success(`Resumo exportado em CSV (${filteredJobs.length} job(s) filtrados)`);
+          }}
+
           data-testid="bg-exports-stats-csv"
         >
           <Download className="h-3 w-3 mr-1" /> Exportar resumo CSV

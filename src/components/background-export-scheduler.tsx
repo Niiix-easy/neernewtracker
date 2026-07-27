@@ -917,14 +917,30 @@ function BgExportsStats({
     }
   };
 
+  /**
+   * Emite o link local e registra o token equivalente no backend (uso único).
+   * O backend é a fonte de verdade: o download só ocorre se `consumeReportLink`
+   * aceitar o token para aquela correlação.
+   */
   const issueAuditLink = (input: ExportAuditReportInput, ttl: number) => {
     pruneReportDownloadLinks();
     const link = issueReportDownloadLink(input.correlationId, {
       ttlSeconds: ttl,
       attemptIndex: input.attemptIndex,
+      maxUses: 1,
     });
     setAuditLink(link);
     setAuditNow(Date.now());
+    setAuditBackendToken(null);
+    void issueReportLink({
+      data: {
+        correlationId: input.correlationId,
+        attemptIndex: input.attemptIndex,
+        ttlSeconds: Math.min(3600, Math.max(10, ttl)),
+      },
+    })
+      .then((res) => setAuditBackendToken(res.token))
+      .catch(() => setAuditBackendToken(null));
     return link;
   };
 
@@ -935,6 +951,8 @@ function BgExportsStats({
       if (!input) return;
       setAuditInput(input);
       setAuditAttempt("all");
+      setAuditSections([...AUDIT_REPORT_SECTIONS]);
+      setAuditJobId("");
       issueAuditLink(input, auditTtl);
     } catch (err) {
       toast.error(`Falha ao montar a prévia: ${err instanceof Error ? err.message : String(err)}`);
@@ -946,22 +964,56 @@ function BgExportsStats({
   const closeAuditPreview = () => {
     if (auditLink) revokeReportDownloadLink(auditLink.token);
     setAuditLink(null);
+    setAuditBackendToken(null);
     setAuditInput(null);
   };
 
   const auditLinkRemainingMs = auditLink ? auditLink.expiresAt - auditNow : 0;
   const auditLinkExpired = auditLink != null && auditLinkRemainingMs <= 0;
 
-  const downloadAuditReport = async (kind: "html" | "pdf" | "csv") => {
+  /** Valida o token no backend (uso único + correlação) antes de gerar o arquivo. */
+  const consumeAuditLinkBackend = async (input: ExportAuditReportInput) => {
+    if (!auditBackendToken) return; // sem sessão: mantém apenas a checagem local
+    const res = await consumeReportLink({
+      data: {
+        token: auditBackendToken,
+        correlationId: input.correlationId,
+        ttlSeconds: Math.min(3600, Math.max(10, auditTtl)),
+      },
+    });
+    if (!res.ok) {
+      const motivo = {
+        nao_encontrado: "Link inválido ou revogado.",
+        expirado: "Link expirado — renove o link.",
+        correlacao_invalida: "Link não pertence a esta correlação.",
+        ja_utilizado: "Link de uso único já utilizado — renove o link.",
+      }[res.reason];
+      throw new ReportLinkError(motivo, res.reason);
+    }
+    setAuditBackendToken(res.next.token);
+  };
+
+  const downloadAuditReport = async (kind: "html" | "pdf" | "csv" | "xlsx") => {
     const input = scopedAuditInput;
     if (!input) return;
     const link = auditLink ?? issueAuditLink(input, auditTtl);
     setAuditReport(kind);
     try {
-      const opts = { link: link.token };
+      await consumeAuditLinkBackend(input);
+      const opts = { link: link.token, view: auditView };
       if (kind === "html") downloadExportAuditReportHtml(input, opts);
       else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else if (kind === "xlsx") await downloadExportAuditXlsx(input, opts);
       else await downloadExportAuditReportPdf(input, opts);
+      // Uso único também no cliente: o token usado é rotacionado.
+      try {
+        const rotated = consumeReportDownloadLink(link.token, input.correlationId, {
+          ttlSeconds: auditTtl,
+        });
+        setAuditLink(rotated.next);
+      } catch {
+        /* já consumido/expirado: a UI exigirá renovação */
+      }
       toast.success(
         `Relatório ${kind.toUpperCase()} gerado${input.attemptIndex ? ` (tentativa #${input.attemptIndex})` : ""}`,
       );
@@ -977,17 +1029,18 @@ function BgExportsStats({
   };
 
   /** Geração direta (sem prévia), mantendo o botão histórico do painel. */
-  const generateAuditReport = async (kind: "html" | "pdf" | "csv") => {
+  const generateAuditReport = async (kind: "html" | "pdf" | "csv" | "xlsx") => {
     if (csvState.kind === "idle") return;
     setAuditReport(kind);
     try {
       const input = await collectAuditInput();
       if (!input) return;
       pruneReportDownloadLinks();
-      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl });
+      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl, maxUses: 1 });
       const opts = { link: link.token };
       if (kind === "html") downloadExportAuditReportHtml(input, opts);
       else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else if (kind === "xlsx") await downloadExportAuditXlsx(input, opts);
       else await downloadExportAuditReportPdf(input, opts);
       revokeReportDownloadLink(link.token);
       toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
@@ -997,6 +1050,7 @@ function BgExportsStats({
       setAuditReport(null);
     }
   };
+
 
 
 

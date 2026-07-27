@@ -345,6 +345,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     if (r2.status === "canceled" || kind === "aborted") {
       r2.status = "canceled";
       pushHistory(r2, "canceled", "Execução abortada");
+      pushStage(r2, { phase: "canceled", level: "info", message: "Execução abortada", attempt: r2.attempts, processed: r2.processed });
       write(l2);
       emitTerminal({ job: r2, kind: "canceled" });
       return;
@@ -352,6 +353,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     const attempts = r2.attempts ?? 1;
     const maxAttempts = r2.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retriable = kind === "network" || kind === "quota" || kind === "unknown";
+    const failPhase: BgStagePhase = r2.phase && r2.phase !== "done" ? r2.phase : "streaming";
     if (retriable && attempts < maxAttempts) {
       const delay = backoffFor(attempts - 1);
       r2.status = "retrying";
@@ -359,6 +361,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.error = msg;
       r2.errorKind = kind;
       pushHistory(r2, "retrying", `Falha ${kind}: ${msg} — retry em ${Math.round(delay / 1000)}s`, kind);
+      pushStage(r2, { phase: failPhase, level: "error", message: `Falha ${kind}: ${msg} — retry em ${Math.round(delay / 1000)}s`, attempt: attempts, processed: r2.processed });
       write(l2);
       notify("Exportação com falha — nova tentativa agendada", `${job.label ?? job.filename} (${kind})`);
     } else {
@@ -366,6 +369,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.error = msg;
       r2.errorKind = kind;
       pushHistory(r2, "error", msg, kind);
+      pushStage(r2, { phase: failPhase, level: "error", message: `Falha definitiva (${kind}): ${msg}`, attempt: attempts, processed: r2.processed });
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
       emitTerminal({ job: r2, kind: "error" });

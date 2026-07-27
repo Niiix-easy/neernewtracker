@@ -23,6 +23,7 @@ import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedVendasMpRouteImport } from './routes/_authenticated/vendas-mp'
 import { Route as AuthenticatedVendasRouteImport } from './routes/_authenticated/vendas'
 import { Route as AuthenticatedUtmBuilderRouteImport } from './routes/_authenticated/utm-builder'
+import { Route as AuthenticatedTradutorRouteImport } from './routes/_authenticated/tradutor'
 import { Route as AuthenticatedTaxasRouteImport } from './routes/_authenticated/taxas'
 import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated/resumo'
 import { Route as AuthenticatedRelatoriosFinanceirosRouteImport } from './routes/_authenticated/relatorios-financeiros'
@@ -194,6 +195,11 @@ const AuthenticatedVendasRoute = AuthenticatedVendasRouteImport.update({
 const AuthenticatedUtmBuilderRoute = AuthenticatedUtmBuilderRouteImport.update({
   id: '/utm-builder',
   path: '/utm-builder',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedTradutorRoute = AuthenticatedTradutorRouteImport.update({
+  id: '/tradutor',
+  path: '/tradutor',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedTaxasRoute = AuthenticatedTaxasRouteImport.update({
@@ -820,6 +826,7 @@ export interface FileRoutesByFullPath {
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/tradutor': typeof AuthenticatedTradutorRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/vendas': typeof AuthenticatedVendasRoute
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
@@ -938,6 +945,7 @@ export interface FileRoutesByTo {
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/resumo': typeof AuthenticatedResumoRoute
   '/taxas': typeof AuthenticatedTaxasRoute
+  '/tradutor': typeof AuthenticatedTradutorRoute
   '/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/vendas': typeof AuthenticatedVendasRoute
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
@@ -1058,6 +1066,7 @@ export interface FileRoutesById {
   '/_authenticated/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
   '/_authenticated/resumo': typeof AuthenticatedResumoRoute
   '/_authenticated/taxas': typeof AuthenticatedTaxasRoute
+  '/_authenticated/tradutor': typeof AuthenticatedTradutorRoute
   '/_authenticated/utm-builder': typeof AuthenticatedUtmBuilderRoute
   '/_authenticated/vendas': typeof AuthenticatedVendasRoute
   '/_authenticated/vendas-mp': typeof AuthenticatedVendasMpRoute
@@ -1178,6 +1187,7 @@ export interface FileRouteTypes {
     | '/relatorios-financeiros'
     | '/resumo'
     | '/taxas'
+    | '/tradutor'
     | '/utm-builder'
     | '/vendas'
     | '/vendas-mp'
@@ -1296,6 +1306,7 @@ export interface FileRouteTypes {
     | '/relatorios-financeiros'
     | '/resumo'
     | '/taxas'
+    | '/tradutor'
     | '/utm-builder'
     | '/vendas'
     | '/vendas-mp'
@@ -1415,6 +1426,7 @@ export interface FileRouteTypes {
     | '/_authenticated/relatorios-financeiros'
     | '/_authenticated/resumo'
     | '/_authenticated/taxas'
+    | '/_authenticated/tradutor'
     | '/_authenticated/utm-builder'
     | '/_authenticated/vendas'
     | '/_authenticated/vendas-mp'
@@ -1640,6 +1652,13 @@ declare module '@tanstack/react-router' {
       path: '/utm-builder'
       fullPath: '/utm-builder'
       preLoaderRoute: typeof AuthenticatedUtmBuilderRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/tradutor': {
+      id: '/_authenticated/tradutor'
+      path: '/tradutor'
+      fullPath: '/tradutor'
+      preLoaderRoute: typeof AuthenticatedTradutorRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/taxas': {
@@ -2617,6 +2636,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedRelatoriosFinanceirosRoute: typeof AuthenticatedRelatoriosFinanceirosRoute
   AuthenticatedResumoRoute: typeof AuthenticatedResumoRoute
   AuthenticatedTaxasRoute: typeof AuthenticatedTaxasRoute
+  AuthenticatedTradutorRoute: typeof AuthenticatedTradutorRoute
   AuthenticatedUtmBuilderRoute: typeof AuthenticatedUtmBuilderRoute
   AuthenticatedVendasRoute: typeof AuthenticatedVendasRoute
   AuthenticatedVendasMpRoute: typeof AuthenticatedVendasMpRoute
@@ -2644,6 +2664,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedRelatoriosFinanceirosRoute,
   AuthenticatedResumoRoute: AuthenticatedResumoRoute,
   AuthenticatedTaxasRoute: AuthenticatedTaxasRoute,
+  AuthenticatedTradutorRoute: AuthenticatedTradutorRoute,
   AuthenticatedUtmBuilderRoute: AuthenticatedUtmBuilderRoute,
   AuthenticatedVendasRoute: AuthenticatedVendasRoute,
   AuthenticatedVendasMpRoute: AuthenticatedVendasMpRoute,

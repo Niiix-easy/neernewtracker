@@ -944,7 +944,9 @@ function BgExportsStats({
           <span>
             Arquivo pronto: <span className="font-mono">{csvState.filename}</span> — {csvState.jobs} job(s) processados
             {csvState.jobIds > 0 ? `, ${csvState.jobIds} job_id(s) na seção de auditoria` : ""} ({(csvState.bytes / 1024).toFixed(1)} KB)
+            {" · "}auditoria <span className="font-mono">{csvState.correlationId}</span>
           </span>
+
           <Button
             size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"
             onClick={() => setCsvState({ kind: "idle" })}

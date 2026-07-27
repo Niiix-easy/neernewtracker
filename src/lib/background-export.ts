@@ -628,18 +628,65 @@ function csvBlock(rows: Array<Record<string, string | number>>): string {
 
 export type BgCsvStage = "resumo" | "job_ids" | "arquivo";
 
+/**
+ * Percorre a cadeia de `cause` e devolve a mensagem da causa mais profunda,
+ * junto com a trilha completa (`Falha X ← Falha Y`) para diagnóstico.
+ */
+export function describeRootCause(cause: unknown): { detail: string; rootCause: string; chain: string[] } {
+  const chain: string[] = [];
+  let current: unknown = cause;
+  const seen = new Set<unknown>();
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    const msg = current instanceof Error ? current.message : String(current);
+    if (msg && chain.at(-1) !== msg) chain.push(msg);
+    current = current instanceof Error ? (current as Error & { cause?: unknown }).cause : undefined;
+  }
+  if (chain.length === 0) chain.push("erro desconhecido");
+  return { detail: chain[0], rootCause: chain[chain.length - 1], chain };
+}
+
 /** Erro de exportação com a etapa exata em que ocorreu, para mensagem detalhada na UI. */
 export class BgCsvExportError extends Error {
   readonly stage: BgCsvStage;
+  /** Mensagem imediata da falha. */
   readonly detail: string;
-  constructor(stage: BgCsvStage, cause: unknown) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
-    super(`Falha na etapa "${BG_CSV_STAGE_LABELS[stage]}": ${detail}`);
+  /** Mensagem da causa mais profunda (causa raiz). */
+  readonly rootCause: string;
+  /** Cadeia completa de causas, da mais externa para a mais profunda. */
+  readonly chain: string[];
+  /** Quantas tentativas já haviam sido feitas quando a falha ocorreu. */
+  attempts: number;
+  constructor(stage: BgCsvStage, cause: unknown, attempts = 1) {
+    const { detail, rootCause, chain } = describeRootCause(cause);
+    const suffix = rootCause && rootCause !== detail ? ` (causa raiz: ${rootCause})` : "";
+    super(`Falha na etapa "${BG_CSV_STAGE_LABELS[stage]}": ${detail}${suffix}`);
     this.name = "BgCsvExportError";
     this.stage = stage;
     this.detail = detail;
+    this.rootCause = rootCause;
+    this.chain = chain;
+    this.attempts = attempts;
+    this.cause = cause;
+  }
+  /** Mensagem pronta para a UI, com causa raiz e número de tentativas. */
+  describe(attempts = this.attempts): string {
+    const root = this.rootCause && this.rootCause !== this.detail ? ` · causa raiz: ${this.rootCause}` : "";
+    return `${this.detail}${root} · ${attempts} tentativa(s)`;
   }
 }
+
+/** Cancelamento explícito do usuário — não deve ser retentado. */
+export class BgCsvCanceledError extends Error {
+  readonly stage: BgCsvStage;
+  constructor(stage: BgCsvStage) {
+    super(`Exportação cancelada em "${BG_CSV_STAGE_LABELS[stage]}"`);
+    this.name = "BgCsvCanceledError";
+    this.stage = stage;
+  }
+}
+
+export const isBgCsvCanceled = (e: unknown): e is BgCsvCanceledError => e instanceof BgCsvCanceledError;
 
 export const BG_CSV_STAGE_LABELS: Record<BgCsvStage, string> = {
   resumo: "Calculando totais por status",
@@ -648,6 +695,7 @@ export const BG_CSV_STAGE_LABELS: Record<BgCsvStage, string> = {
 };
 
 export type BgCsvChunk = { text: string; processed: number; total: number; phase: BgCsvStage };
+
 
 /** Linhas por bloco emitido — mantém o pico de memória baixo em exports grandes. */
 const BG_CSV_CHUNK_ROWS = 200;

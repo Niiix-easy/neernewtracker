@@ -749,7 +749,7 @@ function BgExportsStats({
     csvAbortRef.current?.abort();
     setCsvState((prev) =>
       prev.kind === "running"
-        ? { kind: "running", ...prev, phase: "Cancelando exportação…" }
+        ? { ...prev, phase: "Cancelando exportação…" }
         : prev,
     );
   };

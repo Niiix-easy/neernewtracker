@@ -20,6 +20,9 @@ import {
 
 const DAY = 86_400_000;
 
+/** Normaliza o timestamp `gerado_em`, que muda a cada geração. */
+const norm = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<ts>");
+
 /** Gera N jobs concluídos — o suficiente para atravessar vários blocos. */
 function manyJobs(n: number): BgExportJob[] {
   return Array.from({ length: n }, (_, i) =>
@@ -52,7 +55,7 @@ describe("streaming do CSV do resumo", () => {
     const maior = Math.max(...chunks.map((c) => c.text.length));
     // Cada bloco cobre no máximo 200 linhas: bem abaixo do arquivo completo.
     expect(maior).toBeLessThan(full.length / 3);
-    expect(chunks.map((c) => c.text).join("")).toBe(full);
+    expect(norm(chunks.map((c) => c.text).join(""))).toBe(norm(full));
   });
 
   it("é preguiçoso: consumir os primeiros chunks não gera o restante", () => {

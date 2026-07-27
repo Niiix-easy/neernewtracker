@@ -103,6 +103,43 @@ export function normalizeReferralCode(raw: string | null | undefined): string | 
   return /^[A-Z0-9]{4,24}$/.test(code) ? code : null;
 }
 
-export function buildInviteUrl(origin: string, code: string): string {
-  return `${origin.replace(/\/$/, "")}/auth?tab=signup&ref=${encodeURIComponent(code)}`;
+/** Validade do link de convite e do acesso concedido ao indicado. */
+export const INVITE_TTL_MS = 60 * 60 * 1000; // 1 hora
+export const REFERRED_ACCESS_MS = 60 * 60 * 1000; // 1 hora
+
+export function buildInviteUrl(origin: string, code: string, token?: string): string {
+  const base = `${origin.replace(/\/$/, "")}/auth?tab=signup&ref=${encodeURIComponent(code)}`;
+  return token ? `${base}&inv=${encodeURIComponent(token)}` : base;
+}
+
+export function normalizeInviteToken(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const t = String(raw).trim();
+  return /^[A-Za-z0-9_-]{8,64}$/.test(t) ? t : null;
+}
+
+export type ReferralSignupRow = ReferralSignup & {
+  counted?: boolean | null;
+  reason?: string | null;
+  validated_at?: string | null;
+  invite_token?: string | null;
+};
+
+export const SIGNUP_REASON_LABELS: Record<string, string> = {
+  convite_expirado: "Convite expirado (link vale 1 hora)",
+  convite_ja_utilizado: "Link de convite já utilizado",
+  convite_inexistente: "Convite inexistente",
+  auto_indicacao: "Auto-indicação não conta",
+  ja_vinculado: "Usuário já vinculado a outro afiliado",
+  codigo_invalido: "Código de convite inválido",
+};
+
+export function describeSignupReason(reason?: string | null): string {
+  if (!reason) return "—";
+  return SIGNUP_REASON_LABELS[reason] ?? reason;
+}
+
+/** Apenas indicações contadas entram na cota do ciclo. */
+export function countedSignups(rows: ReferralSignupRow[]): ReferralSignup[] {
+  return rows.filter((r) => r.counted !== false);
 }

@@ -810,18 +810,40 @@ function BgExportsStats({
     toast.info("Checkpoint do export descartado");
   };
 
-  const runCsvExport = async (resume = false) => {
+  const runCsvExport = async (resume = false, rerunOf?: string) => {
     const total = Math.max(filteredJobs.length, 1);
     const controller = new AbortController();
     csvAbortRef.current = controller;
     const startedAt = Date.now();
-    const correlationId = `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const format = fileFormat;
+    // Reexecuções reaproveitam o correlation id original (com sufixo de tentativa)
+    // para que a auditoria mantenha a mesma trilha do export divergente/falho.
+    const baseId = rerunOf ?? `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const correlationId = rerunOf ? `${baseId}~r${Date.now().toString(36).slice(-4)}` : baseId;
+
+    // Concorrência: apenas N exports por aba. Os demais aguardam em fila.
+    const queueId = correlationId;
+    enqueueBgExport({
+      id: queueId, correlationId, format, state: "queued",
+      phase: "Aguardando slot", processed: 0, total, queuePosition: 0,
+    });
+    setCsvState({
+      kind: "running", phase: "Aguardando slot de exportação", processed: 0, total,
+      attempt: 1, correlationId, format, queued: true,
+    });
+    const slot = await acquireSlot();
+    if (slot.waited) {
+      toast.info(`Export enfileirado (posição ${slot.queuePosition}) — iniciando agora`);
+    }
+    updateBgQueueEntry(queueId, { state: "running", phase: "Iniciando", queuePosition: slot.queuePosition });
+
+    try {
     setCsvTimeline([]);
     csvTimelineRef.current = [];
     setCsvState({
       kind: "running",
       phase: resume ? "Retomando do último chunk" : "Coletando jobs filtrados",
-      processed: 0, total, attempt: 1, correlationId,
+      processed: 0, total, attempt: 1, correlationId, format,
     });
     // Cede um frame para a UI pintar o estado inicial antes da geração.
     await new Promise((r) => setTimeout(r, 30));
@@ -841,7 +863,7 @@ function BgExportsStats({
     };
 
     const res = await runAuditedExport({
-      format: "csv",
+      format,
       scope: "bg-exports-resumo",
       correlationId,
       filters: {
@@ -851,6 +873,9 @@ function BgExportsStats({
         jobs: filteredJobs.length,
         inclui_job_ids: includeIds,
         retomado: resume,
+        formato: format,
+        reexecucao_de: rerunOf ?? null,
+        modo_detalhado: detailedAudit,
       },
       maxAttempts: 3,
       // Linha do tempo detalhada persistida em `export_audit_log.timeline`.
@@ -870,6 +895,7 @@ function BgExportsStats({
           total,
           attempt: attempt + 1,
           correlationId,
+          format,
         });
       },
       perform: async ({ attempt }) => {
@@ -879,6 +905,7 @@ function BgExportsStats({
             scopeLabel,
             selectedStatus: statusFilter,
             includeJobIds: includeIds,
+            fileFormat: format,
             signal: controller.signal,
             chunkDelayMs: csvChunkDelayMs,
             correlationId,
@@ -889,13 +916,16 @@ function BgExportsStats({
               setCsvTimeline(csvTimelineRef.current);
             },
             onProgress: ({ processed, total: t, phase }) => {
+              const label = BG_CSV_STAGE_LABELS[phase] ?? phase;
+              updateBgQueueEntry(queueId, { phase: label, processed, total: Math.max(t, 1) });
               setCsvState({
                 kind: "running",
-                phase: BG_CSV_STAGE_LABELS[phase] ?? phase,
+                phase: label,
                 processed,
                 total: Math.max(t, 1),
                 attempt,
                 correlationId,
+                format,
               });
             },
           });

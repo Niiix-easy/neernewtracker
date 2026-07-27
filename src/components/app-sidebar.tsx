@@ -32,7 +32,8 @@ import {
   ShieldAlert,
   PlayCircle,
   Store,
-, Gift} from "lucide-react";
+  Gift,
+} from "lucide-react";
 import {
   Sidebar,
   SidebarContent,

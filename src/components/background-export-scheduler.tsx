@@ -656,6 +656,43 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+const PHASE_LABELS: Record<string, string> = {
+  preparing: "1. Buscar dados",
+  streaming: "2. Gerar arquivo",
+  packaging: "3. Upload",
+  done: "Concluído",
+  error: "Erro",
+  canceled: "Cancelado",
+};
+
+/** Logs por etapa (buscar dados → gerar arquivo → upload) com timestamps. */
+function StageLogs({ job }: { job: BgExportJob }) {
+  const log = job.stageLog ?? [];
+  if (log.length === 0) return null;
+  return (
+    <details open className="text-[11px]" data-testid={`bg-export-stage-logs-${job.id}`}>
+      <summary className="cursor-pointer text-muted-foreground">Logs por etapa ({log.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {log.slice().reverse().map((e, i) => (
+          <li
+            key={i}
+            className={`tabular-nums ${e.level === "error" ? "text-red-600" : ""}`}
+            data-phase={e.phase}
+            data-level={e.level}
+          >
+            <span className="text-muted-foreground">{new Date(e.at).toLocaleTimeString("pt-BR")}</span>
+            {" · "}
+            <span className="font-medium">{PHASE_LABELS[e.phase] ?? e.phase}</span>
+            {e.attempt ? <span className="text-muted-foreground"> · tent. {e.attempt}</span> : null}
+            {typeof e.processed === "number" ? <span className="text-muted-foreground"> · {e.processed} linhas</span> : null}
+            {e.message ? <> — {e.message}</> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function BgExportsStats({
   jobs, period, onPeriodChange, onApplyFilter,
 }: {

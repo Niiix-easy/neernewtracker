@@ -82,6 +82,19 @@ export const beginExportAudit = createServerFn({ method: "POST" })
     };
   });
 
+const TimelineSchema = z
+  .array(
+    z.object({
+      at: z.number().int().nonnegative(),
+      kind: z.string().max(40),
+      detail: z.string().max(500).optional(),
+      phase: z.string().max(40).optional(),
+      processed: z.number().int().nonnegative().optional(),
+      total: z.number().int().nonnegative().optional(),
+    }),
+  )
+  .max(500);
+
 export const finishExportAudit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
@@ -94,6 +107,8 @@ export const finishExportAudit = createServerFn({ method: "POST" })
         latencyMs: z.number().int().min(0).nullable().optional(),
         errorMessage: z.string().max(2000).nullable().optional(),
         attempt: z.number().int().min(1).max(20).optional(),
+        /** Linha do tempo detalhada (transições de estado) do export. */
+        timeline: TimelineSchema.optional(),
       })
       .parse(data ?? {}),
   )
@@ -107,6 +122,7 @@ export const finishExportAudit = createServerFn({ method: "POST" })
     if (data.latencyMs != null) patch.latency_ms = data.latencyMs;
     if (data.errorMessage != null) patch.error_message = data.errorMessage;
     if (data.attempt != null) patch.attempt_count = data.attempt;
+    if (data.timeline != null) patch.timeline = data.timeline;
     const { error } = await context.supabase
       .from("export_audit_log")
       .update(patch as never)
@@ -114,6 +130,29 @@ export const finishExportAudit = createServerFn({ method: "POST" })
       .eq("user_id", context.userId);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+/**
+ * Expurga a trilha de auditoria do próprio usuário por idade e status.
+ * Usada pela política de expiração exposta na UI do painel de exportações.
+ */
+export const purgeExportAudit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        olderThanDays: z.number().int().min(1).max(3650).default(30),
+        statuses: z.array(StatusEnum).max(6).optional(),
+      })
+      .parse(data ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: deleted, error } = await context.supabase.rpc("purge_export_audit", {
+      _older_than_days: data.olderThanDays,
+      _statuses: (data.statuses ?? null) as never,
+    });
+    if (error) throw new Error(error.message);
+    return { deleted: Number(deleted ?? 0), olderThanDays: data.olderThanDays };
   });
 
 export const listExportAudit = createServerFn({ method: "POST" })

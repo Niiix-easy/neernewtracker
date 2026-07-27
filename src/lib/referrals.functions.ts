@@ -28,22 +28,8 @@ function newInviteToken(): string {
   return `inv${Date.now().toString(36)}${rnd.replace(/-/g, "").slice(0, 16)}`;
 }
 
-/** Cliente publishable (sem sessão) para checagens públicas. */
-async function publicClient() {
-  const { createClient } = await import("@supabase/supabase-js");
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
-  return createClient(process.env.SUPABASE_URL!, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-}
+
+
 
 export const validateInviteCode = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
@@ -55,8 +41,10 @@ export const validateInviteCode = createServerFn({ method: "POST" })
     const token = normalizeInviteToken(data.token);
     if (!token) return { valid: false as const, reason: "convite_inexistente" as const };
 
-    const client = await publicClient();
-    const { data: rows, error } = await client.rpc("referral_invite_status", { _token: token });
+    // A RPC é SECURITY DEFINER e não é mais executável por visitantes anônimos:
+    // a validação do convite acontece somente aqui, no servidor.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await supabaseAdmin.rpc("referral_invite_status", { _token: token });
     if (error) return { valid: false as const, reason: "convite_inexistente" as const };
     const row = Array.isArray(rows) ? rows[0] : rows;
     if (!row) return { valid: false as const, reason: "convite_inexistente" as const };
@@ -118,7 +106,9 @@ export const getMyReferral = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .order("granted_at", { ascending: false });
 
-    const { data: invites } = await supabase
+    // referral_invites é server-only (sem acesso via Data API); leitura escopada ao dono.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: invites } = await supabaseAdmin
       .from("referral_invites")
       .select("token, issued_at, expires_at, used_at")
       .eq("referrer_user_id", userId)

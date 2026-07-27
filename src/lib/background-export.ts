@@ -1048,10 +1048,25 @@ export async function downloadBgStatsCsv(
   const blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
   stage("arquivo", () => downloadBlobFile(filename, blob));
   clearBgCsvPartial();
+
+  // Verificação automática: relê os bytes efetivamente entregues ao navegador
+  // e recalcula o SHA-256, garantindo que o arquivo baixado é idêntico ao
+  // resumo exibido na UI.
+  const verification = await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
+  if (verification.status === "mismatch") {
+    emitEvent(
+      "falha",
+      `Integridade divergente: esperado ${shortHash(sha256)}, obtido ${shortHash(verification.actualSha256 ?? "")}`,
+      { phase: "arquivo" },
+    );
+  }
+
   const durationMs = Date.now() - startedAt;
-  emitEvent("finalizado", `${filename} · ${blob.size} bytes · sha256 ${shortHash(sha256)}`, {
-    phase: "arquivo", processed: lastProcessed, total: lastTotal,
-  });
+  emitEvent(
+    "finalizado",
+    `${filename} · ${blob.size} bytes · sha256 ${shortHash(sha256)} · integridade ${verification.status}`,
+    { phase: "arquivo", processed: lastProcessed, total: lastTotal },
+  );
   return {
     filename,
     jobs: jobs.length,
@@ -1059,6 +1074,7 @@ export async function downloadBgStatsCsv(
     bytes: blob.size,
     chunks,
     durationMs,
+    verification,
     sha256,
     correlationId,
     timeline,

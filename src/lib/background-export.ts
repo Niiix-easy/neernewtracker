@@ -549,6 +549,13 @@ export type BgStatsSummaryOptions = {
   onEvent?: (e: BgCsvTimelineEvent) => void;
   /** Retoma a partir do último chunk salvo (após cancelamento/falha). */
   resume?: boolean;
+  /**
+   * Injeta uma falha temporária na etapa indicada (harness de dev/E2E).
+   * Nunca é usado em produção — o painel só passa o valor em `import.meta.env.DEV`.
+   */
+  failStage?: BgCsvStage;
+  /** Valida o SHA-256 relendo o arquivo baixado (default: true). */
+  verifyDownload?: boolean;
 };
 
 

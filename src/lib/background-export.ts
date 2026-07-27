@@ -527,14 +527,32 @@ export function scopeJobsByPeriod(jobs: BgExportJob[], period: BgStatsPeriod): B
   return jobs.filter((j) => j.createdAt >= cutoff);
 }
 
+/** Opções do resumo estatístico exportável. */
+export type BgStatsSummaryOptions = {
+  /** Período/aba atualmente selecionado no painel. */
+  selectedPeriod?: BgStatsPeriod;
+  /** Descrição do escopo (filtros aplicados) que originou os jobs. */
+  scopeLabel?: string;
+};
+
+const BG_PERIOD_LABELS: Record<BgStatsPeriod, string> = {
+  "1d": "24h", "7d": "7 dias", "30d": "30 dias", all: "Tudo",
+};
+
 /** Linhas do resumo estatístico por período (uma linha por período). */
-export function buildBgStatsSummaryRows(jobs: BgExportJob[]): Array<Record<string, string | number>> {
+export function buildBgStatsSummaryRows(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): Array<Record<string, string | number>> {
   const periods: BgStatsPeriod[] = ["1d", "7d", "30d", "all"];
-  const labels: Record<BgStatsPeriod, string> = { "1d": "24h", "7d": "7 dias", "30d": "30 dias", all: "Tudo" };
+  const generatedAt = new Date().toISOString();
   return periods.map((p) => {
     const s = computeBgJobsStats(scopeJobsByPeriod(jobs, p));
     return {
-      periodo: labels[p],
+      periodo: BG_PERIOD_LABELS[p],
+      periodo_id: p,
+      selecionado: opts.selectedPeriod === p ? "sim" : "nao",
+      escopo: opts.scopeLabel ?? "todos os jobs",
       total: s.total,
       concluidos: s.done,
       falhados: s.error,
@@ -545,10 +563,11 @@ export function buildBgStatsSummaryRows(jobs: BgExportJob[]): Array<Record<strin
       taxa_sucesso_pct: s.total > 0 ? Math.round((s.done / s.total) * 100) : 0,
       duracao_media_s: Math.round(s.avgDurationMs / 1000),
       linhas_totais: s.totalRows,
-      gerado_em: new Date().toISOString(),
+      gerado_em: generatedAt,
     };
   });
 }
+
 
 function downloadTextFile(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: mime });

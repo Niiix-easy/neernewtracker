@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 const JOBS_KEY = "neertracker.bg-export.jobs.v1";
 const AUDIT_KEY = "neertracker.bg-export.csv-audit.v1";
-const ROUTE = "/planos/pix";
+const ROUTE = "/dev/bg-exports";
 
 /** 3 concluídos, 2 falhados, 1 cancelado — todos dentro de 24h. */
 function seedJobs() {

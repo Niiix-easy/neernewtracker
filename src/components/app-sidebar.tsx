@@ -32,7 +32,7 @@ import {
   ShieldAlert,
   PlayCircle,
   Store,
-} from "lucide-react";
+, Gift} from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -59,6 +59,7 @@ const mainItems = [
   { title: "Eventos", url: "/eventos", icon: Activity },
   { title: "Alertas de vendas", url: "/alertas-vendas", icon: BellRing },
   { title: "Convidar amigos", url: "/convidar", icon: Users },
+  { title: "Afiliado", url: "/afiliados", icon: Gift },
 ];
 
 

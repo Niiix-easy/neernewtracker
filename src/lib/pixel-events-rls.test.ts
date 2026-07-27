@@ -21,9 +21,19 @@ describe("pixel_events RLS/Realtime fail-closed", () => {
     for (const f of files) {
       const sql = readFileSync(join(migrationsDir, f), "utf8").toLowerCase();
       if (!sql.includes("pixel_events")) continue;
-      // Rejeita qualquer policy INSERT concedida a anon/authenticated.
-      const forbidden = /create\s+policy[^;]*pixel_events[^;]*for\s+insert[^;]*to\s+(anon|authenticated)/s;
-      expect(forbidden.test(sql)).toBe(false);
+      // Rejeita policy INSERT permissiva para anon/authenticated. Policies
+      // explicitamente restritivas (`with check (false)`) são aceitas: elas
+      // reforçam o deny padrão em vez de abrir escrita.
+      const stmts = sql.split(";");
+      const permissive = stmts.filter(
+        (s) =>
+          /create\s+policy/.test(s) &&
+          /pixel_events/.test(s) &&
+          /for\s+insert/.test(s) &&
+          /to\s+[^)]*\b(anon|authenticated)\b/.test(s) &&
+          !/with\s+check\s*\(\s*false\s*\)/.test(s),
+      );
+      expect(permissive, `policy INSERT permissiva em ${f}`).toEqual([]);
     }
   });
 

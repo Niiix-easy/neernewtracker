@@ -12,9 +12,11 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/password-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/mock-auth";
+import { normalizeReferralCode } from "@/lib/referrals";
+import { validateInviteCode, attachReferral } from "@/lib/referrals.functions";
 import { Loader2 } from "lucide-react";
 
-type Search = { tab?: "signin" | "signup" | "forgot" };
+type Search = { tab?: "signin" | "signup" | "forgot"; ref?: string };
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -28,11 +30,15 @@ export const Route = createFileRoute("/auth")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>): Search => ({
-    tab: (["signin", "signup", "forgot"] as const).includes(s.tab as never)
-      ? (s.tab as Search["tab"])
-      : "signin",
-  }),
+  validateSearch: (s: Record<string, unknown>): Search => {
+    const ref = normalizeReferralCode(s.ref as string | undefined);
+    return {
+      tab: (["signin", "signup", "forgot"] as const).includes(s.tab as never)
+        ? (s.tab as Search["tab"])
+        : "signin",
+      ...(ref ? { ref } : {}),
+    };
+  },
   component: AuthPage,
 });
 
@@ -44,6 +50,11 @@ const signUpSchema = z.object({
   name: z.string().min(2, "Nome muito curto"),
   email: z.string().email("E-mail inválido"),
   password: z.string().min(8, "Mínimo 8 caracteres"),
+  invite: z
+    .string()
+    .trim()
+    .min(4, "Informe o código de convite")
+    .max(24, "Código de convite inválido"),
 });
 const forgotSchema = z.object({ email: z.string().email("E-mail inválido") });
 
@@ -155,14 +166,46 @@ function SignInForm() {
 function SignUpForm() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
+  const { ref } = Route.useSearch();
   const [loading, setLoading] = useState(false);
-  const form = useForm({ resolver: zodResolver(signUpSchema), defaultValues: { name: "", email: "", password: "" } });
+  const form = useForm({
+    resolver: zodResolver(signUpSchema),
+    defaultValues: { name: "", email: "", password: "", invite: ref ?? "" },
+  });
+
+  useEffect(() => {
+    if (ref) form.setValue("invite", ref);
+  }, [ref, form]);
 
   const onSubmit = form.handleSubmit(async (values) => {
+    const code = normalizeReferralCode(values.invite);
+    if (!code) {
+      return form.setError("invite", { message: "Código de convite inválido" });
+    }
     setLoading(true);
+    // Cadastro é somente por convite: valida o código antes de criar a conta.
+    try {
+      const check = await validateInviteCode({ data: { code } });
+      if (!check.valid) {
+        setLoading(false);
+        return form.setError("invite", { message: "Convite não encontrado ou expirado" });
+      }
+    } catch {
+      setLoading(false);
+      return toast.error("Não foi possível validar o convite agora. Tente novamente.");
+    }
+
     const { error } = await signUp(values.name, values.email, values.password);
+    if (error) {
+      setLoading(false);
+      return toast.error(error);
+    }
+    try {
+      await attachReferral({ data: { code } });
+    } catch {
+      // A conta já existe; o vínculo pode ser refeito depois pelo afiliado.
+    }
     setLoading(false);
-    if (error) return toast.error(error);
     toast.success("Conta criada!");
     navigate({ to: "/resumo", replace: true });
   });
@@ -186,6 +229,22 @@ function SignUpForm() {
             <Input id="email-su" type="email" autoComplete="email" {...form.register("email")} />
             {form.formState.errors.email && (
               <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="invite-su">Código de convite</Label>
+            <Input
+              id="invite-su"
+              placeholder="NERXXXXXXXX"
+              readOnly={Boolean(ref)}
+              {...form.register("invite")}
+              data-testid="signup-invite"
+            />
+            <p className="text-xs text-muted-foreground">
+              O cadastro é apenas por convite — use o link de um afiliado.
+            </p>
+            {form.formState.errors.invite && (
+              <p className="text-xs text-destructive">{String(form.formState.errors.invite.message ?? "")}</p>
             )}
           </div>
           <div className="space-y-2">

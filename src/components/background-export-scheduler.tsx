@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText, Eye } from "lucide-react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText, Eye, Copy, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,10 +31,14 @@ import { recordExportJobRecords, listExportJobRecords } from "@/lib/export-job-r
 import {
   selectAuditEntries, selectAttempt, buildExportAuditReportHtml,
   downloadExportAuditReportHtml, downloadExportAuditReportPdf, downloadExportAuditCsv,
+  downloadExportAuditXlsx, buildOverviewClipboardText,
   issueReportDownloadLink, revokeReportDownloadLink, pruneReportDownloadLinks,
+  consumeReportDownloadLink, AUDIT_REPORT_SECTIONS,
   ReportLinkError, REPORT_LINK_DEFAULT_TTL_SECONDS,
   type ExportAuditJobRecord, type ExportAuditReportInput, type ReportDownloadLink,
+  type AuditReportSection,
 } from "@/lib/export-audit-report";
+import { issueReportLink, consumeReportLink } from "@/lib/report-links.functions";
 
 
 import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
@@ -820,7 +824,10 @@ function BgExportsStats({
   };
 
   /** Geração do relatório de auditoria (HTML/PDF/CSV) da correlação exibida no painel. */
-  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "preview" | null>(null);
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "xlsx" | "preview" | null>(null);
+  const [auditSections, setAuditSections] = useState<AuditReportSection[]>([...AUDIT_REPORT_SECTIONS]);
+  const [auditJobId, setAuditJobId] = useState<string>("");
+  const [auditBackendToken, setAuditBackendToken] = useState<string | null>(null);
   const [auditInput, setAuditInput] = useState<ExportAuditReportInput | null>(null);
   const [auditAttempt, setAuditAttempt] = useState<number | "all">("all");
   const [auditTtl, setAuditTtl] = useState<number>(REPORT_LINK_DEFAULT_TTL_SECONDS);
@@ -875,19 +882,66 @@ function BgExportsStats({
     }
   }, [auditInput, auditAttempt]);
 
-  const previewHtml = useMemo(
-    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput) : ""),
-    [scopedAuditInput],
+  /** Filtros/colapsos aplicados à prévia (e ao HTML baixado a partir dela). */
+  const auditView = useMemo(
+    () => ({
+      sections: auditSections.length ? auditSections : [...AUDIT_REPORT_SECTIONS],
+      jobId: auditJobId || null,
+      collapsible: true,
+      openSections: auditSections,
+    }),
+    [auditSections, auditJobId],
   );
 
+  const previewHtml = useMemo(
+    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput, auditView) : ""),
+    [scopedAuditInput, auditView],
+  );
+
+  const auditJobIdOptions = useMemo(
+    () => Array.from(new Set((auditInput?.jobRecords ?? []).map((r) => r.job_id))),
+    [auditInput],
+  );
+
+  const toggleAuditSection = (section: AuditReportSection) =>
+    setAuditSections((prev) =>
+      prev.includes(section) ? prev.filter((s) => s !== section) : [...AUDIT_REPORT_SECTIONS].filter((s) => prev.includes(s) || s === section),
+    );
+
+  const copyAuditOverview = async () => {
+    if (!scopedAuditInput) return;
+    try {
+      await navigator.clipboard.writeText(buildOverviewClipboardText(scopedAuditInput));
+      toast.success("Resumo do export copiado para a área de transferência");
+    } catch {
+      toast.error("Não foi possível copiar — copie manualmente pelo relatório.");
+    }
+  };
+
+  /**
+   * Emite o link local e registra o token equivalente no backend (uso único).
+   * O backend é a fonte de verdade: o download só ocorre se `consumeReportLink`
+   * aceitar o token para aquela correlação.
+   */
   const issueAuditLink = (input: ExportAuditReportInput, ttl: number) => {
     pruneReportDownloadLinks();
     const link = issueReportDownloadLink(input.correlationId, {
       ttlSeconds: ttl,
       attemptIndex: input.attemptIndex,
+      maxUses: 1,
     });
     setAuditLink(link);
     setAuditNow(Date.now());
+    setAuditBackendToken(null);
+    void issueReportLink({
+      data: {
+        correlationId: input.correlationId,
+        attemptIndex: input.attemptIndex,
+        ttlSeconds: Math.min(3600, Math.max(10, ttl)),
+      },
+    })
+      .then((res) => setAuditBackendToken(res.token))
+      .catch(() => setAuditBackendToken(null));
     return link;
   };
 
@@ -898,6 +952,8 @@ function BgExportsStats({
       if (!input) return;
       setAuditInput(input);
       setAuditAttempt("all");
+      setAuditSections([...AUDIT_REPORT_SECTIONS]);
+      setAuditJobId("");
       issueAuditLink(input, auditTtl);
     } catch (err) {
       toast.error(`Falha ao montar a prévia: ${err instanceof Error ? err.message : String(err)}`);
@@ -909,22 +965,56 @@ function BgExportsStats({
   const closeAuditPreview = () => {
     if (auditLink) revokeReportDownloadLink(auditLink.token);
     setAuditLink(null);
+    setAuditBackendToken(null);
     setAuditInput(null);
   };
 
   const auditLinkRemainingMs = auditLink ? auditLink.expiresAt - auditNow : 0;
   const auditLinkExpired = auditLink != null && auditLinkRemainingMs <= 0;
 
-  const downloadAuditReport = async (kind: "html" | "pdf" | "csv") => {
+  /** Valida o token no backend (uso único + correlação) antes de gerar o arquivo. */
+  const consumeAuditLinkBackend = async (input: ExportAuditReportInput) => {
+    if (!auditBackendToken) return; // sem sessão: mantém apenas a checagem local
+    const res = await consumeReportLink({
+      data: {
+        token: auditBackendToken,
+        correlationId: input.correlationId,
+        ttlSeconds: Math.min(3600, Math.max(10, auditTtl)),
+      },
+    });
+    if (!res.ok) {
+      const motivo = {
+        nao_encontrado: "Link inválido ou revogado.",
+        expirado: "Link expirado — renove o link.",
+        correlacao_invalida: "Link não pertence a esta correlação.",
+        ja_utilizado: "Link de uso único já utilizado — renove o link.",
+      }[res.reason];
+      throw new ReportLinkError(motivo, res.reason);
+    }
+    setAuditBackendToken(res.next.token);
+  };
+
+  const downloadAuditReport = async (kind: "html" | "pdf" | "csv" | "xlsx") => {
     const input = scopedAuditInput;
     if (!input) return;
     const link = auditLink ?? issueAuditLink(input, auditTtl);
     setAuditReport(kind);
     try {
-      const opts = { link: link.token };
+      await consumeAuditLinkBackend(input);
+      const opts = { link: link.token, view: auditView };
       if (kind === "html") downloadExportAuditReportHtml(input, opts);
       else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else if (kind === "xlsx") await downloadExportAuditXlsx(input, opts);
       else await downloadExportAuditReportPdf(input, opts);
+      // Uso único também no cliente: o token usado é rotacionado.
+      try {
+        const rotated = consumeReportDownloadLink(link.token, input.correlationId, {
+          ttlSeconds: auditTtl,
+        });
+        setAuditLink(rotated.next);
+      } catch {
+        /* já consumido/expirado: a UI exigirá renovação */
+      }
       toast.success(
         `Relatório ${kind.toUpperCase()} gerado${input.attemptIndex ? ` (tentativa #${input.attemptIndex})` : ""}`,
       );
@@ -940,17 +1030,18 @@ function BgExportsStats({
   };
 
   /** Geração direta (sem prévia), mantendo o botão histórico do painel. */
-  const generateAuditReport = async (kind: "html" | "pdf" | "csv") => {
+  const generateAuditReport = async (kind: "html" | "pdf" | "csv" | "xlsx") => {
     if (csvState.kind === "idle") return;
     setAuditReport(kind);
     try {
       const input = await collectAuditInput();
       if (!input) return;
       pruneReportDownloadLinks();
-      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl });
+      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl, maxUses: 1 });
       const opts = { link: link.token };
       if (kind === "html") downloadExportAuditReportHtml(input, opts);
       else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else if (kind === "xlsx") await downloadExportAuditXlsx(input, opts);
       else await downloadExportAuditReportPdf(input, opts);
       revokeReportDownloadLink(link.token);
       toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
@@ -960,6 +1051,7 @@ function BgExportsStats({
       setAuditReport(null);
     }
   };
+
 
 
 
@@ -1373,6 +1465,15 @@ function BgExportsStats({
               <Download className="h-3 w-3 mr-1" />
               {auditReport === "csv" ? "Gerando…" : "Auditoria CSV"}
             </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("xlsx"); }}
+              data-testid="bg-exports-audit-report-xlsx"
+            >
+              <FileSpreadsheet className="h-3 w-3 mr-1" />
+              {auditReport === "xlsx" ? "Gerando…" : "Auditoria XLSX"}
+            </Button>
           </>
         )}
 
@@ -1440,6 +1541,61 @@ function BgExportsStats({
               </span>
             </div>
 
+            <div className="flex flex-wrap items-end gap-3 rounded border p-2 text-xs">
+              <div className="space-y-1">
+                <span className="block text-[10px] text-muted-foreground">Seções visíveis</span>
+                <div className="flex flex-wrap gap-2">
+                  {AUDIT_REPORT_SECTIONS.map((sec) => (
+                    <label key={sec} className="flex items-center gap-1 text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={auditSections.includes(sec)}
+                        onChange={() => toggleAuditSection(sec)}
+                        data-testid={`bg-exports-audit-preview-section-${sec}`}
+                      />
+                      {sec === "job_ids" ? "job_id" : sec}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-jobid">Somente job_id</Label>
+                <select
+                  id="audit-jobid"
+                  className="h-7 max-w-[220px] rounded border bg-background px-1 text-xs"
+                  value={auditJobId}
+                  onChange={(e) => setAuditJobId(e.target.value)}
+                  data-testid="bg-exports-audit-preview-jobid"
+                >
+                  <option value="">Todos ({auditJobIdOptions.length})</option>
+                  {auditJobIdOptions.map((id) => (
+                    <option key={id} value={id}>{id}</option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { setAuditSections(["timeline"]); setAuditJobId(""); }}
+                data-testid="bg-exports-audit-preview-only-timeline"
+              >
+                Só linha do tempo
+              </Button>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { setAuditSections([...AUDIT_REPORT_SECTIONS]); setAuditJobId(""); }}
+                data-testid="bg-exports-audit-preview-reset-filters"
+              >
+                Limpar filtros
+              </Button>
+              <Button
+                variant="outline" size="sm" className="h-7 text-xs"
+                onClick={() => { void copyAuditOverview(); }}
+                data-testid="bg-exports-audit-preview-copy-summary"
+              >
+                <Copy className="h-3 w-3 mr-1" /> Copiar resumo
+              </Button>
+            </div>
+
             <iframe
               title="Prévia do relatório de auditoria"
               srcDoc={previewHtml}
@@ -1472,6 +1628,14 @@ function BgExportsStats({
                 data-testid="bg-exports-audit-preview-download-csv"
               >
                 <Download className="h-3 w-3 mr-1" /> Baixar CSV
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("xlsx"); }}
+                data-testid="bg-exports-audit-preview-download-xlsx"
+              >
+                <FileSpreadsheet className="h-3 w-3 mr-1" /> Baixar XLSX
               </Button>
             </DialogFooter>
           </DialogContent>

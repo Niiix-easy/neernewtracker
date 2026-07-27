@@ -2030,6 +2030,161 @@ export type Database = {
         }
         Relationships: []
       }
+      referral_codes: {
+        Row: {
+          code: string
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      referral_cycles: {
+        Row: {
+          achieved_count: number
+          created_at: string
+          ends_at: string
+          goal: number
+          id: string
+          rewarded_at: string | null
+          started_at: string
+          status: string
+          user_id: string
+        }
+        Insert: {
+          achieved_count?: number
+          created_at?: string
+          ends_at: string
+          goal?: number
+          id?: string
+          rewarded_at?: string | null
+          started_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          achieved_count?: number
+          created_at?: string
+          ends_at?: string
+          goal?: number
+          id?: string
+          rewarded_at?: string | null
+          started_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      referral_rewards: {
+        Row: {
+          cycle_id: string | null
+          granted_at: string
+          id: string
+          months: number
+          notes: string | null
+          referrals_count: number
+          user_id: string
+        }
+        Insert: {
+          cycle_id?: string | null
+          granted_at?: string
+          id?: string
+          months?: number
+          notes?: string | null
+          referrals_count?: number
+          user_id: string
+        }
+        Update: {
+          cycle_id?: string | null
+          granted_at?: string
+          id?: string
+          months?: number
+          notes?: string | null
+          referrals_count?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_rewards_cycle_id_fkey"
+            columns: ["cycle_id"]
+            isOneToOne: false
+            referencedRelation: "referral_cycles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      referral_signups: {
+        Row: {
+          code: string
+          created_at: string
+          id: string
+          referred_user_id: string
+          referrer_user_id: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: string
+          referred_user_id: string
+          referrer_user_id: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: string
+          referred_user_id?: string
+          referrer_user_id?: string
+        }
+        Relationships: []
+      }
+      report_download_links: {
+        Row: {
+          attempt_index: number | null
+          correlation_id: string
+          expires_at: string
+          issued_at: string
+          max_uses: number
+          rotated_from: string | null
+          token: string
+          used_at: string | null
+          user_id: string
+          uses: number
+        }
+        Insert: {
+          attempt_index?: number | null
+          correlation_id: string
+          expires_at: string
+          issued_at?: string
+          max_uses?: number
+          rotated_from?: string | null
+          token: string
+          used_at?: string | null
+          user_id: string
+          uses?: number
+        }
+        Update: {
+          attempt_index?: number | null
+          correlation_id?: string
+          expires_at?: string
+          issued_at?: string
+          max_uses?: number
+          rotated_from?: string | null
+          token?: string
+          used_at?: string | null
+          user_id?: string
+          uses?: number
+        }
+        Relationships: []
+      }
       retention_settings: {
         Row: {
           audit_days: number
@@ -3100,6 +3255,7 @@ export type Database = {
         Args: { _older_than_days?: number; _statuses?: string[] }
         Returns: number
       }
+      referral_code_exists: { Args: { _code: string }; Returns: boolean }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
     }

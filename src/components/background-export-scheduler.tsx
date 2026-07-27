@@ -1465,6 +1465,15 @@ function BgExportsStats({
               <Download className="h-3 w-3 mr-1" />
               {auditReport === "csv" ? "Gerando…" : "Auditoria CSV"}
             </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("xlsx"); }}
+              data-testid="bg-exports-audit-report-xlsx"
+            >
+              <FileSpreadsheet className="h-3 w-3 mr-1" />
+              {auditReport === "xlsx" ? "Gerando…" : "Auditoria XLSX"}
+            </Button>
           </>
         )}
 
@@ -1532,6 +1541,61 @@ function BgExportsStats({
               </span>
             </div>
 
+            <div className="flex flex-wrap items-end gap-3 rounded border p-2 text-xs">
+              <div className="space-y-1">
+                <span className="block text-[10px] text-muted-foreground">Seções visíveis</span>
+                <div className="flex flex-wrap gap-2">
+                  {AUDIT_REPORT_SECTIONS.map((sec) => (
+                    <label key={sec} className="flex items-center gap-1 text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={auditSections.includes(sec)}
+                        onChange={() => toggleAuditSection(sec)}
+                        data-testid={`bg-exports-audit-preview-section-${sec}`}
+                      />
+                      {sec === "job_ids" ? "job_id" : sec}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-jobid">Somente job_id</Label>
+                <select
+                  id="audit-jobid"
+                  className="h-7 max-w-[220px] rounded border bg-background px-1 text-xs"
+                  value={auditJobId}
+                  onChange={(e) => setAuditJobId(e.target.value)}
+                  data-testid="bg-exports-audit-preview-jobid"
+                >
+                  <option value="">Todos ({auditJobIdOptions.length})</option>
+                  {auditJobIdOptions.map((id) => (
+                    <option key={id} value={id}>{id}</option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { setAuditSections(["timeline"]); setAuditJobId(""); }}
+                data-testid="bg-exports-audit-preview-only-timeline"
+              >
+                Só linha do tempo
+              </Button>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { setAuditSections([...AUDIT_REPORT_SECTIONS]); setAuditJobId(""); }}
+                data-testid="bg-exports-audit-preview-reset-filters"
+              >
+                Limpar filtros
+              </Button>
+              <Button
+                variant="outline" size="sm" className="h-7 text-xs"
+                onClick={() => { void copyAuditOverview(); }}
+                data-testid="bg-exports-audit-preview-copy-summary"
+              >
+                <Copy className="h-3 w-3 mr-1" /> Copiar resumo
+              </Button>
+            </div>
+
             <iframe
               title="Prévia do relatório de auditoria"
               srcDoc={previewHtml}
@@ -1564,6 +1628,14 @@ function BgExportsStats({
                 data-testid="bg-exports-audit-preview-download-csv"
               >
                 <Download className="h-3 w-3 mr-1" /> Baixar CSV
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("xlsx"); }}
+                data-testid="bg-exports-audit-preview-download-xlsx"
+              >
+                <FileSpreadsheet className="h-3 w-3 mr-1" /> Baixar XLSX
               </Button>
             </DialogFooter>
           </DialogContent>

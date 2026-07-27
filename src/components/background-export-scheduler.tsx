@@ -730,15 +730,35 @@ function BgExportsStats({
   ];
 
   const [includeIds, setIncludeIds] = useState(false);
+  const csvAbortRef = useRef<AbortController | null>(null);
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
     | { kind: "running"; phase: string; processed: number; total: number; attempt: number }
-    | { kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number; correlationId: string }
-    | { kind: "error"; stage: string; message: string; attempts: number; correlationId: string }
+    | {
+        kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
+        durationMs: number; correlationId: string;
+      }
+    | {
+        kind: "error"; stage: string; message: string; rootCause?: string;
+        attempts: number; durationMs: number; correlationId: string;
+      }
+    | { kind: "canceled"; stage: string; attempts: number; durationMs: number; correlationId: string }
   >({ kind: "idle" });
+
+  const cancelCsvExport = () => {
+    csvAbortRef.current?.abort();
+    setCsvState((prev) =>
+      prev.kind === "running"
+        ? { kind: "running", ...prev, phase: "Cancelando exportação…" }
+        : prev,
+    );
+  };
 
   const runCsvExport = async () => {
     const total = Math.max(filteredJobs.length, 1);
+    const controller = new AbortController();
+    csvAbortRef.current = controller;
+    const startedAt = Date.now();
     setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total, attempt: 1 });
     // Cede um frame para a UI pintar o estado inicial antes da geração.
     await new Promise((r) => setTimeout(r, 30));
@@ -746,20 +766,30 @@ function BgExportsStats({
     let last: BgStatsCsvResult | null = null;
     let failStage: BgCsvStage | "desconhecida" = "desconhecida";
     let failMessage = "";
+    let failRoot = "";
+    let canceledStage: BgCsvStage | null = null;
 
-    const auditFilters = {
-      periodo_id: period,
-      status_selecionados: statusFilter,
+    const auditBase = {
+      route: typeof window !== "undefined" ? window.location.pathname : "",
+      periodoId: period,
+      statusFiltro: statusFilter,
       escopo: scopeLabel,
-      jobs: filteredJobs.length,
-      inclui_job_ids: includeIds,
+      incluiJobIds: includeIds,
     };
 
     const res = await runAuditedExport({
       format: "csv",
       scope: "bg-exports-resumo",
-      filters: auditFilters,
+      filters: {
+        periodo_id: period,
+        status_selecionados: statusFilter,
+        escopo: scopeLabel,
+        jobs: filteredJobs.length,
+        inclui_job_ids: includeIds,
+      },
       maxAttempts: 3,
+      // Cancelamento do usuário nunca é retentado.
+      isRetryable: (e) => !isBgCsvCanceled(e) && !controller.signal.aborted,
       onRetry: ({ attempt, error }) => {
         failMessage = error;
         setCsvState({
@@ -777,6 +807,7 @@ function BgExportsStats({
             scopeLabel,
             selectedStatus: statusFilter,
             includeJobIds: includeIds,
+            signal: controller.signal,
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",
@@ -789,31 +820,64 @@ function BgExportsStats({
           });
           return { bytes: last.bytes, rowCount: last.jobs };
         } catch (e) {
-          failStage = e instanceof BgCsvExportError ? e.stage : "desconhecida";
-          failMessage = e instanceof BgCsvExportError ? e.detail : e instanceof Error ? e.message : String(e);
+          if (isBgCsvCanceled(e)) {
+            canceledStage = e.stage;
+          } else if (e instanceof BgCsvExportError) {
+            failStage = e.stage;
+            failMessage = e.detail;
+            failRoot = e.rootCause;
+          } else {
+            failMessage = e instanceof Error ? e.message : String(e);
+          }
           throw e;
         }
       },
     });
 
+    csvAbortRef.current = null;
+    const durationMs = Date.now() - startedAt;
     const done = last as BgStatsCsvResult | null;
+
     if (res.status === "success" && done) {
       logBgCsvExportAudit({
+        ...auditBase,
         correlationId: res.correlationId,
-        route: typeof window !== "undefined" ? window.location.pathname : "",
-        periodoId: period,
-        statusFiltro: statusFilter,
-        escopo: scopeLabel,
         jobs: done.jobs,
         jobIds: done.jobIds,
-        incluiJobIds: includeIds,
         status: "success",
         attempts: res.attempts,
         filename: done.filename,
         bytes: done.bytes,
+        durationMs: done.durationMs,
       });
-      setCsvState({ kind: "ready", ...done, correlationId: res.correlationId });
-      toast.success(`Resumo exportado (${done.jobs} job(s) filtrados)`);
+      setCsvState({ kind: "ready", ...done, durationMs: done.durationMs, correlationId: res.correlationId });
+      toast.success(
+        `Resumo exportado (${done.jobs} job(s)) — ${formatBytes(done.bytes)} em ${formatDuration(done.durationMs)}`,
+      );
+      return;
+    }
+
+    if (canceledStage) {
+      const stageLabel = BG_CSV_STAGE_LABELS[canceledStage as BgCsvStage];
+      logBgCsvExportAudit({
+        ...auditBase,
+        correlationId: res.correlationId,
+        jobs: filteredJobs.length,
+        jobIds: 0,
+        status: "canceled",
+        attempts: Math.max(res.attempts, 1),
+        durationMs,
+        stage: canceledStage,
+        error: `Cancelado pelo usuário em ${stageLabel}`,
+      });
+      setCsvState({
+        kind: "canceled",
+        stage: stageLabel,
+        attempts: Math.max(res.attempts, 1),
+        durationMs,
+        correlationId: res.correlationId,
+      });
+      toast.info(`Exportação cancelada em ${stageLabel}`);
       return;
     }
 
@@ -823,30 +887,36 @@ function BgExportsStats({
         : failMessage || res.error || "Erro desconhecido ao gerar o CSV.";
     const stageLabel =
       failStage !== "desconhecida" ? BG_CSV_STAGE_LABELS[failStage] : "Preparando exportação";
+    const attempts = Math.max(res.attempts, 1);
+    const rootCause = failRoot && failRoot !== message ? failRoot : undefined;
 
     logBgCsvExportAudit({
+      ...auditBase,
       correlationId: res.correlationId,
-      route: typeof window !== "undefined" ? window.location.pathname : "",
-      periodoId: period,
-      statusFiltro: statusFilter,
-      escopo: scopeLabel,
       jobs: filteredJobs.length,
       jobIds: 0,
-      incluiJobIds: includeIds,
       status: "error",
-      attempts: res.attempts,
+      attempts,
+      durationMs,
       stage: failStage === "desconhecida" ? undefined : failStage,
       error: message,
+      rootCause,
     });
     setCsvState({
       kind: "error",
       stage: stageLabel,
       message,
-      attempts: Math.max(res.attempts, 1),
+      rootCause,
+      attempts,
+      durationMs,
       correlationId: res.correlationId,
     });
-    toast.error(`Falha ao exportar resumo (${stageLabel}): ${message}`);
+    toast.error(
+      `Falha ao exportar resumo (${stageLabel}): ${message}${rootCause ? ` · causa raiz: ${rootCause}` : ""} · ${attempts} tentativa(s)`,
+    );
   };
+
+
 
 
   return (

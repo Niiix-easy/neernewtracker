@@ -603,6 +603,56 @@ export type Database = {
         }
         Relationships: []
       }
+      export_job_records: {
+        Row: {
+          attempts: number
+          audit_id: string | null
+          correlation_id: string
+          created_at: string
+          error_message: string | null
+          id: string
+          job_finished_at: string | null
+          job_id: string
+          job_started_at: string | null
+          job_status: string
+          user_id: string
+        }
+        Insert: {
+          attempts?: number
+          audit_id?: string | null
+          correlation_id: string
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          job_finished_at?: string | null
+          job_id: string
+          job_started_at?: string | null
+          job_status: string
+          user_id?: string
+        }
+        Update: {
+          attempts?: number
+          audit_id?: string | null
+          correlation_id?: string
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          job_finished_at?: string | null
+          job_id?: string
+          job_started_at?: string | null
+          job_status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "export_job_records_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "export_audit_log"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fiscal_config: {
         Row: {
           certificate_expires_at: string | null

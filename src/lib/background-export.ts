@@ -119,8 +119,18 @@ function backoffFor(attempt: number): number {
   return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
 }
 
+// Snapshot memoizado: `useSyncExternalStore` exige referência estável enquanto
+// o storage não muda, caso contrário o React entra em loop de re-render.
+let snapshotRaw: string | null = null;
+let snapshotValue: BgExportJob[] = [];
+
 export function listBgJobs(): BgExportJob[] {
-  return read().sort((a, b) => b.createdAt - a.createdAt);
+  let raw = "[]";
+  try { raw = localStorage.getItem(KEY) ?? "[]"; } catch { raw = "[]"; }
+  if (raw === snapshotRaw) return snapshotValue;
+  snapshotRaw = raw;
+  snapshotValue = read().sort((a, b) => b.createdAt - a.createdAt);
+  return snapshotValue;
 }
 
 // Controladores em memória para abortar jobs em execução.

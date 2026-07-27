@@ -741,7 +741,11 @@ function BgExportsStats({
         </div>
         <Button
           variant="ghost" size="sm" className="h-6 text-xs ml-auto"
-          onClick={() => { downloadBgStatsCsv(jobs); toast.success("Resumo por período exportado em CSV"); }}
+          onClick={() => {
+            downloadBgStatsCsv(filteredJobs, { selectedPeriod: period, scopeLabel });
+            toast.success(`Resumo exportado em CSV (${filteredJobs.length} job(s) filtrados)`);
+          }}
+
           data-testid="bg-exports-stats-csv"
         >
           <Download className="h-3 w-3 mr-1" /> Exportar resumo CSV

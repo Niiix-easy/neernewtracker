@@ -32,6 +32,7 @@ import {
   Rocket,
   Star,
 } from "lucide-react";
+import { normalizeReferralCode } from "@/lib/referrals";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
@@ -84,6 +85,11 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  /** `?ref=CODIGO` habilita o cadastro: a entrada é somente por convite. */
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => {
+    const ref = normalizeReferralCode(s.ref as string | undefined);
+    return ref ? { ref } : {};
+  },
   component: LandingPage,
 });
 
@@ -260,16 +266,30 @@ function Hero() {
             em minutos.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <Button
-              asChild
-              size="lg"
-              className="h-12 px-6 text-base font-semibold shadow-[0_0_32px_oklch(0.72_0.19_155/0.5)]"
-            >
-              <Link to="/auth" search={{ tab: "signup" } as never}>
-                Começar grátis
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
+            {inviteRef ? (
+              <Button
+                asChild
+                size="lg"
+                className="h-12 px-6 text-base font-semibold shadow-[0_0_32px_oklch(0.72_0.19_155/0.5)]"
+              >
+                <Link to="/auth" search={{ tab: "signup", ref: inviteRef } as never}>
+                  Começar grátis
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                asChild
+                size="lg"
+                variant="secondary"
+                className="h-12 px-6 text-base font-semibold"
+              >
+                <Link to="/afiliados">
+                  Entrar por convite
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            )}
             <Button asChild size="lg" variant="outline" className="h-12 px-6 border-primary/30">
               <Link to="/auth">Já tenho conta</Link>
             </Button>
@@ -643,6 +663,7 @@ function Testimonials() {
 }
 
 function Pricing() {
+  const { ref: inviteRef } = Route.useSearch();
   const plans = [
     {
       name: "Free",
@@ -719,8 +740,13 @@ function Pricing() {
                   }
                   variant={p.highlight ? "default" : "outline"}
                 >
-                  <Link to="/auth" search={{ tab: "signup" } as never}>
-                    {p.cta}
+                  <Link
+                    to="/auth"
+                    search={
+                      (inviteRef ? { tab: "signup", ref: inviteRef } : { tab: "signin" }) as never
+                    }
+                  >
+                    {inviteRef ? p.cta : "Entrar"}
                   </Link>
                 </Button>
               </CardContent>

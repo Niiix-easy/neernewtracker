@@ -126,7 +126,7 @@ export type ReferralSignupRow = ReferralSignup & {
 };
 
 export const SIGNUP_REASON_LABELS: Record<string, string> = {
-  convite_expirado: "Convite expirado (link vale 1 hora)",
+  convite_expirado: "Convite expirado (link vale 24 horas)",
   convite_ja_utilizado: "Link de convite já utilizado",
   convite_inexistente: "Convite inexistente",
   auto_indicacao: "Auto-indicação não conta",

@@ -43,9 +43,11 @@ function fmtDateTime(d: number | string | null | undefined): string {
 function countdown(toMs: number, now: number): string {
   const left = Math.max(0, toMs - now);
   if (left === 0) return "expirado";
-  const m = Math.floor(left / 60000);
+  const h = Math.floor(left / 3_600_000);
+  const m = Math.floor((left % 3_600_000) / 60000);
   const sec = Math.floor((left % 60000) / 1000);
-  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
 function AfiliadosPage() {
@@ -88,7 +90,7 @@ function AfiliadosPage() {
     try {
       const res = await createInvite();
       setInvite({ token: res.token, code: res.code, expiresAt: res.expiresAt });
-      toast.success("Novo link de convite gerado — válido por 1 hora.");
+      toast.success("Novo link de convite gerado — válido por 24 horas.");
     } catch (err) {
       toast.error(`Falha ao gerar convite: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -177,12 +179,12 @@ function AfiliadosPage() {
             <Input
               readOnly
               value={inviteActive ? link : ""}
-              placeholder="Gere um convite para obter o link (válido por 1 hora)"
+              placeholder="Gere um convite para obter o link (válido por 24 horas)"
               className="min-w-[260px] flex-1 font-mono text-xs"
               data-testid="affiliate-link"
             />
             <Button variant="secondary" onClick={() => void generate()} disabled={generating} data-testid="affiliate-generate">
-              <Timer className="mr-2 h-4 w-4" /> {generating ? "Gerando…" : "Gerar convite (1h)"}
+              <Timer className="mr-2 h-4 w-4" /> {generating ? "Gerando…" : "Gerar convite (24h)"}
             </Button>
             <Button variant="outline" onClick={() => void copy()} disabled={!inviteActive} data-testid="affiliate-copy">
               <Copy className="mr-2 h-4 w-4" /> Copiar
@@ -194,9 +196,9 @@ function AfiliadosPage() {
           <p className="text-xs text-muted-foreground" data-testid="affiliate-invite-status">
             {invite
               ? inviteActive
-                ? `Convite expira em ${countdown(inviteExpMs, now)} (${fmtDateTime(invite.expiresAt)}). Cada link é de uso único e dá 1 hora de acesso ao indicado.`
+                ? `Convite expira em ${countdown(inviteExpMs, now)} (${fmtDateTime(invite.expiresAt)}). Cada link é de uso único e dá 15 minutos de acesso somente leitura ao indicado.`
                 : "Convite expirado — gere um novo link."
-              : "Links de convite valem 1 hora, são de uso único e concedem 1 hora de acesso ao novo usuário."}
+              : "Links de convite valem 24 horas, são de uso único e concedem 15 minutos de acesso somente leitura ao novo usuário."}
           </p>
         </CardContent>
       </Card>

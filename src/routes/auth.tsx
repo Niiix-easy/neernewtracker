@@ -193,7 +193,7 @@ function SignUpForm() {
         return form.setError("invite", {
           message:
             check.reason === "convite_expirado"
-              ? "Este convite expirou — links de convite valem 1 hora"
+              ? "Este convite expirou — links de convite valem 24 horas"
               : check.reason === "convite_ja_utilizado"
                 ? "Este link de convite já foi utilizado"
                 : "Convite não encontrado ou expirado",
@@ -215,7 +215,7 @@ function SignUpForm() {
       // A conta já existe; o vínculo pode ser refeito depois pelo afiliado.
     }
     setLoading(false);
-    toast.success("Conta criada! Seu acesso pelo convite vale 1 hora.");
+    toast.success("Conta criada! Seu acesso pelo convite vale 15 minutos (somente leitura).");
     navigate({ to: "/resumo", replace: true });
   });
 

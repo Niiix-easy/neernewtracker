@@ -8,6 +8,11 @@
  *   indicações em 30 dias foi batida e ainda não foi resgatada.
  */
 import { createServerFn } from "@tanstack/react-start";
+import {
+  buildReferralCorrelationId,
+  buildReferralRewardMessage,
+  NOTIFICATION_MAX_ATTEMPTS,
+} from "@/lib/notification-queue";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {

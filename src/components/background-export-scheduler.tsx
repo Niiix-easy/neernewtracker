@@ -22,11 +22,18 @@ import {
   BG_CSV_RETENTION_DEFAULT_DAYS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
   type BgStatsCsvResult, type BgCsvStage, type BgCsvTimelineEvent,
-  type BgCsvVerification,
+  type BgCsvVerification, type BgExportFileFormat,
 } from "@/lib/background-export";
 
 import { runAuditedExport } from "@/lib/export-audit-client";
 import { purgeExportAudit } from "@/lib/export-audit.functions";
+import { recordExportJobRecords } from "@/lib/export-job-records.functions";
+import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
+import {
+  enqueueBgExport, updateBgQueueEntry, finishBgQueueEntry,
+  useBgExportQueue, hasActiveBgExport,
+} from "@/lib/bg-export-queue";
+import { useOptionalNotifications } from "@/lib/notifications";
 
 /**
  * Hook de teste (apenas em dev/E2E): permite injetar uma falha temporária

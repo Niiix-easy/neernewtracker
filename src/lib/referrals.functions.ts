@@ -13,33 +13,86 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   buildReferralCode,
   computeReferralProgress,
+  countedSignups,
+  normalizeInviteToken,
   normalizeReferralCode,
+  INVITE_TTL_MS,
+  REFERRED_ACCESS_MS,
   REFERRAL_GOAL,
   REFERRAL_CYCLE_DAYS,
-  type ReferralSignup,
+  type ReferralSignupRow,
 } from "@/lib/referrals";
 
+function newInviteToken(): string {
+  const rnd = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  return `inv${Date.now().toString(36)}${rnd.replace(/-/g, "").slice(0, 16)}`;
+}
+
+/** Cliente publishable (sem sessão) para checagens públicas. */
+async function publicClient() {
+  const { createClient } = await import("@supabase/supabase-js");
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
+  return createClient(process.env.SUPABASE_URL!, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        const h = new Headers(init?.headers);
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+  });
+}
+
 export const validateInviteCode = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => z.object({ code: z.string().min(1).max(32) }).parse(data ?? {}))
+  .inputValidator((data: unknown) =>
+    z.object({ code: z.string().min(1).max(32), token: z.string().max(64).optional() }).parse(data ?? {}),
+  )
   .handler(async ({ data }) => {
     const code = normalizeReferralCode(data.code);
-    if (!code) return { valid: false as const };
-    const { createClient } = await import("@supabase/supabase-js");
-    const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
-    const client = createClient(process.env.SUPABASE_URL!, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-          const h = new Headers(init?.headers);
-          if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-          h.set("apikey", key);
-          return fetch(input, { ...init, headers: h });
-        },
-      },
+    if (!code) return { valid: false as const, reason: "codigo_invalido" as const };
+    const token = normalizeInviteToken(data.token);
+    if (!token) return { valid: false as const, reason: "convite_inexistente" as const };
+
+    const client = await publicClient();
+    const { data: rows, error } = await client.rpc("referral_invite_status", { _token: token });
+    if (error) return { valid: false as const, reason: "convite_inexistente" as const };
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!row) return { valid: false as const, reason: "convite_inexistente" as const };
+    if (String(row.code).toUpperCase() !== code) {
+      return { valid: false as const, reason: "convite_inexistente" as const };
+    }
+    if (!row.valid) {
+      return { valid: false as const, reason: (row.reason ?? "convite_expirado") as string, expiresAt: row.expires_at };
+    }
+    return { valid: true as const, expiresAt: row.expires_at as string };
+  });
+
+/** Gera um link de convite válido por 1 hora. */
+export const createInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await supabaseAdmin
+      .from("referral_codes").select("code").eq("user_id", context.userId).maybeSingle();
+    const code = existing?.code ?? buildReferralCode(context.userId);
+    if (!existing?.code) {
+      await supabaseAdmin.from("referral_codes").insert({ user_id: context.userId, code });
+    }
+
+    const token = newInviteToken();
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + INVITE_TTL_MS);
+    const { error } = await supabaseAdmin.from("referral_invites").insert({
+      token,
+      referrer_user_id: context.userId,
+      code,
+      issued_at: issuedAt.toISOString(),
+      expires_at: expiresAt.toISOString(),
     });
-    const { data: ok, error } = await client.rpc("referral_code_exists", { _code: code });
-    if (error) return { valid: false as const };
-    return { valid: Boolean(ok) };
+    if (error) throw new Error(error.message);
+    return { token, code, issuedAt: issuedAt.toISOString(), expiresAt: expiresAt.toISOString() };
   });
 
 export const getMyReferral = createServerFn({ method: "POST" })
@@ -55,7 +108,7 @@ export const getMyReferral = createServerFn({ method: "POST" })
 
     const { data: signups } = await supabase
       .from("referral_signups")
-      .select("id, created_at, referred_user_id")
+      .select("id, created_at, referred_user_id, counted, reason, validated_at, invite_token")
       .eq("referrer_user_id", userId)
       .order("created_at", { ascending: true });
 
@@ -65,14 +118,26 @@ export const getMyReferral = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .order("granted_at", { ascending: false });
 
-    const progress = computeReferralProgress((signups ?? []) as ReferralSignup[]);
+    const { data: invites } = await supabase
+      .from("referral_invites")
+      .select("token, issued_at, expires_at, used_at")
+      .eq("referrer_user_id", userId)
+      .order("issued_at", { ascending: false })
+      .limit(20);
+
+    const rows = (signups ?? []) as ReferralSignupRow[];
+    const progress = computeReferralProgress(countedSignups(rows));
     const claimed = rewards?.length ?? 0;
 
     return {
       code,
       goal: REFERRAL_GOAL,
       cycleDays: REFERRAL_CYCLE_DAYS,
+      inviteTtlMs: INVITE_TTL_MS,
+      referredAccessMs: REFERRED_ACCESS_MS,
       progress,
+      signups: rows,
+      invites: invites ?? [],
       rewards: rewards ?? [],
       claimable: Math.max(0, progress.earnedRewards - claimed),
     };
@@ -80,10 +145,13 @@ export const getMyReferral = createServerFn({ method: "POST" })
 
 export const attachReferral = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ code: z.string().min(1).max(32) }).parse(data ?? {}))
+  .inputValidator((data: unknown) =>
+    z.object({ code: z.string().min(1).max(32), token: z.string().max(64).optional() }).parse(data ?? {}),
+  )
   .handler(async ({ data, context }) => {
     const code = normalizeReferralCode(data.code);
     if (!code) return { attached: false as const, reason: "codigo_invalido" };
+    const token = normalizeInviteToken(data.token);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: owner } = await supabaseAdmin
@@ -95,13 +163,73 @@ export const attachReferral = createServerFn({ method: "POST" })
       .from("referral_signups").select("id").eq("referred_user_id", context.userId).maybeSingle();
     if (already?.id) return { attached: false as const, reason: "ja_vinculado" };
 
+    // Convite obrigatório e válido por 1 hora — expirado/reutilizado não conta na cota.
+    let counted = true;
+    let reason: string | null = null;
+    if (!token) {
+      counted = false;
+      reason = "convite_inexistente";
+    } else {
+      const { data: invite } = await supabaseAdmin
+        .from("referral_invites")
+        .select("token, code, expires_at, used_at, referrer_user_id")
+        .eq("token", token)
+        .maybeSingle();
+      if (!invite || invite.referrer_user_id !== owner.user_id) {
+        counted = false;
+        reason = "convite_inexistente";
+      } else if (invite.used_at) {
+        counted = false;
+        reason = "convite_ja_utilizado";
+      } else if (new Date(invite.expires_at).getTime() <= Date.now()) {
+        counted = false;
+        reason = "convite_expirado";
+      } else {
+        await supabaseAdmin
+          .from("referral_invites")
+          .update({ used_at: new Date().toISOString(), used_by: context.userId })
+          .eq("token", token);
+      }
+    }
+
     const { error } = await supabaseAdmin.from("referral_signups").insert({
       referrer_user_id: owner.user_id,
       referred_user_id: context.userId,
       code,
+      counted,
+      reason,
+      invite_token: token,
+      validated_at: new Date().toISOString(),
     });
     if (error) return { attached: false as const, reason: error.message };
-    return { attached: true as const };
+
+    // Acesso do indicado: 1 hora a partir do cadastro pelo link.
+    const accessEnd = new Date(Date.now() + REFERRED_ACCESS_MS).toISOString();
+    const { data: sub } = await supabaseAdmin
+      .from("user_subscriptions")
+      .select("id")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (sub?.id) {
+      await supabaseAdmin
+        .from("user_subscriptions")
+        .update({ status: "trialing", current_period_end: accessEnd })
+        .eq("id", sub.id);
+    } else {
+      await supabaseAdmin.from("user_subscriptions").insert({
+        user_id: context.userId,
+        provider: "referral",
+        status: "trialing",
+        plan_slug: "pro",
+        current_period_start: new Date().toISOString(),
+        current_period_end: accessEnd,
+        metadata: { source: "referral_invite", invite_token: token, code },
+      });
+    }
+
+    return { attached: true as const, counted, reason, accessEndsAt: accessEnd };
   });
 
 export const claimReferralReward = createServerFn({ method: "POST" })
@@ -111,11 +239,11 @@ export const claimReferralReward = createServerFn({ method: "POST" })
 
     const { data: signups } = await supabase
       .from("referral_signups")
-      .select("id, created_at, referred_user_id")
+      .select("id, created_at, referred_user_id, counted")
       .eq("referrer_user_id", userId)
       .order("created_at", { ascending: true });
 
-    const progress = computeReferralProgress((signups ?? []) as ReferralSignup[]);
+    const progress = computeReferralProgress(countedSignups((signups ?? []) as ReferralSignupRow[]));
     const { count } = await supabase
       .from("referral_rewards")
       .select("id", { count: "exact", head: true })

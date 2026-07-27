@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Gift, Share2, Timer, Trophy, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
+import { useNotifications } from "@/lib/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { getMyReferral, claimReferralReward } from "@/lib/referrals.functions";
-import { buildInviteUrl, REFERRAL_CYCLE_DAYS, REFERRAL_GOAL } from "@/lib/referrals";
+import { getMyReferral, claimReferralReward, createInvite } from "@/lib/referrals.functions";
+import { buildInviteUrl, describeSignupReason, REFERRAL_CYCLE_DAYS, REFERRAL_GOAL } from "@/lib/referrals";
 
 export const Route = createFileRoute("/_authenticated/afiliados")({
   head: () => ({
@@ -33,10 +34,33 @@ function fmt(d: number | string | null | undefined): string {
   return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString("pt-BR");
 }
 
+function fmtDateTime(d: number | string | null | undefined): string {
+  if (d == null) return "—";
+  const dt = new Date(d);
+  return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleString("pt-BR");
+}
+
+function countdown(toMs: number, now: number): string {
+  const left = Math.max(0, toMs - now);
+  if (left === 0) return "expirado";
+  const m = Math.floor(left / 60000);
+  const sec = Math.floor((left % 60000) / 1000);
+  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+}
+
 function AfiliadosPage() {
   const [data, setData] = useState<ReferralData | null>(null);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
+  const [invite, setInvite] = useState<{ token: string; code: string; expiresAt: string } | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const { notify } = useNotifications();
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -53,8 +77,40 @@ function AfiliadosPage() {
 
   const link = useMemo(() => {
     if (!data?.code || typeof window === "undefined") return "";
-    return buildInviteUrl(window.location.origin, data.code);
-  }, [data?.code]);
+    return buildInviteUrl(window.location.origin, data.code, invite?.token);
+  }, [data?.code, invite?.token]);
+
+  const inviteExpMs = invite ? new Date(invite.expiresAt).getTime() : 0;
+  const inviteActive = Boolean(invite) && inviteExpMs > now;
+
+  const generate = async () => {
+    setGenerating(true);
+    try {
+      const res = await createInvite();
+      setInvite({ token: res.token, code: res.code, expiresAt: res.expiresAt });
+      toast.success("Novo link de convite gerado — válido por 1 hora.");
+    } catch (err) {
+      toast.error(`Falha ao gerar convite: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  // Notifica (in-app) quando a meta de 10 indicações do ciclo é atingida.
+  useEffect(() => {
+    if (!data) return;
+    const earned = data.progress.earnedRewards;
+    if (earned <= 0) return;
+    const key = `nertracker.referral.reward.notified.${earned}`;
+    if (typeof window === "undefined" || window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, "1");
+    notify({
+      title: `Meta de ${REFERRAL_GOAL} indicações atingida!`,
+      body: `Ciclo de ${REFERRAL_CYCLE_DAYS} dias concluído — sua assinatura está liberada para resgate.`,
+      level: "success",
+      href: "/afiliados",
+    });
+  }, [data, notify]);
 
   const current = data?.progress.current ?? null;
   const count = data?.progress.currentCount ?? 0;
@@ -83,6 +139,12 @@ function AfiliadosPage() {
       const res = await claimReferralReward();
       if (res.granted) {
         toast.success(`Assinatura liberada até ${fmt(res.periodEnd)}!`);
+        notify({
+          title: "Assinatura liberada pelo programa de afiliados",
+          body: `Ciclo de ${REFERRAL_CYCLE_DAYS} dias com ${REFERRAL_GOAL} indicações — válida até ${fmt(res.periodEnd)}.`,
+          level: "success",
+          href: "/afiliados",
+        });
         await load();
       } else {
         toast.info("Nenhuma recompensa disponível no momento.");
@@ -110,14 +172,32 @@ function AfiliadosPage() {
             O cadastro no NerTracker é apenas por convite — quem entrar por este link conta como sua indicação.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-2">
-          <Input readOnly value={link} className="min-w-[260px] flex-1 font-mono text-xs" data-testid="affiliate-link" />
-          <Button variant="outline" onClick={() => void copy()} data-testid="affiliate-copy">
-            <Copy className="mr-2 h-4 w-4" /> Copiar
-          </Button>
-          <Button onClick={() => void share()} data-testid="affiliate-share">
-            <Share2 className="mr-2 h-4 w-4" /> Compartilhar
-          </Button>
+        <CardContent className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              readOnly
+              value={inviteActive ? link : ""}
+              placeholder="Gere um convite para obter o link (válido por 1 hora)"
+              className="min-w-[260px] flex-1 font-mono text-xs"
+              data-testid="affiliate-link"
+            />
+            <Button variant="secondary" onClick={() => void generate()} disabled={generating} data-testid="affiliate-generate">
+              <Timer className="mr-2 h-4 w-4" /> {generating ? "Gerando…" : "Gerar convite (1h)"}
+            </Button>
+            <Button variant="outline" onClick={() => void copy()} disabled={!inviteActive} data-testid="affiliate-copy">
+              <Copy className="mr-2 h-4 w-4" /> Copiar
+            </Button>
+            <Button onClick={() => void share()} disabled={!inviteActive} data-testid="affiliate-share">
+              <Share2 className="mr-2 h-4 w-4" /> Compartilhar
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground" data-testid="affiliate-invite-status">
+            {invite
+              ? inviteActive
+                ? `Convite expira em ${countdown(inviteExpMs, now)} (${fmtDateTime(invite.expiresAt)}). Cada link é de uso único e dá 1 hora de acesso ao indicado.`
+                : "Convite expirado — gere um novo link."
+              : "Links de convite valem 1 hora, são de uso único e concedem 1 hora de acesso ao novo usuário."}
+          </p>
         </CardContent>
       </Card>
 
@@ -162,6 +242,43 @@ function AfiliadosPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="mb-4">
+        <CardHeader>
+          <CardTitle className="text-base">Indicações do período</CardTitle>
+          <CardDescription data-testid="affiliate-cycle-summary">
+            {count} de {REFERRAL_GOAL} convites contados · faltam {Math.max(0, REFERRAL_GOAL - count)} ·{" "}
+            {current
+              ? `o contador zera em ${fmtDateTime(current.endsAt)}`
+              : `a próxima indicação abre uma janela de ${REFERRAL_CYCLE_DAYS} dias`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(data?.signups.length ?? 0) === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhuma indicação registrada ainda.</p>
+          )}
+          <ul className="space-y-2" data-testid="affiliate-signups">
+            {(data?.signups ?? []).slice().reverse().map((sg) => {
+              const counted = sg.counted !== false;
+              const inCycle = current ? new Date(sg.created_at).getTime() >= current.startedAt : false;
+              return (
+                <li key={sg.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-sm">
+                  <span className="font-mono text-xs">{sg.referred_user_id.slice(0, 8)}…</span>
+                  <span className="text-muted-foreground">
+                    cadastro {fmtDateTime(sg.created_at)} · validação {fmtDateTime(sg.validated_at)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {counted ? (inCycle ? "no ciclo atual" : "ciclo anterior") : describeSignupReason(sg.reason)}
+                  </span>
+                  <Badge variant={counted ? "default" : "secondary"}>
+                    {counted ? "Contada" : "Não contada"}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

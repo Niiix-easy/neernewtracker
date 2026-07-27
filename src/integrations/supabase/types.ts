@@ -2084,6 +2084,36 @@ export type Database = {
         }
         Relationships: []
       }
+      referral_invites: {
+        Row: {
+          code: string
+          expires_at: string
+          issued_at: string
+          referrer_user_id: string
+          token: string
+          used_at: string | null
+          used_by: string | null
+        }
+        Insert: {
+          code: string
+          expires_at: string
+          issued_at?: string
+          referrer_user_id: string
+          token: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Update: {
+          code?: string
+          expires_at?: string
+          issued_at?: string
+          referrer_user_id?: string
+          token?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Relationships: []
+      }
       referral_rewards: {
         Row: {
           cycle_id: string | null
@@ -2125,24 +2155,36 @@ export type Database = {
       referral_signups: {
         Row: {
           code: string
+          counted: boolean
           created_at: string
           id: string
+          invite_token: string | null
+          reason: string | null
           referred_user_id: string
           referrer_user_id: string
+          validated_at: string
         }
         Insert: {
           code: string
+          counted?: boolean
           created_at?: string
           id?: string
+          invite_token?: string | null
+          reason?: string | null
           referred_user_id: string
           referrer_user_id: string
+          validated_at?: string
         }
         Update: {
           code?: string
+          counted?: boolean
           created_at?: string
           id?: string
+          invite_token?: string | null
+          reason?: string | null
           referred_user_id?: string
           referrer_user_id?: string
+          validated_at?: string
         }
         Relationships: []
       }
@@ -3256,6 +3298,15 @@ export type Database = {
         Returns: number
       }
       referral_code_exists: { Args: { _code: string }; Returns: boolean }
+      referral_invite_status: {
+        Args: { _token: string }
+        Returns: {
+          code: string
+          expires_at: string
+          reason: string
+          valid: boolean
+        }[]
+      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
     }

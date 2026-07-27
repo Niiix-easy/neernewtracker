@@ -144,7 +144,7 @@ function stageIndex(phase?: string): number {
   return 0;
 }
 
-export function BackgroundExportsPanel() {
+export function BackgroundExportsPanel({ csvChunkDelayMs = 0 }: { csvChunkDelayMs?: number } = {}) {
   const jobs = useBgJobs();
   useEffect(() => { startBgExportRunner(); }, []);
   const [q, setQ] = useState("");
@@ -808,6 +808,7 @@ function BgExportsStats({
             selectedStatus: statusFilter,
             includeJobIds: includeIds,
             signal: controller.signal,
+            chunkDelayMs: csvChunkDelayMs,
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",

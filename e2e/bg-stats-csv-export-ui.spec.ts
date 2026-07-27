@@ -157,16 +157,16 @@ test.describe("Cancelamento do export CSV", () => {
   }
 
   test("botão cancelar interrompe o export e a UI finaliza em estado cancelado", async ({ page }) => {
-    await page.goto("/dev/bg-exports", { waitUntil: "domcontentloaded" });
+    await page.goto("/dev/bg-exports?csvDelay=40", { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("networkidle");
     await page.evaluate(
       ([key, jobs]) => {
         localStorage.setItem(key as string, jobs as string);
         localStorage.removeItem("neertracker.bg-export.csv-audit.v1");
       },
-      ["neertracker.bg-export.jobs.v1", JSON.stringify(seedManyJobs(4000))],
+      ["neertracker.bg-export.jobs.v1", JSON.stringify(seedManyJobs(2000))],
     );
-    await page.goto("/dev/bg-exports");
+    await page.goto("/dev/bg-exports?csvDelay=40");
     await expect(page.getByTestId("bg-exports-panel")).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId("bg-exports-stats-period-all").click();

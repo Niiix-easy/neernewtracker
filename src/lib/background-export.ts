@@ -541,6 +541,8 @@ export type BgStatsSummaryOptions = {
   onProgress?: (p: { processed: number; total: number; phase: "resumo" | "job_ids" | "arquivo" }) => void;
   /** Permite cancelar um export em andamento (botão "Cancelar" no painel). */
   signal?: AbortSignal;
+  /** Atraso artificial entre blocos (harness de E2E); 0 em produção. */
+  chunkDelayMs?: number;
 };
 
 
@@ -806,7 +808,8 @@ export async function downloadBgStatsCsv(
     chunks++;
     opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
     // Cede o event loop periodicamente para não travar a UI em exports grandes.
-    if (chunks % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+    const delay = opts.chunkDelayMs ?? 0;
+    if (delay > 0 || chunks % 4 === 0) await new Promise((r) => setTimeout(r, delay));
   }
   if (opts.signal?.aborted) throw new BgCsvCanceledError("arquivo");
 

@@ -125,7 +125,48 @@ export function buildTimelineRows(input: ExportAuditReportInput): string[][] {
   ]);
 }
 
+/* ---------- Aba de resumo (campos principais do export) ---------- */
+
+export const AUDIT_OVERVIEW_HEADERS = ["Campo", "Valor"];
+
+/** Campos principais do export exibidos antes da seção detalhada. */
+export function buildOverviewRows(input: ExportAuditReportInput): string[][] {
+  const entries = input.entries;
+  const last = entries[entries.length - 1];
+  const success = [...entries].reverse().find((e) => e.status === "success");
+  const ref = success ?? last;
+  const totalMs = entries.reduce((acc, e) => acc + (e.durationMs ?? 0), 0);
+  const filters = input.filters ?? (ref
+    ? {
+        periodo_id: ref.periodoId,
+        status_selecionados: ref.statusFiltro,
+        escopo: ref.escopo,
+        jobs: ref.jobs,
+        inclui_job_ids: ref.incluiJobIds,
+      }
+    : {});
+  const filtersText = Object.entries(filters)
+    .map(([k, v]) => `${k}=${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}`)
+    .join("; ") || "—";
+
+  return [
+    ["Correlação", input.correlationId],
+    ["Tentativa", input.attemptIndex ? `#${input.attemptIndex}` : `todas (${entries.length})`],
+    ["Formato", (ref?.formato ?? "csv").toUpperCase()],
+    ["Arquivo", ref?.filename ?? "—"],
+    ["Status final", ref ? (STATUS_LABEL[ref.status] ?? ref.status) : "—"],
+    ["Filtros usados", filtersText],
+    ["Duração total", totalMs > 0 ? formatDuration(totalMs) : "—"],
+    ["Tamanho", ref?.bytes != null ? formatBytes(ref.bytes) : "—"],
+    ["SHA-256", ref?.sha256 ?? "—"],
+    ["Verificação SHA-256", ref?.verificacao ?? "—"],
+    ["Registros por job_id", String(input.jobRecords.length)],
+    ["Eventos na linha do tempo", String(input.timeline.length)],
+  ];
+}
+
 function table(headers: string[], rows: string[][], empty: string): string {
+
   if (rows.length === 0) return `<p class="empty">${esc(empty)}</p>`;
   return `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
     .map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)

@@ -1006,12 +1006,31 @@ function BgExportsStats({
         <Button
           variant="ghost" size="sm" className="h-6 text-xs"
           disabled={csvState.kind === "running"}
-          onClick={runCsvExport}
+          onClick={() => { void runCsvExport(false); }}
           data-testid="bg-exports-stats-csv"
         >
           <Download className="h-3 w-3 mr-1" />
           {csvState.kind === "running" ? "Exportando…" : "Exportar resumo CSV"}
         </Button>
+        {canResumeCsv && csvState.kind !== "running" && (
+          <>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" />
+              Retomar do chunk {csvPartial?.chunkIndex}
+            </Button>
+            <Button
+              variant="ghost" size="sm" className="h-6 text-[10px]"
+              onClick={discardCsvPartial}
+              data-testid="bg-exports-stats-csv-resume-discard"
+            >
+              Descartar checkpoint
+            </Button>
+          </>
+        )}
       </div>
 
       {csvState.kind === "running" && (
@@ -1037,7 +1056,33 @@ function BgExportsStats({
               style={{ width: `${Math.min(100, Math.round((csvState.processed / csvState.total) * 100))}%` }}
             />
           </div>
+          <div className="text-[10px] text-muted-foreground">
+            correlação <span className="font-mono">{csvState.correlationId}</span>
+          </div>
         </div>
+      )}
+
+      {csvTimeline.length > 0 && csvState.kind !== "idle" && (
+        <details className="rounded border bg-background/60 px-2 py-1" data-testid="bg-exports-stats-csv-timeline">
+          <summary className="cursor-pointer text-[10px] text-muted-foreground">
+            Linha do tempo do export ({csvTimeline.length} evento(s))
+          </summary>
+          <ol className="mt-1 space-y-0.5 max-h-40 overflow-auto">
+            {csvTimeline.map((ev, i) => (
+              <li
+                key={`${ev.at}-${i}`}
+                className="flex gap-2 text-[10px]"
+                data-testid={`bg-exports-stats-csv-timeline-${ev.kind}`}
+              >
+                <span className="font-mono text-muted-foreground tabular-nums">
+                  {new Date(ev.at).toLocaleTimeString("pt-BR", { hour12: false })}
+                </span>
+                <span className="font-medium">{BG_CSV_TIMELINE_LABELS[ev.kind]}</span>
+                {ev.detail ? <span className="text-muted-foreground">{ev.detail}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
 
       {csvState.kind === "canceled" && (
@@ -1052,9 +1097,18 @@ function BgExportsStats({
             {" "}({csvState.attempts} tentativa(s) · {formatDuration(csvState.durationMs)} · correlação{" "}
             <span className="font-mono">{csvState.correlationId}</span>)
           </span>
+          {csvState.resumable && (
+            <Button
+              size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+              onClick={() => { void runCsvExport(true); }}
+              data-testid="bg-exports-stats-csv-canceled-resume"
+            >
+              <RotateCw className="h-3 w-3 mr-1" /> Retomar do último chunk
+            </Button>
+          )}
           <Button
-            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
-            onClick={runCsvExport}
+            size="sm" variant="outline" className={`h-5 text-[10px] ${csvState.resumable ? "" : "ml-auto"}`}
+            onClick={() => { void runCsvExport(false); }}
             data-testid="bg-exports-stats-csv-canceled-retry"
           >
             <RotateCw className="h-3 w-3 mr-1" /> Exportar novamente

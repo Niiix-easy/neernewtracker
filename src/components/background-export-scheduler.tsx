@@ -655,22 +655,18 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function BgExportsStats({
-  jobs, period, onPeriodChange,
+  jobs, period, onPeriodChange, onApplyFilter,
 }: {
   jobs: BgExportJob[];
-  period: "1d" | "7d" | "30d" | "all";
-  onPeriodChange: (p: "1d" | "7d" | "30d" | "all") => void;
+  period: BgStatsPeriod;
+  onPeriodChange: (p: BgStatsPeriod) => void;
+  onApplyFilter: (status: BgExportStatus | "all", period: BgStatsPeriod) => void;
 }) {
-  const scoped = useMemo(() => {
-    if (period === "all") return jobs;
-    const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
-    const cutoff = Date.now() - days * 86_400_000;
-    return jobs.filter((j) => j.createdAt >= cutoff);
-  }, [jobs, period]);
+  const scoped = useMemo(() => scopeJobsByPeriod(jobs, period), [jobs, period]);
   const s = useMemo(() => computeBgJobsStats(scoped), [scoped]);
   const successRate = s.total > 0 ? Math.round((s.done / s.total) * 100) : 0;
   const avgSec = Math.round(s.avgDurationMs / 1000);
-  const options: Array<{ v: typeof period; label: string }> = [
+  const options: Array<{ v: BgStatsPeriod; label: string }> = [
     { v: "1d", label: "24h" }, { v: "7d", label: "7 dias" }, { v: "30d", label: "30 dias" }, { v: "all", label: "Tudo" },
   ];
   return (
@@ -685,20 +681,27 @@ function BgExportsStats({
               role="tab"
               aria-selected={period === o.v}
               className={`text-[10px] px-1.5 py-0.5 rounded border ${period === o.v ? "bg-primary text-primary-foreground border-primary" : "bg-background"}`}
-              onClick={() => onPeriodChange(o.v)}
+              onClick={() => { onPeriodChange(o.v); onApplyFilter("all", o.v); }}
               data-testid={`bg-exports-stats-period-${o.v}`}
             >
               {o.label}
             </button>
           ))}
         </div>
+        <Button
+          variant="ghost" size="sm" className="h-6 text-xs ml-auto"
+          onClick={() => { downloadBgStatsCsv(jobs); toast.success("Resumo por período exportado em CSV"); }}
+          data-testid="bg-exports-stats-csv"
+        >
+          <Download className="h-3 w-3 mr-1" /> Exportar resumo CSV
+        </Button>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
-        <StatCard label="Total" value={s.total} />
-        <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" />
-        <StatCard label="Falhados" value={s.error} cls="text-red-600" />
-        <StatCard label="Cancelados" value={s.canceled} cls="text-amber-600" />
-        <StatCard label="Em execução" value={s.running + s.pending + s.retrying} />
+        <StatCard label="Total" value={s.total} onClick={() => onApplyFilter("all", period)} testid="stat-total" />
+        <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" onClick={() => onApplyFilter("done", period)} testid="stat-done" />
+        <StatCard label="Falhados" value={s.error} cls="text-red-600" onClick={() => onApplyFilter("error", period)} testid="stat-error" />
+        <StatCard label="Cancelados" value={s.canceled} cls="text-amber-600" onClick={() => onApplyFilter("canceled", period)} testid="stat-canceled" />
+        <StatCard label="Em execução" value={s.running + s.pending + s.retrying} onClick={() => onApplyFilter("running", period)} testid="stat-running" />
         <StatCard label="Sucesso" value={`${successRate}%`} />
         <StatCard label="Duração média" value={avgSec > 0 ? `${avgSec}s` : "—"} />
       </div>
@@ -706,12 +709,26 @@ function BgExportsStats({
   );
 }
 
-function StatCard({ label, value, cls }: { label: string; value: string | number; cls?: string }) {
-  return (
-    <div className="rounded bg-background border px-2 py-1">
+function StatCard({ label, value, cls, onClick, testid }: {
+  label: string; value: string | number; cls?: string; onClick?: () => void; testid?: string;
+}) {
+  const content = (
+    <>
       <div className="text-[9px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={`font-mono tabular-nums text-xs ${cls ?? ""}`}>{value}</div>
-    </div>
+    </>
+  );
+  if (!onClick) return <div className="rounded bg-background border px-2 py-1">{content}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded bg-background border px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Filtrar jobs por ${label}`}
+      data-testid={testid ? `bg-exports-${testid}` : undefined}
+    >
+      {content}
+    </button>
   );
 }
 

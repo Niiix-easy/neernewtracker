@@ -970,6 +970,52 @@ export async function verifyDownloadedCsv(
   }
 }
 
+/**
+ * Verificação binária (usada no XLSX): relê os bytes entregues e recalcula o
+ * SHA-256 sem passar por decodificação de texto.
+ */
+export async function verifyDownloadedBytes(
+  blob: Blob,
+  expectedSha256: string,
+  enabled = true,
+): Promise<BgCsvVerification> {
+  if (!enabled) return { status: "skipped", expectedSha256 };
+  if (typeof blob?.arrayBuffer !== "function") {
+    return { status: "unavailable", expectedSha256, reason: "Blob.arrayBuffer() indisponível neste navegador" };
+  }
+  try {
+    const buf = await blob.arrayBuffer();
+    const actualSha256 = await sha256Bytes(new Uint8Array(buf));
+    return {
+      status: actualSha256 === expectedSha256 ? "ok" : "mismatch",
+      expectedSha256,
+      actualSha256,
+      bytes: blob.size,
+    };
+  } catch (e) {
+    return { status: "unavailable", expectedSha256, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Monta a planilha XLSX (Resumo + job_ids) a partir das mesmas linhas do CSV. */
+export async function buildBgStatsXlsxBytes(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): Promise<Uint8Array> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildBgStatsSummaryRows(jobs, opts)), "Resumo");
+  if (opts.includeJobIds) {
+    const rows = buildBgJobIdRows(jobs, opts);
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ job_id: "" }]),
+      "job_ids",
+    );
+  }
+  return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+}
+
 export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
   return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
 }

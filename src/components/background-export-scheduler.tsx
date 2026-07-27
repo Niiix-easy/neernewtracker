@@ -627,6 +627,8 @@ function JobDetails({ job, onRedownload }: { job: BgExportJob; onRedownload: () 
         </details>
       )}
 
+      <StageLogs job={job} />
+
       {job.history && job.history.length > 0 && (
         <details className="text-[11px]">
           <summary className="cursor-pointer text-muted-foreground">Histórico ({job.history.length})</summary>

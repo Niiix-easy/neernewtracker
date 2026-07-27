@@ -1061,7 +1061,8 @@ export async function downloadBgStatsCsv(
   const startedAt = Date.now();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
-  const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
+  const ext = opts.fileFormat === "xlsx" ? "xlsx" : "csv";
+  const filename = `bg-exports-resumo${suffix}-${stamp}.${ext}`;
   const signature = bgCsvSignature(opts);
 
   const timeline: BgCsvTimelineEvent[] = [];

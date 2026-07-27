@@ -104,16 +104,19 @@ export const AUDIT_SUMMARY_HEADERS = [
 
 export const AUDIT_JOB_HEADERS = ["job_id", "Status", "Tentativas", "Início", "Fim", "Erro"];
 
-export function buildJobRows(input: ExportAuditReportInput): string[][] {
-  return input.jobRecords.map((r) => [
-    r.job_id,
-    r.job_status,
-    String(r.attempts ?? 0),
-    ts(r.job_started_at),
-    ts(r.job_finished_at),
-    r.error_message ?? "—",
-  ]);
+export function buildJobRows(input: ExportAuditReportInput, jobId?: string | null): string[][] {
+  return input.jobRecords
+    .filter((r) => !jobId || r.job_id === jobId)
+    .map((r) => [
+      r.job_id,
+      r.job_status,
+      String(r.attempts ?? 0),
+      ts(r.job_started_at),
+      ts(r.job_finished_at),
+      r.error_message ?? "—",
+    ]);
 }
+
 
 export const AUDIT_TIMELINE_HEADERS = ["Quando", "Etapa", "Detalhe"];
 

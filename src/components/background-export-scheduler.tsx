@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText } from "lucide-react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,9 +29,13 @@ import { runAuditedExport } from "@/lib/export-audit-client";
 import { purgeExportAudit } from "@/lib/export-audit.functions";
 import { recordExportJobRecords, listExportJobRecords } from "@/lib/export-job-records.functions";
 import {
-  selectAuditEntries, downloadExportAuditReportHtml, downloadExportAuditReportPdf,
-  type ExportAuditJobRecord,
+  selectAuditEntries, selectAttempt, buildExportAuditReportHtml,
+  downloadExportAuditReportHtml, downloadExportAuditReportPdf, downloadExportAuditCsv,
+  issueReportDownloadLink, revokeReportDownloadLink, pruneReportDownloadLinks,
+  ReportLinkError, REPORT_LINK_DEFAULT_TTL_SECONDS,
+  type ExportAuditJobRecord, type ExportAuditReportInput, type ReportDownloadLink,
 } from "@/lib/export-audit-report";
+
 
 import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
 import {
@@ -815,30 +819,140 @@ function BgExportsStats({
     toast.info("Checkpoint do export descartado");
   };
 
-  /** Geração do relatório de auditoria (HTML/PDF) da correlação exibida no painel. */
-  const [auditReport, setAuditReport] = useState<"html" | "pdf" | null>(null);
-  const generateAuditReport = async (kind: "html" | "pdf") => {
-    if (csvState.kind === "idle") return;
+  /** Geração do relatório de auditoria (HTML/PDF/CSV) da correlação exibida no painel. */
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "preview" | null>(null);
+  const [auditInput, setAuditInput] = useState<ExportAuditReportInput | null>(null);
+  const [auditAttempt, setAuditAttempt] = useState<number | "all">("all");
+  const [auditTtl, setAuditTtl] = useState<number>(REPORT_LINK_DEFAULT_TTL_SECONDS);
+  const [auditLink, setAuditLink] = useState<ReportDownloadLink | null>(null);
+  const [auditNow, setAuditNow] = useState(Date.now());
+
+  // Relógio do link (mostra o tempo restante e desabilita o download ao expirar).
+  useEffect(() => {
+    if (!auditInput) return;
+    const t = setInterval(() => setAuditNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [auditInput]);
+
+  /** Monta o input do relatório (entradas locais + linha do tempo + registros por job_id). */
+  const collectAuditInput = async (): Promise<ExportAuditReportInput | null> => {
+    if (csvState.kind === "idle") return null;
     const correlationId = csvState.correlationId;
+    let jobRecords: ExportAuditJobRecord[] = [];
+    try {
+      const res = await listExportJobRecords({
+        data: { correlationId: correlationId.split("~")[0], limit: 500 },
+      });
+      jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
+    } catch {
+      // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+    }
+    return {
+      correlationId,
+      entries: selectAuditEntries(correlationId),
+      timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
+      jobRecords,
+      filters: {
+        periodo_id: period,
+        status_selecionados: statusFilter,
+        escopo: scopeLabel,
+        jobs: filteredJobs.length,
+        inclui_job_ids: includeIds,
+        formato: fileFormat,
+        modo_detalhado: detailedAudit,
+      },
+    };
+  };
+
+  /** Input já restrito à tentativa escolhida (quando houver). */
+  const scopedAuditInput = useMemo(() => {
+    if (!auditInput) return null;
+    if (auditAttempt === "all") return auditInput;
+    try {
+      return selectAttempt(auditInput, auditAttempt);
+    } catch {
+      return auditInput;
+    }
+  }, [auditInput, auditAttempt]);
+
+  const previewHtml = useMemo(
+    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput) : ""),
+    [scopedAuditInput],
+  );
+
+  const issueAuditLink = (input: ExportAuditReportInput, ttl: number) => {
+    pruneReportDownloadLinks();
+    const link = issueReportDownloadLink(input.correlationId, {
+      ttlSeconds: ttl,
+      attemptIndex: input.attemptIndex,
+    });
+    setAuditLink(link);
+    setAuditNow(Date.now());
+    return link;
+  };
+
+  const openAuditPreview = async () => {
+    setAuditReport("preview");
+    try {
+      const input = await collectAuditInput();
+      if (!input) return;
+      setAuditInput(input);
+      setAuditAttempt("all");
+      issueAuditLink(input, auditTtl);
+    } catch (err) {
+      toast.error(`Falha ao montar a prévia: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+  const closeAuditPreview = () => {
+    if (auditLink) revokeReportDownloadLink(auditLink.token);
+    setAuditLink(null);
+    setAuditInput(null);
+  };
+
+  const auditLinkRemainingMs = auditLink ? auditLink.expiresAt - auditNow : 0;
+  const auditLinkExpired = auditLink != null && auditLinkRemainingMs <= 0;
+
+  const downloadAuditReport = async (kind: "html" | "pdf" | "csv") => {
+    const input = scopedAuditInput;
+    if (!input) return;
+    const link = auditLink ?? issueAuditLink(input, auditTtl);
     setAuditReport(kind);
     try {
-      let jobRecords: ExportAuditJobRecord[] = [];
-      try {
-        const res = await listExportJobRecords({
-          data: { correlationId: correlationId.split("~")[0], limit: 500 },
-        });
-        jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
-      } catch {
-        // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+      const opts = { link: link.token };
+      if (kind === "html") downloadExportAuditReportHtml(input, opts);
+      else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else await downloadExportAuditReportPdf(input, opts);
+      toast.success(
+        `Relatório ${kind.toUpperCase()} gerado${input.attemptIndex ? ` (tentativa #${input.attemptIndex})` : ""}`,
+      );
+    } catch (err) {
+      if (err instanceof ReportLinkError) {
+        toast.error(`Download bloqueado: ${err.message}`);
+      } else {
+        toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
       }
-      const input = {
-        correlationId,
-        entries: selectAuditEntries(correlationId),
-        timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
-        jobRecords,
-      };
-      if (kind === "html") downloadExportAuditReportHtml(input);
-      else await downloadExportAuditReportPdf(input);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+  /** Geração direta (sem prévia), mantendo o botão histórico do painel. */
+  const generateAuditReport = async (kind: "html" | "pdf" | "csv") => {
+    if (csvState.kind === "idle") return;
+    setAuditReport(kind);
+    try {
+      const input = await collectAuditInput();
+      if (!input) return;
+      pruneReportDownloadLinks();
+      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl });
+      const opts = { link: link.token };
+      if (kind === "html") downloadExportAuditReportHtml(input, opts);
+      else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else await downloadExportAuditReportPdf(input, opts);
+      revokeReportDownloadLink(link.token);
       toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
     } catch (err) {
       toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
@@ -846,6 +960,7 @@ function BgExportsStats({
       setAuditReport(null);
     }
   };
+
 
 
 
@@ -1225,6 +1340,15 @@ function BgExportsStats({
             <Button
               variant="outline" size="sm" className="h-6 text-xs"
               disabled={auditReport !== null}
+              onClick={() => { void openAuditPreview(); }}
+              data-testid="bg-exports-audit-report-preview"
+            >
+              <Eye className="h-3 w-3 mr-1" />
+              {auditReport === "preview" ? "Carregando…" : "Prévia do relatório"}
+            </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
               onClick={() => { void generateAuditReport("html"); }}
               data-testid="bg-exports-audit-report-html"
             >
@@ -1240,8 +1364,119 @@ function BgExportsStats({
               <FileText className="h-3 w-3 mr-1" />
               {auditReport === "pdf" ? "Gerando…" : "Relatório PDF"}
             </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("csv"); }}
+              data-testid="bg-exports-audit-report-csv"
+            >
+              <Download className="h-3 w-3 mr-1" />
+              {auditReport === "csv" ? "Gerando…" : "Auditoria CSV"}
+            </Button>
           </>
         )}
+
+        <Dialog
+          open={auditInput !== null}
+          onOpenChange={(open) => { if (!open) closeAuditPreview(); }}
+        >
+          <DialogContent className="max-w-4xl" data-testid="bg-exports-audit-preview-dialog">
+            <DialogHeader>
+              <DialogTitle>Prévia do relatório de auditoria</DialogTitle>
+              <DialogDescription>
+                Correlação <code>{scopedAuditInput?.correlationId}</code> · resumo, linha do tempo,
+                status por job_id e SHA-256 antes do download.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-attempt">Tentativa</Label>
+                <select
+                  id="audit-attempt"
+                  className="h-7 rounded border bg-background px-1 text-xs"
+                  value={auditAttempt === "all" ? "all" : String(auditAttempt)}
+                  onChange={(e) => {
+                    const v = e.target.value === "all" ? "all" : Number(e.target.value);
+                    setAuditAttempt(v);
+                    if (auditInput) issueAuditLink(auditInput, auditTtl);
+                  }}
+                  data-testid="bg-exports-audit-preview-attempt"
+                >
+                  <option value="all">Todas ({auditInput?.entries.length ?? 0})</option>
+                  {(auditInput?.entries ?? []).map((e, i) => (
+                    <option key={`${e.at}-${i}`} value={i + 1}>
+                      #{i + 1} · {new Date(e.at).toLocaleString("pt-BR", { hour12: false })} · {e.status}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]" htmlFor="audit-ttl">Validade do link (s)</Label>
+                <Input
+                  id="audit-ttl"
+                  type="number" min={10} max={3600}
+                  className="h-7 w-28 text-xs"
+                  value={auditTtl}
+                  onChange={(e) => setAuditTtl(Math.max(10, Number(e.target.value) || 10))}
+                  data-testid="bg-exports-audit-preview-ttl"
+                />
+              </div>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                onClick={() => { if (auditInput) issueAuditLink(auditInput, auditTtl); }}
+                data-testid="bg-exports-audit-preview-renew"
+              >
+                <RefreshCw className="h-3 w-3 mr-1" /> Renovar link
+              </Button>
+              <span
+                className={`text-[11px] ${auditLinkExpired ? "text-destructive" : "text-muted-foreground"}`}
+                data-testid="bg-exports-audit-preview-link-status"
+                role="status"
+              >
+                {auditLinkExpired
+                  ? "Link expirado — renove para baixar"
+                  : `Link válido por ${Math.ceil(auditLinkRemainingMs / 1000)}s`}
+              </span>
+            </div>
+
+            <iframe
+              title="Prévia do relatório de auditoria"
+              srcDoc={previewHtml}
+              className="h-[420px] w-full rounded border bg-white"
+              sandbox=""
+              data-testid="bg-exports-audit-preview-frame"
+            />
+
+            <DialogFooter className="gap-2">
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("html"); }}
+                data-testid="bg-exports-audit-preview-download-html"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar HTML
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("pdf"); }}
+                data-testid="bg-exports-audit-preview-download-pdf"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar PDF
+              </Button>
+              <Button
+                variant="outline" size="sm"
+                disabled={auditLinkExpired || auditReport !== null}
+                onClick={() => { void downloadAuditReport("csv"); }}
+                data-testid="bg-exports-audit-preview-download-csv"
+              >
+                <Download className="h-3 w-3 mr-1" /> Baixar CSV
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
 
         {canResumeCsv && csvState.kind !== "running" && (
           <>

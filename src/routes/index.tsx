@@ -32,7 +32,7 @@ import {
   Rocket,
   Star,
 } from "lucide-react";
-import { normalizeReferralCode } from "@/lib/referrals";
+import { normalizeInviteToken, normalizeReferralCode } from "@/lib/referrals";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import dashboardPreview from "@/assets/dashboard-preview.jpg";
@@ -86,9 +86,10 @@ export const Route = createFileRoute("/")({
     ],
   }),
   /** `?ref=CODIGO` habilita o cadastro: a entrada é somente por convite. */
-  validateSearch: (s: Record<string, unknown>): { ref?: string } => {
+  validateSearch: (s: Record<string, unknown>): { ref?: string; inv?: string } => {
     const ref = normalizeReferralCode(s.ref as string | undefined);
-    return ref ? { ref } : {};
+    const inv = normalizeInviteToken(s.inv as string | undefined);
+    return { ...(ref ? { ref } : {}), ...(inv ? { inv } : {}) };
   },
   component: LandingPage,
 });
@@ -244,7 +245,7 @@ function SiteHeader() {
 }
 
 function Hero() {
-  const { ref: inviteRef } = Route.useSearch();
+  const { ref: inviteRef, inv: inviteToken } = Route.useSearch();
   return (
     <section className="relative">
       <div className="relative mx-auto max-w-6xl px-6 pt-20 pb-16 md:pt-28 md:pb-24">
@@ -273,7 +274,7 @@ function Hero() {
                 size="lg"
                 className="h-12 px-6 text-base font-semibold shadow-[0_0_32px_oklch(0.72_0.19_155/0.5)]"
               >
-                <Link to="/auth" search={{ tab: "signup", ref: inviteRef } as never}>
+                <Link to="/auth" search={{ tab: "signup", ref: inviteRef, inv: inviteToken } as never}>
                   Começar grátis
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
@@ -664,7 +665,7 @@ function Testimonials() {
 }
 
 function Pricing() {
-  const { ref: inviteRef } = Route.useSearch();
+  const { ref: inviteRef, inv: inviteToken } = Route.useSearch();
   const plans = [
     {
       name: "Free",
@@ -744,7 +745,7 @@ function Pricing() {
                   <Link
                     to="/auth"
                     search={
-                      (inviteRef ? { tab: "signup", ref: inviteRef } : { tab: "signin" }) as never
+                      (inviteRef ? { tab: "signup", ref: inviteRef, inv: inviteToken } : { tab: "signin" }) as never
                     }
                   >
                     {inviteRef ? p.cta : "Entrar"}

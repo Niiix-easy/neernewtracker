@@ -40,6 +40,7 @@ import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authenticated/assistente'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authenticated/alertas-vendas'
+import { Route as AuthenticatedAfiliadosRouteImport } from './routes/_authenticated/afiliados'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
@@ -287,6 +288,11 @@ const AuthenticatedAlertasVendasRoute =
     path: '/alertas-vendas',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAfiliadosRoute = AuthenticatedAfiliadosRouteImport.update({
+  id: '/afiliados',
+  path: '/afiliados',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -796,6 +802,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/afiliados': typeof AuthenticatedAfiliadosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -913,6 +920,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/afiliados': typeof AuthenticatedAfiliadosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
@@ -1032,6 +1040,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/_authenticated/afiliados': typeof AuthenticatedAfiliadosRoute
   '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
@@ -1151,6 +1160,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sitemap.xml'
     | '/admin'
+    | '/afiliados'
     | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
@@ -1268,6 +1278,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sitemap.xml'
     | '/admin'
+    | '/afiliados'
     | '/alertas-vendas'
     | '/assinatura'
     | '/assistente'
@@ -1386,6 +1397,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sitemap.xml'
     | '/_authenticated/admin'
+    | '/_authenticated/afiliados'
     | '/_authenticated/alertas-vendas'
     | '/_authenticated/assinatura'
     | '/_authenticated/assistente'
@@ -1747,6 +1759,13 @@ declare module '@tanstack/react-router' {
       path: '/alertas-vendas'
       fullPath: '/alertas-vendas'
       preLoaderRoute: typeof AuthenticatedAlertasVendasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/afiliados': {
+      id: '/_authenticated/afiliados'
+      path: '/afiliados'
+      fullPath: '/afiliados'
+      preLoaderRoute: typeof AuthenticatedAfiliadosRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/admin': {
@@ -2580,6 +2599,7 @@ const AuthenticatedNotificacoesRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
+  AuthenticatedAfiliadosRoute: typeof AuthenticatedAfiliadosRoute
   AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRouteWithChildren
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
@@ -2605,6 +2625,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
+  AuthenticatedAfiliadosRoute: AuthenticatedAfiliadosRoute,
   AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRouteWithChildren,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,

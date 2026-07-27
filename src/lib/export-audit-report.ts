@@ -295,7 +295,7 @@ function triggerDownload(blob: Blob, filename: string): void {
 
 export function reportFilename(
   correlationId: string,
-  ext: "html" | "pdf" | "csv",
+  ext: "html" | "pdf" | "csv" | "xlsx",
   attemptIndex?: number,
 ): string {
   const safe = correlationId.replace(/[^a-zA-Z0-9_~-]/g, "-");
@@ -303,7 +303,7 @@ export function reportFilename(
   return `auditoria-export-${safe}${suffix}.${ext}`;
 }
 
-/* ---------- Link de download validado (correlação + expiração) ---------- */
+/* ---------- Link de download validado (correlação + expiração + uso único) ---------- */
 
 export const REPORT_LINK_DEFAULT_TTL_SECONDS = 300;
 
@@ -313,12 +313,17 @@ export type ReportDownloadLink = {
   attemptIndex?: number;
   issuedAt: number;
   expiresAt: number;
+  /** Uso único por padrão; ao consumir, o token é rotacionado. */
+  maxUses: number;
+  uses: number;
+  usedAt?: number;
+  rotatedFrom?: string;
 };
 
 export class ReportLinkError extends Error {
   constructor(
     message: string,
-    readonly reason: "nao_encontrado" | "expirado" | "correlacao_invalida",
+    readonly reason: "nao_encontrado" | "expirado" | "correlacao_invalida" | "ja_utilizado",
   ) {
     super(message);
     this.name = "ReportLinkError";
@@ -330,7 +335,13 @@ const reportLinks = new Map<string, ReportDownloadLink>();
 /** Emite um link de download com validade configurável, atrelado a uma correlação. */
 export function issueReportDownloadLink(
   correlationId: string,
-  opts: { ttlSeconds?: number; attemptIndex?: number; now?: number } = {},
+  opts: {
+    ttlSeconds?: number;
+    attemptIndex?: number;
+    now?: number;
+    maxUses?: number;
+    rotatedFrom?: string;
+  } = {},
 ): ReportDownloadLink {
   const now = opts.now ?? Date.now();
   const ttl = Math.max(1, Math.round(opts.ttlSeconds ?? REPORT_LINK_DEFAULT_TTL_SECONDS));
@@ -338,12 +349,13 @@ export function issueReportDownloadLink(
   const link: ReportDownloadLink = {
     token, correlationId, attemptIndex: opts.attemptIndex,
     issuedAt: now, expiresAt: now + ttl * 1000,
+    maxUses: Math.max(1, opts.maxUses ?? 1), uses: 0, rotatedFrom: opts.rotatedFrom,
   };
   reportLinks.set(token, link);
   return link;
 }
 
-/** Valida um link: precisa existir, não ter expirado e bater com a correlação pedida. */
+/** Valida um link: precisa existir, não ter expirado, não ter sido usado e bater com a correlação. */
 export function assertReportDownloadLink(
   token: string,
   correlationId: string,
@@ -358,7 +370,31 @@ export function assertReportDownloadLink(
   if (link.correlationId !== correlationId) {
     throw new ReportLinkError("Link não pertence a esta correlação.", "correlacao_invalida");
   }
+  if (link.uses >= link.maxUses) {
+    throw new ReportLinkError("Link de uso único já utilizado — renove o link.", "ja_utilizado");
+  }
   return link;
+}
+
+/**
+ * Consome o link (uso único) e devolve o token sucessor rotacionado,
+ * mantendo a mesma correlação e a mesma janela de validade.
+ */
+export function consumeReportDownloadLink(
+  token: string,
+  correlationId: string,
+  opts: { now?: number; ttlSeconds?: number } = {},
+): { used: ReportDownloadLink; next: ReportDownloadLink } {
+  const now = opts.now ?? Date.now();
+  const link = assertReportDownloadLink(token, correlationId, now);
+  link.uses += 1;
+  link.usedAt = now;
+  const ttl = opts.ttlSeconds ?? Math.max(1, Math.round((link.expiresAt - link.issuedAt) / 1000));
+  const next = issueReportDownloadLink(correlationId, {
+    ttlSeconds: ttl, attemptIndex: link.attemptIndex, now, rotatedFrom: link.token,
+  });
+  reportLinks.delete(link.token);
+  return { used: link, next };
 }
 
 export function revokeReportDownloadLink(token: string): void {
@@ -374,7 +410,7 @@ export function pruneReportDownloadLinks(now = Date.now()): number {
   return removed;
 }
 
-type DownloadOpts = { link?: ReportDownloadLink | string; now?: number };
+type DownloadOpts = { link?: ReportDownloadLink | string; now?: number; view?: AuditReportViewOptions };
 
 function guard(input: ExportAuditReportInput, opts?: DownloadOpts): void {
   if (!opts?.link) return;
@@ -385,13 +421,51 @@ function guard(input: ExportAuditReportInput, opts?: DownloadOpts): void {
 /** Baixa o relatório de auditoria em HTML. */
 export function downloadExportAuditReportHtml(input: ExportAuditReportInput, opts?: DownloadOpts): string {
   guard(input, opts);
-  const html = buildExportAuditReportHtml(input);
+  const html = buildExportAuditReportHtml(input, opts?.view ?? {});
   triggerDownload(
     new Blob([html], { type: "text/html;charset=utf-8" }),
     reportFilename(input.correlationId, "html", input.attemptIndex),
   );
   return html;
 }
+
+/* ---------- Auditoria detalhada em XLSX ---------- */
+
+/** Monta as planilhas da auditoria (uma aba por seção), na mesma correlação. */
+export function buildExportAuditSheets(input: ExportAuditReportInput): {
+  name: string; headers: string[]; rows: string[][];
+}[] {
+  return [
+    { name: "Resumo", headers: AUDIT_OVERVIEW_HEADERS, rows: buildOverviewRows(input) },
+    { name: "Execucoes", headers: AUDIT_SUMMARY_HEADERS, rows: buildAuditSummaryRows(input) },
+    { name: "Timeline", headers: AUDIT_TIMELINE_HEADERS, rows: buildTimelineRows(input) },
+    { name: "JobIds", headers: AUDIT_JOB_HEADERS, rows: buildJobRows(input) },
+  ];
+}
+
+/** Baixa a auditoria detalhada em XLSX (timeline, job_id, tentativas, erros e SHA-256). */
+export async function downloadExportAuditXlsx(
+  input: ExportAuditReportInput,
+  opts?: DownloadOpts,
+): Promise<Uint8Array> {
+  guard(input, opts);
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  for (const sheet of buildExportAuditSheets(input)) {
+    const ws = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows]);
+    XLSX.utils.book_append_sheet(wb, ws, sheet.name);
+  }
+  const bytes = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+  triggerDownload(
+    new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+    reportFilename(input.correlationId, "xlsx", input.attemptIndex),
+  );
+  return bytes;
+}
+
+
 
 /* ---------- Auditoria detalhada em CSV ---------- */
 

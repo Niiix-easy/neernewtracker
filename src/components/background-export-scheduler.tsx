@@ -13,7 +13,7 @@ import {
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
   downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
   cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
-  computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs,
+  computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
   redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
   subscribeBgJobTerminal,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,

@@ -520,6 +520,9 @@ export function retryFailedBgJobs(ids: string[]): number {
 
 export type BgStatsPeriod = "1d" | "7d" | "30d" | "all";
 
+/** Formatos suportados no export do resumo (mesma verificação por SHA-256). */
+export type BgExportFileFormat = "csv" | "xlsx";
+
 export function scopeJobsByPeriod(jobs: BgExportJob[], period: BgStatsPeriod): BgExportJob[] {
   if (period === "all") return jobs;
   const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
@@ -556,6 +559,8 @@ export type BgStatsSummaryOptions = {
   failStage?: BgCsvStage;
   /** Valida o SHA-256 relendo o arquivo baixado (default: true). */
   verifyDownload?: boolean;
+  /** Formato final do arquivo entregue (mesma linha do tempo e SHA-256). */
+  fileFormat?: BgExportFileFormat;
 };
 
 
@@ -803,6 +808,8 @@ export type BgStatsCsvResult = {
   timeline: BgCsvTimelineEvent[];
   /** Indica que o export retomou de um ponto salvo. */
   resumed: boolean;
+  /** Formato do arquivo entregue. */
+  fileFormat: BgExportFileFormat;
 };
 
 /* ---------- Linha do tempo do export ---------- */
@@ -882,9 +889,8 @@ function sha256Fallback(bytes: Uint8Array): string {
   return H.map((x) => x.toString(16).padStart(8, "0")).join("");
 }
 
-/** SHA-256 hex de um texto UTF-8 (usa WebCrypto quando disponível). */
-export async function sha256Hex(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
+/** SHA-256 hex de bytes arbitrários (usa WebCrypto quando disponível). */
+export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
   const subtle = (globalThis.crypto as Crypto | undefined)?.subtle;
   if (subtle) {
     try {
@@ -893,6 +899,11 @@ export async function sha256Hex(text: string): Promise<string> {
     } catch { /* cai no fallback */ }
   }
   return sha256Fallback(bytes);
+}
+
+/** SHA-256 hex de um texto UTF-8 (usa WebCrypto quando disponível). */
+export async function sha256Hex(text: string): Promise<string> {
+  return sha256Bytes(new TextEncoder().encode(text));
 }
 
 /** Encurta o hash para exibição na UI (primeiros/últimos 8 caracteres). */
@@ -966,8 +977,54 @@ export async function verifyDownloadedCsv(
   }
 }
 
+/**
+ * Verificação binária (usada no XLSX): relê os bytes entregues e recalcula o
+ * SHA-256 sem passar por decodificação de texto.
+ */
+export async function verifyDownloadedBytes(
+  blob: Blob,
+  expectedSha256: string,
+  enabled = true,
+): Promise<BgCsvVerification> {
+  if (!enabled) return { status: "skipped", expectedSha256 };
+  if (typeof blob?.arrayBuffer !== "function") {
+    return { status: "unavailable", expectedSha256, reason: "Blob.arrayBuffer() indisponível neste navegador" };
+  }
+  try {
+    const buf = await blob.arrayBuffer();
+    const actualSha256 = await sha256Bytes(new Uint8Array(buf));
+    return {
+      status: actualSha256 === expectedSha256 ? "ok" : "mismatch",
+      expectedSha256,
+      actualSha256,
+      bytes: blob.size,
+    };
+  } catch (e) {
+    return { status: "unavailable", expectedSha256, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Monta a planilha XLSX (Resumo + job_ids) a partir das mesmas linhas do CSV. */
+export async function buildBgStatsXlsxBytes(
+  jobs: BgExportJob[],
+  opts: BgStatsSummaryOptions = {},
+): Promise<Uint8Array> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildBgStatsSummaryRows(jobs, opts)), "Resumo");
+  if (opts.includeJobIds) {
+    const rows = buildBgJobIdRows(jobs, opts);
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ job_id: "" }]),
+      "job_ids",
+    );
+  }
+  return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+}
+
 export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
-  return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
+  return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? "", opts.fileFormat ?? "csv"].join("|");
 }
 
 export function getBgCsvPartial(): BgCsvPartialState | null {
@@ -1006,7 +1063,8 @@ export async function downloadBgStatsCsv(
   const startedAt = Date.now();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
-  const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
+  const ext = opts.fileFormat === "xlsx" ? "xlsx" : "csv";
+  const filename = `bg-exports-resumo${suffix}-${stamp}.${ext}`;
   const signature = bgCsvSignature(opts);
 
   const timeline: BgCsvTimelineEvent[] = [];
@@ -1095,16 +1153,33 @@ export async function downloadBgStatsCsv(
     throw e;
   }
 
+  const isXlsx = opts.fileFormat === "xlsx";
   const content = parts.join("");
-  const sha256 = await sha256Hex(content);
-  const blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
+  let blob: Blob;
+  let sha256: string;
+  if (isXlsx) {
+    // O XLSX reaproveita exatamente as mesmas linhas do CSV (Resumo + job_ids),
+    // mantendo a mesma linha do tempo, checkpoints e verificação por SHA-256.
+    const bytes = await buildBgStatsXlsxBytes(jobs, opts).catch((e) => {
+      throw new BgCsvExportError("arquivo", e);
+    });
+    sha256 = await sha256Bytes(bytes);
+    blob = stage("arquivo", () => new Blob([bytes as unknown as BlobPart], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }));
+  } else {
+    sha256 = await sha256Hex(content);
+    blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
+  }
   stage("arquivo", () => downloadBlobFile(filename, blob));
   clearBgCsvPartial();
 
   // Verificação automática: relê os bytes efetivamente entregues ao navegador
   // e recalcula o SHA-256, garantindo que o arquivo baixado é idêntico ao
   // resumo exibido na UI.
-  const verification = await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
+  const verification = isXlsx
+    ? await verifyDownloadedBytes(blob, sha256, opts.verifyDownload !== false)
+    : await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
   if (verification.status === "mismatch") {
     emitEvent(
       "falha",
@@ -1131,6 +1206,7 @@ export async function downloadBgStatsCsv(
     correlationId,
     timeline,
     resumed: Boolean(resumable),
+    fileFormat: opts.fileFormat === "xlsx" ? "xlsx" : "csv",
   };
 }
 
@@ -1164,6 +1240,8 @@ export type BgCsvAuditEntry = {
   sha256?: string;
   /** Indica que o export foi retomado de um checkpoint. */
   resumed?: boolean;
+  /** Formato do arquivo entregue (csv | xlsx). */
+  formato?: BgExportFileFormat;
   /** Linha do tempo resumida (kind@ts) do export. */
   timeline?: Array<{ at: number; kind: BgCsvTimelineKind; detail?: string }>;
   /** Resultado da validação automática do SHA-256 após o download. */

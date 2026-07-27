@@ -153,3 +153,11 @@ export function useNotifications() {
   if (!ctx) throw new Error("useNotifications deve ser usado dentro de <NotificationsProvider>");
   return ctx;
 }
+
+/**
+ * Variante tolerante: retorna `null` fora do provider (útil em componentes
+ * montados isoladamente em testes ou harnesses de desenvolvimento).
+ */
+export function useOptionalNotifications(): Ctx | null {
+  return useContext(NotificationsContext);
+}

@@ -14,7 +14,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const FormatEnum = z.enum(["csv", "json", "pdf", "zip", "other"]);
+const FormatEnum = z.enum(["csv", "xlsx", "json", "pdf", "zip", "other"]);
 const StatusEnum = z.enum(["pending", "success", "error", "canceled", "rate_limited", "partial"]);
 
 export const checkExportRateLimit = createServerFn({ method: "POST" })
@@ -255,7 +255,7 @@ export const EXPORT_AUDIT_JSON_SCHEMA = {
           user_id: { type: "string", format: "uuid" },
           actor_email: { type: ["string", "null"] },
           route: { type: "string" },
-          format: { type: "string", enum: ["csv", "json", "pdf", "zip", "other"] },
+          format: { type: "string", enum: ["csv", "xlsx", "json", "pdf", "zip", "other"] },
           scope: { type: ["string", "null"] },
           filters: { type: "object" },
           correlation_id: { type: ["string", "null"] },

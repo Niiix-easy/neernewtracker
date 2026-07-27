@@ -385,10 +385,19 @@ export function BackgroundExportsPanel() {
 
       <BgExportsStats
         jobs={jobs}
+        filteredJobs={filtered}
+        scopeLabel={[
+          q.trim() ? `busca="${q.trim()}"` : null,
+          statusFilter !== "all" ? `status=${statusFilter}` : null,
+          errorFilter !== "all" ? `erro=${errorFilter}` : null,
+          dateFrom ? `de=${dateFrom}` : null,
+          dateTo ? `ate=${dateTo}` : null,
+        ].filter(Boolean).join("; ") || "sem filtros (todos os jobs)"}
         period={statsPeriod}
         onPeriodChange={setStatsPeriod}
         onApplyFilter={applyStatFilter}
       />
+
 
       {filtered.length === 0 ? (
         <div className="text-muted-foreground italic py-1">Nenhum job corresponde aos filtros.</div>

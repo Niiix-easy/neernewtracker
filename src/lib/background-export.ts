@@ -1077,6 +1077,12 @@ export type BgCsvAuditEntry = {
   error?: string;
   /** Causa raiz da falha, quando houver cadeia de erros. */
   rootCause?: string;
+  /** SHA-256 (hex) do arquivo gerado, para validar integridade. */
+  sha256?: string;
+  /** Indica que o export foi retomado de um checkpoint. */
+  resumed?: boolean;
+  /** Linha do tempo resumida (kind@ts) do export. */
+  timeline?: Array<{ at: number; kind: BgCsvTimelineKind; detail?: string }>;
 };
 
 /** Formata bytes para exibição curta no resumo da UI. */

@@ -539,7 +539,10 @@ export type BgStatsSummaryOptions = {
   selectedStatus?: BgExportStatus | "all";
   /** Progresso da geração (jobs processados / total). */
   onProgress?: (p: { processed: number; total: number; phase: "resumo" | "job_ids" | "arquivo" }) => void;
+  /** Permite cancelar um export em andamento (botão "Cancelar" no painel). */
+  signal?: AbortSignal;
 };
+
 
 const BG_PERIOD_LABELS: Record<BgStatsPeriod, string> = {
   "1d": "24h", "7d": "7 dias", "30d": "30 dias", all: "Tudo",

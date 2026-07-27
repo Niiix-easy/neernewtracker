@@ -1014,6 +1014,12 @@ export async function downloadBgStatsCsv(
         throw new BgCsvCanceledError(c.phase);
       }
       if (chunks <= skipUntil) continue; // já materializado antes da interrupção
+      if (opts.failStage && opts.failStage === c.phase && chunks > 1) {
+        throw new BgCsvExportError(
+          c.phase,
+          new Error(`falha temporária injetada em "${BG_CSV_STAGE_LABELS[c.phase]}" (chunk ${chunks})`),
+        );
+      }
       if (c.text) parts.push(c.text);
       if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
       emitEvent(chunks === 1 ? "processando" : "chunk", `Chunk ${chunks} · ${BG_CSV_STAGE_LABELS[c.phase]}`, {

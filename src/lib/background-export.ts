@@ -92,6 +92,20 @@ function pushHistory(job: BgExportJob, status: BgExportStatus, message?: string,
   if (job.history.length > 20) job.history = job.history.slice(-20);
 }
 
+/** Registra um evento de etapa (dedupe: só grava quando a fase ou a mensagem mudam). */
+function pushStage(job: BgExportJob, entry: Omit<BgStageEntry, "at">): void {
+  if (!job.stageLog) job.stageLog = [];
+  const last = job.stageLog[job.stageLog.length - 1];
+  if (last && last.phase === entry.phase && last.message === entry.message && last.level === entry.level) {
+    last.processed = entry.processed ?? last.processed;
+    return;
+  }
+  job.stageLog.push({ at: Date.now(), ...entry });
+  if (job.stageLog.length > 60) job.stageLog = job.stageLog.slice(-60);
+}
+
+
+
 export function classifyError(err: unknown): BgExportErrorKind {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? "").toLowerCase();
   if (msg.includes("abort")) return "aborted";

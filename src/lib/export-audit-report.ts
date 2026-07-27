@@ -377,7 +377,11 @@ export function downloadExportAuditCsv(input: ExportAuditReportInput, opts?: Dow
 
 
 /** Baixa o relatório de auditoria em PDF (jsPDF + autotable). */
-export async function downloadExportAuditReportPdf(input: ExportAuditReportInput): Promise<void> {
+export async function downloadExportAuditReportPdf(
+  input: ExportAuditReportInput,
+  opts?: DownloadOpts,
+): Promise<void> {
+  guard(input, opts);
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
@@ -388,8 +392,12 @@ export async function downloadExportAuditReportPdf(input: ExportAuditReportInput
   doc.setFontSize(16);
   doc.text("Auditoria do export", 40, 40);
   doc.setFontSize(9);
-  doc.text(`Correlação: ${input.correlationId}`, 40, 58);
+  doc.text(
+    `Correlação: ${input.correlationId}${input.attemptIndex ? ` · tentativa #${input.attemptIndex}` : ""}`,
+    40, 58,
+  );
   doc.text(`Gerado em: ${ts(generatedAt)}`, 40, 72);
+
 
   let y = 92;
   const section = (title: string, headers: string[], rows: string[][], empty: string) => {

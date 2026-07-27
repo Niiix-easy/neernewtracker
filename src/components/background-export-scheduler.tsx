@@ -367,7 +367,28 @@ export function BackgroundExportsPanel() {
         </Button>
       </div>
 
-      <BgExportsStats jobs={jobs} period={statsPeriod} onPeriodChange={setStatsPeriod} />
+      {resume && resume.ids.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2" data-testid="bg-exports-resume-banner">
+          <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+          <span className="flex-1">
+            Download em lote incompleto: {resume.total - resume.ids.length}/{resume.total} concluído(s).
+            Restam {resume.ids.length} arquivo(s).
+          </span>
+          <Button size="sm" variant="outline" className="h-6 text-xs" onClick={doResume} data-testid="bg-exports-resume">
+            <Download className="h-3 w-3 mr-1" /> Retomar download
+          </Button>
+          <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => { clearBgResumeState(); setResume(null); }} data-testid="bg-exports-resume-discard">
+            Descartar
+          </Button>
+        </div>
+      )}
+
+      <BgExportsStats
+        jobs={jobs}
+        period={statsPeriod}
+        onPeriodChange={setStatsPeriod}
+        onApplyFilter={applyStatFilter}
+      />
 
       {filtered.length === 0 ? (
         <div className="text-muted-foreground italic py-1">Nenhum job corresponde aos filtros.</div>

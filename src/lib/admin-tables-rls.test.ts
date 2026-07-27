@@ -54,9 +54,17 @@ describe("Admin tables RLS fail-closed (estático)", () => {
   });
 
   it("pixel_events NÃO tem policy INSERT para anon/authenticated (fail-closed writes)", () => {
-    const re =
-      /create\s+policy[^;]*on\s+(?:public\.)?pixel_events[^;]*for\s+insert[^;]*to\s+(anon|authenticated)/s;
-    expect(re.test(ALL_SQL)).toBe(false);
+    // Policies `with check (false)` são restritivas e permitidas; só policies
+    // permissivas para anon/authenticated caracterizam regressão.
+    const permissive = ALL_SQL.split(";").filter(
+      (s) =>
+        /create\s+policy/i.test(s) &&
+        /on\s+(?:public\.)?pixel_events/i.test(s) &&
+        /for\s+insert/i.test(s) &&
+        /to\s+[^)]*\b(anon|authenticated)\b/i.test(s) &&
+        !/with\s+check\s*\(\s*false\s*\)/i.test(s),
+    );
+    expect(permissive).toEqual([]);
   });
 
   it("admin_sensitive_audit INSERT/SELECT/DELETE são scoped a has_role admin", () => {

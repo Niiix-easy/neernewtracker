@@ -1032,7 +1032,9 @@ export async function downloadBgStatsCsv(
 
   const checkpoint = (reason: "cancelado" | "falha") => {
     saveBgCsvPartial({
-      correlationId, signature, chunkIndex: chunks, processed: lastProcessed,
+      // `chunks` já foi incrementado para o bloco que NÃO chegou a ser
+      // materializado; o checkpoint aponta para o último bloco válido.
+      correlationId, signature, chunkIndex: Math.max(0, chunks - 1), processed: lastProcessed,
       total: lastTotal, phase: lastPhase, text: parts.join(""), reason, updatedAt: Date.now(),
     });
   };

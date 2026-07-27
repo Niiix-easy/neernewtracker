@@ -15,9 +15,12 @@ import {
   cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
   computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
   redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
-  subscribeBgJobTerminal,
+  subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
+  type BgStatsCsvResult, type BgCsvStage,
 } from "@/lib/background-export";
+import { runAuditedExport } from "@/lib/export-audit-client";
+
 
 
 function useBgJobs(): BgExportJob[] {
@@ -727,37 +730,122 @@ function BgExportsStats({
   const [includeIds, setIncludeIds] = useState(false);
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
-    | { kind: "running"; phase: string; processed: number; total: number }
-    | { kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number }
+    | { kind: "running"; phase: string; processed: number; total: number; attempt: number }
+    | { kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number; correlationId: string }
+    | { kind: "error"; stage: string; message: string; attempts: number; correlationId: string }
   >({ kind: "idle" });
 
   const runCsvExport = async () => {
     const total = Math.max(filteredJobs.length, 1);
-    setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total });
+    setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total, attempt: 1 });
     // Cede um frame para a UI pintar o estado inicial antes da geração.
     await new Promise((r) => setTimeout(r, 30));
-    try {
-      const res = downloadBgStatsCsv(filteredJobs, {
-        selectedPeriod: period,
-        scopeLabel,
-        selectedStatus: statusFilter,
-        includeJobIds: includeIds,
-        onProgress: ({ processed, total: t, phase }) => {
-          const labels: Record<string, string> = {
-            resumo: "Calculando totais por status",
-            job_ids: "Listando job_ids para auditoria",
-            arquivo: "Gerando arquivo",
-          };
-          setCsvState({ kind: "running", phase: labels[phase] ?? phase, processed, total: Math.max(t, 1) });
-        },
+
+    let last: BgStatsCsvResult | null = null;
+    let failStage: BgCsvStage | "desconhecida" = "desconhecida";
+    let failMessage = "";
+
+    const auditFilters = {
+      periodo_id: period,
+      status_selecionados: statusFilter,
+      escopo: scopeLabel,
+      jobs: filteredJobs.length,
+      inclui_job_ids: includeIds,
+    };
+
+    const res = await runAuditedExport({
+      format: "csv",
+      scope: "bg-exports-resumo",
+      filters: auditFilters,
+      maxAttempts: 3,
+      onRetry: ({ attempt, error }) => {
+        failMessage = error;
+        setCsvState({
+          kind: "running",
+          phase: `Retentando após falha (${error})`,
+          processed: 0,
+          total,
+          attempt: attempt + 1,
+        });
+      },
+      perform: async ({ attempt }) => {
+        try {
+          last = await downloadBgStatsCsv(filteredJobs, {
+            selectedPeriod: period,
+            scopeLabel,
+            selectedStatus: statusFilter,
+            includeJobIds: includeIds,
+            onProgress: ({ processed, total: t, phase }) => {
+              setCsvState({
+                kind: "running",
+                phase: BG_CSV_STAGE_LABELS[phase] ?? phase,
+                processed,
+                total: Math.max(t, 1),
+                attempt,
+              });
+            },
+          });
+          return { bytes: last.bytes, rowCount: last.jobs };
+        } catch (e) {
+          failStage = e instanceof BgCsvExportError ? e.stage : "desconhecida";
+          failMessage = e instanceof BgCsvExportError ? e.detail : e instanceof Error ? e.message : String(e);
+          throw e;
+        }
+      },
+    });
+
+    const done = last as BgStatsCsvResult | null;
+    if (res.status === "success" && done) {
+      logBgCsvExportAudit({
+        correlationId: res.correlationId,
+        route: typeof window !== "undefined" ? window.location.pathname : "",
+        periodoId: period,
+        statusFiltro: statusFilter,
+        escopo: scopeLabel,
+        jobs: done.jobs,
+        jobIds: done.jobIds,
+        incluiJobIds: includeIds,
+        status: "success",
+        attempts: res.attempts,
+        filename: done.filename,
+        bytes: done.bytes,
       });
-      setCsvState({ kind: "ready", ...res });
-      toast.success(`Resumo exportado (${res.jobs} job(s) filtrados)`);
-    } catch (e) {
-      setCsvState({ kind: "idle" });
-      toast.error(`Falha ao exportar resumo: ${e instanceof Error ? e.message : String(e)}`);
+      setCsvState({ kind: "ready", ...done, correlationId: res.correlationId });
+      toast.success(`Resumo exportado (${done.jobs} job(s) filtrados)`);
+      return;
     }
+
+    const message =
+      res.status === "rate_limited"
+        ? "Limite de exportações atingido — aguarde alguns instantes."
+        : failMessage || res.error || "Erro desconhecido ao gerar o CSV.";
+    const stageLabel =
+      failStage !== "desconhecida" ? BG_CSV_STAGE_LABELS[failStage] : "Preparando exportação";
+
+    logBgCsvExportAudit({
+      correlationId: res.correlationId,
+      route: typeof window !== "undefined" ? window.location.pathname : "",
+      periodoId: period,
+      statusFiltro: statusFilter,
+      escopo: scopeLabel,
+      jobs: filteredJobs.length,
+      jobIds: 0,
+      incluiJobIds: includeIds,
+      status: "error",
+      attempts: res.attempts,
+      stage: failStage === "desconhecida" ? undefined : failStage,
+      error: message,
+    });
+    setCsvState({
+      kind: "error",
+      stage: stageLabel,
+      message,
+      attempts: Math.max(res.attempts, 1),
+      correlationId: res.correlationId,
+    });
+    toast.error(`Falha ao exportar resumo (${stageLabel}): ${message}`);
   };
+
 
   return (
     <div className="rounded border bg-muted/20 p-2 space-y-1" data-testid="bg-exports-stats">
@@ -801,7 +889,10 @@ function BgExportsStats({
       {csvState.kind === "running" && (
         <div className="space-y-0.5" role="status" aria-live="polite" data-testid="bg-exports-stats-csv-progress">
           <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span>{csvState.phase}</span>
+            <span>
+              {csvState.phase}
+              {csvState.attempt > 1 ? ` · tentativa ${csvState.attempt}` : ""}
+            </span>
             <span className="font-mono tabular-nums">{csvState.processed}/{csvState.total}</span>
           </div>
           <div className="h-1 w-full rounded bg-muted overflow-hidden">
@@ -813,6 +904,36 @@ function BgExportsStats({
         </div>
       )}
 
+      {csvState.kind === "error" && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-destructive/50 bg-destructive/10 px-2 py-1 text-[10px]"
+          role="alert" aria-live="assertive"
+          data-testid="bg-exports-stats-csv-error"
+        >
+          <AlertCircle className="h-3 w-3 text-destructive" />
+          <span>
+            Falha ao exportar em <span className="font-medium">{csvState.stage}</span>: {csvState.message}
+            {" "}(tentativas: {csvState.attempts} · correlação <span className="font-mono">{csvState.correlationId}</span>)
+          </span>
+          <Button
+            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+            onClick={runCsvExport}
+            data-testid="bg-exports-stats-csv-retry"
+          >
+            <RotateCw className="h-3 w-3 mr-1" />
+            Tentar novamente
+          </Button>
+          <Button
+            size="sm" variant="ghost" className="h-5 text-[10px]"
+            onClick={() => setCsvState({ kind: "idle" })}
+            data-testid="bg-exports-stats-csv-error-dismiss"
+          >
+            Fechar
+          </Button>
+        </div>
+      )}
+
+
       {csvState.kind === "ready" && (
         <div
           className="flex flex-wrap items-center gap-2 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px]"
@@ -823,7 +944,9 @@ function BgExportsStats({
           <span>
             Arquivo pronto: <span className="font-mono">{csvState.filename}</span> — {csvState.jobs} job(s) processados
             {csvState.jobIds > 0 ? `, ${csvState.jobIds} job_id(s) na seção de auditoria` : ""} ({(csvState.bytes / 1024).toFixed(1)} KB)
+            {" · "}auditoria <span className="font-mono">{csvState.correlationId}</span>
           </span>
+
           <Button
             size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"
             onClick={() => setCsvState({ kind: "idle" })}

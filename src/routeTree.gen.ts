@@ -17,6 +17,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PlanosPixRouteImport } from './routes/planos.pix'
+import { Route as DevBgExportsRouteImport } from './routes/dev.bg-exports'
 import { Route as AuthResetRouteImport } from './routes/auth.reset'
 import { Route as AuthenticatedWebhooksRouteImport } from './routes/_authenticated/webhooks'
 import { Route as AuthenticatedVendasMpRouteImport } from './routes/_authenticated/vendas-mp'
@@ -163,6 +164,11 @@ const PlanosPixRoute = PlanosPixRouteImport.update({
   id: '/pix',
   path: '/pix',
   getParentRoute: () => PlanosRoute,
+} as any)
+const DevBgExportsRoute = DevBgExportsRouteImport.update({
+  id: '/dev/bg-exports',
+  path: '/dev/bg-exports',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthResetRoute = AuthResetRouteImport.update({
   id: '/reset',
@@ -812,6 +818,7 @@ export interface FileRoutesByFullPath {
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -928,6 +935,7 @@ export interface FileRoutesByTo {
   '/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1046,6 +1054,7 @@ export interface FileRoutesById {
   '/_authenticated/vendas-mp': typeof AuthenticatedVendasMpRoute
   '/_authenticated/webhooks': typeof AuthenticatedWebhooksRoute
   '/auth/reset': typeof AuthResetRoute
+  '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1164,6 +1173,7 @@ export interface FileRouteTypes {
     | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
+    | '/dev/bg-exports'
     | '/planos/pix'
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
@@ -1280,6 +1290,7 @@ export interface FileRouteTypes {
     | '/vendas-mp'
     | '/webhooks'
     | '/auth/reset'
+    | '/dev/bg-exports'
     | '/planos/pix'
     | '/admin/alert-audit'
     | '/admin/alert-destinations'
@@ -1397,6 +1408,7 @@ export interface FileRouteTypes {
     | '/_authenticated/vendas-mp'
     | '/_authenticated/webhooks'
     | '/auth/reset'
+    | '/dev/bg-exports'
     | '/planos/pix'
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-destinations'
@@ -1492,6 +1504,7 @@ export interface RootRouteChildren {
   PlanosRoute: typeof PlanosRouteWithChildren
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  DevBgExportsRoute: typeof DevBgExportsRoute
   ApiAdminAuditRoute: typeof ApiAdminAuditRoute
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
@@ -1574,6 +1587,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/planos/pix'
       preLoaderRoute: typeof PlanosPixRouteImport
       parentRoute: typeof PlanosRoute
+    }
+    '/dev/bg-exports': {
+      id: '/dev/bg-exports'
+      path: '/dev/bg-exports'
+      fullPath: '/dev/bg-exports'
+      preLoaderRoute: typeof DevBgExportsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/auth/reset': {
       id: '/auth/reset'
@@ -2641,6 +2661,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlanosRoute: PlanosRouteWithChildren,
   ResetPasswordRoute: ResetPasswordRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  DevBgExportsRoute: DevBgExportsRoute,
   ApiAdminAuditRoute: ApiAdminAuditRoute,
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,

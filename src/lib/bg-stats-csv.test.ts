@@ -8,8 +8,14 @@ import {
   buildBgStatsCsv,
   buildBgStatsSummaryRows,
   buildBgJobIdRows,
+  streamBgStatsCsv,
+  BgCsvExportError,
+  logBgCsvExportAudit,
+  listBgCsvExportAudit,
+  clearBgCsvExportAudit,
   type BgExportJob,
 } from "./background-export";
+
 
 const DAY = 86_400_000;
 
@@ -121,12 +127,18 @@ describe("CSV do resumo por período", () => {
     expect(rows.every((r) => r.filtro_status === "all")).toBe(true);
   });
 
-  it("reporta progresso das fases de geração", () => {
+  it("reporta progresso incremental das fases de geração", () => {
     const onProgress = vi.fn();
     buildBgStatsCsv(JOBS, { selectedPeriod: "all", includeJobIds: true, onProgress });
-    const phases = onProgress.mock.calls.map((c) => c[0].phase);
-    expect(phases).toEqual(["resumo", "job_ids"]);
-    expect(onProgress.mock.calls.at(-1)?.[0].total).toBe(5);
+    const calls = onProgress.mock.calls.map((c) => c[0]);
+    const phases = [...new Set(calls.map((c) => c.phase))];
+    expect(phases).toEqual(["resumo", "job_ids", "arquivo"]);
+    // 4 linhas de resumo + 5 job_ids
+    expect(calls.at(-1)?.total).toBe(9);
+    expect(calls.at(-1)?.processed).toBe(9);
+    // Progresso nunca regride.
+    const seq = calls.map((c) => c.processed);
+    expect(seq).toEqual([...seq].sort((a, b) => a - b));
   });
 
   it("gera cabeçalho mínimo quando não há jobs no escopo", () => {
@@ -135,4 +147,52 @@ describe("CSV do resumo por período", () => {
     expect(csv).toContain("# job_ids (0)");
     expect(Number(summaryRow(csv, "all")[parseHeader(csv).indexOf("total")])).toBe(0);
   });
+
+  it("streaming produz o mesmo conteúdo em blocos e não materializa o CSV inteiro", () => {
+    const opts = { selectedPeriod: "all" as const, includeJobIds: true };
+    const chunks = [...streamBgStatsCsv(JOBS, opts)];
+    expect(chunks.length).toBeGreaterThan(2);
+    expect(chunks.map((c) => c.text).join("")).toBe(buildBgStatsCsv(JOBS, opts));
+    expect(chunks.at(-1)?.phase).toBe("arquivo");
+  });
+
+  it("erros de geração viram BgCsvExportError com a etapa identificada", () => {
+    const quebrado = [{ ...JOBS[0], get createdAt(): number { throw new Error("storage corrompido"); } }];
+    try {
+      buildBgStatsCsv(quebrado as never, { selectedPeriod: "1d" });
+      throw new Error("deveria ter lançado");
+    } catch (e) {
+      expect(e).toBeInstanceOf(BgCsvExportError);
+      expect((e as BgCsvExportError).stage).toBe("resumo");
+      expect((e as BgCsvExportError).detail).toBe("storage corrompido");
+      expect((e as BgCsvExportError).message).toContain("Calculando totais por status");
+    }
+  });
+
+  it("registra a trilha de auditoria do export com filtros e contagens", () => {
+    clearBgCsvExportAudit();
+    logBgCsvExportAudit({
+      correlationId: "exp_abc",
+      route: "/planos/pix",
+      periodoId: "7d",
+      statusFiltro: "error",
+      escopo: "status=error",
+      jobs: 2,
+      jobIds: 2,
+      incluiJobIds: true,
+      status: "success",
+      attempts: 1,
+      filename: "resumo.csv",
+      bytes: 120,
+    });
+    const [entry] = listBgCsvExportAudit();
+    expect(entry).toMatchObject({
+      correlationId: "exp_abc", periodoId: "7d", statusFiltro: "error",
+      jobs: 2, jobIds: 2, incluiJobIds: true, status: "success",
+    });
+    expect(entry.at).toBeGreaterThan(0);
+    clearBgCsvExportAudit();
+    expect(listBgCsvExportAudit()).toHaveLength(0);
+  });
 });
+

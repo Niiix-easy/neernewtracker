@@ -36,5 +36,17 @@ export default defineConfig({
       },
     },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Permite apontar para um Chromium já presente no ambiente (CI/sandbox)
+        // sem exigir `playwright install`.
+        ...(process.env.E2E_CHROMIUM_PATH
+          ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH } }
+          : {}),
+      },
+    },
+  ],
 });

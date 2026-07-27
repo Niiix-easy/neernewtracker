@@ -12,11 +12,11 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/password-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/mock-auth";
-import { normalizeReferralCode } from "@/lib/referrals";
+import { normalizeInviteToken, normalizeReferralCode } from "@/lib/referrals";
 import { validateInviteCode, attachReferral } from "@/lib/referrals.functions";
 import { Loader2 } from "lucide-react";
 
-type Search = { tab?: "signin" | "signup" | "forgot"; ref?: string };
+type Search = { tab?: "signin" | "signup" | "forgot"; ref?: string; inv?: string };
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -32,11 +32,13 @@ export const Route = createFileRoute("/auth")({
   }),
   validateSearch: (s: Record<string, unknown>): Search => {
     const ref = normalizeReferralCode(s.ref as string | undefined);
+    const inv = normalizeInviteToken(s.inv as string | undefined);
     return {
       tab: (["signin", "signup", "forgot"] as const).includes(s.tab as never)
         ? (s.tab as Search["tab"])
         : "signin",
       ...(ref ? { ref } : {}),
+      ...(inv ? { inv } : {}),
     };
   },
   component: AuthPage,
@@ -166,7 +168,7 @@ function SignInForm() {
 function SignUpForm() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
-  const { ref } = Route.useSearch();
+  const { ref, inv } = Route.useSearch();
   const [loading, setLoading] = useState(false);
   const form = useForm({
     resolver: zodResolver(signUpSchema),
@@ -185,10 +187,17 @@ function SignUpForm() {
     setLoading(true);
     // Cadastro é somente por convite: valida o código antes de criar a conta.
     try {
-      const check = await validateInviteCode({ data: { code } });
+      const check = await validateInviteCode({ data: { code, token: inv } });
       if (!check.valid) {
         setLoading(false);
-        return form.setError("invite", { message: "Convite não encontrado ou expirado" });
+        return form.setError("invite", {
+          message:
+            check.reason === "convite_expirado"
+              ? "Este convite expirou — links de convite valem 1 hora"
+              : check.reason === "convite_ja_utilizado"
+                ? "Este link de convite já foi utilizado"
+                : "Convite não encontrado ou expirado",
+        });
       }
     } catch {
       setLoading(false);
@@ -201,12 +210,12 @@ function SignUpForm() {
       return toast.error(error);
     }
     try {
-      await attachReferral({ data: { code } });
+      await attachReferral({ data: { code, token: inv } });
     } catch {
       // A conta já existe; o vínculo pode ser refeito depois pelo afiliado.
     }
     setLoading(false);
-    toast.success("Conta criada!");
+    toast.success("Conta criada! Seu acesso pelo convite vale 1 hora.");
     navigate({ to: "/resumo", replace: true });
   });
 

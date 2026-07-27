@@ -703,14 +703,17 @@ function StageLogs({ job }: { job: BgExportJob }) {
 }
 
 function BgExportsStats({
-  jobs, period, onPeriodChange, onApplyFilter,
+  jobs, filteredJobs, scopeLabel, period, onPeriodChange, onApplyFilter,
 }: {
   jobs: BgExportJob[];
+  filteredJobs: BgExportJob[];
+  scopeLabel: string;
   period: BgStatsPeriod;
   onPeriodChange: (p: BgStatsPeriod) => void;
   onApplyFilter: (status: BgExportStatus | "all", period: BgStatsPeriod) => void;
 }) {
   const scoped = useMemo(() => scopeJobsByPeriod(jobs, period), [jobs, period]);
+
   const s = useMemo(() => computeBgJobsStats(scoped), [scoped]);
   const successRate = s.total > 0 ? Math.round((s.done / s.total) * 100) : 0;
   const avgSec = Math.round(s.avgDurationMs / 1000);

@@ -193,7 +193,7 @@ export const attachReferral = createServerFn({ method: "POST" })
     });
     if (error) return { attached: false as const, reason: error.message };
 
-    // Acesso do indicado: 1 hora a partir do cadastro pelo link.
+    // Acesso do indicado: 15 minutos, somente leitura (sem integrações).
     const accessEnd = new Date(Date.now() + REFERRED_ACCESS_MS).toISOString();
     const { data: sub } = await supabaseAdmin
       .from("user_subscriptions")

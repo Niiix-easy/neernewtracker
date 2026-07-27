@@ -83,6 +83,8 @@ export const upsertMarketplaceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => UpsertInput.parse(d))
   .handler(async ({ data, context }) => {
+    const { assertWriteAccess } = await import("@/lib/access.server");
+    await assertWriteAccess(context.userId);
     const payload = {
       user_id: context.userId,
       platform: data.platform,

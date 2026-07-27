@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Gift, Share2, Timer, Trophy, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
+import { useNotifications } from "@/lib/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ function AfiliadosPage() {
   const [invite, setInvite] = useState<{ token: string; code: string; expiresAt: string } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const { notify } = useNotifications();
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -94,6 +96,22 @@ function AfiliadosPage() {
     }
   };
 
+  // Notifica (in-app) quando a meta de 10 indicações do ciclo é atingida.
+  useEffect(() => {
+    if (!data) return;
+    const earned = data.progress.earnedRewards;
+    if (earned <= 0) return;
+    const key = `nertracker.referral.reward.notified.${earned}`;
+    if (typeof window === "undefined" || window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, "1");
+    notify({
+      title: `Meta de ${REFERRAL_GOAL} indicações atingida!`,
+      body: `Ciclo de ${REFERRAL_CYCLE_DAYS} dias concluído — sua assinatura está liberada para resgate.`,
+      level: "success",
+      href: "/afiliados",
+    });
+  }, [data, notify]);
+
   const current = data?.progress.current ?? null;
   const count = data?.progress.currentCount ?? 0;
   const pct = Math.min(100, Math.round((count / REFERRAL_GOAL) * 100));
@@ -121,6 +139,12 @@ function AfiliadosPage() {
       const res = await claimReferralReward();
       if (res.granted) {
         toast.success(`Assinatura liberada até ${fmt(res.periodEnd)}!`);
+        notify({
+          title: "Assinatura liberada pelo programa de afiliados",
+          body: `Ciclo de ${REFERRAL_CYCLE_DAYS} dias com ${REFERRAL_GOAL} indicações — válida até ${fmt(res.periodEnd)}.`,
+          level: "success",
+          href: "/afiliados",
+        });
         await load();
       } else {
         toast.info("Nenhuma recompensa disponível no momento.");

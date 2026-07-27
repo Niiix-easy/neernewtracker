@@ -1,0 +1,108 @@
+/**
+ * Regras do módulo Afiliado (puras, testáveis sem backend).
+ *
+ * Regra de negócio:
+ * - Cada indicação válida = 1 novo usuário cadastrado pelo link do afiliado.
+ * - A meta é de 10 indicações dentro de uma janela de 30 dias.
+ * - Ao bater a meta, o afiliado ganha 1 assinatura (30 dias) e o contador
+ *   ZERA imediatamente (não é cumulativo — o excedente não passa para o
+ *   próximo ciclo).
+ * - Se a janela de 30 dias terminar sem atingir 10 indicações, o contador
+ *   zera e um novo ciclo começa na próxima indicação.
+ */
+
+export const REFERRAL_GOAL = 10;
+export const REFERRAL_CYCLE_DAYS = 30;
+export const CYCLE_MS = REFERRAL_CYCLE_DAYS * 24 * 60 * 60 * 1000;
+
+export type ReferralSignup = { id: string; created_at: string; referred_user_id: string };
+
+export type ReferralCycleResult = {
+  startedAt: number;
+  endsAt: number;
+  count: number;
+  status: "rewarded" | "expired" | "active";
+  rewardedAt?: number;
+  signupIds: string[];
+};
+
+export type ReferralProgress = {
+  /** Ciclos fechados (premiados ou expirados), em ordem cronológica. */
+  cycles: ReferralCycleResult[];
+  /** Ciclo em andamento (pode não existir se não houver indicação recente). */
+  current: ReferralCycleResult | null;
+  /** Total de recompensas que o histórico de indicações justifica. */
+  earnedRewards: number;
+  /** Indicações válidas no ciclo atual. */
+  currentCount: number;
+  /** Quantas faltam para a próxima assinatura. */
+  remaining: number;
+  totalSignups: number;
+};
+
+/**
+ * Reconstrói ciclos a partir do histórico de indicações.
+ * Cada ciclo começa na primeira indicação após o fechamento do anterior.
+ */
+export function computeReferralProgress(
+  signups: ReferralSignup[],
+  now = Date.now(),
+  goal = REFERRAL_GOAL,
+): ReferralProgress {
+  const sorted = [...signups]
+    .map((s) => ({ ...s, ts: new Date(s.created_at).getTime() }))
+    .filter((s) => Number.isFinite(s.ts))
+    .sort((a, b) => a.ts - b.ts);
+
+  const cycles: ReferralCycleResult[] = [];
+  let open: ReferralCycleResult | null = null;
+
+  for (const s of sorted) {
+    if (open && s.ts > open.endsAt) {
+      // Janela venceu sem bater a meta: ciclo expira e o contador zera.
+      cycles.push({ ...open, status: "expired" });
+      open = null;
+    }
+    if (!open) {
+      open = { startedAt: s.ts, endsAt: s.ts + CYCLE_MS, count: 0, status: "active", signupIds: [] };
+    }
+    open.count += 1;
+    open.signupIds.push(s.id);
+    if (open.count >= goal) {
+      cycles.push({ ...open, status: "rewarded", rewardedAt: s.ts });
+      open = null; // não cumulativo: zera na hora
+    }
+  }
+
+  if (open && now > open.endsAt) {
+    cycles.push({ ...open, status: "expired" });
+    open = null;
+  }
+
+  const earnedRewards = cycles.filter((c) => c.status === "rewarded").length;
+  const currentCount = open?.count ?? 0;
+
+  return {
+    cycles,
+    current: open,
+    earnedRewards,
+    currentCount,
+    remaining: Math.max(0, goal - currentCount),
+    totalSignups: sorted.length,
+  };
+}
+
+/** Código de convite curto e legível derivado do id do usuário. */
+export function buildReferralCode(userId: string): string {
+  return `NER${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}
+
+export function normalizeReferralCode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const code = String(raw).trim().toUpperCase();
+  return /^[A-Z0-9]{4,24}$/.test(code) ? code : null;
+}
+
+export function buildInviteUrl(origin: string, code: string): string {
+  return `${origin.replace(/\/$/, "")}/auth?tab=signup&ref=${encodeURIComponent(code)}`;
+}

@@ -889,7 +889,10 @@ function BgExportsStats({
       {csvState.kind === "running" && (
         <div className="space-y-0.5" role="status" aria-live="polite" data-testid="bg-exports-stats-csv-progress">
           <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span>{csvState.phase}</span>
+            <span>
+              {csvState.phase}
+              {csvState.attempt > 1 ? ` · tentativa ${csvState.attempt}` : ""}
+            </span>
             <span className="font-mono tabular-nums">{csvState.processed}/{csvState.total}</span>
           </div>
           <div className="h-1 w-full rounded bg-muted overflow-hidden">
@@ -900,6 +903,36 @@ function BgExportsStats({
           </div>
         </div>
       )}
+
+      {csvState.kind === "error" && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-destructive/50 bg-destructive/10 px-2 py-1 text-[10px]"
+          role="alert" aria-live="assertive"
+          data-testid="bg-exports-stats-csv-error"
+        >
+          <AlertCircle className="h-3 w-3 text-destructive" />
+          <span>
+            Falha ao exportar em <span className="font-medium">{csvState.stage}</span>: {csvState.message}
+            {" "}(tentativas: {csvState.attempts} · correlação <span className="font-mono">{csvState.correlationId}</span>)
+          </span>
+          <Button
+            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+            onClick={runCsvExport}
+            data-testid="bg-exports-stats-csv-retry"
+          >
+            <RotateCw className="h-3 w-3 mr-1" />
+            Tentar novamente
+          </Button>
+          <Button
+            size="sm" variant="ghost" className="h-5 text-[10px]"
+            onClick={() => setCsvState({ kind: "idle" })}
+            data-testid="bg-exports-stats-csv-error-dismiss"
+          >
+            Fechar
+          </Button>
+        </div>
+      )}
+
 
       {csvState.kind === "ready" && (
         <div

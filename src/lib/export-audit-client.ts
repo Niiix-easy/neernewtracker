@@ -51,6 +51,21 @@ export type RunAuditedExportOpts<T> = {
    * durante a execução (progresso) e nos logs do backend.
    */
   correlationId?: string;
+  /**
+   * Linha do tempo detalhada do export (transições de estado). É lida ao
+   * finalizar e gravada em `export_audit_log.timeline` para correlacionar
+   * cada transição entre navegador e backend.
+   */
+  collectTimeline?: () => ExportTimelineEntry[];
+};
+
+export type ExportTimelineEntry = {
+  at: number;
+  kind: string;
+  detail?: string;
+  phase?: string;
+  processed?: number;
+  total?: number;
 };
 
 export type RunAuditedExportResult = {

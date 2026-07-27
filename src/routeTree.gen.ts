@@ -29,6 +29,7 @@ import { Route as AuthenticatedResumoRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedRelatoriosFinanceirosRouteImport } from './routes/_authenticated/relatorios-financeiros'
 import { Route as AuthenticatedPrivacidadeRouteImport } from './routes/_authenticated/privacidade'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedNotificacoesHistoricoRouteImport } from './routes/_authenticated/notificacoes-historico'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
 import { Route as AuthenticatedMarketplacesRouteImport } from './routes/_authenticated/marketplaces'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
@@ -229,6 +230,12 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNotificacoesHistoricoRoute =
+  AuthenticatedNotificacoesHistoricoRouteImport.update({
+    id: '/notificacoes-historico',
+    path: '/notificacoes-historico',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedNotificacoesRoute =
   AuthenticatedNotificacoesRouteImport.update({
     id: '/notificacoes',
@@ -821,6 +828,7 @@ export interface FileRoutesByFullPath {
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
+  '/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -940,6 +948,7 @@ export interface FileRoutesByTo {
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
+  '/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -1061,6 +1070,7 @@ export interface FileRoutesById {
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
   '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
+  '/_authenticated/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/privacidade': typeof AuthenticatedPrivacidadeRoute
   '/_authenticated/relatorios-financeiros': typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -1182,6 +1192,7 @@ export interface FileRouteTypes {
     | '/integracoes'
     | '/marketplaces'
     | '/notificacoes'
+    | '/notificacoes-historico'
     | '/onboarding'
     | '/privacidade'
     | '/relatorios-financeiros'
@@ -1301,6 +1312,7 @@ export interface FileRouteTypes {
     | '/integracoes'
     | '/marketplaces'
     | '/notificacoes'
+    | '/notificacoes-historico'
     | '/onboarding'
     | '/privacidade'
     | '/relatorios-financeiros'
@@ -1421,6 +1433,7 @@ export interface FileRouteTypes {
     | '/_authenticated/integracoes'
     | '/_authenticated/marketplaces'
     | '/_authenticated/notificacoes'
+    | '/_authenticated/notificacoes-historico'
     | '/_authenticated/onboarding'
     | '/_authenticated/privacidade'
     | '/_authenticated/relatorios-financeiros'
@@ -1694,6 +1707,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/notificacoes-historico': {
+      id: '/_authenticated/notificacoes-historico'
+      path: '/notificacoes-historico'
+      fullPath: '/notificacoes-historico'
+      preLoaderRoute: typeof AuthenticatedNotificacoesHistoricoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/notificacoes': {
@@ -2631,6 +2651,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
   AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRouteWithChildren
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRouteWithChildren
+  AuthenticatedNotificacoesHistoricoRoute: typeof AuthenticatedNotificacoesHistoricoRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedPrivacidadeRoute: typeof AuthenticatedPrivacidadeRoute
   AuthenticatedRelatoriosFinanceirosRoute: typeof AuthenticatedRelatoriosFinanceirosRoute
@@ -2658,6 +2679,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
   AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRouteWithChildren,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRouteWithChildren,
+  AuthenticatedNotificacoesHistoricoRoute:
+    AuthenticatedNotificacoesHistoricoRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedPrivacidadeRoute: AuthenticatedPrivacidadeRoute,
   AuthenticatedRelatoriosFinanceirosRoute:

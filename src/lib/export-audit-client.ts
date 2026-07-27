@@ -46,6 +46,11 @@ export type RunAuditedExportOpts<T> = {
   }) => void;
   /** Chamado com a última mensagem de erro observada durante backoff. */
   onRetry?: (info: { attempt: number; delayMs: number; error: string }) => void;
+  /**
+   * Correlation id pré-gerado pela UI, para exibir o mesmo identificador
+   * durante a execução (progresso) e nos logs do backend.
+   */
+  correlationId?: string;
 };
 
 export type RunAuditedExportResult = {

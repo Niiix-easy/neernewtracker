@@ -20,6 +20,17 @@ const BACKOFF_MS = [30_000, 120_000, 480_000, 1_800_000, 7_200_000];
 export type BgExportRow = Record<string, string | number | null>;
 export type BgExportStatus = "pending" | "running" | "retrying" | "done" | "error" | "canceled";
 export type BgExportErrorKind = "network" | "permission" | "quota" | "aborted" | "unknown";
+export type BgStagePhase = "preparing" | "streaming" | "packaging" | "done" | "error" | "canceled";
+/** Log por etapa do pipeline (buscar dados → gerar arquivo → upload). */
+export type BgStageEntry = {
+  at: number;
+  phase: BgStagePhase;
+  message?: string;
+  level: "info" | "error";
+  attempt?: number;
+  processed?: number;
+};
+
 
 export type BgExportJob = {
   id: string;
@@ -40,6 +51,7 @@ export type BgExportJob = {
   lastAttemptAt?: number;
   nextRetryAt?: number;
   history?: Array<{ at: number; status: BgExportStatus; message?: string; errorKind?: BgExportErrorKind }>;
+  stageLog?: BgStageEntry[];
   processed?: number;
   total?: number;
   startedAt?: number;
@@ -80,6 +92,20 @@ function pushHistory(job: BgExportJob, status: BgExportStatus, message?: string,
   if (job.history.length > 20) job.history = job.history.slice(-20);
 }
 
+/** Registra um evento de etapa (dedupe: só grava quando a fase ou a mensagem mudam). */
+function pushStage(job: BgExportJob, entry: Omit<BgStageEntry, "at">): void {
+  if (!job.stageLog) job.stageLog = [];
+  const last = job.stageLog[job.stageLog.length - 1];
+  if (last && last.phase === entry.phase && last.message === entry.message && last.level === entry.level) {
+    last.processed = entry.processed ?? last.processed;
+    return;
+  }
+  job.stageLog.push({ at: Date.now(), ...entry });
+  if (job.stageLog.length > 60) job.stageLog = job.stageLog.slice(-60);
+}
+
+
+
 export function classifyError(err: unknown): BgExportErrorKind {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? "").toLowerCase();
   if (msg.includes("abort")) return "aborted";
@@ -93,8 +119,18 @@ function backoffFor(attempt: number): number {
   return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
 }
 
+// Snapshot memoizado: `useSyncExternalStore` exige referência estável enquanto
+// o storage não muda, caso contrário o React entra em loop de re-render.
+let snapshotRaw: string | null = null;
+let snapshotValue: BgExportJob[] = [];
+
 export function listBgJobs(): BgExportJob[] {
-  return read().sort((a, b) => b.createdAt - a.createdAt);
+  let raw = "[]";
+  try { raw = localStorage.getItem(KEY) ?? "[]"; } catch { raw = "[]"; }
+  if (raw === snapshotRaw) return snapshotValue;
+  snapshotRaw = raw;
+  snapshotValue = read().sort((a, b) => b.createdAt - a.createdAt);
+  return snapshotValue;
 }
 
 // Controladores em memória para abortar jobs em execução.
@@ -260,6 +296,7 @@ async function runJob(job: BgExportJob): Promise<void> {
   rec.total = job.rows.length;
   rec.etaMs = undefined;
   pushHistory(rec, "running", `Tentativa #${rec.attempts}`);
+  pushStage(rec, { phase: "preparing", level: "info", message: `Início da tentativa #${rec.attempts}`, attempt: rec.attempts, processed: 0 });
   write(list);
   const controller = new AbortController();
   controllers.set(job.id, controller);
@@ -283,6 +320,13 @@ async function runJob(job: BgExportJob): Promise<void> {
         if (r.status === "canceled") return;
         r.processed = p.processed;
         r.phase = p.phase;
+        pushStage(r, {
+          phase: p.phase,
+          level: p.phase === "error" ? "error" : "info",
+          message: p.message,
+          attempt: r.attempts,
+          processed: p.processed,
+        });
         if (r.startedAt && p.processed > 0 && r.total) {
           const elapsed = Date.now() - r.startedAt;
           const rate = p.processed / elapsed;
@@ -295,7 +339,9 @@ async function runJob(job: BgExportJob): Promise<void> {
     const l2 = read();
     const r2 = l2.find((x) => x.id === job.id);
     if (r2 && r2.status !== "canceled") {
-      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done"); write(l2);
+      r2.status = "done"; r2.completedAt = Date.now(); pushHistory(r2, "done");
+      pushStage(r2, { phase: "done", level: "info", message: "Arquivo entregue ao navegador", attempt: r2.attempts, processed: r2.processed });
+      write(l2);
       notify("Exportação pronta", job.label ?? job.filename);
       emitTerminal({ job: r2, kind: "done" });
     }
@@ -309,6 +355,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     if (r2.status === "canceled" || kind === "aborted") {
       r2.status = "canceled";
       pushHistory(r2, "canceled", "Execução abortada");
+      pushStage(r2, { phase: "canceled", level: "info", message: "Execução abortada", attempt: r2.attempts, processed: r2.processed });
       write(l2);
       emitTerminal({ job: r2, kind: "canceled" });
       return;
@@ -316,6 +363,7 @@ async function runJob(job: BgExportJob): Promise<void> {
     const attempts = r2.attempts ?? 1;
     const maxAttempts = r2.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const retriable = kind === "network" || kind === "quota" || kind === "unknown";
+    const failPhase: BgStagePhase = r2.phase && r2.phase !== "done" ? r2.phase : "streaming";
     if (retriable && attempts < maxAttempts) {
       const delay = backoffFor(attempts - 1);
       r2.status = "retrying";
@@ -323,6 +371,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.error = msg;
       r2.errorKind = kind;
       pushHistory(r2, "retrying", `Falha ${kind}: ${msg} — retry em ${Math.round(delay / 1000)}s`, kind);
+      pushStage(r2, { phase: failPhase, level: "error", message: `Falha ${kind}: ${msg} — retry em ${Math.round(delay / 1000)}s`, attempt: attempts, processed: r2.processed });
       write(l2);
       notify("Exportação com falha — nova tentativa agendada", `${job.label ?? job.filename} (${kind})`);
     } else {
@@ -330,6 +379,7 @@ async function runJob(job: BgExportJob): Promise<void> {
       r2.error = msg;
       r2.errorKind = kind;
       pushHistory(r2, "error", msg, kind);
+      pushStage(r2, { phase: failPhase, level: "error", message: `Falha definitiva (${kind}): ${msg}`, attempt: attempts, processed: r2.processed });
       write(l2);
       notify("Falha na exportação", `${kind}: ${msg}`);
       emitTerminal({ job: r2, kind: "error" });
@@ -458,4 +508,132 @@ export async function redownloadBgJobs(ids: string[]): Promise<number> {
     try { if (await redownloadBgJob(id)) n++; } catch { /* continua */ }
   }
   return n;
+}
+
+/** Reexecuta somente jobs com status "error" (ignora concluídos/cancelados). */
+export function retryFailedBgJobs(ids: string[]): number {
+  const failed = new Set(read().filter((j) => j.status === "error").map((j) => j.id));
+  let n = 0;
+  for (const id of ids) if (failed.has(id) && retryBgJob(id)) n++;
+  return n;
+}
+
+export type BgStatsPeriod = "1d" | "7d" | "30d" | "all";
+
+export function scopeJobsByPeriod(jobs: BgExportJob[], period: BgStatsPeriod): BgExportJob[] {
+  if (period === "all") return jobs;
+  const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
+  const cutoff = Date.now() - days * 86_400_000;
+  return jobs.filter((j) => j.createdAt >= cutoff);
+}
+
+/** Linhas do resumo estatístico por período (uma linha por período). */
+export function buildBgStatsSummaryRows(jobs: BgExportJob[]): Array<Record<string, string | number>> {
+  const periods: BgStatsPeriod[] = ["1d", "7d", "30d", "all"];
+  const labels: Record<BgStatsPeriod, string> = { "1d": "24h", "7d": "7 dias", "30d": "30 dias", all: "Tudo" };
+  return periods.map((p) => {
+    const s = computeBgJobsStats(scopeJobsByPeriod(jobs, p));
+    return {
+      periodo: labels[p],
+      total: s.total,
+      concluidos: s.done,
+      falhados: s.error,
+      cancelados: s.canceled,
+      em_execucao: s.running,
+      agendados: s.pending,
+      aguardando_retry: s.retrying,
+      taxa_sucesso_pct: s.total > 0 ? Math.round((s.done / s.total) * 100) : 0,
+      duracao_media_s: Math.round(s.avgDurationMs / 1000),
+      linhas_totais: s.totalRows,
+      gerado_em: new Date().toISOString(),
+    };
+  });
+}
+
+function downloadTextFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Exporta as estatísticas do resumo (todos os períodos) em CSV. */
+export function downloadBgStatsCsv(jobs: BgExportJob[]): void {
+  const rows = buildBgStatsSummaryRows(jobs);
+  const headers = Object.keys(rows[0] ?? { periodo: "" });
+  const esc = (v: unknown) => {
+    const s = String(v ?? "");
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = "\ufeff" + headers.join(",") + "\n" +
+    rows.map((r) => headers.map((h) => esc(r[h])).join(",")).join("\n");
+  downloadTextFile(
+    `bg-exports-resumo-${new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-")}.csv`,
+    csv,
+    "text/csv;charset=utf-8;",
+  );
+}
+
+/* ---------- Download em lote retomável ---------- */
+
+const RESUME_KEY = "neertracker.bg-export.resume.v1";
+
+export type BgResumeState = { ids: string[]; total: number; updatedAt: number };
+
+export function getBgResumeState(): BgResumeState | null {
+  try {
+    const raw = localStorage.getItem(RESUME_KEY);
+    if (!raw) return null;
+    const st = JSON.parse(raw) as BgResumeState;
+    return st.ids?.length ? st : null;
+  } catch { return null; }
+}
+
+export function clearBgResumeState(): void {
+  try { localStorage.removeItem(RESUME_KEY); emit(); } catch { /* noop */ }
+}
+
+function saveResumeState(ids: string[], total: number): void {
+  try {
+    if (ids.length === 0) localStorage.removeItem(RESUME_KEY);
+    else localStorage.setItem(RESUME_KEY, JSON.stringify({ ids, total, updatedAt: Date.now() } satisfies BgResumeState));
+    emit();
+  } catch { /* noop */ }
+}
+
+export type BgBulkDownloadResult = { ok: number; failed: string[]; total: number };
+
+/**
+ * Baixa em lote os jobs concluídos. Em falha parcial, persiste os ids restantes
+ * para que o usuário possa retomar apenas o que faltou.
+ */
+export async function redownloadBgJobsResumable(ids: string[]): Promise<BgBulkDownloadResult> {
+  const total = ids.length;
+  const pending = [...ids];
+  let ok = 0;
+  while (pending.length > 0) {
+    const id = pending[0];
+    try {
+      const done = await redownloadBgJob(id);
+      if (!done) { pending.shift(); continue; } // job não elegível: descarta
+      ok++;
+      pending.shift();
+      saveResumeState(pending, total);
+    } catch {
+      saveResumeState(pending, total);
+      return { ok, failed: [...pending], total };
+    }
+  }
+  saveResumeState([], total);
+  return { ok, failed: [], total };
+}
+
+/** Retoma um download em lote interrompido. */
+export async function resumeBgBulkDownload(): Promise<BgBulkDownloadResult | null> {
+  const st = getBgResumeState();
+  if (!st) return null;
+  return redownloadBgJobsResumable(st.ids);
 }

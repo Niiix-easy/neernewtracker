@@ -12,10 +12,11 @@ import {
   scheduleBgExport, listBgJobs, cancelBgJob, removeBgJob, retryBgJob,
   subscribeBgExports, startBgExportRunner, requestNotificationPermission,
   downloadBgJobsHistoryJson, downloadBgJobsHistoryCsv,
-  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob, redownloadBgJobs,
-  computeBgJobsStats,
+  cancelBgJobs, retryBgJobs, pruneBgJobs, redownloadBgJob,
+  computeBgJobsStats, downloadBgStatsCsv, retryFailedBgJobs, scopeJobsByPeriod,
+  redownloadBgJobsResumable, resumeBgBulkDownload, getBgResumeState, clearBgResumeState,
   subscribeBgJobTerminal,
-  type BgExportJob, type BgExportStatus,
+  type BgExportJob, type BgExportStatus, type BgStatsPeriod,
 } from "@/lib/background-export";
 
 
@@ -153,9 +154,10 @@ export function BackgroundExportsPanel() {
     pending: false, running: false, retrying: false, done: true, error: true, canceled: true,
   });
   const panelRef = useRef<HTMLDivElement>(null);
-  const [confirmAction, setConfirmAction] = useState<null | { kind: "cancel" | "retry" | "redownload"; ids: string[] }>(null);
+  const [confirmAction, setConfirmAction] = useState<null | { kind: "cancel" | "retry" | "retry-failed" | "redownload"; ids: string[] }>(null);
   const lockRef = useRef<{ kind: string; until: number } | null>(null);
-  const [statsPeriod, setStatsPeriod] = useState<"1d" | "7d" | "30d" | "all">("7d");
+  const [statsPeriod, setStatsPeriod] = useState<BgStatsPeriod>("7d");
+  const [resume, setResume] = useState(() => (typeof window === "undefined" ? null : getBgResumeState()));
 
   // Notificações persistentes em transições terminais.
   useEffect(() => {
@@ -205,16 +207,36 @@ export function BackgroundExportsPanel() {
   const selected = useMemo(() => jobs.find((j) => j.id === selectedId) ?? null, [jobs, selectedId]);
   const resetFilters = () => { setQ(""); setStatusFilter("all"); setErrorFilter("all"); setDateFrom(""); setDateTo(""); };
 
-  const requestBulk = (kind: "cancel" | "retry" | "redownload") => {
+  /** Aplica filtros do painel a partir de um clique numa estatística do resumo. */
+  const applyStatFilter = (status: BgExportStatus | "all", period: BgStatsPeriod) => {
+    setStatusFilter(status);
+    setErrorFilter("all");
+    setQ("");
+    if (period === "all") { setDateFrom(""); setDateTo(""); }
+    else {
+      const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
+      const from = new Date(Date.now() - (days - 1) * 86_400_000);
+      setDateFrom(from.toISOString().slice(0, 10));
+      setDateTo(new Date().toISOString().slice(0, 10));
+    }
+    setSelectedId(null);
+    toast.info(`Filtro aplicado: ${status === "all" ? "todos" : STATUS_META[status].label} · ${period === "all" ? "todo período" : period}`);
+  };
+
+  const bulkIds = (kind: "cancel" | "retry" | "retry-failed" | "redownload"): string[] => {
+    if (kind === "cancel") return filtered.filter((j) => j.status === "pending" || j.status === "retrying" || j.status === "running").map((j) => j.id);
+    if (kind === "retry") return filtered.filter((j) => j.status === "error" || j.status === "canceled").map((j) => j.id);
+    if (kind === "retry-failed") return filtered.filter((j) => j.status === "error").map((j) => j.id);
+    return filtered.filter((j) => j.status === "done").map((j) => j.id);
+  };
+
+  const requestBulk = (kind: "cancel" | "retry" | "retry-failed" | "redownload") => {
     const now = Date.now();
     if (lockRef.current && lockRef.current.kind === kind && lockRef.current.until > now) {
       toast.warning(`Aguarde ${Math.ceil((lockRef.current.until - now) / 1000)}s antes de repetir esta ação`);
       return;
     }
-    let ids: string[] = [];
-    if (kind === "cancel") ids = filtered.filter((j) => j.status === "pending" || j.status === "retrying" || j.status === "running").map((j) => j.id);
-    else if (kind === "retry") ids = filtered.filter((j) => j.status === "error" || j.status === "canceled").map((j) => j.id);
-    else ids = filtered.filter((j) => j.status === "done").map((j) => j.id);
+    const ids = bulkIds(kind);
     if (ids.length === 0) { toast.info("Nenhum job elegível na lista atual"); return; }
     setConfirmAction({ kind, ids });
   };
@@ -225,7 +247,22 @@ export function BackgroundExportsPanel() {
     setConfirmAction(null);
     if (kind === "cancel") { const n = cancelBgJobs(ids); toast.success(`${n} job(s) cancelado(s)`); }
     else if (kind === "retry") { const n = retryBgJobs(ids); toast.success(`${n} job(s) reenfileirado(s)`); }
-    else { toast.info(`Baixando ${ids.length} arquivo(s)…`); const n = await redownloadBgJobs(ids); toast.success(`${n} arquivo(s) baixado(s)`); }
+    else if (kind === "retry-failed") { const n = retryFailedBgJobs(ids); toast.success(`${n} job(s) falhado(s) reexecutado(s)`); }
+    else {
+      toast.info(`Baixando ${ids.length} arquivo(s)…`);
+      const res = await redownloadBgJobsResumable(ids);
+      setResume(getBgResumeState());
+      if (res.failed.length > 0) toast.error(`${res.ok}/${res.total} baixados — ${res.failed.length} pendente(s). Use "Retomar download".`);
+      else toast.success(`${res.ok} arquivo(s) baixado(s)`);
+    }
+  };
+
+  const doResume = async () => {
+    const res = await resumeBgBulkDownload();
+    setResume(getBgResumeState());
+    if (!res) { toast.info("Nada a retomar"); return; }
+    if (res.failed.length > 0) toast.error(`Retomada parcial: ${res.ok} baixado(s), ${res.failed.length} restante(s)`);
+    else toast.success(`Download retomado e concluído (${res.ok} arquivo(s))`);
   };
 
   const doCleanup = () => {
@@ -252,6 +289,9 @@ export function BackgroundExportsPanel() {
         </Button>
         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("retry")} data-testid="bg-exports-bulk-retry">
           <RotateCw className="h-3 w-3 mr-1" /> Reexecutar filtrados
+        </Button>
+        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("retry-failed")} data-testid="bg-exports-bulk-retry-failed">
+          <AlertCircle className="h-3 w-3 mr-1" /> Reexecutar falhados
         </Button>
         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => requestBulk("cancel")} data-testid="bg-exports-bulk-cancel">
           <Ban className="h-3 w-3 mr-1" /> Cancelar filtrados
@@ -327,7 +367,28 @@ export function BackgroundExportsPanel() {
         </Button>
       </div>
 
-      <BgExportsStats jobs={jobs} period={statsPeriod} onPeriodChange={setStatsPeriod} />
+      {resume && resume.ids.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2" data-testid="bg-exports-resume-banner">
+          <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+          <span className="flex-1">
+            Download em lote incompleto: {resume.total - resume.ids.length}/{resume.total} concluído(s).
+            Restam {resume.ids.length} arquivo(s).
+          </span>
+          <Button size="sm" variant="outline" className="h-6 text-xs" onClick={doResume} data-testid="bg-exports-resume">
+            <Download className="h-3 w-3 mr-1" /> Retomar download
+          </Button>
+          <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => { clearBgResumeState(); setResume(null); }} data-testid="bg-exports-resume-discard">
+            Descartar
+          </Button>
+        </div>
+      )}
+
+      <BgExportsStats
+        jobs={jobs}
+        period={statsPeriod}
+        onPeriodChange={setStatsPeriod}
+        onApplyFilter={applyStatFilter}
+      />
 
       {filtered.length === 0 ? (
         <div className="text-muted-foreground italic py-1">Nenhum job corresponde aos filtros.</div>
@@ -566,6 +627,8 @@ function JobDetails({ job, onRedownload }: { job: BgExportJob; onRedownload: () 
         </details>
       )}
 
+      <StageLogs job={job} />
+
       {job.history && job.history.length > 0 && (
         <details className="text-[11px]">
           <summary className="cursor-pointer text-muted-foreground">Histórico ({job.history.length})</summary>
@@ -593,23 +656,56 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+const PHASE_LABELS: Record<string, string> = {
+  preparing: "1. Buscar dados",
+  streaming: "2. Gerar arquivo",
+  packaging: "3. Upload",
+  done: "Concluído",
+  error: "Erro",
+  canceled: "Cancelado",
+};
+
+/** Logs por etapa (buscar dados → gerar arquivo → upload) com timestamps. */
+function StageLogs({ job }: { job: BgExportJob }) {
+  const log = job.stageLog ?? [];
+  if (log.length === 0) return null;
+  return (
+    <details open className="text-[11px]" data-testid={`bg-export-stage-logs-${job.id}`}>
+      <summary className="cursor-pointer text-muted-foreground">Logs por etapa ({log.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {log.slice().reverse().map((e, i) => (
+          <li
+            key={i}
+            className={`tabular-nums ${e.level === "error" ? "text-red-600" : ""}`}
+            data-phase={e.phase}
+            data-level={e.level}
+          >
+            <span className="text-muted-foreground">{new Date(e.at).toLocaleTimeString("pt-BR")}</span>
+            {" · "}
+            <span className="font-medium">{PHASE_LABELS[e.phase] ?? e.phase}</span>
+            {e.attempt ? <span className="text-muted-foreground"> · tent. {e.attempt}</span> : null}
+            {typeof e.processed === "number" ? <span className="text-muted-foreground"> · {e.processed} linhas</span> : null}
+            {e.message ? <> — {e.message}</> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function BgExportsStats({
-  jobs, period, onPeriodChange,
+  jobs, period, onPeriodChange, onApplyFilter,
 }: {
   jobs: BgExportJob[];
-  period: "1d" | "7d" | "30d" | "all";
-  onPeriodChange: (p: "1d" | "7d" | "30d" | "all") => void;
+  period: BgStatsPeriod;
+  onPeriodChange: (p: BgStatsPeriod) => void;
+  onApplyFilter: (status: BgExportStatus | "all", period: BgStatsPeriod) => void;
 }) {
-  const scoped = useMemo(() => {
-    if (period === "all") return jobs;
-    const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
-    const cutoff = Date.now() - days * 86_400_000;
-    return jobs.filter((j) => j.createdAt >= cutoff);
-  }, [jobs, period]);
+  const scoped = useMemo(() => scopeJobsByPeriod(jobs, period), [jobs, period]);
   const s = useMemo(() => computeBgJobsStats(scoped), [scoped]);
   const successRate = s.total > 0 ? Math.round((s.done / s.total) * 100) : 0;
   const avgSec = Math.round(s.avgDurationMs / 1000);
-  const options: Array<{ v: typeof period; label: string }> = [
+  const options: Array<{ v: BgStatsPeriod; label: string }> = [
     { v: "1d", label: "24h" }, { v: "7d", label: "7 dias" }, { v: "30d", label: "30 dias" }, { v: "all", label: "Tudo" },
   ];
   return (
@@ -624,20 +720,27 @@ function BgExportsStats({
               role="tab"
               aria-selected={period === o.v}
               className={`text-[10px] px-1.5 py-0.5 rounded border ${period === o.v ? "bg-primary text-primary-foreground border-primary" : "bg-background"}`}
-              onClick={() => onPeriodChange(o.v)}
+              onClick={() => { onPeriodChange(o.v); onApplyFilter("all", o.v); }}
               data-testid={`bg-exports-stats-period-${o.v}`}
             >
               {o.label}
             </button>
           ))}
         </div>
+        <Button
+          variant="ghost" size="sm" className="h-6 text-xs ml-auto"
+          onClick={() => { downloadBgStatsCsv(jobs); toast.success("Resumo por período exportado em CSV"); }}
+          data-testid="bg-exports-stats-csv"
+        >
+          <Download className="h-3 w-3 mr-1" /> Exportar resumo CSV
+        </Button>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
-        <StatCard label="Total" value={s.total} />
-        <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" />
-        <StatCard label="Falhados" value={s.error} cls="text-red-600" />
-        <StatCard label="Cancelados" value={s.canceled} cls="text-amber-600" />
-        <StatCard label="Em execução" value={s.running + s.pending + s.retrying} />
+        <StatCard label="Total" value={s.total} onClick={() => onApplyFilter("all", period)} testid="stat-total" />
+        <StatCard label="Concluídos" value={s.done} cls="text-emerald-600" onClick={() => onApplyFilter("done", period)} testid="stat-done" />
+        <StatCard label="Falhados" value={s.error} cls="text-red-600" onClick={() => onApplyFilter("error", period)} testid="stat-error" />
+        <StatCard label="Cancelados" value={s.canceled} cls="text-amber-600" onClick={() => onApplyFilter("canceled", period)} testid="stat-canceled" />
+        <StatCard label="Em execução" value={s.running + s.pending + s.retrying} onClick={() => onApplyFilter("running", period)} testid="stat-running" />
         <StatCard label="Sucesso" value={`${successRate}%`} />
         <StatCard label="Duração média" value={avgSec > 0 ? `${avgSec}s` : "—"} />
       </div>
@@ -645,12 +748,26 @@ function BgExportsStats({
   );
 }
 
-function StatCard({ label, value, cls }: { label: string; value: string | number; cls?: string }) {
-  return (
-    <div className="rounded bg-background border px-2 py-1">
+function StatCard({ label, value, cls, onClick, testid }: {
+  label: string; value: string | number; cls?: string; onClick?: () => void; testid?: string;
+}) {
+  const content = (
+    <>
       <div className="text-[9px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={`font-mono tabular-nums text-xs ${cls ?? ""}`}>{value}</div>
-    </div>
+    </>
+  );
+  if (!onClick) return <div className="rounded bg-background border px-2 py-1">{content}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded bg-background border px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Filtrar jobs por ${label}`}
+      data-testid={testid ? `bg-exports-${testid}` : undefined}
+    >
+      {content}
+    </button>
   );
 }
 

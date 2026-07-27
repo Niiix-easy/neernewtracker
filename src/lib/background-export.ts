@@ -776,18 +776,22 @@ export type BgStatsCsvResult = {
   jobIds: number;
   bytes: number;
   chunks: number;
+  /** Tempo total de execução do export, em milissegundos. */
+  durationMs: number;
 };
 
 /**
  * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
  * já filtrados no painel e destacando o período/aba selecionado.
  * A geração é feita em streaming, cedendo o event loop entre blocos para que
- * a barra de progresso (processados/total) continue pintando.
+ * a barra de progresso (processados/total) continue pintando e para que um
+ * cancelamento (`opts.signal`) seja observado entre os pedaços.
  */
 export async function downloadBgStatsCsv(
   jobs: BgExportJob[],
   opts: BgStatsSummaryOptions = {},
 ): Promise<BgStatsCsvResult> {
+  const startedAt = Date.now();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
   const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
@@ -796,6 +800,7 @@ export async function downloadBgStatsCsv(
   let chunks = 0;
   let jobIds = 0;
   for (const c of streamBgStatsCsv(jobs, opts)) {
+    if (opts.signal?.aborted) throw new BgCsvCanceledError(c.phase);
     if (c.text) parts.push(c.text);
     if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
     chunks++;
@@ -803,6 +808,7 @@ export async function downloadBgStatsCsv(
     // Cede o event loop periodicamente para não travar a UI em exports grandes.
     if (chunks % 4 === 0) await new Promise((r) => setTimeout(r, 0));
   }
+  if (opts.signal?.aborted) throw new BgCsvCanceledError("arquivo");
 
   const blob = stage("arquivo", () => new Blob(parts, { type: "text/csv;charset=utf-8;" }));
   stage("arquivo", () => downloadBlobFile(filename, blob));
@@ -812,6 +818,7 @@ export async function downloadBgStatsCsv(
     jobIds: opts.includeJobIds ? Math.max(0, jobIds) : 0,
     bytes: blob.size,
     chunks,
+    durationMs: Date.now() - startedAt,
   };
 }
 
@@ -830,13 +837,34 @@ export type BgCsvAuditEntry = {
   jobs: number;
   jobIds: number;
   incluiJobIds: boolean;
-  status: "success" | "error";
+  status: "success" | "error" | "canceled";
   attempts: number;
   filename?: string;
+  /** Tamanho final do arquivo em bytes. */
   bytes?: number;
+  /** Tempo total de execução do export, em milissegundos. */
+  durationMs?: number;
   stage?: BgCsvStage;
   error?: string;
+  /** Causa raiz da falha, quando houver cadeia de erros. */
+  rootCause?: string;
 };
+
+/** Formata bytes para exibição curta no resumo da UI. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/** Formata uma duração em ms para exibição curta no resumo da UI. */
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const m = Math.floor(ms / 60_000);
+  return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
+}
+
 
 export function listBgCsvExportAudit(): BgCsvAuditEntry[] {
   if (typeof localStorage === "undefined") return [];

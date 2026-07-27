@@ -176,13 +176,59 @@ function table(headers: string[], rows: string[][], empty: string): string {
     .join("")}</tbody></table>`;
 }
 
+/** Seções disponíveis no relatório HTML (usadas pelos filtros da prévia). */
+export type AuditReportSection = "resumo" | "execucoes" | "timeline" | "job_ids";
+export const AUDIT_REPORT_SECTIONS: AuditReportSection[] = ["resumo", "execucoes", "timeline", "job_ids"];
+
+export type AuditReportViewOptions = {
+  /** Seções exibidas. Padrão: todas. */
+  sections?: AuditReportSection[];
+  /** Quando definido, mostra apenas esse job_id na seção de jobs. */
+  jobId?: string | null;
+  /** Renderiza as seções em blocos colapsáveis (<details>). */
+  collapsible?: boolean;
+  /** Seções que iniciam abertas quando `collapsible`. Padrão: todas visíveis. */
+  openSections?: AuditReportSection[];
+};
+
+const SECTION_TITLES: Record<AuditReportSection, string> = {
+  resumo: "Resumo do export",
+  execucoes: "Execuções",
+  timeline: "Linha do tempo",
+  job_ids: "Status por job_id",
+};
+
 /** Gera o relatório completo em HTML autocontido (sem recursos externos). */
-export function buildExportAuditReportHtml(input: ExportAuditReportInput): string {
+export function buildExportAuditReportHtml(
+  input: ExportAuditReportInput,
+  view: AuditReportViewOptions = {},
+): string {
   const generatedAt = input.generatedAt ?? Date.now();
   const last = input.entries[input.entries.length - 1];
   const ok = input.entries.filter((e) => e.status === "success").length;
   const fail = input.entries.filter((e) => e.status === "error").length;
   const cancel = input.entries.filter((e) => e.status === "canceled").length;
+
+  const sections = view.sections?.length ? view.sections : AUDIT_REPORT_SECTIONS;
+  const open = view.openSections ?? sections;
+  const body: Record<AuditReportSection, string> = {
+    resumo: table(AUDIT_OVERVIEW_HEADERS, buildOverviewRows(input), "Sem dados de resumo."),
+    execucoes: table(AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada para esta correlação."),
+    timeline: table(AUDIT_TIMELINE_HEADERS, buildTimelineRows(input), "Sem eventos de linha do tempo."),
+    job_ids: table(
+      AUDIT_JOB_HEADERS,
+      buildJobRows(input, view.jobId),
+      view.jobId
+        ? `Sem registros para o job_id ${view.jobId}.`
+        : "Sem registros por job_id (modo detalhado desligado ou sem dados).",
+    ),
+  };
+
+  const renderSection = (s: AuditReportSection) => {
+    const title = SECTION_TITLES[s] + (s === "job_ids" && view.jobId ? ` · ${view.jobId}` : "");
+    if (!view.collapsible) return `<h2>${esc(title)}</h2>\n  ${body[s]}`;
+    return `<details${open.includes(s) ? " open" : ""}><summary>${esc(title)}</summary>${body[s]}</details>`;
+  };
 
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8" />
@@ -193,6 +239,9 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
   body { font-family: ui-sans-serif, system-ui, Arial, sans-serif; margin: 24px; color: #111827; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   h2 { font-size: 14px; margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .06em; color: #374151; }
+  details { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+  summary { cursor: pointer; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #374151; }
+  details > table, details > .empty { margin-top: 10px; }
   .sub { color: #6b7280; font-size: 12px; margin: 0 0 16px; }
   .cards { display: flex; flex-wrap: wrap; gap: 8px; }
   .card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; min-width: 120px; }
@@ -203,7 +252,7 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
   th { background: #f9fafb; }
   .empty { font-size: 12px; color: #6b7280; }
   code { font-family: ui-monospace, Menlo, monospace; }
-  @media print { body { margin: 12mm; } }
+  @media print { body { margin: 12mm; } details { break-inside: avoid; } }
 </style></head>
 <body>
   <h1>Auditoria do export</h1>
@@ -218,16 +267,19 @@ export function buildExportAuditReportHtml(input: ExportAuditReportInput): strin
     <div class="card"><b>${input.jobRecords.length}</b><span>registros por job_id</span></div>
     <div class="card"><b>${esc(last?.sha256 ? last.sha256.slice(0, 12) : "—")}</b><span>SHA-256 (último)</span></div>
   </div>
-  <h2>Resumo do export</h2>
-  ${table(AUDIT_OVERVIEW_HEADERS, buildOverviewRows(input), "Sem dados de resumo.")}
-  <h2>Execuções</h2>
-  ${table(AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada para esta correlação.")}
-  <h2>Linha do tempo</h2>
-  ${table(AUDIT_TIMELINE_HEADERS, buildTimelineRows(input), "Sem eventos de linha do tempo.")}
-  <h2>Status por job_id</h2>
-  ${table(AUDIT_JOB_HEADERS, buildJobRows(input), "Sem registros por job_id (modo detalhado desligado ou sem dados).")}
+  ${sections.map(renderSection).join("\n  ")}
 </body></html>`;
 }
+
+/** Texto pronto para colar em ticket/auditoria com os campos principais do export. */
+export function buildOverviewClipboardText(input: ExportAuditReportInput): string {
+  const rows = buildOverviewRows(input);
+  const header = `Auditoria do export · correlação ${input.correlationId}${
+    input.attemptIndex ? ` · tentativa #${input.attemptIndex}` : ""
+  }`;
+  return [header, ...rows.map(([k, v]) => `${k}: ${v}`)].join("\n");
+}
+
 
 
 function triggerDownload(blob: Blob, filename: string): void {

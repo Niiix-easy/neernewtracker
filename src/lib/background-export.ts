@@ -786,7 +786,150 @@ export type BgStatsCsvResult = {
   chunks: number;
   /** Tempo total de execução do export, em milissegundos. */
   durationMs: number;
+  /** SHA-256 (hex) do conteúdo do arquivo, para validar integridade no download. */
+  sha256: string;
+  /** Correlation id usado no export. */
+  correlationId: string;
+  /** Linha do tempo completa do export. */
+  timeline: BgCsvTimelineEvent[];
+  /** Indica que o export retomou de um ponto salvo. */
+  resumed: boolean;
 };
+
+/* ---------- Linha do tempo do export ---------- */
+
+export type BgCsvTimelineKind =
+  | "iniciado" | "retomado" | "processando" | "chunk"
+  | "finalizado" | "cancelado" | "falha";
+
+export type BgCsvTimelineEvent = {
+  at: number;
+  kind: BgCsvTimelineKind;
+  /** Rótulo curto exibido na UI. */
+  label: string;
+  /** Motivo/detalhe exato da mudança de estado. */
+  detail?: string;
+  phase?: BgCsvStage;
+  processed?: number;
+  total?: number;
+};
+
+export const BG_CSV_TIMELINE_LABELS: Record<BgCsvTimelineKind, string> = {
+  iniciado: "Iniciado",
+  retomado: "Retomado",
+  processando: "Processando",
+  chunk: "Gerando chunk",
+  finalizado: "Finalizado",
+  cancelado: "Cancelado",
+  falha: "Falha",
+};
+
+/* ---------- Integridade (SHA-256) ---------- */
+
+const K256 = /* @__PURE__ */ (() => {
+  const k: number[] = [];
+  let n = 2;
+  const isPrime = (x: number) => { for (let i = 2; i * i <= x; i++) if (x % i === 0) return false; return true; };
+  while (k.length < 64) {
+    if (isPrime(n)) k.push(Math.floor((Math.cbrt(n) % 1) * 2 ** 32) | 0);
+    n++;
+  }
+  return k;
+})();
+
+/** SHA-256 puro (fallback quando `crypto.subtle` não está disponível). */
+function sha256Fallback(bytes: Uint8Array): string {
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const len = bytes.length;
+  const withPad = new Uint8Array((((len + 8) >> 6) + 1) * 64);
+  withPad.set(bytes);
+  withPad[len] = 0x80;
+  const view = new DataView(withPad.buffer);
+  view.setUint32(withPad.length - 4, (len << 3) >>> 0, false);
+  view.setUint32(withPad.length - 8, Math.floor(len / 2 ** 29), false);
+  const w = new Uint32Array(64);
+  const rr = (x: number, s: number) => (x >>> s) | (x << (32 - s));
+  for (let i = 0; i < withPad.length; i += 64) {
+    for (let j = 0; j < 16; j++) w[j] = view.getUint32(i + j * 4, false);
+    for (let j = 16; j < 64; j++) {
+      const s0 = rr(w[j - 15], 7) ^ rr(w[j - 15], 18) ^ (w[j - 15] >>> 3);
+      const s1 = rr(w[j - 2], 17) ^ rr(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+      w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let j = 0; j < 64; j++) {
+      const S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K256[j] + w[j]) >>> 0;
+      const S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    const vals = [a, b, c, d, e, f, g, h];
+    for (let j = 0; j < 8; j++) H[j] = (H[j] + vals[j]) >>> 0;
+  }
+  return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+/** SHA-256 hex de um texto UTF-8 (usa WebCrypto quando disponível). */
+export async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const subtle = (globalThis.crypto as Crypto | undefined)?.subtle;
+  if (subtle) {
+    try {
+      const buf = await subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch { /* cai no fallback */ }
+  }
+  return sha256Fallback(bytes);
+}
+
+/** Encurta o hash para exibição na UI (primeiros/últimos 8 caracteres). */
+export const shortHash = (hex: string) => (hex.length > 20 ? `${hex.slice(0, 8)}…${hex.slice(-8)}` : hex);
+
+/* ---------- Checkpoint para retomada do export ---------- */
+
+const BG_CSV_PARTIAL_KEY = "neertracker.bg-export.csv-partial.v1";
+
+export type BgCsvPartialState = {
+  correlationId: string;
+  /** Assinatura dos filtros — só retoma se os filtros forem os mesmos. */
+  signature: string;
+  /** Índice do último chunk já materializado. */
+  chunkIndex: number;
+  processed: number;
+  total: number;
+  phase: BgCsvStage;
+  text: string;
+  reason: "cancelado" | "falha";
+  updatedAt: number;
+};
+
+export function bgCsvSignature(opts: BgStatsSummaryOptions): string {
+  return [opts.selectedPeriod ?? "all", opts.selectedStatus ?? "all", opts.includeJobIds ? "ids" : "noids", opts.scopeLabel ?? ""].join("|");
+}
+
+export function getBgCsvPartial(): BgCsvPartialState | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(BG_CSV_PARTIAL_KEY);
+    if (!raw) return null;
+    const st = JSON.parse(raw) as BgCsvPartialState;
+    return st && typeof st.chunkIndex === "number" && st.chunkIndex > 0 ? st : null;
+  } catch { return null; }
+}
+
+export function saveBgCsvPartial(st: BgCsvPartialState): void {
+  if (typeof localStorage === "undefined") return;
+  try { localStorage.setItem(BG_CSV_PARTIAL_KEY, JSON.stringify(st)); } catch { /* best-effort */ }
+}
+
+export function clearBgCsvPartial(): void {
+  if (typeof localStorage === "undefined") return;
+  try { localStorage.removeItem(BG_CSV_PARTIAL_KEY); } catch { /* noop */ }
+}
 
 /**
  * Exporta em CSV as estatísticas do resumo por período, considerando os jobs
@@ -794,6 +937,8 @@ export type BgStatsCsvResult = {
  * A geração é feita em streaming, cedendo o event loop entre blocos para que
  * a barra de progresso (processados/total) continue pintando e para que um
  * cancelamento (`opts.signal`) seja observado entre os pedaços.
+ * Em cancelamento ou falha, o progresso é salvo (checkpoint) para permitir
+ * retomar o export a partir do último chunk processado.
  */
 export async function downloadBgStatsCsv(
   jobs: BgExportJob[],
@@ -803,31 +948,106 @@ export async function downloadBgStatsCsv(
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:.]/g, "-");
   const suffix = opts.selectedPeriod ? `-${opts.selectedPeriod}` : "";
   const filename = `bg-exports-resumo${suffix}-${stamp}.csv`;
+  const signature = bgCsvSignature(opts);
 
-  const parts: string[] = [];
+  const timeline: BgCsvTimelineEvent[] = [];
+  const emitEvent = (
+    kind: BgCsvTimelineKind,
+    detail?: string,
+    extra: Partial<BgCsvTimelineEvent> = {},
+  ) => {
+    const ev: BgCsvTimelineEvent = { at: Date.now(), kind, label: BG_CSV_TIMELINE_LABELS[kind], detail, ...extra };
+    timeline.push(ev);
+    opts.onEvent?.(ev);
+    return ev;
+  };
+
+  const saved = opts.resume ? getBgCsvPartial() : null;
+  const resumable = saved && saved.signature === signature ? saved : null;
+  const correlationId = opts.correlationId ?? resumable?.correlationId ?? `csv_${Date.now().toString(36)}`;
+  const skipUntil = resumable?.chunkIndex ?? 0;
+
+  const parts: string[] = resumable ? [resumable.text] : [];
   let chunks = 0;
   let jobIds = 0;
-  for (const c of streamBgStatsCsv(jobs, opts)) {
-    if (opts.signal?.aborted) throw new BgCsvCanceledError(c.phase);
-    if (c.text) parts.push(c.text);
-    if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
-    chunks++;
-    opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
-    // Cede o event loop periodicamente para não travar a UI em exports grandes.
-    const delay = opts.chunkDelayMs ?? 0;
-    if (delay > 0 || chunks % 4 === 0) await new Promise((r) => setTimeout(r, delay));
-  }
-  if (opts.signal?.aborted) throw new BgCsvCanceledError("arquivo");
+  let lastPhase: BgCsvStage = "resumo";
+  let lastProcessed = resumable?.processed ?? 0;
+  let lastTotal = resumable?.total ?? 1;
 
-  const blob = stage("arquivo", () => new Blob(parts, { type: "text/csv;charset=utf-8;" }));
+  const checkpoint = (reason: "cancelado" | "falha") => {
+    saveBgCsvPartial({
+      correlationId, signature, chunkIndex: chunks, processed: lastProcessed,
+      total: lastTotal, phase: lastPhase, text: parts.join(""), reason, updatedAt: Date.now(),
+    });
+  };
+
+  if (resumable) {
+    emitEvent(
+      "retomado",
+      `Retomando do chunk ${resumable.chunkIndex} (${resumable.processed}/${resumable.total}) — interrupção anterior: ${resumable.reason}`,
+      { phase: resumable.phase, processed: resumable.processed, total: resumable.total },
+    );
+  } else {
+    emitEvent("iniciado", `${jobs.length} job(s) no escopo · correlação ${correlationId}`);
+  }
+
+  try {
+    for (const c of streamBgStatsCsv(jobs, opts)) {
+      chunks++;
+      lastPhase = c.phase;
+      lastProcessed = c.processed;
+      lastTotal = Math.max(c.total, 1);
+      if (opts.signal?.aborted) {
+        checkpoint("cancelado");
+        emitEvent("cancelado", `Cancelado pelo usuário em "${BG_CSV_STAGE_LABELS[c.phase]}" — progresso salvo no chunk ${chunks - 1}`, {
+          phase: c.phase, processed: c.processed, total: lastTotal,
+        });
+        throw new BgCsvCanceledError(c.phase);
+      }
+      if (chunks <= skipUntil) continue; // já materializado antes da interrupção
+      if (c.text) parts.push(c.text);
+      if (c.phase === "job_ids") jobIds = Math.max(jobIds, c.processed - 4);
+      emitEvent(chunks === 1 ? "processando" : "chunk", `Chunk ${chunks} · ${BG_CSV_STAGE_LABELS[c.phase]}`, {
+        phase: c.phase, processed: c.processed, total: lastTotal,
+      });
+      opts.onProgress?.({ processed: c.processed, total: c.total, phase: c.phase });
+      // Cede o event loop periodicamente para não travar a UI em exports grandes.
+      const delay = opts.chunkDelayMs ?? 0;
+      if (delay > 0 || chunks % 4 === 0) await new Promise((r) => setTimeout(r, delay));
+    }
+    if (opts.signal?.aborted) {
+      checkpoint("cancelado");
+      emitEvent("cancelado", "Cancelado pelo usuário antes de gerar o arquivo", { phase: "arquivo" });
+      throw new BgCsvCanceledError("arquivo");
+    }
+  } catch (e) {
+    if (!isBgCsvCanceled(e)) {
+      checkpoint("falha");
+      emitEvent("falha", describeRootCause(e).rootCause, { phase: lastPhase, processed: lastProcessed, total: lastTotal });
+    }
+    throw e;
+  }
+
+  const content = parts.join("");
+  const sha256 = await sha256Hex(content);
+  const blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
   stage("arquivo", () => downloadBlobFile(filename, blob));
+  clearBgCsvPartial();
+  const durationMs = Date.now() - startedAt;
+  emitEvent("finalizado", `${filename} · ${blob.size} bytes · sha256 ${shortHash(sha256)}`, {
+    phase: "arquivo", processed: lastProcessed, total: lastTotal,
+  });
   return {
     filename,
     jobs: jobs.length,
     jobIds: opts.includeJobIds ? Math.max(0, jobIds) : 0,
     bytes: blob.size,
     chunks,
-    durationMs: Date.now() - startedAt,
+    durationMs,
+    sha256,
+    correlationId,
+    timeline,
+    resumed: Boolean(resumable),
   };
 }
 

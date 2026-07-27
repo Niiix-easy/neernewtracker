@@ -815,30 +815,140 @@ function BgExportsStats({
     toast.info("Checkpoint do export descartado");
   };
 
-  /** Geração do relatório de auditoria (HTML/PDF) da correlação exibida no painel. */
-  const [auditReport, setAuditReport] = useState<"html" | "pdf" | null>(null);
-  const generateAuditReport = async (kind: "html" | "pdf") => {
-    if (csvState.kind === "idle") return;
+  /** Geração do relatório de auditoria (HTML/PDF/CSV) da correlação exibida no painel. */
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "preview" | null>(null);
+  const [auditInput, setAuditInput] = useState<ExportAuditReportInput | null>(null);
+  const [auditAttempt, setAuditAttempt] = useState<number | "all">("all");
+  const [auditTtl, setAuditTtl] = useState<number>(REPORT_LINK_DEFAULT_TTL_SECONDS);
+  const [auditLink, setAuditLink] = useState<ReportDownloadLink | null>(null);
+  const [auditNow, setAuditNow] = useState(Date.now());
+
+  // Relógio do link (mostra o tempo restante e desabilita o download ao expirar).
+  useEffect(() => {
+    if (!auditInput) return;
+    const t = setInterval(() => setAuditNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [auditInput]);
+
+  /** Monta o input do relatório (entradas locais + linha do tempo + registros por job_id). */
+  const collectAuditInput = async (): Promise<ExportAuditReportInput | null> => {
+    if (csvState.kind === "idle") return null;
     const correlationId = csvState.correlationId;
+    let jobRecords: ExportAuditJobRecord[] = [];
+    try {
+      const res = await listExportJobRecords({
+        data: { correlationId: correlationId.split("~")[0], limit: 500 },
+      });
+      jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
+    } catch {
+      // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+    }
+    return {
+      correlationId,
+      entries: selectAuditEntries(correlationId),
+      timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
+      jobRecords,
+      filters: {
+        periodo_id: period,
+        status_selecionados: statusFilter,
+        escopo: scopeLabel,
+        jobs: filteredJobs.length,
+        inclui_job_ids: includeIds,
+        formato: fileFormat,
+        modo_detalhado: detailedAudit,
+      },
+    };
+  };
+
+  /** Input já restrito à tentativa escolhida (quando houver). */
+  const scopedAuditInput = useMemo(() => {
+    if (!auditInput) return null;
+    if (auditAttempt === "all") return auditInput;
+    try {
+      return selectAttempt(auditInput, auditAttempt);
+    } catch {
+      return auditInput;
+    }
+  }, [auditInput, auditAttempt]);
+
+  const previewHtml = useMemo(
+    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput) : ""),
+    [scopedAuditInput],
+  );
+
+  const issueAuditLink = (input: ExportAuditReportInput, ttl: number) => {
+    pruneReportDownloadLinks();
+    const link = issueReportDownloadLink(input.correlationId, {
+      ttlSeconds: ttl,
+      attemptIndex: input.attemptIndex,
+    });
+    setAuditLink(link);
+    setAuditNow(Date.now());
+    return link;
+  };
+
+  const openAuditPreview = async () => {
+    setAuditReport("preview");
+    try {
+      const input = await collectAuditInput();
+      if (!input) return;
+      setAuditInput(input);
+      setAuditAttempt("all");
+      issueAuditLink(input, auditTtl);
+    } catch (err) {
+      toast.error(`Falha ao montar a prévia: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+  const closeAuditPreview = () => {
+    if (auditLink) revokeReportDownloadLink(auditLink.token);
+    setAuditLink(null);
+    setAuditInput(null);
+  };
+
+  const auditLinkRemainingMs = auditLink ? auditLink.expiresAt - auditNow : 0;
+  const auditLinkExpired = auditLink != null && auditLinkRemainingMs <= 0;
+
+  const downloadAuditReport = async (kind: "html" | "pdf" | "csv") => {
+    const input = scopedAuditInput;
+    if (!input) return;
+    const link = auditLink ?? issueAuditLink(input, auditTtl);
     setAuditReport(kind);
     try {
-      let jobRecords: ExportAuditJobRecord[] = [];
-      try {
-        const res = await listExportJobRecords({
-          data: { correlationId: correlationId.split("~")[0], limit: 500 },
-        });
-        jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
-      } catch {
-        // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+      const opts = { link: link.token };
+      if (kind === "html") downloadExportAuditReportHtml(input, opts);
+      else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else await downloadExportAuditReportPdf(input, opts);
+      toast.success(
+        `Relatório ${kind.toUpperCase()} gerado${input.attemptIndex ? ` (tentativa #${input.attemptIndex})` : ""}`,
+      );
+    } catch (err) {
+      if (err instanceof ReportLinkError) {
+        toast.error(`Download bloqueado: ${err.message}`);
+      } else {
+        toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
       }
-      const input = {
-        correlationId,
-        entries: selectAuditEntries(correlationId),
-        timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
-        jobRecords,
-      };
-      if (kind === "html") downloadExportAuditReportHtml(input);
-      else await downloadExportAuditReportPdf(input);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+  /** Geração direta (sem prévia), mantendo o botão histórico do painel. */
+  const generateAuditReport = async (kind: "html" | "pdf" | "csv") => {
+    if (csvState.kind === "idle") return;
+    setAuditReport(kind);
+    try {
+      const input = await collectAuditInput();
+      if (!input) return;
+      pruneReportDownloadLinks();
+      const link = issueReportDownloadLink(input.correlationId, { ttlSeconds: auditTtl });
+      const opts = { link: link.token };
+      if (kind === "html") downloadExportAuditReportHtml(input, opts);
+      else if (kind === "csv") downloadExportAuditCsv(input, opts);
+      else await downloadExportAuditReportPdf(input, opts);
+      revokeReportDownloadLink(link.token);
       toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
     } catch (err) {
       toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
@@ -846,6 +956,7 @@ function BgExportsStats({
       setAuditReport(null);
     }
   };
+
 
 
 

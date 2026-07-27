@@ -207,16 +207,36 @@ export function BackgroundExportsPanel() {
   const selected = useMemo(() => jobs.find((j) => j.id === selectedId) ?? null, [jobs, selectedId]);
   const resetFilters = () => { setQ(""); setStatusFilter("all"); setErrorFilter("all"); setDateFrom(""); setDateTo(""); };
 
-  const requestBulk = (kind: "cancel" | "retry" | "redownload") => {
+  /** Aplica filtros do painel a partir de um clique numa estatística do resumo. */
+  const applyStatFilter = (status: BgExportStatus | "all", period: BgStatsPeriod) => {
+    setStatusFilter(status);
+    setErrorFilter("all");
+    setQ("");
+    if (period === "all") { setDateFrom(""); setDateTo(""); }
+    else {
+      const days = period === "1d" ? 1 : period === "7d" ? 7 : 30;
+      const from = new Date(Date.now() - (days - 1) * 86_400_000);
+      setDateFrom(from.toISOString().slice(0, 10));
+      setDateTo(new Date().toISOString().slice(0, 10));
+    }
+    setSelectedId(null);
+    toast.info(`Filtro aplicado: ${status === "all" ? "todos" : STATUS_META[status].label} · ${period === "all" ? "todo período" : period}`);
+  };
+
+  const bulkIds = (kind: "cancel" | "retry" | "retry-failed" | "redownload"): string[] => {
+    if (kind === "cancel") return filtered.filter((j) => j.status === "pending" || j.status === "retrying" || j.status === "running").map((j) => j.id);
+    if (kind === "retry") return filtered.filter((j) => j.status === "error" || j.status === "canceled").map((j) => j.id);
+    if (kind === "retry-failed") return filtered.filter((j) => j.status === "error").map((j) => j.id);
+    return filtered.filter((j) => j.status === "done").map((j) => j.id);
+  };
+
+  const requestBulk = (kind: "cancel" | "retry" | "retry-failed" | "redownload") => {
     const now = Date.now();
     if (lockRef.current && lockRef.current.kind === kind && lockRef.current.until > now) {
       toast.warning(`Aguarde ${Math.ceil((lockRef.current.until - now) / 1000)}s antes de repetir esta ação`);
       return;
     }
-    let ids: string[] = [];
-    if (kind === "cancel") ids = filtered.filter((j) => j.status === "pending" || j.status === "retrying" || j.status === "running").map((j) => j.id);
-    else if (kind === "retry") ids = filtered.filter((j) => j.status === "error" || j.status === "canceled").map((j) => j.id);
-    else ids = filtered.filter((j) => j.status === "done").map((j) => j.id);
+    const ids = bulkIds(kind);
     if (ids.length === 0) { toast.info("Nenhum job elegível na lista atual"); return; }
     setConfirmAction({ kind, ids });
   };
@@ -227,7 +247,22 @@ export function BackgroundExportsPanel() {
     setConfirmAction(null);
     if (kind === "cancel") { const n = cancelBgJobs(ids); toast.success(`${n} job(s) cancelado(s)`); }
     else if (kind === "retry") { const n = retryBgJobs(ids); toast.success(`${n} job(s) reenfileirado(s)`); }
-    else { toast.info(`Baixando ${ids.length} arquivo(s)…`); const n = await redownloadBgJobs(ids); toast.success(`${n} arquivo(s) baixado(s)`); }
+    else if (kind === "retry-failed") { const n = retryFailedBgJobs(ids); toast.success(`${n} job(s) falhado(s) reexecutado(s)`); }
+    else {
+      toast.info(`Baixando ${ids.length} arquivo(s)…`);
+      const res = await redownloadBgJobsResumable(ids);
+      setResume(getBgResumeState());
+      if (res.failed.length > 0) toast.error(`${res.ok}/${res.total} baixados — ${res.failed.length} pendente(s). Use "Retomar download".`);
+      else toast.success(`${res.ok} arquivo(s) baixado(s)`);
+    }
+  };
+
+  const doResume = async () => {
+    const res = await resumeBgBulkDownload();
+    setResume(getBgResumeState());
+    if (!res) { toast.info("Nada a retomar"); return; }
+    if (res.failed.length > 0) toast.error(`Retomada parcial: ${res.ok} baixado(s), ${res.failed.length} restante(s)`);
+    else toast.success(`Download retomado e concluído (${res.ok} arquivo(s))`);
   };
 
   const doCleanup = () => {

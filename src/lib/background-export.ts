@@ -1198,7 +1198,8 @@ export function logBgCsvExportAudit(entry: Omit<BgCsvAuditEntry, "at">): BgCsvAu
   const full: BgCsvAuditEntry = { at: Date.now(), ...entry };
   if (typeof localStorage !== "undefined") {
     try {
-      const next = [full, ...listBgCsvExportAudit()].slice(0, BG_CSV_AUDIT_MAX);
+      const kept = applyBgCsvRetention(listBgCsvExportAudit());
+      const next = [full, ...kept].slice(0, BG_CSV_AUDIT_MAX);
       localStorage.setItem(BG_CSV_AUDIT_KEY, JSON.stringify(next));
     } catch { /* storage cheio: auditoria local é best-effort */ }
   }
@@ -1209,7 +1210,55 @@ export function clearBgCsvExportAudit(): void {
   try { localStorage.removeItem(BG_CSV_AUDIT_KEY); } catch { /* noop */ }
 }
 
+/* ---------- Política de expiração dos exports ---------- */
 
+const BG_CSV_RETENTION_KEY = "neertracker.bg-export.csv-retention.v1";
+/** Dias de retenção padrão da auditoria local de exports. */
+export const BG_CSV_RETENTION_DEFAULT_DAYS = 30;
+
+export function getBgCsvRetentionDays(): number {
+  if (typeof localStorage === "undefined") return BG_CSV_RETENTION_DEFAULT_DAYS;
+  const n = Number(localStorage.getItem(BG_CSV_RETENTION_KEY));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : BG_CSV_RETENTION_DEFAULT_DAYS;
+}
+
+export function setBgCsvRetentionDays(days: number): number {
+  const d = Math.max(1, Math.floor(days));
+  try { localStorage.setItem(BG_CSV_RETENTION_KEY, String(d)); } catch { /* noop */ }
+  return d;
+}
+
+/** Remove entradas mais antigas que a retenção configurada (sem gravar). */
+export function applyBgCsvRetention(
+  entries: BgCsvAuditEntry[],
+  days = getBgCsvRetentionDays(),
+  now = Date.now(),
+): BgCsvAuditEntry[] {
+  const cutoff = now - days * 86_400_000;
+  return entries.filter((e) => (e.at ?? 0) >= cutoff);
+}
+
+/**
+ * Expurga a auditoria local de exports por idade e/ou status e descarta um
+ * checkpoint parcial expirado. Devolve quantas entradas foram removidas.
+ */
+export function pruneBgCsvExportAudit(input: {
+  olderThanDays?: number;
+  statuses?: Array<BgCsvAuditEntry["status"]>;
+} = {}): number {
+  const all = listBgCsvExportAudit();
+  const cutoff = Date.now() - (input.olderThanDays ?? getBgCsvRetentionDays()) * 86_400_000;
+  const statuses = input.statuses && input.statuses.length > 0 ? new Set(input.statuses) : null;
+  const kept = all.filter((e) => {
+    const expired = (e.at ?? 0) < cutoff;
+    const statusMatch = !statuses || statuses.has(e.status);
+    return !(expired && statusMatch);
+  });
+  try { localStorage.setItem(BG_CSV_AUDIT_KEY, JSON.stringify(kept)); } catch { /* noop */ }
+  const partial = getBgCsvPartial();
+  if (partial && partial.updatedAt < cutoff) clearBgCsvPartial();
+  return all.length - kept.length;
+}
 
 /* ---------- Download em lote retomável ---------- */
 

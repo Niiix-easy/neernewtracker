@@ -806,12 +806,14 @@ function BgExportsStats({
     const res = await runAuditedExport({
       format: "csv",
       scope: "bg-exports-resumo",
+      correlationId,
       filters: {
         periodo_id: period,
         status_selecionados: statusFilter,
         escopo: scopeLabel,
         jobs: filteredJobs.length,
         inclui_job_ids: includeIds,
+        retomado: resume,
       },
       maxAttempts: 3,
       // Cancelamento do usuário nunca é retentado.
@@ -824,6 +826,7 @@ function BgExportsStats({
           processed: 0,
           total,
           attempt: attempt + 1,
+          correlationId,
         });
       },
       perform: async ({ attempt }) => {
@@ -835,6 +838,9 @@ function BgExportsStats({
             includeJobIds: includeIds,
             signal: controller.signal,
             chunkDelayMs: csvChunkDelayMs,
+            correlationId,
+            resume,
+            onEvent: (ev) => setCsvTimeline((prev) => [...prev, ev]),
             onProgress: ({ processed, total: t, phase }) => {
               setCsvState({
                 kind: "running",
@@ -842,6 +848,7 @@ function BgExportsStats({
                 processed,
                 total: Math.max(t, 1),
                 attempt,
+                correlationId,
               });
             },
           });
@@ -864,11 +871,14 @@ function BgExportsStats({
     csvAbortRef.current = null;
     const durationMs = Date.now() - startedAt;
     const done = last as BgStatsCsvResult | null;
+    const timelineLog = (evs: BgCsvTimelineEvent[]) =>
+      evs.map((e) => ({ at: e.at, kind: e.kind, detail: e.detail }));
 
     if (res.status === "success" && done) {
+      setCsvPartial(null);
       logBgCsvExportAudit({
         ...auditBase,
-        correlationId: res.correlationId,
+        correlationId,
         jobs: done.jobs,
         jobIds: done.jobIds,
         status: "success",
@@ -876,19 +886,36 @@ function BgExportsStats({
         filename: done.filename,
         bytes: done.bytes,
         durationMs: done.durationMs,
+        sha256: done.sha256,
+        resumed: done.resumed,
+        timeline: timelineLog(done.timeline),
       });
-      setCsvState({ kind: "ready", ...done, durationMs: done.durationMs, correlationId: res.correlationId });
+      setCsvState({
+        kind: "ready",
+        filename: done.filename,
+        jobs: done.jobs,
+        jobIds: done.jobIds,
+        bytes: done.bytes,
+        durationMs: done.durationMs,
+        correlationId,
+        sha256: done.sha256,
+        resumed: done.resumed,
+      });
       toast.success(
         `Resumo exportado (${done.jobs} job(s)) — ${formatBytes(done.bytes)} em ${formatDuration(done.durationMs)}`,
       );
       return;
     }
 
+    const partial = getBgCsvPartial();
+    setCsvPartial(partial);
+    const resumable = Boolean(partial && partial.signature === currentSignature);
+
     if (canceledStage) {
       const stageLabel = BG_CSV_STAGE_LABELS[canceledStage as BgCsvStage];
       logBgCsvExportAudit({
         ...auditBase,
-        correlationId: res.correlationId,
+        correlationId,
         jobs: filteredJobs.length,
         jobIds: 0,
         status: "canceled",
@@ -902,7 +929,8 @@ function BgExportsStats({
         stage: stageLabel,
         attempts: Math.max(res.attempts, 1),
         durationMs,
-        correlationId: res.correlationId,
+        correlationId,
+        resumable,
       });
       toast.info(`Exportação cancelada em ${stageLabel}`);
       return;
@@ -919,7 +947,7 @@ function BgExportsStats({
 
     logBgCsvExportAudit({
       ...auditBase,
-      correlationId: res.correlationId,
+      correlationId,
       jobs: filteredJobs.length,
       jobIds: 0,
       status: "error",
@@ -936,7 +964,8 @@ function BgExportsStats({
       rootCause,
       attempts,
       durationMs,
-      correlationId: res.correlationId,
+      correlationId,
+      resumable,
     });
     toast.error(
       `Falha ao exportar resumo (${stageLabel}): ${message}${rootCause ? ` · causa raiz: ${rootCause}` : ""} · ${attempts} tentativa(s)`,

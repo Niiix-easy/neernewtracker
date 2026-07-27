@@ -6,8 +6,8 @@ import { INVITE_TTL_MS, REFERRED_ACCESS_MS } from "@/lib/referrals";
 const now = Date.parse("2026-07-27T12:00:00.000Z");
 
 describe("acesso por convite", () => {
-  it("convite e acesso duram 15 minutos", () => {
-    expect(INVITE_TTL_MS).toBe(15 * 60 * 1000);
+  it("link de convite dura 24 horas e o acesso 15 minutos", () => {
+    expect(INVITE_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(REFERRED_ACCESS_MS).toBe(15 * 60 * 1000);
     expect(INVITE_ACCESS_MS).toBe(15 * 60 * 1000);
   });

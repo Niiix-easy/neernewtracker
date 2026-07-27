@@ -8,6 +8,11 @@
  *   indicações em 30 dias foi batida e ainda não foi resgatada.
  */
 import { createServerFn } from "@tanstack/react-start";
+import {
+  buildReferralCorrelationId,
+  buildReferralRewardMessage,
+  NOTIFICATION_MAX_ATTEMPTS,
+} from "@/lib/notification-queue";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
@@ -193,7 +198,7 @@ export const attachReferral = createServerFn({ method: "POST" })
     });
     if (error) return { attached: false as const, reason: error.message };
 
-    // Acesso do indicado: 1 hora a partir do cadastro pelo link.
+    // Acesso do indicado: 15 minutos, somente leitura (sem integrações).
     const accessEnd = new Date(Date.now() + REFERRED_ACCESS_MS).toISOString();
     const { data: sub } = await supabaseAdmin
       .from("user_subscriptions")
@@ -296,9 +301,42 @@ export const claimReferralReward = createServerFn({ method: "POST" })
       });
     }
 
+    // Notificação INTERNA (sem e-mail): enfileirada com retries/backoff.
+    const rewardedAtIso = new Date(cycle.rewardedAt ?? cycle.endsAt).toISOString();
+    const correlationId = buildReferralCorrelationId(userId, rewardedAtIso);
+    const message = buildReferralRewardMessage({
+      referrals: cycle.count,
+      goal: REFERRAL_GOAL,
+      cycleStartedAt: new Date(cycle.startedAt).toISOString(),
+      cycleEndsAt: new Date(cycle.endsAt).toISOString(),
+      rewardedAt: rewardedAtIso,
+      subscriptionEndsAt: end,
+      correlationId,
+    });
+    await supabaseAdmin
+      .from("app_notification_queue")
+      .upsert(
+        {
+          user_id: userId,
+          kind: message.kind,
+          sender: message.sender,
+          subject: message.subject,
+          body: message.body,
+          correlation_id: message.correlationId,
+          payload: message.payload as never,
+          status: "pending",
+          attempts: 0,
+          max_attempts: NOTIFICATION_MAX_ATTEMPTS,
+          next_attempt_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,kind,correlation_id", ignoreDuplicates: true },
+      );
+
     return {
       granted: true as const,
       periodEnd: end,
+      correlationId,
+      notification: { sender: message.sender, subject: message.subject },
       claimable: progress.earnedRewards - claimed - 1,
     };
   });

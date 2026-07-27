@@ -1,0 +1,80 @@
+name: Security Findings Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * *"
+
+jobs:
+  security-findings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install --frozen-lockfile
+
+      - name: Regressão de segurança + ACL anônima
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PGHOST:-}" ]; then
+            echo "::error::SUPABASE_DB_HOST ausente — o gate de segurança não pode validar o banco."
+            exit 1
+          fi
+          bunx vitest run src/lib/security-regression.test.ts src/lib/acl-anon.test.ts \
+            src/lib/marketplace-channel-mappings-rls.test.ts --reporter=verbose
+
+      - name: Novos findings (falha o build)
+        if: always()
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          set -euo pipefail
+          FAIL=0
+          echo "▶ Tabelas em public sem RLS"
+          NO_RLS=$(psql -tAX -c "SELECT tablename FROM pg_tables WHERE schemaname='public' AND NOT rowsecurity;")
+          if [ -n "$NO_RLS" ]; then echo "::error::Sem RLS: $NO_RLS"; FAIL=1; fi
+
+          echo "▶ Tabelas com RLS e nenhuma policy"
+          NO_POL=$(psql -tAX -c "SELECT t.tablename FROM pg_tables t WHERE t.schemaname='public' AND t.rowsecurity AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=t.tablename);")
+          if [ -n "$NO_POL" ]; then echo "::error::Sem policies: $NO_POL"; FAIL=1; fi
+
+          echo "▶ SECURITY DEFINER executável por anon"
+          SD=$(psql -tAX -c "SELECT p.proname FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prosecdef AND has_function_privilege('anon', p.oid, 'EXECUTE');")
+          if [ -n "$SD" ]; then echo "::error::SECURITY DEFINER exposta a anon: $SD"; FAIL=1; fi
+
+          echo "▶ Tabelas realtime sem policy de SELECT"
+          RT=$(psql -tAX -c "SELECT c.relname FROM pg_publication_tables pt JOIN pg_class c ON c.relname=pt.tablename WHERE pt.pubname='supabase_realtime' AND pt.schemaname='public' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.tablename=pt.tablename AND p.cmd IN ('SELECT','ALL'));")
+          if [ -n "$RT" ]; then echo "::error::Realtime sem SELECT policy: $RT"; FAIL=1; fi
+
+          if [ "$FAIL" -ne 0 ]; then
+            echo "::error::Novos problemas de segurança detectados — build reprovado."
+            exit 1
+          fi
+          echo "✅ Nenhum novo finding."
+
+      - name: Resumo
+        if: always()
+        run: |
+          {
+            echo "## Security Findings Gate"
+            echo ""
+            echo "- Regressão de findings corrigidos: executada"
+            echo "- ACL anônima (funções internas + pixel_events): executada"
+            echo "- Varredura de novos problemas (RLS, policies, SECURITY DEFINER, realtime): executada"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -375,6 +375,66 @@ export type Database = {
         }
         Relationships: []
       }
+      app_notification_queue: {
+        Row: {
+          attempts: number
+          body: string
+          correlation_id: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          kind: string
+          last_error: string | null
+          max_attempts: number
+          next_attempt_at: string
+          payload: Json
+          read_at: string | null
+          sender: string
+          status: string
+          subject: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          attempts?: number
+          body: string
+          correlation_id: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          kind: string
+          last_error?: string | null
+          max_attempts?: number
+          next_attempt_at?: string
+          payload?: Json
+          read_at?: string | null
+          sender?: string
+          status?: string
+          subject: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attempts?: number
+          body?: string
+          correlation_id?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          kind?: string
+          last_error?: string | null
+          max_attempts?: number
+          next_attempt_at?: string
+          payload?: Json
+          read_at?: string | null
+          sender?: string
+          status?: string
+          subject?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           key: string

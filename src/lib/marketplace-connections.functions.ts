@@ -83,6 +83,8 @@ export const upsertMarketplaceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => UpsertInput.parse(d))
   .handler(async ({ data, context }) => {
+    const { assertWriteAccess } = await import("@/lib/access.server");
+    await assertWriteAccess(context.userId);
     const payload = {
       user_id: context.userId,
       platform: data.platform,
@@ -147,6 +149,8 @@ export const deleteMarketplaceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
+    const { assertWriteAccess } = await import("@/lib/access.server");
+    await assertWriteAccess(context.userId);
     const { error } = await context.supabase
       .from("marketplace_connections")
       .delete()

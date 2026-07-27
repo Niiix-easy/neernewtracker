@@ -113,14 +113,35 @@ export function safeFilename(name: string, maxLen = 200): string {
   let h = 5381;
   for (let i = 0; i < safe.length; i++) h = ((h << 5) + h + safe.charCodeAt(i)) | 0;
   const hash = (h >>> 0).toString(36).padStart(7, "0").slice(0, 7);
-  const dot = safe.lastIndexOf(".");
-  if (dot > 0 && safe.length - dot <= 10) {
-    const ext = safe.slice(dot);
-    const suffix = `~${hash}${ext}`;
-    return safe.slice(0, Math.max(1, maxLen - suffix.length)) + suffix;
-  }
-  const suffix = `~${hash}`;
+  const ext = detectExtension(safe);
+  const suffix = ext ? `~${hash}${ext}` : `~${hash}`;
   return safe.slice(0, Math.max(1, maxLen - suffix.length)) + suffix;
+}
+
+/**
+ * Descobre a extensão do arquivo mesmo quando ela não está no fim do nome
+ * (ex.: "relatorio.pdf_v2_backup" → ".pdf"). Considera apenas extensões
+ * conhecidas para não confundir pontos comuns no meio do texto.
+ */
+const KNOWN_EXTENSIONS = [
+  "csv", "json", "xml", "pdf", "xlsx", "xls", "txt", "zip", "html", "md", "png", "jpg", "jpeg", "svg",
+];
+
+export function detectExtension(name: string): string | null {
+  const lower = name.toLowerCase();
+  // 1) Extensão no fim do nome (caso normal).
+  const dot = lower.lastIndexOf(".");
+  if (dot > 0 && lower.length - dot <= 10) {
+    const tail = lower.slice(dot + 1);
+    if (/^[a-z0-9]{1,8}$/.test(tail)) return name.slice(dot);
+  }
+  // 2) Extensão conhecida no meio do nome — usa a última ocorrência.
+  let best: { idx: number; ext: string } | null = null;
+  for (const ext of KNOWN_EXTENSIONS) {
+    const idx = lower.lastIndexOf(`.${ext}`);
+    if (idx > 0 && (!best || idx > best.idx)) best = { idx, ext };
+  }
+  return best ? `.${best.ext}` : null;
 }
 
 

@@ -12,7 +12,9 @@ import {
   type QueuedNotification,
 } from "@/lib/notification-queue";
 
-function toItem(row: any): QueuedNotification {
+type Serializable = string | number | boolean | null;
+
+function toItem(row: any): QueuedNotification & { payload: Record<string, Serializable> } {
   return {
     id: row.id,
     kind: row.kind,
@@ -20,7 +22,7 @@ function toItem(row: any): QueuedNotification {
     subject: row.subject,
     body: row.body,
     correlationId: row.correlation_id,
-    payload: (row.payload ?? {}) as Record<string, unknown>,
+    payload: (row.payload ?? {}) as Record<string, Serializable>,
     status: row.status,
     attempts: row.attempts,
     maxAttempts: row.max_attempts,

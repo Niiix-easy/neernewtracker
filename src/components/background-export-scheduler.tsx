@@ -18,11 +18,26 @@ import {
   subscribeBgJobTerminal, logBgCsvExportAudit, BgCsvExportError, BG_CSV_STAGE_LABELS,
   isBgCsvCanceled, formatBytes, formatDuration, shortHash,
   getBgCsvPartial, clearBgCsvPartial, bgCsvSignature, BG_CSV_TIMELINE_LABELS,
+  getBgCsvRetentionDays, setBgCsvRetentionDays, pruneBgCsvExportAudit,
+  BG_CSV_RETENTION_DEFAULT_DAYS,
   type BgExportJob, type BgExportStatus, type BgStatsPeriod,
   type BgStatsCsvResult, type BgCsvStage, type BgCsvTimelineEvent,
+  type BgCsvVerification,
 } from "@/lib/background-export";
 
 import { runAuditedExport } from "@/lib/export-audit-client";
+import { purgeExportAudit } from "@/lib/export-audit.functions";
+
+/**
+ * Hook de teste (apenas em dev/E2E): permite injetar uma falha temporária
+ * numa etapa do export para validar o fluxo de retomada. Em produção o valor
+ * é sempre indefinido.
+ */
+function devFailStage(): BgCsvStage | undefined {
+  if (!import.meta.env.DEV || typeof window === "undefined") return undefined;
+  const v = (window as unknown as { __bgCsvFailStage?: string }).__bgCsvFailStage;
+  return v === "resumo" || v === "job_ids" || v === "arquivo" ? v : undefined;
+}
 
 
 

@@ -18,6 +18,11 @@ function isPreviewHost(hostname: string): boolean {
   );
 }
 
+/**
+ * Remove o SW da app e apaga os caches do Workbox.
+ * Sem a limpeza dos caches, o preview continua servindo o precache antigo
+ * (build anterior) mesmo depois do unregister.
+ */
 async function unregisterAppSW() {
   if (!("serviceWorker" in navigator)) return;
   const regs = await navigator.serviceWorker.getRegistrations();
@@ -26,7 +31,22 @@ async function unregisterAppSW() {
       .filter((r) => r.active?.scriptURL?.endsWith(APP_SW_PATH))
       .map((r) => r.unregister()),
   );
+  await clearAppCaches();
 }
+
+/** Apaga os caches gerados pelo Workbox/vite-plugin-pwa (precache e runtime). */
+export async function clearAppCaches(): Promise<number> {
+  if (typeof caches === "undefined") return 0;
+  try {
+    const keys = await caches.keys();
+    const stale = keys.filter((k) => /workbox|precache|-cache|nertracker/i.test(k));
+    await Promise.allSettled(stale.map((k) => caches.delete(k)));
+    return stale.length;
+  } catch {
+    return 0;
+  }
+}
+
 
 export async function registerPWA(): Promise<void> {
   if (typeof window === "undefined") return;

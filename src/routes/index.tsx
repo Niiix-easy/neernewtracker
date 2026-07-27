@@ -244,6 +244,7 @@ function SiteHeader() {
 }
 
 function Hero() {
+  const { ref: inviteRef } = Route.useSearch();
   return (
     <section className="relative">
       <div className="relative mx-auto max-w-6xl px-6 pt-20 pb-16 md:pt-28 md:pb-24">

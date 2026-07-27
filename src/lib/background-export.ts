@@ -1150,16 +1150,33 @@ export async function downloadBgStatsCsv(
     throw e;
   }
 
+  const isXlsx = opts.fileFormat === "xlsx";
   const content = parts.join("");
-  const sha256 = await sha256Hex(content);
-  const blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
+  let blob: Blob;
+  let sha256: string;
+  if (isXlsx) {
+    // O XLSX reaproveita exatamente as mesmas linhas do CSV (Resumo + job_ids),
+    // mantendo a mesma linha do tempo, checkpoints e verificação por SHA-256.
+    const bytes = await buildBgStatsXlsxBytes(jobs, opts).catch((e) => {
+      throw new BgCsvExportError("arquivo", e);
+    });
+    sha256 = await sha256Bytes(bytes);
+    blob = stage("arquivo", () => new Blob([bytes as unknown as BlobPart], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }));
+  } else {
+    sha256 = await sha256Hex(content);
+    blob = stage("arquivo", () => new Blob([content], { type: "text/csv;charset=utf-8;" }));
+  }
   stage("arquivo", () => downloadBlobFile(filename, blob));
   clearBgCsvPartial();
 
   // Verificação automática: relê os bytes efetivamente entregues ao navegador
   // e recalcula o SHA-256, garantindo que o arquivo baixado é idêntico ao
   // resumo exibido na UI.
-  const verification = await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
+  const verification = isXlsx
+    ? await verifyDownloadedBytes(blob, sha256, opts.verifyDownload !== false)
+    : await verifyDownloadedCsv(blob, sha256, opts.verifyDownload !== false);
   if (verification.status === "mismatch") {
     emitEvent(
       "falha",

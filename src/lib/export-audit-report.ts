@@ -1,0 +1,226 @@
+/**
+ * Relatório de auditoria do export (HTML/PDF).
+ *
+ * Reúne, para uma mesma correlação exibida no painel:
+ * - a entrada de auditoria local (status, tentativas, duração, bytes, SHA-256);
+ * - a linha do tempo do export;
+ * - os registros por job_id gravados no backend (modo detalhado), quando houver.
+ *
+ * Não envia e-mail nem depende de rede para o formato HTML — o PDF é gerado
+ * no próprio navegador com jsPDF.
+ */
+import {
+  listBgCsvExportAudit, formatBytes, formatDuration,
+  BG_CSV_TIMELINE_LABELS,
+  type BgCsvAuditEntry, type BgCsvTimelineEvent,
+} from "@/lib/background-export";
+
+export type ExportAuditJobRecord = {
+  job_id: string;
+  job_status: string;
+  attempts: number | null;
+  error_message: string | null;
+  job_started_at: string | null;
+  job_finished_at: string | null;
+  created_at?: string | null;
+};
+
+export type ExportAuditReportInput = {
+  correlationId: string;
+  entries: BgCsvAuditEntry[];
+  timeline: BgCsvTimelineEvent[];
+  jobRecords: ExportAuditJobRecord[];
+  generatedAt?: number;
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  success: "Concluído",
+  error: "Falha",
+  canceled: "Cancelado",
+};
+
+/** Seleciona as entradas de auditoria local pertencentes à mesma correlação (inclui reexecuções `~r`). */
+export function selectAuditEntries(correlationId: string, all = listBgCsvExportAudit()): BgCsvAuditEntry[] {
+  const base = correlationId.split("~")[0];
+  return all
+    .filter((e) => e.correlationId === correlationId || e.correlationId.split("~")[0] === base)
+    .sort((a, b) => a.at - b.at);
+}
+
+function esc(v: unknown): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function ts(at: number | string | null | undefined): string {
+  if (at == null || at === "") return "—";
+  const d = typeof at === "number" ? new Date(at) : new Date(at);
+  if (Number.isNaN(d.getTime())) return String(at);
+  return d.toLocaleString("pt-BR", { hour12: false });
+}
+
+/** Linhas resumidas de cada tentativa/execução, usadas no HTML e no PDF. */
+export function buildAuditSummaryRows(input: ExportAuditReportInput): string[][] {
+  return input.entries.map((e) => [
+    ts(e.at),
+    e.correlationId,
+    (e.formato ?? "csv").toUpperCase(),
+    STATUS_LABEL[e.status] ?? e.status,
+    String(e.attempts ?? 0),
+    e.durationMs != null ? formatDuration(e.durationMs) : "—",
+    e.bytes != null ? formatBytes(e.bytes) : "—",
+    e.sha256 ?? "—",
+    e.verificacao ?? "—",
+    e.rootCause ?? e.error ?? "—",
+  ]);
+}
+
+export const AUDIT_SUMMARY_HEADERS = [
+  "Quando", "Correlação", "Formato", "Status", "Tentativas",
+  "Duração", "Tamanho", "SHA-256", "Verificação", "Erro / causa raiz",
+];
+
+export const AUDIT_JOB_HEADERS = ["job_id", "Status", "Tentativas", "Início", "Fim", "Erro"];
+
+export function buildJobRows(input: ExportAuditReportInput): string[][] {
+  return input.jobRecords.map((r) => [
+    r.job_id,
+    r.job_status,
+    String(r.attempts ?? 0),
+    ts(r.job_started_at),
+    ts(r.job_finished_at),
+    r.error_message ?? "—",
+  ]);
+}
+
+export const AUDIT_TIMELINE_HEADERS = ["Quando", "Etapa", "Detalhe"];
+
+export function buildTimelineRows(input: ExportAuditReportInput): string[][] {
+  return input.timeline.map((ev) => [
+    ts(ev.at),
+    BG_CSV_TIMELINE_LABELS[ev.kind] ?? ev.kind,
+    ev.detail ?? "—",
+  ]);
+}
+
+function table(headers: string[], rows: string[][], empty: string): string {
+  if (rows.length === 0) return `<p class="empty">${esc(empty)}</p>`;
+  return `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table>`;
+}
+
+/** Gera o relatório completo em HTML autocontido (sem recursos externos). */
+export function buildExportAuditReportHtml(input: ExportAuditReportInput): string {
+  const generatedAt = input.generatedAt ?? Date.now();
+  const last = input.entries[input.entries.length - 1];
+  const ok = input.entries.filter((e) => e.status === "success").length;
+  const fail = input.entries.filter((e) => e.status === "error").length;
+  const cancel = input.entries.filter((e) => e.status === "canceled").length;
+
+  return `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Auditoria do export · ${esc(input.correlationId)}</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: ui-sans-serif, system-ui, Arial, sans-serif; margin: 24px; color: #111827; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .06em; color: #374151; }
+  .sub { color: #6b7280; font-size: 12px; margin: 0 0 16px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; min-width: 120px; }
+  .card b { display: block; font-size: 18px; }
+  .card span { font-size: 11px; color: #6b7280; }
+  table { border-collapse: collapse; width: 100%; font-size: 11px; }
+  th, td { border: 1px solid #e5e7eb; padding: 4px 6px; text-align: left; vertical-align: top; word-break: break-word; }
+  th { background: #f9fafb; }
+  .empty { font-size: 12px; color: #6b7280; }
+  code { font-family: ui-monospace, Menlo, monospace; }
+  @media print { body { margin: 12mm; } }
+</style></head>
+<body>
+  <h1>Auditoria do export</h1>
+  <p class="sub">Correlação <code>${esc(input.correlationId)}</code> · gerado em ${esc(ts(generatedAt))}</p>
+  <div class="cards">
+    <div class="card"><b>${input.entries.length}</b><span>execuções</span></div>
+    <div class="card"><b>${ok}</b><span>concluídas</span></div>
+    <div class="card"><b>${fail}</b><span>falhas</span></div>
+    <div class="card"><b>${cancel}</b><span>cancelamentos</span></div>
+    <div class="card"><b>${input.jobRecords.length}</b><span>registros por job_id</span></div>
+    <div class="card"><b>${esc(last?.sha256 ? last.sha256.slice(0, 12) : "—")}</b><span>SHA-256 (último)</span></div>
+  </div>
+  <h2>Execuções</h2>
+  ${table(AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada para esta correlação.")}
+  <h2>Linha do tempo</h2>
+  ${table(AUDIT_TIMELINE_HEADERS, buildTimelineRows(input), "Sem eventos de linha do tempo.")}
+  <h2>Status por job_id</h2>
+  ${table(AUDIT_JOB_HEADERS, buildJobRows(input), "Sem registros por job_id (modo detalhado desligado ou sem dados).")}
+</body></html>`;
+}
+
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export function reportFilename(correlationId: string, ext: "html" | "pdf"): string {
+  const safe = correlationId.replace(/[^a-zA-Z0-9_~-]/g, "-");
+  return `auditoria-export-${safe}.${ext}`;
+}
+
+/** Baixa o relatório de auditoria em HTML. */
+export function downloadExportAuditReportHtml(input: ExportAuditReportInput): string {
+  const html = buildExportAuditReportHtml(input);
+  triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), reportFilename(input.correlationId, "html"));
+  return html;
+}
+
+/** Baixa o relatório de auditoria em PDF (jsPDF + autotable). */
+export async function downloadExportAuditReportPdf(input: ExportAuditReportInput): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const generatedAt = input.generatedAt ?? Date.now();
+
+  doc.setFontSize(16);
+  doc.text("Auditoria do export", 40, 40);
+  doc.setFontSize(9);
+  doc.text(`Correlação: ${input.correlationId}`, 40, 58);
+  doc.text(`Gerado em: ${ts(generatedAt)}`, 40, 72);
+
+  let y = 92;
+  const section = (title: string, headers: string[], rows: string[][], empty: string) => {
+    doc.setFontSize(11);
+    doc.text(title, 40, y);
+    y += 8;
+    if (rows.length === 0) {
+      doc.setFontSize(9);
+      y += 14;
+      doc.text(empty, 40, y);
+      y += 24;
+      return;
+    }
+    autoTable(doc, {
+      head: [headers], body: rows, startY: y + 6, styles: { fontSize: 7, cellPadding: 3, overflow: "linebreak" },
+      headStyles: { fillColor: [243, 244, 246], textColor: 20 },
+      margin: { left: 40, right: 40 },
+    });
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 28;
+  };
+
+  section("Execuções", AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada.");
+  section("Linha do tempo", AUDIT_TIMELINE_HEADERS, buildTimelineRows(input), "Sem eventos de linha do tempo.");
+  section("Status por job_id", AUDIT_JOB_HEADERS, buildJobRows(input), "Sem registros por job_id.");
+
+  doc.save(reportFilename(input.correlationId, "pdf"));
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown } from "lucide-react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +27,12 @@ import {
 
 import { runAuditedExport } from "@/lib/export-audit-client";
 import { purgeExportAudit } from "@/lib/export-audit.functions";
-import { recordExportJobRecords } from "@/lib/export-job-records.functions";
+import { recordExportJobRecords, listExportJobRecords } from "@/lib/export-job-records.functions";
+import {
+  selectAuditEntries, downloadExportAuditReportHtml, downloadExportAuditReportPdf,
+  type ExportAuditJobRecord,
+} from "@/lib/export-audit-report";
+
 import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
 import {
   enqueueBgExport, updateBgQueueEntry, finishBgQueueEntry,
@@ -810,6 +815,40 @@ function BgExportsStats({
     toast.info("Checkpoint do export descartado");
   };
 
+  /** Geração do relatório de auditoria (HTML/PDF) da correlação exibida no painel. */
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | null>(null);
+  const generateAuditReport = async (kind: "html" | "pdf") => {
+    if (csvState.kind === "idle") return;
+    const correlationId = csvState.correlationId;
+    setAuditReport(kind);
+    try {
+      let jobRecords: ExportAuditJobRecord[] = [];
+      try {
+        const res = await listExportJobRecords({
+          data: { correlationId: correlationId.split("~")[0], limit: 500 },
+        });
+        jobRecords = (res?.rows ?? []) as ExportAuditJobRecord[];
+      } catch {
+        // Sem sessão ou sem modo detalhado: o relatório sai apenas com dados locais.
+      }
+      const input = {
+        correlationId,
+        entries: selectAuditEntries(correlationId),
+        timeline: csvTimelineRef.current.length > 0 ? csvTimelineRef.current : csvTimeline,
+        jobRecords,
+      };
+      if (kind === "html") downloadExportAuditReportHtml(input);
+      else await downloadExportAuditReportPdf(input);
+      toast.success(`Relatório ${kind.toUpperCase()} de auditoria gerado`);
+    } catch (err) {
+      toast.error(`Falha ao gerar relatório: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAuditReport(null);
+    }
+  };
+
+
+
   const runCsvExport = async (resume = false, rerunOf?: string) => {
     const total = Math.max(filteredJobs.length, 1);
     const controller = new AbortController();
@@ -1181,6 +1220,29 @@ function BgExportsStats({
             <RefreshCw className="h-3 w-3 mr-1" /> Reexecutar export
           </Button>
         )}
+        {csvState.kind !== "idle" && (
+          <>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("html"); }}
+              data-testid="bg-exports-audit-report-html"
+            >
+              <FileText className="h-3 w-3 mr-1" />
+              {auditReport === "html" ? "Gerando…" : "Relatório HTML"}
+            </Button>
+            <Button
+              variant="outline" size="sm" className="h-6 text-xs"
+              disabled={auditReport !== null}
+              onClick={() => { void generateAuditReport("pdf"); }}
+              data-testid="bg-exports-audit-report-pdf"
+            >
+              <FileText className="h-3 w-3 mr-1" />
+              {auditReport === "pdf" ? "Gerando…" : "Relatório PDF"}
+            </Button>
+          </>
+        )}
+
         {canResumeCsv && csvState.kind !== "running" && (
           <>
             <Button

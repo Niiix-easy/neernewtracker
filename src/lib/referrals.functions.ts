@@ -13,33 +13,86 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   buildReferralCode,
   computeReferralProgress,
+  countedSignups,
+  normalizeInviteToken,
   normalizeReferralCode,
+  INVITE_TTL_MS,
+  REFERRED_ACCESS_MS,
   REFERRAL_GOAL,
   REFERRAL_CYCLE_DAYS,
-  type ReferralSignup,
+  type ReferralSignupRow,
 } from "@/lib/referrals";
 
+function newInviteToken(): string {
+  const rnd = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  return `inv${Date.now().toString(36)}${rnd.replace(/-/g, "").slice(0, 16)}`;
+}
+
+/** Cliente publishable (sem sessão) para checagens públicas. */
+async function publicClient() {
+  const { createClient } = await import("@supabase/supabase-js");
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
+  return createClient(process.env.SUPABASE_URL!, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        const h = new Headers(init?.headers);
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+  });
+}
+
 export const validateInviteCode = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => z.object({ code: z.string().min(1).max(32) }).parse(data ?? {}))
+  .inputValidator((data: unknown) =>
+    z.object({ code: z.string().min(1).max(32), token: z.string().max(64).optional() }).parse(data ?? {}),
+  )
   .handler(async ({ data }) => {
     const code = normalizeReferralCode(data.code);
-    if (!code) return { valid: false as const };
-    const { createClient } = await import("@supabase/supabase-js");
-    const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
-    const client = createClient(process.env.SUPABASE_URL!, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-          const h = new Headers(init?.headers);
-          if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-          h.set("apikey", key);
-          return fetch(input, { ...init, headers: h });
-        },
-      },
+    if (!code) return { valid: false as const, reason: "codigo_invalido" as const };
+    const token = normalizeInviteToken(data.token);
+    if (!token) return { valid: false as const, reason: "convite_inexistente" as const };
+
+    const client = await publicClient();
+    const { data: rows, error } = await client.rpc("referral_invite_status", { _token: token });
+    if (error) return { valid: false as const, reason: "convite_inexistente" as const };
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!row) return { valid: false as const, reason: "convite_inexistente" as const };
+    if (String(row.code).toUpperCase() !== code) {
+      return { valid: false as const, reason: "convite_inexistente" as const };
+    }
+    if (!row.valid) {
+      return { valid: false as const, reason: (row.reason ?? "convite_expirado") as string, expiresAt: row.expires_at };
+    }
+    return { valid: true as const, expiresAt: row.expires_at as string };
+  });
+
+/** Gera um link de convite válido por 1 hora. */
+export const createInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await supabaseAdmin
+      .from("referral_codes").select("code").eq("user_id", context.userId).maybeSingle();
+    const code = existing?.code ?? buildReferralCode(context.userId);
+    if (!existing?.code) {
+      await supabaseAdmin.from("referral_codes").insert({ user_id: context.userId, code });
+    }
+
+    const token = newInviteToken();
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + INVITE_TTL_MS);
+    const { error } = await supabaseAdmin.from("referral_invites").insert({
+      token,
+      referrer_user_id: context.userId,
+      code,
+      issued_at: issuedAt.toISOString(),
+      expires_at: expiresAt.toISOString(),
     });
-    const { data: ok, error } = await client.rpc("referral_code_exists", { _code: code });
-    if (error) return { valid: false as const };
-    return { valid: Boolean(ok) };
+    if (error) throw new Error(error.message);
+    return { token, code, issuedAt: issuedAt.toISOString(), expiresAt: expiresAt.toISOString() };
   });
 
 export const getMyReferral = createServerFn({ method: "POST" })

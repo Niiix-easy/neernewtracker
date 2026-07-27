@@ -1161,6 +1161,10 @@ export type BgCsvAuditEntry = {
   resumed?: boolean;
   /** Linha do tempo resumida (kind@ts) do export. */
   timeline?: Array<{ at: number; kind: BgCsvTimelineKind; detail?: string }>;
+  /** Resultado da validação automática do SHA-256 após o download. */
+  verificacao?: BgCsvVerification["status"];
+  /** SHA-256 recalculado a partir do arquivo baixado. */
+  sha256Baixado?: string;
 };
 
 /** Formata bytes para exibição curta no resumo da UI. */

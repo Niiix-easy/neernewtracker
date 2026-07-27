@@ -960,12 +960,20 @@ function BgExportsStats({
 
       {csvState.kind === "running" && (
         <div className="space-y-0.5" role="status" aria-live="polite" data-testid="bg-exports-stats-csv-progress">
-          <div className="flex justify-between text-[10px] text-muted-foreground">
+          <div className="flex justify-between items-center gap-2 text-[10px] text-muted-foreground">
             <span>
               {csvState.phase}
               {csvState.attempt > 1 ? ` · tentativa ${csvState.attempt}` : ""}
             </span>
             <span className="font-mono tabular-nums">{csvState.processed}/{csvState.total}</span>
+            <Button
+              size="sm" variant="outline" className="h-5 text-[10px]"
+              onClick={cancelCsvExport}
+              aria-label="Cancelar exportação do resumo CSV"
+              data-testid="bg-exports-stats-csv-cancel"
+            >
+              <Ban className="h-3 w-3 mr-1" /> Cancelar
+            </Button>
           </div>
           <div className="h-1 w-full rounded bg-muted overflow-hidden">
             <div
@@ -973,6 +981,35 @@ function BgExportsStats({
               style={{ width: `${Math.min(100, Math.round((csvState.processed / csvState.total) * 100))}%` }}
             />
           </div>
+        </div>
+      )}
+
+      {csvState.kind === "canceled" && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-amber-500/50 bg-amber-500/10 px-2 py-1 text-[10px]"
+          role="status" aria-live="polite"
+          data-testid="bg-exports-stats-csv-canceled"
+        >
+          <Ban className="h-3 w-3 text-amber-600" />
+          <span>
+            Exportação cancelada em <span className="font-medium">{csvState.stage}</span> — nenhum arquivo foi gerado
+            {" "}({csvState.attempts} tentativa(s) · {formatDuration(csvState.durationMs)} · correlação{" "}
+            <span className="font-mono">{csvState.correlationId}</span>)
+          </span>
+          <Button
+            size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
+            onClick={runCsvExport}
+            data-testid="bg-exports-stats-csv-canceled-retry"
+          >
+            <RotateCw className="h-3 w-3 mr-1" /> Exportar novamente
+          </Button>
+          <Button
+            size="sm" variant="ghost" className="h-5 text-[10px]"
+            onClick={() => setCsvState({ kind: "idle" })}
+            data-testid="bg-exports-stats-csv-canceled-dismiss"
+          >
+            Fechar
+          </Button>
         </div>
       )}
 
@@ -985,7 +1022,11 @@ function BgExportsStats({
           <AlertCircle className="h-3 w-3 text-destructive" />
           <span>
             Falha ao exportar em <span className="font-medium">{csvState.stage}</span>: {csvState.message}
-            {" "}(tentativas: {csvState.attempts} · correlação <span className="font-mono">{csvState.correlationId}</span>)
+            {csvState.rootCause ? (
+              <> · causa raiz: <span className="font-medium">{csvState.rootCause}</span></>
+            ) : null}
+            {" "}(tentativas: {csvState.attempts} · {formatDuration(csvState.durationMs)} · correlação{" "}
+            <span className="font-mono">{csvState.correlationId}</span>)
           </span>
           <Button
             size="sm" variant="outline" className="h-5 text-[10px] ml-auto"
@@ -1015,9 +1056,12 @@ function BgExportsStats({
           <CheckCircle2 className="h-3 w-3 text-emerald-600" />
           <span>
             Arquivo pronto: <span className="font-mono">{csvState.filename}</span> — {csvState.jobs} job(s) processados
-            {csvState.jobIds > 0 ? `, ${csvState.jobIds} job_id(s) na seção de auditoria` : ""} ({(csvState.bytes / 1024).toFixed(1)} KB)
+            {csvState.jobIds > 0 ? `, ${csvState.jobIds} job_id(s) na seção de auditoria` : ""}
+            {" · "}<span data-testid="bg-exports-stats-csv-size">{formatBytes(csvState.bytes)}</span>
+            {" · "}<span data-testid="bg-exports-stats-csv-duration">{formatDuration(csvState.durationMs)}</span>
             {" · "}auditoria <span className="font-mono">{csvState.correlationId}</span>
           </span>
+
 
           <Button
             size="sm" variant="ghost" className="h-5 text-[10px] ml-auto"

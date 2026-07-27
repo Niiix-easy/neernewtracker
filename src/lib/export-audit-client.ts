@@ -79,7 +79,7 @@ function genCorrelationId(): string {
 export async function runAuditedExport<T>(
   opts: RunAuditedExportOpts<T>,
 ): Promise<RunAuditedExportResult> {
-  const correlationId = genCorrelationId();
+  const correlationId = opts.correlationId ?? genCorrelationId();
   const {
     format,
     route = typeof window !== "undefined" ? window.location.pathname : "",

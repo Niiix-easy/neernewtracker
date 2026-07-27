@@ -34,9 +34,8 @@ export const issueReportLink = createServerFn({ method: "POST" })
     const token = newToken();
     const issuedAt = new Date();
     const expiresAt = new Date(issuedAt.getTime() + data.ttlSeconds * 1000);
-    const { error } = await context.supabase.rpc as never; // placeholder removido abaixo
-    void error;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
     const { error: insErr } = await supabaseAdmin.from("report_download_links").insert({
       token,
       user_id: context.userId,

@@ -20,6 +20,17 @@ const BACKOFF_MS = [30_000, 120_000, 480_000, 1_800_000, 7_200_000];
 export type BgExportRow = Record<string, string | number | null>;
 export type BgExportStatus = "pending" | "running" | "retrying" | "done" | "error" | "canceled";
 export type BgExportErrorKind = "network" | "permission" | "quota" | "aborted" | "unknown";
+export type BgStagePhase = "preparing" | "streaming" | "packaging" | "done" | "error" | "canceled";
+/** Log por etapa do pipeline (buscar dados → gerar arquivo → upload). */
+export type BgStageEntry = {
+  at: number;
+  phase: BgStagePhase;
+  message?: string;
+  level: "info" | "error";
+  attempt?: number;
+  processed?: number;
+};
+
 
 export type BgExportJob = {
   id: string;

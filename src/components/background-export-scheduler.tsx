@@ -1141,15 +1141,46 @@ function BgExportsStats({
           />
           Incluir job_ids
         </label>
+        <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={detailedAudit}
+            onChange={(e) => setDetailedAudit(e.target.checked)}
+            data-testid="bg-exports-stats-detailed"
+          />
+          Modo detalhado (1 registro por job)
+        </label>
+        <select
+          className="h-6 rounded border bg-background px-1 text-[10px]"
+          aria-label="Formato do export"
+          value={fileFormat}
+          onChange={(e) => setFileFormat(e.target.value as BgExportFileFormat)}
+          disabled={csvState.kind === "running"}
+          data-testid="bg-exports-stats-format"
+        >
+          <option value="csv">CSV</option>
+          <option value="xlsx">XLSX</option>
+        </select>
         <Button
           variant="ghost" size="sm" className="h-6 text-xs"
-          disabled={csvState.kind === "running"}
+          disabled={csvState.kind === "running" || hasActiveBgExport()}
           onClick={() => { void runCsvExport(false); }}
           data-testid="bg-exports-stats-csv"
         >
           <Download className="h-3 w-3 mr-1" />
-          {csvState.kind === "running" ? "Exportando…" : "Exportar resumo CSV"}
+          {csvState.kind === "running"
+            ? "Exportando…"
+            : `Exportar resumo ${fileFormat.toUpperCase()}`}
         </Button>
+        {(csvState.kind === "ready" || csvState.kind === "error" || csvState.kind === "canceled") && (
+          <Button
+            variant="outline" size="sm" className="h-6 text-xs"
+            onClick={() => { void runCsvExport(false, csvState.correlationId.split("~")[0]); }}
+            data-testid="bg-exports-stats-csv-rerun"
+          >
+            <RefreshCw className="h-3 w-3 mr-1" /> Reexecutar export
+          </Button>
+        )}
         {canResumeCsv && csvState.kind !== "running" && (
           <>
             <Button
@@ -1198,6 +1229,27 @@ function BgExportsStats({
             correlação <span className="font-mono">{csvState.correlationId}</span>
           </div>
         </div>
+      )}
+
+      {queue.length > 0 && (
+        <ul className="space-y-0.5" data-testid="bg-exports-queue" aria-label="Fila de exportações">
+          {queue.map((q) => (
+            <li key={q.id} className="rounded border bg-background/60 px-2 py-1" data-testid={`bg-exports-queue-${q.state}`}>
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-mono truncate">{q.correlationId}</span>
+                <span className="uppercase">{q.format}</span>
+                <span className="text-muted-foreground">{q.detail ?? q.phase}</span>
+                <span className="font-mono tabular-nums">{q.processed}/{Math.max(q.total, 1)}</span>
+              </div>
+              <div className="mt-0.5 h-1 w-full rounded bg-muted overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{ width: `${Math.min(100, Math.round((q.processed / Math.max(q.total, 1)) * 100))}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
 
       {csvTimeline.length > 0 && csvState.kind !== "idle" && (

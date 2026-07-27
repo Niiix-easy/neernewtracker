@@ -964,7 +964,7 @@ function BgExportsStats({
               attempts: j.attempts ?? 0,
               errorMessage: j.error ? String(j.error).slice(0, 1000) : null,
               jobStartedAt: j.startedAt ? new Date(j.startedAt).toISOString() : null,
-              jobFinishedAt: j.finishedAt ? new Date(j.finishedAt).toISOString() : null,
+              jobFinishedAt: j.completedAt ? new Date(j.completedAt).toISOString() : null,
             })),
           },
         });

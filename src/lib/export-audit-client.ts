@@ -13,7 +13,7 @@ import {
 } from "@/lib/export-audit.functions";
 import { blockExport } from "@/lib/export-rate-limit-store";
 
-export type ExportFormat = "csv" | "json" | "pdf" | "zip" | "other";
+export type ExportFormat = "csv" | "xlsx" | "json" | "pdf" | "zip" | "other";
 
 export type RunAuditedExportOpts<T> = {
   format: ExportFormat;

@@ -1240,6 +1240,8 @@ export type BgCsvAuditEntry = {
   sha256?: string;
   /** Indica que o export foi retomado de um checkpoint. */
   resumed?: boolean;
+  /** Formato do arquivo entregue (csv | xlsx). */
+  formato?: BgExportFileFormat;
   /** Linha do tempo resumida (kind@ts) do export. */
   timeline?: Array<{ at: number; kind: BgCsvTimelineKind; detail?: string }>;
   /** Resultado da validação automática do SHA-256 após o download. */

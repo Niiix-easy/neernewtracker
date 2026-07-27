@@ -419,9 +419,11 @@ export async function downloadExportAuditReportPdf(
     y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 28;
   };
 
+  section("Resumo do export", AUDIT_OVERVIEW_HEADERS, buildOverviewRows(input), "Sem dados de resumo.");
   section("Execuções", AUDIT_SUMMARY_HEADERS, buildAuditSummaryRows(input), "Nenhuma execução registrada.");
   section("Linha do tempo", AUDIT_TIMELINE_HEADERS, buildTimelineRows(input), "Sem eventos de linha do tempo.");
   section("Status por job_id", AUDIT_JOB_HEADERS, buildJobRows(input), "Sem registros por job_id.");
 
-  doc.save(reportFilename(input.correlationId, "pdf"));
+  doc.save(reportFilename(input.correlationId, "pdf", input.attemptIndex));
+
 }

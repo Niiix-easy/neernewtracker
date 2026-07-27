@@ -10,6 +10,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { evaluateReportLink, type ReportLinkRow } from "@/lib/report-links";
 
 const TTL_DEFAULT = 300;
 
@@ -76,18 +77,12 @@ export const consumeReportLink = createServerFn({ method: "POST" })
       .eq("token", data.token)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (!row || row.user_id !== context.userId) {
-      return { ok: false as const, reason: "nao_encontrado" as const };
-    }
-    if (row.correlation_id !== data.correlationId) {
-      return { ok: false as const, reason: "correlacao_invalida" as const };
-    }
-    if (Date.now() > new Date(row.expires_at).getTime()) {
-      return { ok: false as const, reason: "expirado" as const };
-    }
-    if (row.uses >= row.max_uses || row.used_at) {
-      return { ok: false as const, reason: "ja_utilizado" as const };
-    }
+    const check = evaluateReportLink(row as ReportLinkRow | null, {
+      userId: context.userId,
+      correlationId: data.correlationId,
+    });
+    if (!check.ok) return { ok: false as const, reason: check.reason };
+    if (!row) return { ok: false as const, reason: "nao_encontrado" as const };
 
     await supabaseAdmin
       .from("report_download_links")

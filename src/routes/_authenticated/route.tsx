@@ -6,6 +6,7 @@ import { NotificationsBell } from "@/components/notifications-bell";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useAuth } from "@/lib/mock-auth";
 import { PwaInstallButton } from "@/components/pwa-install-button";
+import { LocaleCurrencySwitcher } from "@/components/locale-currency-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AiToggleButton } from "@/components/ai-toggle-button";
 import { Loader2 } from "lucide-react";
@@ -48,6 +49,7 @@ function AuthenticatedLayout() {
             <SidebarTrigger />
             <div className="flex-1" />
             <div className="flex items-center gap-3 text-sm">
+              <LocaleCurrencySwitcher />
               <PwaInstallButton />
               <ThemeToggle />
               <AiToggleButton />

@@ -47,6 +47,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Timer, History, Languages } from "lucide-react";
 import { useAuth } from "@/lib/mock-auth";
 
 const mainItems = [
@@ -61,6 +62,7 @@ const mainItems = [
   { title: "Alertas de vendas", url: "/alertas-vendas", icon: BellRing },
   { title: "Convidar amigos", url: "/convidar", icon: Users },
   { title: "Afiliado", url: "/afiliados", icon: Gift },
+  { title: "Convites e ciclos", url: "/afiliados-ciclos", icon: Timer },
 ];
 
 
@@ -75,6 +77,8 @@ const configItems = [
   { title: "Integrações", url: "/integracoes", icon: Plug },
   { title: "Marketplaces", url: "/marketplaces", icon: Store },
   { title: "Notificações", url: "/notificacoes", icon: Bell },
+  { title: "Histórico de notificações", url: "/notificacoes-historico", icon: History },
+  { title: "Tradutor", url: "/tradutor", icon: Languages },
   { title: "Webhooks", url: "/webhooks", icon: Webhook },
   { title: "Assistente IA", url: "/assistente", icon: Bot },
   { title: "Configurações", url: "/configuracoes", icon: Settings },

@@ -735,18 +735,23 @@ function BgExportsStats({
 
   const [includeIds, setIncludeIds] = useState(false);
   const csvAbortRef = useRef<AbortController | null>(null);
+  const [csvTimeline, setCsvTimeline] = useState<BgCsvTimelineEvent[]>([]);
+  const [csvPartial, setCsvPartial] = useState(() => getBgCsvPartial());
   const [csvState, setCsvState] = useState<
     | { kind: "idle" }
-    | { kind: "running"; phase: string; processed: number; total: number; attempt: number }
+    | { kind: "running"; phase: string; processed: number; total: number; attempt: number; correlationId: string }
     | {
         kind: "ready"; filename: string; jobs: number; jobIds: number; bytes: number;
-        durationMs: number; correlationId: string;
+        durationMs: number; correlationId: string; sha256: string; resumed: boolean;
       }
     | {
         kind: "error"; stage: string; message: string; rootCause?: string;
-        attempts: number; durationMs: number; correlationId: string;
+        attempts: number; durationMs: number; correlationId: string; resumable: boolean;
       }
-    | { kind: "canceled"; stage: string; attempts: number; durationMs: number; correlationId: string }
+    | {
+        kind: "canceled"; stage: string; attempts: number; durationMs: number;
+        correlationId: string; resumable: boolean;
+      }
   >({ kind: "idle" });
 
   const cancelCsvExport = () => {
@@ -758,12 +763,29 @@ function BgExportsStats({
     );
   };
 
-  const runCsvExport = async () => {
+  const currentSignature = bgCsvSignature({
+    selectedPeriod: period, selectedStatus: statusFilter, includeJobIds: includeIds, scopeLabel,
+  });
+  const canResumeCsv = Boolean(csvPartial && csvPartial.signature === currentSignature);
+
+  const discardCsvPartial = () => {
+    clearBgCsvPartial();
+    setCsvPartial(null);
+    toast.info("Checkpoint do export descartado");
+  };
+
+  const runCsvExport = async (resume = false) => {
     const total = Math.max(filteredJobs.length, 1);
     const controller = new AbortController();
     csvAbortRef.current = controller;
     const startedAt = Date.now();
-    setCsvState({ kind: "running", phase: "Coletando jobs filtrados", processed: 0, total, attempt: 1 });
+    const correlationId = `csv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    setCsvTimeline([]);
+    setCsvState({
+      kind: "running",
+      phase: resume ? "Retomando do último chunk" : "Coletando jobs filtrados",
+      processed: 0, total, attempt: 1, correlationId,
+    });
     // Cede um frame para a UI pintar o estado inicial antes da geração.
     await new Promise((r) => setTimeout(r, 30));
 

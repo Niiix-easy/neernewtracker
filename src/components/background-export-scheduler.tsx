@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText, Eye } from "lucide-react";
+import { CalendarClock, X, CheckCircle2, AlertCircle, Loader2, Ban, RefreshCw, RotateCw, Download, Search, Filter, Trash2, ChevronRight, ChevronDown, FileText, Eye, Copy, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,10 +31,14 @@ import { recordExportJobRecords, listExportJobRecords } from "@/lib/export-job-r
 import {
   selectAuditEntries, selectAttempt, buildExportAuditReportHtml,
   downloadExportAuditReportHtml, downloadExportAuditReportPdf, downloadExportAuditCsv,
+  downloadExportAuditXlsx, buildOverviewClipboardText,
   issueReportDownloadLink, revokeReportDownloadLink, pruneReportDownloadLinks,
+  consumeReportDownloadLink, AUDIT_REPORT_SECTIONS,
   ReportLinkError, REPORT_LINK_DEFAULT_TTL_SECONDS,
   type ExportAuditJobRecord, type ExportAuditReportInput, type ReportDownloadLink,
+  type AuditReportSection,
 } from "@/lib/export-audit-report";
+import { issueReportLink, consumeReportLink } from "@/lib/report-links.functions";
 
 
 import { acquireSlot, releaseSlot } from "@/lib/bg-csv-concurrency";
@@ -820,7 +824,9 @@ function BgExportsStats({
   };
 
   /** Geração do relatório de auditoria (HTML/PDF/CSV) da correlação exibida no painel. */
-  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "preview" | null>(null);
+  const [auditReport, setAuditReport] = useState<"html" | "pdf" | "csv" | "xlsx" | "preview" | null>(null);
+  const [auditSections, setAuditSections] = useState<AuditReportSection[]>([...AUDIT_REPORT_SECTIONS]);
+  const [auditJobId, setAuditJobId] = useState<string>("");
   const [auditInput, setAuditInput] = useState<ExportAuditReportInput | null>(null);
   const [auditAttempt, setAuditAttempt] = useState<number | "all">("all");
   const [auditTtl, setAuditTtl] = useState<number>(REPORT_LINK_DEFAULT_TTL_SECONDS);
@@ -875,10 +881,41 @@ function BgExportsStats({
     }
   }, [auditInput, auditAttempt]);
 
-  const previewHtml = useMemo(
-    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput) : ""),
-    [scopedAuditInput],
+  /** Filtros/colapsos aplicados à prévia (e ao HTML baixado a partir dela). */
+  const auditView = useMemo(
+    () => ({
+      sections: auditSections.length ? auditSections : [...AUDIT_REPORT_SECTIONS],
+      jobId: auditJobId || null,
+      collapsible: true,
+      openSections: auditSections,
+    }),
+    [auditSections, auditJobId],
   );
+
+  const previewHtml = useMemo(
+    () => (scopedAuditInput ? buildExportAuditReportHtml(scopedAuditInput, auditView) : ""),
+    [scopedAuditInput, auditView],
+  );
+
+  const auditJobIdOptions = useMemo(
+    () => Array.from(new Set((auditInput?.jobRecords ?? []).map((r) => r.job_id))),
+    [auditInput],
+  );
+
+  const toggleAuditSection = (section: AuditReportSection) =>
+    setAuditSections((prev) =>
+      prev.includes(section) ? prev.filter((s) => s !== section) : [...AUDIT_REPORT_SECTIONS].filter((s) => prev.includes(s) || s === section),
+    );
+
+  const copyAuditOverview = async () => {
+    if (!scopedAuditInput) return;
+    try {
+      await navigator.clipboard.writeText(buildOverviewClipboardText(scopedAuditInput));
+      toast.success("Resumo do export copiado para a área de transferência");
+    } catch {
+      toast.error("Não foi possível copiar — copie manualmente pelo relatório.");
+    }
+  };
 
   const issueAuditLink = (input: ExportAuditReportInput, ttl: number) => {
     pruneReportDownloadLinks();

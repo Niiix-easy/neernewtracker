@@ -31,7 +31,7 @@ function manyJobs(n: number): BgExportJob[] {
       total: 1,
       createdAt: Date.now() - (i % 3) * DAY,
       error: i % 7 === 0 ? "falhou" : undefined,
-    }) as BgExportJob,
+    }) as unknown as BgExportJob,
   );
 }
 

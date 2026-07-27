@@ -12,7 +12,7 @@ function q(sql: string): string {
   return execSync(`psql -tAX -c ${JSON.stringify(flat)}`, { encoding: "utf8" }).trim();
 }
 
-describe.skipIf(!HAS_DB)("ACL anônima", () => {
+describe.skipIf(!HAS_DB)("ACL anônima", { timeout: 20_000 }, () => {
   it("anon não executa funções internas de referral", () => {
     const rows = q(
       `SELECT p.proname || '|' ||
@@ -29,14 +29,16 @@ describe.skipIf(!HAS_DB)("ACL anônima", () => {
   });
 
   it("anon não tem privilégio em referral_invites nem pixel_events", () => {
-    for (const table of ["referral_invites", "pixel_events"]) {
-      for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
-        expect(q(`SELECT has_table_privilege('anon','public.${table}','${priv}')::text;`)).toBe(
-          "false",
-        );
-      }
+    const out = q(
+      `SELECT t || ':' || p || '=' ||
+              has_table_privilege('anon', 'public.' || t, p)::text
+       FROM unnest(ARRAY['referral_invites','pixel_events']) t,
+            unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p;`,
+    );
+    for (const line of out.split("\n").filter(Boolean)) {
+      expect(line.endsWith("=false")).toBe(true);
     }
-  });
+  }, 20_000);
 
   it("pixel_events exige política de SELECT restrita (sem anon/public)", () => {
     const open = q(

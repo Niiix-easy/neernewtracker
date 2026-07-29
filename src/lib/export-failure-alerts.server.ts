@@ -11,6 +11,7 @@
 import {
   DEFAULT_EXPORT_ALERT_THRESHOLDS,
   evaluateExportFailureAlerts,
+  alertTimelineLinks,
   exportAlertDeepLink,
   type ChannelSample,
   type CheckpointSample,
@@ -103,7 +104,7 @@ export async function runExportFailureAlertScan(
         .limit(2000),
       supabaseAdmin
         .from("alert_delivery_attempts")
-        .select("channel, status, metric")
+        .select("channel, status, metric, correlation_id")
         .gte("created_at", since)
         .limit(5000),
       supabaseAdmin
@@ -169,6 +170,8 @@ export async function runExportFailureAlertScan(
         deadLettered: dispatch.deadLettered,
         skipped: dispatch.skipped,
         deepLink: exportAlertDeepLink(alert),
+        correlationIds: alert.correlationIds,
+        timelineLinks: alertTimelineLinks(alert),
       },
     });
 

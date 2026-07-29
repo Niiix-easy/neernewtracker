@@ -169,15 +169,31 @@ export const reprocessNotificationsByCorrelation = createServerFn({ method: "POS
         exhausted += 1;
         continue;
       }
+      const nowIso = new Date().toISOString();
       const { error: upErr } = await supabaseAdmin
         .from("app_notification_queue")
-        .update({ status: "pending", next_attempt_at: new Date().toISOString() })
+        .update({ status: "pending", next_attempt_at: nowIso })
         .eq("id", row.id);
-      if (!upErr) requeued += 1;
+      if (!upErr) {
+        requeued += 1;
+        await supabaseAdmin.from("notification_attempt_log").insert({
+          user_id: context.userId,
+          queue_item_id: row.id,
+          correlation_id: data.correlationId,
+          kind: row.kind,
+          attempt_no: Number(row.attempts ?? 0) + 1,
+          outcome: "requeued",
+          status_after: "pending",
+          backoff_ms: 0,
+          next_attempt_at: nowIso,
+          error: row.last_error,
+          source: "manual",
+        });
+      }
     }
 
     const result = { requeued, exhausted, total: rows?.length ?? 0 };
-    const nowIso = new Date().toISOString();
+    const claimedAt = new Date().toISOString();
     await supabaseAdmin.from("notification_retry_claims").upsert(
       {
         user_id: context.userId,
@@ -186,7 +202,7 @@ export const reprocessNotificationsByCorrelation = createServerFn({ method: "POS
         window_started_at: decision.windowStartedAt,
         attempts_in_window: decision.attemptsInWindow,
         last_result: result as never,
-        last_run_at: nowIso,
+        last_run_at: claimedAt,
       },
       { onConflict: "user_id,correlation_id" },
     );
@@ -246,6 +262,22 @@ export const processMyNotificationQueue = createServerFn({ method: "POST" })
         retried += 1;
         continue;
       }
+      await supabaseAdmin.from("notification_attempt_log").insert({
+        user_id: context.userId,
+        queue_item_id: item.id,
+        correlation_id: item.correlationId,
+        kind: item.kind,
+        attempt_no: next.attempts,
+        outcome: next.status === "delivered" ? "delivered" : outcome.ok ? "retry" : "error",
+        status_after: next.status,
+        backoff_ms:
+          next.status === "pending"
+            ? Math.max(0, new Date(next.nextAttemptAt).getTime() - Date.now())
+            : null,
+        next_attempt_at: next.status === "pending" ? next.nextAttemptAt : null,
+        error: next.lastError ?? null,
+        source: "process",
+      });
       if (next.status === "delivered") delivered += 1;
       else if (next.status === "failed") failed += 1;
       else retried += 1;

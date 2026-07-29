@@ -26,12 +26,30 @@ const REASON_LABEL: Record<string, string> = {
   hash_divergente: "ETag não confere com as partes",
 };
 
+/** Normaliza o ETag registrado (aspas e prefixo weak) para comparar com o hash local. */
+function normalizeEtag(etag: string | null | undefined): string | null {
+  if (!etag) return null;
+  return etag.replace(/^W\//, "").replace(/"/g, "").trim().toLowerCase();
+}
+
+type LocalCheck = {
+  fileName: string;
+  size: number;
+  hex: string;
+  partIndex: number | null;
+  etagMatch: boolean;
+  checkedAt: string;
+};
+
 export function ExportIntegrityCard() {
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const targetRef = useRef<Row | null>(null);
+  /** Último arquivo conferido por export, para permitir revalidar sem reabrir o seletor. */
+  const lastFileRef = useRef<Map<string, File>>(new Map());
+  const [checks, setChecks] = useState<Record<string, LocalCheck>>({});
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -48,9 +66,10 @@ export function ExportIntegrityCard() {
     void load();
   }, [load]);
 
-  async function onFile(file: File) {
-    const target = targetRef.current;
+  async function onFile(file: File, target?: Row) {
+    target = target ?? targetRef.current ?? undefined;
     if (!target) return;
+    lastFileRef.current.set(target.export_key, file);
     setChecking(target.export_key);
     try {
       const hasher = new Sha256Stream();
@@ -63,8 +82,22 @@ export function ExportIntegrityCard() {
       const hex = hasher.digestHex();
       const parts = (target.parts ?? []) as Array<{ sha256: string; index: number }>;
       const match = parts.find((p) => p.sha256 === hex);
-      if (match) toast.success(`Arquivo íntegro — confere com a parte #${match.index}.`);
-      else toast.error("Hash divergente: o arquivo não corresponde a nenhuma parte registrada.");
+      const etag = normalizeEtag(target.etag);
+      const etagMatch = !!etag && (etag === hex || etag === normalizeEtag(target.content_sha256));
+      setChecks((c) => ({
+        ...c,
+        [target!.export_key]: {
+          fileName: file.name,
+          size: file.size,
+          hex,
+          partIndex: match?.index ?? null,
+          etagMatch,
+          checkedAt: new Date().toISOString(),
+        },
+      }));
+      if (etagMatch) toast.success("Arquivo íntegro — hash confere com o ETag registrado.");
+      else if (match) toast.success(`Arquivo confere com a parte #${match.index} (ETag consolidado difere).`);
+      else toast.error("Hash divergente: não confere com o ETag nem com nenhuma parte registrada.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao verificar o arquivo");
     } finally {
@@ -174,6 +207,44 @@ export function ExportIntegrityCard() {
                 )}
                 Verificar arquivo baixado
               </Button>
+              {checks[r.export_key] && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-2"
+                  disabled={checking === r.export_key}
+                  onClick={() => {
+                    const f = lastFileRef.current.get(r.export_key);
+                    if (!f) return toast.error("Selecione o arquivo novamente para revalidar.");
+                    void onFile(f, r);
+                  }}
+                >
+                  <RefreshCw className="mr-2 h-4 w-4" /> Revalidar
+                </Button>
+              )}
+              {checks[r.export_key] && (
+                <div
+                  className={`rounded-md border p-2 text-[11px] ${
+                    checks[r.export_key].etagMatch
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-700"
+                  }`}
+                >
+                  <p className="font-medium">
+                    {checks[r.export_key].etagMatch
+                      ? "Hash local confere com o ETag registrado"
+                      : checks[r.export_key].partIndex !== null
+                        ? `Confere com a parte #${checks[r.export_key].partIndex}, mas difere do ETag consolidado`
+                        : "Hash local NÃO confere com o ETag registrado"}
+                  </p>
+                  <p className="break-all font-mono">
+                    {checks[r.export_key].fileName} • {Math.round(checks[r.export_key].size / 1024)} KB
+                  </p>
+                  <p className="break-all font-mono">local {checks[r.export_key].hex}</p>
+                  <p className="break-all font-mono">etag  {normalizeEtag(r.etag) ?? "—"}</p>
+                  <p>verificado em {new Date(checks[r.export_key].checkedAt).toLocaleString("pt-BR")}</p>
+                </div>
+              )}
             </div>
           );
         })}

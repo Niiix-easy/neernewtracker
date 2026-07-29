@@ -13,6 +13,10 @@ export type QueueThresholds = {
   failedThreshold: number;
   cooldownMinutes: number;
   enabled: boolean;
+  /** Falhas persistentes do mesmo tipo de erro + correlação na janela. */
+  errorTypeThreshold: number;
+  /** Janela considerada para agrupar falhas por tipo de erro (minutos). */
+  errorWindowMinutes: number;
 };
 
 export const DEFAULT_THRESHOLDS: QueueThresholds = {
@@ -20,7 +24,10 @@ export const DEFAULT_THRESHOLDS: QueueThresholds = {
   failedThreshold: 10,
   cooldownMinutes: 60,
   enabled: true,
+  errorTypeThreshold: 5,
+  errorWindowMinutes: 60,
 };
+
 
 export type QueueSnapshot = { pending: number; failed: number };
 

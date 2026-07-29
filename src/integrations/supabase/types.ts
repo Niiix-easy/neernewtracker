@@ -2920,6 +2920,51 @@ export type Database = {
         }
         Relationships: []
       }
+      trail_export_downloads: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string
+          bytes: number
+          client_ip: string | null
+          correlation_id: string
+          created_at: string
+          id: string
+          include_archive: boolean
+          rows_returned: number
+          status: string
+          truncated: boolean
+          user_agent: string | null
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id: string
+          bytes?: number
+          client_ip?: string | null
+          correlation_id: string
+          created_at?: string
+          id?: string
+          include_archive?: boolean
+          rows_returned?: number
+          status?: string
+          truncated?: boolean
+          user_agent?: string | null
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string
+          bytes?: number
+          client_ip?: string | null
+          correlation_id?: string
+          created_at?: string
+          id?: string
+          include_archive?: boolean
+          rows_returned?: number
+          status?: string
+          truncated?: boolean
+          user_agent?: string | null
+        }
+        Relationships: []
+      }
       user_active_account: {
         Row: {
           account_id: string

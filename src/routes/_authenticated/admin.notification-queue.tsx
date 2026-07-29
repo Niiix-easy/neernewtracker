@@ -35,6 +35,13 @@ import {
   type TrailSource,
 } from "@/lib/notification-trail-filters";
 import { useRequireRole } from "@/lib/require-role";
+import {
+  POLLING_INTERVAL_MS,
+  describeRealtimeStatus,
+  mapRealtimeStatus,
+  shouldPoll,
+  type RealtimeStatus,
+} from "@/lib/realtime-status";
 import { getNotificationQueueMetrics } from "@/lib/notification-queue-metrics.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/notification-queue")({
@@ -91,30 +98,54 @@ function NotificationQueueMetricsPage() {
   }, [q.error]);
 
   // Tempo real: novas tentativas e mudanças de status atualizam o painel
-  // sem recarregar a página.
+  // sem recarregar a página. Se o canal falhar/cair, o painel reverte
+  // automaticamente para polling e sinaliza o estado da conexão.
   const queryClient = useQueryClient();
   const [live, setLive] = useState(true);
+  const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
+  const [lastEventAt, setLastEventAt] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!allowed || !live) return;
-    let channel: { unsubscribe?: () => void } | null = null;
+    if (!allowed || !live) {
+      setRtStatus("paused");
+      return;
+    }
+    setRtStatus("connecting");
+    let channel: unknown = null;
     let cancelled = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const bump = (trail = false) => {
+      setLastEventAt(new Date().toISOString());
+      queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+      if (trail) queryClient.invalidateQueries({ queryKey: ["correlation-trail"] });
+    };
+
     (async () => {
       const { supabase } = await import("@/integrations/supabase/client");
       const ch = supabase
         .channel("notification-queue-live")
-        .on("postgres_changes", { event: "*", schema: "public", table: "app_notification_queue" }, () => {
-          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
-        })
-        .on("postgres_changes", { event: "*", schema: "public", table: "notification_attempt_log" }, () => {
-          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
-          queryClient.invalidateQueries({ queryKey: ["correlation-trail"] });
-        })
-        .subscribe();
-      if (cancelled) supabase.removeChannel(ch);
-      else channel = ch as never;
+        .on("postgres_changes", { event: "*", schema: "public", table: "app_notification_queue" }, () =>
+          bump(false),
+        )
+        .on("postgres_changes", { event: "*", schema: "public", table: "notification_attempt_log" }, () =>
+          bump(true),
+        )
+        .subscribe((status: string) => {
+          setRtStatus(mapRealtimeStatus(status));
+        });
+      // Se não confirmar a inscrição em 8s, assume degradação e usa polling.
+      fallbackTimer = setTimeout(
+        () => setRtStatus((prev) => (prev === "connected" ? prev : "polling")),
+        8000,
+      );
+      if (cancelled) supabase.removeChannel(ch as never);
+      else channel = ch;
     })();
+
     return () => {
       cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       if (channel) {
         void import("@/integrations/supabase/client").then(({ supabase }) =>
           supabase.removeChannel(channel as never),
@@ -122,6 +153,16 @@ function NotificationQueueMetricsPage() {
       }
     };
   }, [allowed, live, queryClient]);
+
+  // Polling de contingência enquanto o realtime não estiver conectado.
+  useEffect(() => {
+    if (!allowed || !live || !shouldPoll(rtStatus)) return;
+    const id = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+      queryClient.invalidateQueries({ queryKey: ["correlation-trail"] });
+    }, POLLING_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [allowed, live, rtStatus, queryClient]);
 
   if (loading) return <p className="p-6 text-sm text-muted-foreground">Carregando…</p>;
   if (!allowed) return null;
@@ -135,7 +176,23 @@ function NotificationQueueMetricsPage() {
         description="Pendentes, erros, itens por faixa de tentativas e última execução do job automático."
       />
 
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="realtime-indicator">
+        <Badge variant={rtStatus === "connected" ? "default" : rtStatus === "error" ? "destructive" : "secondary"}>
+          <span
+            className={`mr-2 inline-block h-2 w-2 rounded-full ${
+              rtStatus === "connected"
+                ? "bg-emerald-400"
+                : rtStatus === "error"
+                  ? "bg-destructive-foreground"
+                  : "bg-amber-400"
+            }`}
+            aria-hidden
+          />
+          {describeRealtimeStatus(rtStatus)}
+        </Badge>
+        {lastEventAt && (
+          <span className="text-xs text-muted-foreground">Último evento: {dt(lastEventAt)}</span>
+        )}
         <Switch id="live" checked={live} onCheckedChange={setLive} />
         <Label htmlFor="live" className="text-xs">
           Atualização em tempo real {live ? "(ativa)" : "(pausada)"}
@@ -434,9 +491,19 @@ function TrailSection({
       `/api/admin/notification-trail/${encodeURIComponent(correlationId.trim())}?includeArchive=${includeArchive ? 1 : 0}`,
       { headers: { authorization: `Bearer ${token}` } },
     );
+    if (res.status === 429) {
+      const info = await res.json().catch(() => ({}) as Record<string, number>);
+      toast.error(
+        `Limite de exportações atingido (${info.limit ?? "?"} a cada ${Math.round((info.windowSeconds ?? 300) / 60)} min). Tente novamente em ${info.retryAfterSeconds ?? "?"}s.`,
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(`Falha na exportação (${res.status}).`);
       return;
+    }
+    if (res.headers.get("x-export-truncated") === "1") {
+      toast.warning("Export truncado pelo limite de tamanho — refine os filtros ou use o arquivo.");
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

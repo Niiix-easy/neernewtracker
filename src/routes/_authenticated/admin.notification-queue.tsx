@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { RefreshCw, Search, Play, Save } from "lucide-react";
+import { RefreshCw, Search, Play, Save, Download } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -28,6 +28,12 @@ import {
   type CorrelationTrail,
 } from "@/lib/notification-admin.functions";
 import { summarizeTrail, type BatchOutcome } from "@/lib/notification-thresholds";
+import {
+  ERROR_TYPES,
+  TRAIL_SOURCES,
+  type ErrorType,
+  type TrailSource,
+} from "@/lib/notification-trail-filters";
 import { useRequireRole } from "@/lib/require-role";
 import { getNotificationQueueMetrics } from "@/lib/notification-queue-metrics.functions";
 
@@ -84,6 +90,39 @@ function NotificationQueueMetricsPage() {
     if (q.error) toast.error(q.error instanceof Error ? q.error.message : "Falha ao carregar.");
   }, [q.error]);
 
+  // Tempo real: novas tentativas e mudanças de status atualizam o painel
+  // sem recarregar a página.
+  const queryClient = useQueryClient();
+  const [live, setLive] = useState(true);
+  useEffect(() => {
+    if (!allowed || !live) return;
+    let channel: { unsubscribe?: () => void } | null = null;
+    let cancelled = false;
+    (async () => {
+      const { supabase } = await import("@/integrations/supabase/client");
+      const ch = supabase
+        .channel("notification-queue-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "app_notification_queue" }, () => {
+          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "notification_attempt_log" }, () => {
+          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+          queryClient.invalidateQueries({ queryKey: ["correlation-trail"] });
+        })
+        .subscribe();
+      if (cancelled) supabase.removeChannel(ch);
+      else channel = ch as never;
+    })();
+    return () => {
+      cancelled = true;
+      if (channel) {
+        void import("@/integrations/supabase/client").then(({ supabase }) =>
+          supabase.removeChannel(channel as never),
+        );
+      }
+    };
+  }, [allowed, live, queryClient]);
+
   if (loading) return <p className="p-6 text-sm text-muted-foreground">Carregando…</p>;
   if (!allowed) return null;
 
@@ -95,6 +134,13 @@ function NotificationQueueMetricsPage() {
         title="Fila de notificações — métricas"
         description="Pendentes, erros, itens por faixa de tentativas e última execução do job automático."
       />
+
+      <div className="mb-3 flex items-center gap-2">
+        <Switch id="live" checked={live} onCheckedChange={setLive} />
+        <Label htmlFor="live" className="text-xs">
+          Atualização em tempo real {live ? "(ativa)" : "(pausada)"}
+        </Label>
+      </div>
 
       <Card className="mb-4">
         <CardHeader className="pb-3">

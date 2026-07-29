@@ -1,8 +1,8 @@
 /**
  * /assinatura/timeline — timeline paginada e filtrável dos eventos de assinatura.
  * - Usuário comum: vê apenas os próprios eventos (RLS via context.supabase).
- * - Admin: pode passar `?userId=<uuid>` ou buscar por `?email=` para inspecionar
- *   outro usuário. O backend valida a permissão em getSubscriptionTimeline.
+ * - Escopo estrito do próprio usuário: não há inspeção cross-user aqui.
+ *   A visão administrativa vive em /admin/subscription-events.
  * - Filtros: tipo de evento, período (from/to).
  * - Paginação: cursor keyset (created_at + id), botão "Carregar mais".
  * - Export: CSV/JSON respeitando filtros/dados carregados.
@@ -32,8 +32,6 @@ import { logSensitiveAction } from "@/lib/admin-audit";
 import { useAuth } from "@/lib/mock-auth";
 
 type Search = {
-  userId?: string;
-  email?: string;
   eventType?: string;
   from?: string;
   to?: string;
@@ -48,8 +46,6 @@ export const Route = createFileRoute("/_authenticated/assinatura/timeline")({
     ],
   }),
   validateSearch: (s: Record<string, unknown>): Search => ({
-    userId: typeof s.userId === "string" ? s.userId : undefined,
-    email: typeof s.email === "string" ? s.email : undefined,
     eventType: typeof s.eventType === "string" ? s.eventType : undefined,
     from: typeof s.from === "string" ? s.from : undefined,
     to: typeof s.to === "string" ? s.to : undefined,
@@ -99,8 +95,6 @@ function TimelinePage() {
   const [eventType, setEventType] = useState(search.eventType ?? "all");
   const [from, setFrom] = useState(search.from ?? "");
   const [to, setTo] = useState(search.to ?? "");
-  const [emailQ, setEmailQ] = useState(search.email ?? "");
-  const [userIdQ, setUserIdQ] = useState(search.userId ?? "");
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -115,8 +109,6 @@ function TimelinePage() {
       try {
         const r = await fn({
           data: {
-            userId: search.userId,
-            email: search.userId ? undefined : search.email,
             eventType: search.eventType && search.eventType !== "all" ? search.eventType : undefined,
             from: search.from ? new Date(`${search.from}T00:00:00`).toISOString() : undefined,
             to: search.to ? new Date(`${search.to}T23:59:59`).toISOString() : undefined,
@@ -172,7 +164,7 @@ function TimelinePage() {
     setCursor(null);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.userId, search.email, search.eventType, search.from, search.to]);
+  }, [search.eventType, search.from, search.to]);
 
   useEffect(() => {
     const on = () => setOffline(false);
@@ -192,14 +184,12 @@ function TimelinePage() {
         eventType: eventType !== "all" ? eventType : undefined,
         from: from || undefined,
         to: to || undefined,
-        email: userIdQ ? undefined : emailQ || undefined,
-        userId: userIdQ || undefined,
       }),
     });
   };
 
   const clearFilters = () => {
-    setEventType("all"); setFrom(""); setTo(""); setEmailQ(""); setUserIdQ("");
+    setEventType("all"); setFrom(""); setTo("");
     void navigate({ search: () => ({}) });
   };
 
@@ -265,37 +255,18 @@ function TimelinePage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Auditar acesso cross-user (?userId= ou ?email=) uma vez por combinação.
-  useEffect(() => {
-    if ((search.userId || search.email) && auth.user?.role === "admin") {
-      logSensitiveAction({
-        action: "cross_user_access",
-        actorId: actor.id,
-        actorEmail: actor.email,
-        route: "/assinatura/timeline",
-        target: search.userId ?? search.email ?? null,
-        details: `qs=${JSON.stringify({ userId: search.userId, email: search.email })}`,
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.userId, search.email]);
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Timeline da assinatura"
-        description={
-          search.userId || search.email
-            ? `Inspeção admin — ${meta?.email ?? search.email ?? search.userId?.slice(0, 8) ?? "—"}`
-            : "Histórico completo dos eventos da sua assinatura."
-        }
+        description="Histórico completo dos eventos da sua assinatura."
       />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link to={search.userId || search.email ? "/admin/subscription-events" : "/assinatura"}>
+          <Link to="/assinatura">
             <ArrowLeft className="mr-2 h-4 w-4" />
-            {search.userId || search.email ? "Voltar ao painel admin" : "Voltar para assinatura"}
+            Voltar para assinatura
           </Link>
         </Button>
         <div className="ml-auto flex gap-2">
@@ -328,26 +299,6 @@ function TimelinePage() {
         </CardHeader>
         <CardContent>
           <div className="grid gap-3 md:grid-cols-6">
-            <div className="space-y-1 md:col-span-2">
-              <Label>Email (admin)</Label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="pl-8"
-                  placeholder="user@dominio.com"
-                  value={emailQ}
-                  onChange={(e) => setEmailQ(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="space-y-1 md:col-span-2">
-              <Label>User ID (admin)</Label>
-              <Input
-                placeholder="uuid"
-                value={userIdQ}
-                onChange={(e) => setUserIdQ(e.target.value)}
-              />
-            </div>
             <div className="space-y-1">
               <Label>Tipo</Label>
               <Select value={eventType} onValueChange={setEventType}>

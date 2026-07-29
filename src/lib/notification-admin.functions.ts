@@ -373,6 +373,8 @@ export const getQueueThresholds = createServerFn({ method: "GET" })
           failedThreshold: row.failed_threshold,
           cooldownMinutes: row.cooldown_minutes,
           enabled: row.enabled,
+          errorTypeThreshold: row.error_type_threshold ?? DEFAULT_THRESHOLDS.errorTypeThreshold,
+          errorWindowMinutes: row.error_window_minutes ?? DEFAULT_THRESHOLDS.errorWindowMinutes,
         }
       : DEFAULT_THRESHOLDS;
     return {
@@ -384,11 +386,14 @@ export const getQueueThresholds = createServerFn({ method: "GET" })
         observed: a.observed,
         threshold: a.threshold,
         correlationId: a.correlation_id,
+        errorType: a.error_type ?? null,
+        targetCorrelationId: a.target_correlation_id ?? null,
         recipients: a.recipients,
         deepLink: a.deep_link,
         createdAt: a.created_at,
       })),
     };
+
   });
 
 export const updateQueueThresholds = createServerFn({ method: "POST" })

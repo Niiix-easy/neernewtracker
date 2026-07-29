@@ -143,3 +143,64 @@ export function describeSignupReason(reason?: string | null): string {
 export function countedSignups(rows: ReferralSignupRow[]): ReferralSignup[] {
   return rows.filter((r) => r.counted !== false);
 }
+
+/** Regras que podem bloquear a contabilização de uma indicação. */
+export type BlockRule = "cota" | "ttl_expirado" | "token_ja_usado" | "outra" | "nenhuma";
+
+export type SignupBlockDetail = {
+  rule: BlockRule;
+  ruleLabel: string;
+  explanation: string;
+  correlationId: string;
+};
+
+const RULE_LABEL: Record<BlockRule, string> = {
+  cota: "Cota do ciclo",
+  ttl_expirado: "TTL expirado",
+  token_ja_usado: "Token já utilizado",
+  outra: "Outra regra",
+  nenhuma: "Sem bloqueio",
+};
+
+/** Correlation id determinístico por indicação (usado no drill-down/auditoria). */
+export function buildSignupCorrelationId(signup: { id: string; code?: string | null }): string {
+  const id = String(signup.id ?? "").replace(/-/g, "").slice(0, 12);
+  const code = (signup.code ?? "NA").toString().toUpperCase();
+  return `sign-${code}-${id || "000000000000"}`;
+}
+
+/**
+ * Explica exatamente qual regra bloqueou a indicação, a partir do motivo
+ * gravado no backend e do estado do ciclo (cota atingida).
+ */
+export function describeSignupBlock(
+  signup: ReferralSignupRow,
+  opts: { quotaReached?: boolean } = {},
+): SignupBlockDetail {
+  const correlationId = buildSignupCorrelationId(signup);
+  if (signup.counted !== false) {
+    return {
+      rule: "nenhuma",
+      ruleLabel: RULE_LABEL.nenhuma,
+      explanation: "Indicação válida e contabilizada na cota do ciclo.",
+      correlationId,
+    };
+  }
+
+  let rule: BlockRule = "outra";
+  if (signup.reason === "convite_expirado") rule = "ttl_expirado";
+  else if (signup.reason === "convite_ja_utilizado") rule = "token_ja_usado";
+  else if (opts.quotaReached) rule = "cota";
+
+  const explanation =
+    rule === "ttl_expirado"
+      ? `Convite usado após o TTL de ${INVITE_TTL_MS / 3_600_000}h do link de afiliado.`
+      : rule === "token_ja_usado"
+        ? "O token do convite é de uso único e já havia sido consumido."
+        : rule === "cota"
+          ? `Cota de ${REFERRAL_GOAL} indicações do ciclo de ${REFERRAL_CYCLE_DAYS} dias já atingida — excedentes não são cumulativos.`
+          : describeSignupReason(signup.reason);
+
+  return { rule, ruleLabel: RULE_LABEL[rule], explanation, correlationId };
+}
+

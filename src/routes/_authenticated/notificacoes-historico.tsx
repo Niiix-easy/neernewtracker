@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -18,8 +25,9 @@ import {
 import {
   listMyNotificationQueue,
   processMyNotificationQueue,
+  reprocessNotificationsByCorrelation,
 } from "@/lib/notification-queue.functions";
-import { RefreshCw, Play, Loader2 } from "lucide-react";
+import { RefreshCw, Play, Loader2, ArrowUp, ArrowDown, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/notificacoes-historico")({
@@ -29,8 +37,15 @@ export const Route = createFileRoute("/_authenticated/notificacoes-historico")({
       {
         name: "description",
         content:
-          "Acompanhe as notificações internas por correlation_id: status, tentativas e mensagens de erro.",
+          "Auditoria das notificações internas por correlation_id: busca, período, ordenação, status, tentativas e erros.",
       },
+      { property: "og:title", content: "Histórico de notificações — NerTracker" },
+      {
+        property: "og:description",
+        content: "Busque, ordene e reprocesse notificações internas por correlation_id.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: HistoricoPage,
@@ -48,28 +63,107 @@ const STATUS_LABEL: Record<string, string> = {
   failed: "Erro",
 };
 
+type SortBy = "created_at" | "attempts" | "status" | "correlation_id";
+
+const SORT_LABEL: Record<SortBy, string> = {
+  created_at: "Data",
+  attempts: "Tentativas",
+  status: "Status",
+  correlation_id: "Correlation ID",
+};
+
+/** Converte `datetime-local` para ISO (UTC) aceito pelo backend. */
+function toIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 function HistoricoPage() {
   const list = useServerFn(listMyNotificationQueue);
   const process = useServerFn(processMyNotificationQueue);
-  const [filter, setFilter] = useState("");
+  const reprocess = useServerFn(reprocessNotificationsByCorrelation);
+
+  const [search, setSearch] = useState("");
+  const [applied, setApplied] = useState("");
+  const [status, setStatus] = useState<"all" | "pending" | "delivered" | "failed">("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [sortBy, setSortBy] = useState<SortBy>("created_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [processing, setProcessing] = useState(false);
+  const [retrying, setRetrying] = useState<string | null>(null);
+
+  const params = useMemo(
+    () => ({
+      page,
+      pageSize,
+      search: applied,
+      status,
+      from: toIso(from),
+      to: toIso(to),
+      sortBy,
+      sortDir,
+    }),
+    [page, pageSize, applied, status, from, to, sortBy, sortDir],
+  );
 
   const q = useQuery({
-    queryKey: ["notification-queue"],
-    queryFn: () => list(),
+    queryKey: ["notification-queue", params],
+    queryFn: () => list({ data: params }),
   });
 
-  const rows = useMemo(() => {
-    const items = q.data ?? [];
-    const needle = filter.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter(
-      (i) =>
-        i.correlationId?.toLowerCase().includes(needle) ||
-        i.kind?.toLowerCase().includes(needle) ||
-        i.subject?.toLowerCase().includes(needle),
+  const rows = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  function toggleSort(key: SortBy) {
+    if (sortBy === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortBy(key);
+      setSortDir("desc");
+    }
+    setPage(1);
+  }
+
+  function SortHead({ column, className }: { column: SortBy; className?: string }) {
+    const active = sortBy === column;
+    return (
+      <TableHead className={className}>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 hover:text-foreground"
+          onClick={() => toggleSort(column)}
+          aria-label={`Ordenar por ${SORT_LABEL[column]}`}
+        >
+          {SORT_LABEL[column]}
+          {active ? (
+            sortDir === "asc" ? (
+              <ArrowUp className="h-3 w-3" />
+            ) : (
+              <ArrowDown className="h-3 w-3" />
+            )
+          ) : null}
+        </button>
+      </TableHead>
     );
-  }, [q.data, filter]);
+  }
+
+  function applyFilters() {
+    setApplied(search);
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setApplied("");
+    setStatus("all");
+    setFrom("");
+    setTo("");
+    setPage(1);
+  }
 
   async function runQueue() {
     setProcessing(true);
@@ -86,6 +180,25 @@ function HistoricoPage() {
     }
   }
 
+  async function retryCorrelation(correlationId: string) {
+    setRetrying(correlationId);
+    try {
+      const res = await reprocess({ data: { correlationId } });
+      if (res.requeued === 0) {
+        toast.warning(
+          `Nada reenfileirado (${res.exhausted} item(ns) já atingiram o limite de tentativas).`,
+        );
+      } else {
+        toast.success(`${res.requeued} item(ns) reenfileirado(s) para ${correlationId}.`);
+      }
+      await q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao reprocessar.");
+    } finally {
+      setRetrying(null);
+    }
+  }
+
   return (
     <div>
       <PageHeader
@@ -94,26 +207,96 @@ function HistoricoPage() {
       />
 
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">Fila interna</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filtrar por correlation_id, tipo ou assunto"
-              className="h-9 w-[280px]"
-            />
-            <Button variant="outline" size="sm" onClick={() => q.refetch()} disabled={q.isFetching}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${q.isFetching ? "animate-spin" : ""}`} />
-              Atualizar
+        <CardHeader className="gap-3">
+          <div className="flex flex-row flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-base">Fila interna</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => q.refetch()} disabled={q.isFetching}>
+                <RefreshCw className={`mr-2 h-4 w-4 ${q.isFetching ? "animate-spin" : ""}`} />
+                Atualizar
+              </Button>
+              <Button size="sm" onClick={runQueue} disabled={processing}>
+                {processing ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="mr-2 h-4 w-4" />
+                )}
+                Processar fila
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground" htmlFor="nq-search">
+                Busca
+              </label>
+              <Input
+                id="nq-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applyFilters();
+                }}
+                placeholder="correlation_id, tipo ou assunto"
+                className="h-9 w-[260px]"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground">Status</label>
+              <Select
+                value={status}
+                onValueChange={(v) => {
+                  setStatus(v as typeof status);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-9 w-[160px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="pending">Enfileirado</SelectItem>
+                  <SelectItem value="delivered">Processado</SelectItem>
+                  <SelectItem value="failed">Erro</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground" htmlFor="nq-from">
+                De
+              </label>
+              <Input
+                id="nq-from"
+                type="datetime-local"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 w-[200px]"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground" htmlFor="nq-to">
+                Até
+              </label>
+              <Input
+                id="nq-to"
+                type="datetime-local"
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 w-[200px]"
+              />
+            </div>
+            <Button size="sm" variant="secondary" onClick={applyFilters}>
+              Aplicar
             </Button>
-            <Button size="sm" onClick={runQueue} disabled={processing}>
-              {processing ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="mr-2 h-4 w-4" />
-              )}
-              Processar fila
+            <Button size="sm" variant="ghost" onClick={clearFilters}>
+              Limpar
             </Button>
           </div>
         </CardHeader>
@@ -121,19 +304,22 @@ function HistoricoPage() {
           {q.isLoading ? (
             <p className="text-sm text-muted-foreground">Carregando…</p>
           ) : rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhuma notificação registrada ainda.</p>
+            <p className="text-sm text-muted-foreground">
+              Nenhuma notificação encontrada para os filtros aplicados.
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Correlation ID</TableHead>
+                    <SortHead column="correlation_id" />
                     <TableHead>Tipo</TableHead>
                     <TableHead>Assunto</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Tentativas</TableHead>
-                    <TableHead>Próxima tentativa</TableHead>
+                    <SortHead column="status" />
+                    <SortHead column="attempts" className="text-right" />
+                    <SortHead column="created_at" />
                     <TableHead>Erro</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -151,12 +337,29 @@ function HistoricoPage() {
                         {r.attempts}/{r.maxAttempts}
                       </TableCell>
                       <TableCell className="text-xs">
-                        {r.status === "pending" && r.nextAttemptAt
-                          ? new Date(r.nextAttemptAt).toLocaleString("pt-BR")
-                          : "—"}
+                        {r.nextAttemptAt ? new Date(r.nextAttemptAt).toLocaleString("pt-BR") : "—"}
                       </TableCell>
                       <TableCell className="max-w-[240px] truncate text-xs text-destructive">
                         {r.lastError ?? "—"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {r.status === "failed" && r.attempts < r.maxAttempts ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => retryCorrelation(r.correlationId)}
+                            disabled={retrying === r.correlationId}
+                          >
+                            {retrying === r.correlationId ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3 w-3" />
+                            )}
+                            <span className="ml-1 text-xs">Reprocessar</span>
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -164,6 +367,48 @@ function HistoricoPage() {
               </Table>
             </div>
           )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              {total} registro(s) • página {page} de {totalPages}
+            </p>
+            <div className="flex items-center gap-2">
+              <Select
+                value={String(pageSize)}
+                onValueChange={(v) => {
+                  setPageSize(Number(v));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-[110px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[10, 20, 50, 100].map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n} / página
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1 || q.isFetching}
+              >
+                Anterior
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages || q.isFetching}
+              >
+                Próxima
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>

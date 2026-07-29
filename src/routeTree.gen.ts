@@ -116,6 +116,7 @@ import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/publi
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksSecurityRescanRouteImport } from './routes/api/public/hooks/security-rescan'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
+import { Route as ApiPublicHooksRetryAppNotificationsRouteImport } from './routes/api/public/hooks/retry-app-notifications'
 import { Route as ApiPublicHooksRetentionCleanupRouteImport } from './routes/api/public/hooks/retention-cleanup'
 import { Route as ApiPublicHooksPlansSyncRouteImport } from './routes/api/public/hooks/plans-sync'
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
@@ -736,6 +737,12 @@ const ApiPublicHooksRetryNotificationsRoute =
     path: '/api/public/hooks/retry-notifications',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRetryAppNotificationsRoute =
+  ApiPublicHooksRetryAppNotificationsRouteImport.update({
+    id: '/api/public/hooks/retry-app-notifications',
+    path: '/api/public/hooks/retry-app-notifications',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksRetentionCleanupRoute =
   ApiPublicHooksRetentionCleanupRouteImport.update({
     id: '/api/public/hooks/retention-cleanup',
@@ -927,6 +934,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
+  '/api/public/hooks/retry-app-notifications': typeof ApiPublicHooksRetryAppNotificationsRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -1048,6 +1056,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
+  '/api/public/hooks/retry-app-notifications': typeof ApiPublicHooksRetryAppNotificationsRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -1171,6 +1180,7 @@ export interface FileRoutesById {
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
   '/api/public/hooks/plans-sync': typeof ApiPublicHooksPlansSyncRoute
   '/api/public/hooks/retention-cleanup': typeof ApiPublicHooksRetentionCleanupRoute
+  '/api/public/hooks/retry-app-notifications': typeof ApiPublicHooksRetryAppNotificationsRoute
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
@@ -1294,6 +1304,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
+    | '/api/public/hooks/retry-app-notifications'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
@@ -1415,6 +1426,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
+    | '/api/public/hooks/retry-app-notifications'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
@@ -1537,6 +1549,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/marketplace-sync'
     | '/api/public/hooks/plans-sync'
     | '/api/public/hooks/retention-cleanup'
+    | '/api/public/hooks/retry-app-notifications'
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
@@ -1571,6 +1584,7 @@ export interface RootRouteChildren {
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
   ApiPublicHooksPlansSyncRoute: typeof ApiPublicHooksPlansSyncRoute
   ApiPublicHooksRetentionCleanupRoute: typeof ApiPublicHooksRetentionCleanupRoute
+  ApiPublicHooksRetryAppNotificationsRoute: typeof ApiPublicHooksRetryAppNotificationsRoute
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
   ApiPublicHooksSecurityRescanRoute: typeof ApiPublicHooksSecurityRescanRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
@@ -2331,6 +2345,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksRetryNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/retry-app-notifications': {
+      id: '/api/public/hooks/retry-app-notifications'
+      path: '/api/public/hooks/retry-app-notifications'
+      fullPath: '/api/public/hooks/retry-app-notifications'
+      preLoaderRoute: typeof ApiPublicHooksRetryAppNotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/retention-cleanup': {
       id: '/api/public/hooks/retention-cleanup'
       path: '/api/public/hooks/retention-cleanup'
@@ -2766,6 +2787,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,
   ApiPublicHooksPlansSyncRoute: ApiPublicHooksPlansSyncRoute,
   ApiPublicHooksRetentionCleanupRoute: ApiPublicHooksRetentionCleanupRoute,
+  ApiPublicHooksRetryAppNotificationsRoute:
+    ApiPublicHooksRetryAppNotificationsRoute,
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
   ApiPublicHooksSecurityRescanRoute: ApiPublicHooksSecurityRescanRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,

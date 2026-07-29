@@ -10,6 +10,7 @@ const ActionEnum = z.enum([
   "resend_notification",
   "export_csv",
   "export_json",
+  "export_xlsx",
   "cross_user_access",
   "manual_replay",
   "plan_change",

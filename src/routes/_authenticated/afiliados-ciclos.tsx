@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { getMyReferral } from "@/lib/referrals.functions";
 import {
+  describeSignupBlock,
   describeSignupReason,
   INVITE_TTL_MS,
   REFERRAL_CYCLE_DAYS,
@@ -181,7 +182,10 @@ function CiclosPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Indicações do período</CardTitle>
-          <CardDescription>Motivo aparece quando a indicação não conta para a cota.</CardDescription>
+          <CardDescription>
+            Para cada indicação não contabilizada, mostramos a regra exata do bloqueio (cota, TTL
+            expirado ou token já usado) e o correlation_id correspondente.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {(data?.signups.length ?? 0) === 0 ? (
@@ -193,27 +197,49 @@ function CiclosPage() {
                   <TableHead>Data</TableHead>
                   <TableHead>Validada em</TableHead>
                   <TableHead>Conta na cota</TableHead>
-                  <TableHead>Motivo</TableHead>
+                  <TableHead>Regra / motivo</TableHead>
+                  <TableHead>Correlation ID</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data!.signups.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell className="text-xs">{dt(s.created_at)}</TableCell>
-                    <TableCell className="text-xs">{dt(s.validated_at)}</TableCell>
-                    <TableCell>
-                      <Badge variant={s.counted === false ? "destructive" : "default"}>
-                        {s.counted === false ? "Não" : "Sim"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-xs">{describeSignupReason(s.reason)}</TableCell>
-                  </TableRow>
-                ))}
+                {data!.signups.map((s) => {
+                  const detail = describeSignupBlock(s, { quotaReached: count >= REFERRAL_GOAL });
+                  return (
+                    <TableRow key={s.id}>
+                      <TableCell className="text-xs">{dt(s.created_at)}</TableCell>
+                      <TableCell className="text-xs">{dt(s.validated_at)}</TableCell>
+                      <TableCell>
+                        <Badge variant={s.counted === false ? "destructive" : "default"}>
+                          {s.counted === false ? "Não" : "Sim"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {s.counted === false ? (
+                          <details>
+                            <summary className="cursor-pointer">
+                              <Badge variant="outline" className="mr-2">
+                                {detail.ruleLabel}
+                              </Badge>
+                              {describeSignupReason(s.reason)}
+                            </summary>
+                            <p className="mt-2 max-w-[420px] text-muted-foreground">
+                              {detail.explanation}
+                            </p>
+                          </details>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">{detail.correlationId}</TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
         </CardContent>
       </Card>
+
     </div>
   );
 }

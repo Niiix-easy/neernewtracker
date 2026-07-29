@@ -29,6 +29,17 @@ import {
   recordSecurityFinding,
   getSecurityFindingsDiff,
 } from "@/lib/security-findings.functions";
+import { logSensitiveActionCloud } from "@/lib/audit-cloud.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toCsv, downloadCsv } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/security-findings")({
@@ -72,9 +83,12 @@ function SecurityFindingsPage() {
   const list = useServerFn(listSecurityFindings);
   const record = useServerFn(recordSecurityFinding);
   const diffFn = useServerFn(getSecurityFindingsDiff);
+  const logAudit = useServerFn(logSensitiveActionCloud);
   const [rows, setRows] = useState<Row[]>([]);
   const [diff, setDiff] = useState<Awaited<ReturnType<typeof getSecurityFindingsDiff>> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmXlsx, setConfirmXlsx] = useState(false);
+  const [xlsxBusy, setXlsxBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [q, setQ] = useState("");
 
@@ -136,19 +150,52 @@ function SecurityFindingsPage() {
     downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
   }
 
-  /** XLSX com findings, evidências (políticas/trechos) e timestamps. */
+  /**
+   * XLSX com findings, evidências (políticas/trechos) e timestamps.
+   * Requer confirmação e grava auditoria (quem exportou + timestamp) com
+   * um correlation_id por exportação e a lista de internal_ids incluídos.
+   */
   async function exportSecurityXlsx() {
+    setXlsxBusy(true);
+    const correlationId = `secxlsx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const internalIds = filtered.map((r) => r.internal_id);
     try {
       const { downloadSecurityAuditXlsx } = await import("@/lib/security-audit-xlsx");
       const name = await downloadSecurityAuditXlsx({
-        rows: filtered.map((r) => ({ ...r, correlation_id: null })),
+        rows: filtered.map((r) => ({ ...r, correlation_id: correlationId })),
         filter: q || undefined,
       });
-      toast.success(`Relatório gerado: ${name}`);
+      try {
+        await logAudit({
+          data: {
+            action: "export_xlsx",
+            route: "/admin/security-findings",
+            target: correlationId,
+            details: `XLSX de segurança exportado (${internalIds.length} finding(s)) em ${new Date().toISOString()}. Arquivo: ${name}.`,
+            payload: {
+              correlation_id: correlationId,
+              internal_ids: internalIds,
+              filter: q || null,
+              status_filter: statusFilter,
+              file_name: name,
+              exported_at: new Date().toISOString(),
+            },
+          },
+        });
+      } catch (auditErr) {
+        toast.warning(
+          `Relatório gerado, mas a auditoria falhou: ${auditErr instanceof Error ? auditErr.message : auditErr}`,
+        );
+      }
+      toast.success(`Relatório gerado: ${name} • correlation_id ${correlationId}`);
+      setConfirmXlsx(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar XLSX.");
+    } finally {
+      setXlsxBusy(false);
     }
   }
+
 
   async function exportPdf() {
     const [{ default: jsPDF }, autoTableModule] = await Promise.all([
@@ -438,9 +485,38 @@ function SecurityFindingsPage() {
             <Button variant="outline" size="sm" onClick={exportPdf}>
               <FileText className="h-4 w-4 mr-1" /> PDF
             </Button>
-            <Button variant="outline" size="sm" onClick={exportSecurityXlsx}>
-              <Download className="h-4 w-4 mr-1" /> XLSX (evidências)
-            </Button>
+            <AlertDialog open={confirmXlsx} onOpenChange={setConfirmXlsx}>
+              <Button variant="outline" size="sm" onClick={() => setConfirmXlsx(true)}>
+                <Download className="h-4 w-4 mr-1" /> XLSX (evidências)
+              </Button>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Exportar XLSX de segurança?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    O arquivo inclui {filtered.length} finding(s) com evidências (políticas e
+                    trechos relevantes). A exportação é registrada na auditoria com o seu usuário,
+                    o timestamp, os internal_ids incluídos e um correlation_id próprio.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={xlsxBusy}>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void exportSecurityXlsx();
+                    }}
+                    disabled={xlsxBusy}
+                  >
+                    {xlsxBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Confirmar e exportar"
+                    )}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
             <Button variant="default" size="sm" onClick={requestRescan} disabled={busy}>
               <RefreshCw className={`h-4 w-4 mr-1 ${busy ? "animate-spin" : ""}`} /> Solicitar re-scan
             </Button>

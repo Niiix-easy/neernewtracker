@@ -33,18 +33,90 @@ function toItem(row: any): QueuedNotification & { payload: Record<string, Serial
   };
 }
 
+const ListInput = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(5).max(200).default(20),
+  search: z.string().trim().max(200).default(""),
+  status: z.enum(["all", "pending", "delivered", "failed"]).default("all"),
+  from: z.string().datetime().nullable().optional(),
+  to: z.string().datetime().nullable().optional(),
+  sortBy: z.enum(["created_at", "attempts", "status", "correlation_id"]).default("created_at"),
+  sortDir: z.enum(["asc", "desc"]).default("desc"),
+});
+
+/**
+ * Lista paginada/ordenada da fila do usuário, com busca por correlation_id,
+ * tipo ou assunto e recorte por período (created_at).
+ */
 export const listMyNotificationQueue = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { data, error } = await context.supabase
+  .inputValidator((d: unknown) => ListInput.parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    let query = context.supabase
+      .from("app_notification_queue")
+      .select("*", { count: "exact" })
+      .eq("user_id", context.userId);
+
+    if (data.status !== "all") query = query.eq("status", data.status);
+    if (data.from) query = query.gte("created_at", data.from);
+    if (data.to) query = query.lte("created_at", data.to);
+    if (data.search) {
+      const t = `%${data.search.replace(/[%,]/g, "")}%`;
+      query = query.or(
+        `correlation_id.ilike.${t},kind.ilike.${t},subject.ilike.${t}`,
+      );
+    }
+
+    const fromIdx = (data.page - 1) * data.pageSize;
+    const { data: rows, count, error } = await query
+      .order(data.sortBy, { ascending: data.sortDir === "asc" })
+      .range(fromIdx, fromIdx + data.pageSize - 1);
+    if (error) throw new Error(error.message);
+
+    return {
+      items: (rows ?? []).map(toItem),
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+    };
+  });
+
+/**
+ * Reprocessa manualmente os itens com erro de um correlation_id,
+ * respeitando o limite de tentativas (max_attempts).
+ */
+export const reprocessNotificationsByCorrelation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ correlationId: z.string().trim().min(1).max(200) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await supabaseAdmin
       .from("app_notification_queue")
       .select("*")
       .eq("user_id", context.userId)
-      .order("created_at", { ascending: false })
+      .eq("correlation_id", data.correlationId)
+      .eq("status", "failed")
       .limit(50);
     if (error) throw new Error(error.message);
-    return (data ?? []).map(toItem);
+
+    let requeued = 0;
+    let exhausted = 0;
+    for (const row of rows ?? []) {
+      if (Number(row.attempts) >= Number(row.max_attempts)) {
+        exhausted += 1;
+        continue;
+      }
+      const { error: upErr } = await supabaseAdmin
+        .from("app_notification_queue")
+        .update({ status: "pending", next_attempt_at: new Date().toISOString() })
+        .eq("id", row.id);
+      if (!upErr) requeued += 1;
+    }
+    return { requeued, exhausted, total: rows?.length ?? 0 };
   });
+
 
 /**
  * Processa a fila do usuário: marca como entregue o que está vencido e

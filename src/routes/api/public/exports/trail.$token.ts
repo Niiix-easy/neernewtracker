@@ -15,6 +15,8 @@ import { verifyExportToken } from "@/lib/export-signing";
 import { attemptsToCsv, csvCell, TRAIL_CSV_COLUMNS } from "@/lib/trail-export-csv";
 import { classifyErrorType } from "@/lib/notification-trail-filters";
 import { decideTrailExportRate, TRAIL_EXPORT_LIMITS } from "@/lib/trail-export-limits";
+import { Sha256Stream, computeExportEtag, type ExportPart } from "@/lib/sha256-stream";
+import { notifyExportDownloadOutcome } from "@/lib/export-download-notify.server";
 
 const PAGE = 500;
 /** Grava o checkpoint a cada N linhas emitidas. */
@@ -99,7 +101,7 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         const { data: existing } = await supabaseAdmin
           .from("export_checkpoints")
           .select(
-            "id, cursor_created_at, cursor_id, cursor_table, rows_emitted, bytes_emitted, status, cancel_requested, cancel_reason",
+            "id, cursor_created_at, cursor_id, cursor_table, rows_emitted, bytes_emitted, status, cancel_requested, cancel_reason, parts, rows_by_correlation, etag",
           )
           .eq("user_id", p.uid)
           .eq("export_key", p.key)
@@ -265,6 +267,14 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         };
 
         const encoder = new TextEncoder();
+        const hasher = new Sha256Stream();
+        const previousParts: ExportPart[] = Array.isArray(existing?.parts)
+          ? (existing?.parts as ExportPart[])
+          : [];
+        const carriedByCid: Record<string, number> = resuming
+          ? ((existing?.rows_by_correlation ?? {}) as Record<string, number>)
+          : {};
+        const rowsByCid: Record<string, number> = { ...carriedByCid };
         let emitted = 0;
         let bytes = 0;
         let truncated = false;
@@ -283,6 +293,9 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
             const push = (text: string) => {
               const chunk = encoder.encode(text);
               bytes += chunk.byteLength;
+              // Integridade: o hash acompanha exatamente o que foi entregue,
+              // inclusive em downloads truncados ou cancelados.
+              hasher.update(chunk);
               controller.enqueue(chunk);
             };
 
@@ -332,6 +345,8 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                     }
                     first = false;
                     emitted += 1;
+                    const cid = String(row.correlation_id ?? "");
+                    if (cid) rowsByCid[cid] = (rowsByCid[cid] ?? 0) + 1;
                     sinceCheckpoint += 1;
                     if (sinceCheckpoint >= CHECKPOINT_EVERY) {
                       sinceCheckpoint = 0;

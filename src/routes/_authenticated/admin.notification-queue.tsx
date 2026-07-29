@@ -964,7 +964,10 @@ function ThresholdsSection() {
     failedThreshold: number;
     cooldownMinutes: number;
     enabled: boolean;
+    errorTypeThreshold: number;
+    errorWindowMinutes: number;
   } | null>(null);
+
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {

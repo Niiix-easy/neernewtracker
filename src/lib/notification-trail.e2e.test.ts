@@ -206,11 +206,21 @@ describe("limites de rate e tamanho", () => {
 /* ------------------------- 2. filtros ------------------------- */
 
 describe("E2E — filtros avançados com dados de teste", () => {
-  const rows: AttemptEntry[] = [
-    { ...(attempt(1) as never), id: "1", error: "Request timed out", source: "cron", createdAt: "2026-01-01T00:01:00Z" },
-    { ...(attempt(2) as never), id: "2", error: "429 too many requests", source: "manual", createdAt: "2026-01-01T00:02:00Z" },
-    { ...(attempt(3) as never), id: "3", error: null, source: "process", createdAt: "2026-01-01T00:03:00Z" },
-  ] as AttemptEntry[];
+  const base = {
+    queueItemId: "q1",
+    correlationId: "corr-1",
+    kind: "export_ready",
+    attemptNo: 1,
+    outcome: "failed",
+    statusAfter: "pending",
+    backoffMs: 1000,
+    nextAttemptAt: null,
+  };
+  const rows = [
+    { ...base, id: "1", error: "Request timed out", source: "cron", createdAt: "2026-01-01T00:01:00Z" },
+    { ...base, id: "2", error: "429 too many requests", source: "manual", createdAt: "2026-01-01T00:02:00Z" },
+    { ...base, id: "3", error: null, source: "process", createdAt: "2026-01-01T00:03:00Z" },
+  ] as unknown as AttemptEntry[];
 
   it("filtra por tipo de erro derivado", () => {
     expect(filterAttempts(rows, { errorTypes: ["rate_limit"] }).map((r) => r.id)).toEqual(["2"]);

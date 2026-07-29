@@ -38,16 +38,27 @@ let isAdmin = true;
 function makeBuilder(table: string) {
   let rows = [...(tables[table] ?? [])];
   const builder: Record<string, unknown> = {
-    select: () => builder,
+    select: (_cols?: string, opts?: { count?: string; head?: boolean }) =>
+      opts?.head ? Promise.resolve({ data: null, error: null, count: rows.length }) : builder,
     eq: (col: string, val: unknown) => {
       rows = rows.filter((r) => r[col] === val);
+      return builder;
+    },
+    in: (col: string, vals: unknown[]) => {
+      rows = rows.filter((r) => vals.includes(r[col]));
       return builder;
     },
     gte: (col: string, val: string) => {
       rows = rows.filter((r) => String(r[col]) >= val);
       return builder;
     },
+    lte: (col: string, val: string) => {
+      rows = rows.filter((r) => String(r[col]) <= val);
+      return builder;
+    },
     order: () => builder,
+    range: (from: number, to: number) =>
+      Promise.resolve({ data: rows.slice(from, to + 1), error: null, count: rows.length }),
     limit: () => Promise.resolve({ data: rows, error: null }),
     maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
     insert: (row: Row) => {
@@ -60,6 +71,7 @@ function makeBuilder(table: string) {
   };
   return builder;
 }
+
 
 vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {

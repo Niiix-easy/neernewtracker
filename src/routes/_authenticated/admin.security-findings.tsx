@@ -29,6 +29,17 @@ import {
   recordSecurityFinding,
   getSecurityFindingsDiff,
 } from "@/lib/security-findings.functions";
+import { logSensitiveActionCloud } from "@/lib/audit-cloud.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toCsv, downloadCsv } from "@/lib/csv";
 
 export const Route = createFileRoute("/_authenticated/admin/security-findings")({

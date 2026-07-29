@@ -405,6 +405,8 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
         failedThreshold: z.number().int().min(0).max(100000),
         cooldownMinutes: z.number().int().min(1).max(10080),
         enabled: z.boolean(),
+        errorTypeThreshold: z.number().int().min(0).max(100000).default(5),
+        errorWindowMinutes: z.number().int().min(5).max(10080).default(60),
       })
       .parse(d),
   )
@@ -418,6 +420,8 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
         failed_threshold: data.failedThreshold,
         cooldown_minutes: data.cooldownMinutes,
         enabled: data.enabled,
+        error_type_threshold: data.errorTypeThreshold,
+        error_window_minutes: data.errorWindowMinutes,
         updated_at: new Date().toISOString(),
         updated_by: context.userId,
       },
@@ -426,3 +430,4 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
+

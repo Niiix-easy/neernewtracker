@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Clock, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
+import { Activity, Clock, Download, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,12 @@ import {
 } from "@/components/ui/select";
 import { useRequireRole } from "@/lib/require-role";
 import { getAlertDeliveryTimeline } from "@/lib/alert-delivery-timeline.functions";
+import {
+  timelineToCsv,
+  timelineToJson,
+  timelineExportFilename,
+  type TimelineExportFilters,
+} from "@/lib/alert-timeline-export";
 
 export const Route = createFileRoute("/_authenticated/admin/alert-delivery-timeline")({
   ssr: false,
@@ -62,6 +68,7 @@ function Page() {
   const [windowHours, setWindowHours] = useState(24);
   const [channel, setChannel] = useState("all");
   const [correlationId, setCorrelationId] = useState("");
+  const [reason, setReason] = useState("");
   const [onlyRateLimited, setOnlyRateLimited] = useState(false);
   const [onlyReplays, setOnlyReplays] = useState(false);
   const [data, setData] = useState<Data | null>(null);
@@ -77,6 +84,7 @@ function Page() {
             windowHours,
             channel: channel === "all" ? null : channel,
             correlationId: correlationId.trim() || null,
+            reason: reason.trim() || null,
             onlyRateLimited,
             onlyReplays,
             limit: 1000,
@@ -88,7 +96,34 @@ function Page() {
     } finally {
       setBusy(false);
     }
-  }, [windowHours, channel, correlationId, onlyRateLimited, onlyReplays]);
+  }, [windowHours, channel, correlationId, reason, onlyRateLimited, onlyReplays]);
+
+  const filters: TimelineExportFilters = {
+    windowHours,
+    channel: channel === "all" ? null : channel,
+    correlationId: correlationId.trim() || null,
+    reason: reason.trim() || null,
+    onlyRateLimited,
+    onlyReplays,
+  };
+
+  /** Exporta exatamente o recorte visível (mesmos filtros de canal e motivo). */
+  function download(ext: "csv" | "json") {
+    if (!data?.groups?.length) return toast.error("Nada para exportar com os filtros atuais.");
+    const body =
+      ext === "csv"
+        ? timelineToCsv(data.groups)
+        : timelineToJson(data.groups, filters, data.since);
+    const blob = new Blob([body], {
+      type: ext === "csv" ? "text/csv;charset=utf-8" : "application/json",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = timelineExportFilename(ext, filters);
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast.success(`Timeline exportada (${ext.toUpperCase()}) — ${data.groups.length} correlações.`);
+  }
 
   useEffect(() => {
     if (allowed) void load();
@@ -133,7 +168,15 @@ function Page() {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1 md:col-span-2">
+          <div className="space-y-1">
+            <Label>Motivo (erro contém)</Label>
+            <Input
+              placeholder="ex.: timeout, 429, connection"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
             <Label>Correlation ID</Label>
             <Input
               placeholder="filtrar por correlação"
@@ -155,6 +198,14 @@ function Page() {
             <Checkbox checked={onlyReplays} onCheckedChange={(v) => setOnlyReplays(!!v)} />
             Só com reprocesso
           </label>
+          <div className="flex items-end gap-2 md:col-span-2">
+            <Button variant="outline" className="flex-1" onClick={() => download("csv")}>
+              <Download className="mr-2 h-4 w-4" /> CSV
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => download("json")}>
+              <Download className="mr-2 h-4 w-4" /> JSON
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

@@ -141,11 +141,18 @@ export async function runExportFailureAlertScan(
   const results: Array<ExportFailureAlert & { dispatched: string[]; deadLettered: string[] }> = [];
   for (const alert of alerts) {
     const correlationId = `export-alert-${alert.dedupeKey}-${Date.now()}`;
+    const links = alertTimelineLinks(alert);
+    const bodyWithLinks =
+      alert.body +
+      "\n\nCorrelações na linha do tempo:\n" +
+      links
+        .map((l) => `• ${l.correlationId ?? "(todas do canal)"}: ${baseUrl}${l.href}`)
+        .join("\n");
     const dispatch = await dispatchQueueAlert(supabaseAdmin as never, {
       metric: alert.metric,
       severity: alert.severity,
       subject: alert.subject,
-      body: alert.body,
+      body: bodyWithLinks,
       correlationId,
       deepLink: exportAlertDeepLink(alert),
       baseUrl,
@@ -171,7 +178,7 @@ export async function runExportFailureAlertScan(
         skipped: dispatch.skipped,
         deepLink: exportAlertDeepLink(alert),
         correlationIds: alert.correlationIds,
-        timelineLinks: alertTimelineLinks(alert),
+        timelineLinks: links,
       },
     });
 

@@ -46,6 +46,7 @@ type Alert = {
   delivered: boolean | null;
   acknowledged_at: string | null;
   created_at: string;
+  details?: { timelineLinks?: Array<{ correlationId: string | null; href: string }> } | null;
 };
 
 type Resume = {
@@ -194,6 +195,16 @@ export function ExportFailureAlertsCard() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  {(a.details?.timelineLinks ?? []).slice(0, 4).map((l) => (
+                    <a
+                      key={l.href}
+                      href={l.href}
+                      className="font-mono text-xs text-primary underline underline-offset-2"
+                      title="Abrir na linha do tempo de entrega"
+                    >
+                      {l.correlationId ? l.correlationId.slice(0, 18) : "ver canal"}
+                    </a>
+                  ))}
                   <Badge variant={a.delivered ? "secondary" : "destructive"}>
                     {a.delivered ? "entregue" : "não entregue"}
                   </Badge>

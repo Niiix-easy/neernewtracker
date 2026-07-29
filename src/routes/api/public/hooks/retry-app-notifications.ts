@@ -24,6 +24,7 @@ import {
   type QueueThresholds,
 } from "@/lib/notification-thresholds";
 import { classifyErrorType } from "@/lib/notification-trail-filters";
+import { dispatchQueueAlert } from "@/lib/queue-alert-dispatch.server";
 
 
 export const Route = createFileRoute("/api/public/hooks/retry-app-notifications")({
@@ -37,6 +38,7 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const startedAt = new Date().toISOString();
+        const baseUrl = new URL(request.url).origin;
 
         const { data: runRow } = await supabaseAdmin
           .from("notification_job_runs")
@@ -243,6 +245,16 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
                   });
                 if (!insErr) recipients += 1;
               }
+              // canais externos (Slack/Webhook + e-mail interno) com throttle
+              await dispatchQueueAlert(supabaseAdmin as never, {
+                metric: breach.metric,
+                severity: "error",
+                subject: msg.subject,
+                body: msg.body,
+                correlationId: msg.correlationId,
+                deepLink: msg.deepLink,
+                baseUrl,
+              });
               await supabaseAdmin.from("notification_threshold_alerts").insert({
                 metric: breach.metric,
                 observed: breach.observed,
@@ -328,6 +340,15 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
                   if (!insErr) recipients += 1;
                 }
                 if (recipients > 0) {
+                  await dispatchQueueAlert(supabaseAdmin as never, {
+                    metric: "error_type",
+                    severity: "critical",
+                    subject: msg.subject,
+                    body: msg.body,
+                    correlationId: msg.correlationId,
+                    deepLink: msg.deepLink,
+                    baseUrl,
+                  });
                   await supabaseAdmin.from("notification_threshold_alerts").insert({
                     metric: "error_type",
                     observed: breach.count,

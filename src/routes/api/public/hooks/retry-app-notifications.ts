@@ -15,6 +15,12 @@ import {
   buildExhaustedCorrelationId,
   buildExhaustedMessage,
 } from "@/lib/notification-retry";
+import {
+  DEFAULT_THRESHOLDS,
+  buildThresholdMessage,
+  evaluateQueueThresholds,
+  type QueueThresholds,
+} from "@/lib/notification-thresholds";
 
 export const Route = createFileRoute("/api/public/hooks/retry-app-notifications")({
   server: {
@@ -79,6 +85,19 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
 
           if (attempts >= max) {
             exhausted += 1;
+            await supabaseAdmin.from("notification_attempt_log").insert({
+              user_id: row.user_id,
+              queue_item_id: row.id,
+              correlation_id: correlationId,
+              kind: String(row.kind),
+              attempt_no: attempts,
+              outcome: "exhausted",
+              status_after: "failed",
+              backoff_ms: null,
+              next_attempt_at: null,
+              error: row.last_error,
+              source: "cron",
+            });
             // Notifica dentro da aplicação (uma vez por correlation_id).
             const msg = buildExhaustedMessage({
               correlationId,
@@ -111,7 +130,8 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
             continue;
           }
 
-          const nextAt = new Date(Date.now() + nextAttemptDelayMs(attempts + 1)).toISOString();
+          const backoffMs = nextAttemptDelayMs(attempts + 1);
+          const nextAt = new Date(Date.now() + backoffMs).toISOString();
           const { error: upErr } = await supabaseAdmin
             .from("app_notification_queue")
             .update({ status: "pending", next_attempt_at: nextAt })
@@ -119,13 +139,121 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
           if (!upErr) {
             requeued += 1;
             correlations.add(correlationId);
+            await supabaseAdmin.from("notification_attempt_log").insert({
+              user_id: row.user_id,
+              queue_item_id: row.id,
+              correlation_id: correlationId,
+              kind: String(row.kind),
+              attempt_no: attempts + 1,
+              outcome: "requeued",
+              status_after: "pending",
+              backoff_ms: backoffMs,
+              next_attempt_at: nextAt,
+              error: row.last_error,
+              source: "cron",
+            });
           }
+        }
+
+        // --- Alertas por limite (threshold) da fila ---------------------
+        let alerted = 0;
+        try {
+          const { data: thrRow } = await supabaseAdmin
+            .from("notification_alert_thresholds")
+            .select("*")
+            .eq("id", true)
+            .maybeSingle();
+          const thresholds: QueueThresholds = thrRow
+            ? {
+                pendingThreshold: thrRow.pending_threshold,
+                failedThreshold: thrRow.failed_threshold,
+                cooldownMinutes: thrRow.cooldown_minutes,
+                enabled: thrRow.enabled,
+              }
+            : DEFAULT_THRESHOLDS;
+
+          const [{ count: pendingCount }, { count: failedCount }] = await Promise.all([
+            supabaseAdmin
+              .from("app_notification_queue")
+              .select("id", { count: "exact", head: true })
+              .eq("status", "pending"),
+            supabaseAdmin
+              .from("app_notification_queue")
+              .select("id", { count: "exact", head: true })
+              .eq("status", "failed"),
+          ]);
+
+          const { data: lastAlerts } = await supabaseAdmin
+            .from("notification_threshold_alerts")
+            .select("metric, created_at")
+            .order("created_at", { ascending: false })
+            .limit(20);
+          const lastByMetric: Record<string, string> = {};
+          for (const a of lastAlerts ?? []) {
+            if (!lastByMetric[a.metric]) lastByMetric[a.metric] = a.created_at;
+          }
+
+          const breaches = evaluateQueueThresholds(
+            { pending: pendingCount ?? 0, failed: failedCount ?? 0 },
+            thresholds,
+            { pending: lastByMetric.pending ?? null, failed: lastByMetric.failed ?? null },
+          );
+
+          if (breaches.length > 0) {
+            const { data: admins } = await supabaseAdmin
+              .from("user_roles")
+              .select("user_id")
+              .eq("role", "admin");
+            const adminIds = [...new Set((admins ?? []).map((a) => a.user_id))];
+
+            for (const breach of breaches) {
+              const msg = buildThresholdMessage({
+                breach,
+                detectedAt: new Date().toISOString(),
+                cooldownMinutes: thresholds.cooldownMinutes,
+              });
+              let recipients = 0;
+              for (const adminId of adminIds) {
+                const { data: dup } = await supabaseAdmin
+                  .from("app_notification_queue")
+                  .select("id")
+                  .eq("user_id", adminId)
+                  .eq("correlation_id", msg.correlationId)
+                  .maybeSingle();
+                if (dup) continue;
+                const { error: insErr } = await supabaseAdmin
+                  .from("app_notification_queue")
+                  .insert({
+                    user_id: adminId,
+                    kind: msg.kind,
+                    sender: NOTIFICATION_SENDER,
+                    subject: msg.subject,
+                    body: msg.body,
+                    correlation_id: msg.correlationId,
+                    payload: msg.payload as never,
+                  });
+                if (!insErr) recipients += 1;
+              }
+              await supabaseAdmin.from("notification_threshold_alerts").insert({
+                metric: breach.metric,
+                observed: breach.observed,
+                threshold: breach.threshold,
+                correlation_id: msg.correlationId,
+                recipients,
+                deep_link: msg.deepLink,
+              });
+              alerted += 1;
+            }
+          }
+        } catch {
+          // alertas de threshold nunca devem derrubar o job de retentativa
         }
 
         return finish({
           requeued,
           exhausted,
           notified,
+          alerted,
           correlations: [...correlations],
           ts: startedAt,
         });

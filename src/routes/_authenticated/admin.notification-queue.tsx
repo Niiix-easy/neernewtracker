@@ -491,9 +491,19 @@ function TrailSection({
       `/api/admin/notification-trail/${encodeURIComponent(correlationId.trim())}?includeArchive=${includeArchive ? 1 : 0}`,
       { headers: { authorization: `Bearer ${token}` } },
     );
+    if (res.status === 429) {
+      const info = await res.json().catch(() => ({}) as Record<string, number>);
+      toast.error(
+        `Limite de exportações atingido (${info.limit ?? "?"} a cada ${Math.round((info.windowSeconds ?? 300) / 60)} min). Tente novamente em ${info.retryAfterSeconds ?? "?"}s.`,
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(`Falha na exportação (${res.status}).`);
       return;
+    }
+    if (res.headers.get("x-export-truncated") === "1") {
+      toast.warning("Export truncado pelo limite de tamanho — refine os filtros ou use o arquivo.");
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

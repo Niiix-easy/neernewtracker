@@ -17,10 +17,14 @@ import {
 } from "@/lib/notification-retry";
 import {
   DEFAULT_THRESHOLDS,
+  buildErrorTypeAlertMessage,
   buildThresholdMessage,
+  evaluateErrorTypeBreaches,
   evaluateQueueThresholds,
   type QueueThresholds,
 } from "@/lib/notification-thresholds";
+import { classifyErrorType } from "@/lib/notification-trail-filters";
+
 
 export const Route = createFileRoute("/api/public/hooks/retry-app-notifications")({
   server: {

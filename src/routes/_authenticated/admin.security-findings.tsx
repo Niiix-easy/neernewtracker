@@ -136,19 +136,52 @@ function SecurityFindingsPage() {
     downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
   }
 
-  /** XLSX com findings, evidências (políticas/trechos) e timestamps. */
+  /**
+   * XLSX com findings, evidências (políticas/trechos) e timestamps.
+   * Requer confirmação e grava auditoria (quem exportou + timestamp) com
+   * um correlation_id por exportação e a lista de internal_ids incluídos.
+   */
   async function exportSecurityXlsx() {
+    setXlsxBusy(true);
+    const correlationId = `secxlsx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const internalIds = filtered.map((r) => r.internal_id);
     try {
       const { downloadSecurityAuditXlsx } = await import("@/lib/security-audit-xlsx");
       const name = await downloadSecurityAuditXlsx({
-        rows: filtered.map((r) => ({ ...r, correlation_id: null })),
+        rows: filtered.map((r) => ({ ...r, correlation_id: correlationId })),
         filter: q || undefined,
       });
-      toast.success(`Relatório gerado: ${name}`);
+      try {
+        await logAudit({
+          data: {
+            action: "export_xlsx",
+            route: "/admin/security-findings",
+            target: correlationId,
+            details: `XLSX de segurança exportado (${internalIds.length} finding(s)) em ${new Date().toISOString()}. Arquivo: ${name}.`,
+            payload: {
+              correlation_id: correlationId,
+              internal_ids: internalIds,
+              filter: q || null,
+              status_filter: statusFilter,
+              file_name: name,
+              exported_at: new Date().toISOString(),
+            },
+          },
+        });
+      } catch (auditErr) {
+        toast.warning(
+          `Relatório gerado, mas a auditoria falhou: ${auditErr instanceof Error ? auditErr.message : auditErr}`,
+        );
+      }
+      toast.success(`Relatório gerado: ${name} • correlation_id ${correlationId}`);
+      setConfirmXlsx(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar XLSX.");
+    } finally {
+      setXlsxBusy(false);
     }
   }
+
 
   async function exportPdf() {
     const [{ default: jsPDF }, autoTableModule] = await Promise.all([

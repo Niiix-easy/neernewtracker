@@ -436,6 +436,18 @@ function TrailSection({
   const [pages, setPages] = useState<CorrelationTrail[]>([]);
   const [cursor, setCursor] = useState<{ createdAt: string; id: string } | null>(null);
 
+  // Paginação server-side do export (baixa apenas um intervalo, sem truncar).
+  const [expOffset, setExpOffset] = useState(0);
+  const [expLimit, setExpLimit] = useState(1000);
+  const [exporting, setExporting] = useState<"json" | "csv" | null>(null);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    tone: "success" | "warning" | "error";
+    title: string;
+    detail: string;
+  } | null>(null);
+
+
   const filters = { tFrom, tTo, sources, errorTypes, search, includeArchive };
   // Nova combinação de filtros reinicia a paginação keyset.
   useEffect(() => {

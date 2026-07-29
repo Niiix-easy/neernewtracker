@@ -466,8 +466,8 @@ function BatchReprocessSection({ onDone }: { onDone: () => void }) {
       const res = await run({ data: { correlationIds: ids.slice(0, 50), idempotencyKey: key } });
       setResults(res.results);
       toast.success(
-        `${res.summary.correlations} correlação(ões) · ${res.summary.requeued} reenfileirado(s) · ` +
-          `${res.summary.rateLimited} bloqueado(s) por rate limit`,
+        `${res.totals.correlations} correlação(ões) · ${res.totals.requeued} reenfileirado(s) · ` +
+          `${res.totals.rateLimited} bloqueado(s) por rate limit`,
       );
       onDone();
     } catch (e) {
@@ -657,7 +657,7 @@ function ThresholdsSection() {
                     <TableCell className="text-right text-xs">{a.threshold}</TableCell>
                     <TableCell className="text-right text-xs">{a.recipients}</TableCell>
                     <TableCell className="text-xs">
-                      <a className="underline underline-offset-2" href={a.deepLink}>
+                      <a className="underline underline-offset-2" href={a.deepLink ?? "#"}>
                         abrir filtros
                       </a>
                     </TableCell>

@@ -95,6 +95,7 @@ import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
 import { Route as AuthenticatedAdminFeaturesReportRouteImport } from './routes/_authenticated/admin.features-report'
 import { Route as AuthenticatedAdminExportMonitorRouteImport } from './routes/_authenticated/admin.export-monitor'
+import { Route as AuthenticatedAdminExportMetricsRouteImport } from './routes/_authenticated/admin.export-metrics'
 import { Route as AuthenticatedAdminExportHistoryRouteImport } from './routes/_authenticated/admin.export-history'
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
@@ -616,6 +617,12 @@ const AuthenticatedAdminExportMonitorRoute =
     path: '/export-monitor',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminExportMetricsRoute =
+  AuthenticatedAdminExportMetricsRouteImport.update({
+    id: '/export-metrics',
+    path: '/export-metrics',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminExportHistoryRoute =
   AuthenticatedAdminExportHistoryRouteImport.update({
     id: '/export-history',
@@ -901,6 +908,7 @@ export interface FileRoutesByFullPath {
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
+  '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
@@ -1027,6 +1035,7 @@ export interface FileRoutesByTo {
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
+  '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
@@ -1155,6 +1164,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
   '/_authenticated/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
+  '/_authenticated/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/_authenticated/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/_authenticated/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
@@ -1283,6 +1293,7 @@ export interface FileRouteTypes {
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
     | '/admin/export-history'
+    | '/admin/export-metrics'
     | '/admin/export-monitor'
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
@@ -1409,6 +1420,7 @@ export interface FileRouteTypes {
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
     | '/admin/export-history'
+    | '/admin/export-metrics'
     | '/admin/export-monitor'
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
@@ -1536,6 +1548,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
     | '/_authenticated/admin/export-history'
+    | '/_authenticated/admin/export-metrics'
     | '/_authenticated/admin/export-monitor'
     | '/_authenticated/admin/features-report'
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
@@ -2253,6 +2266,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminExportMonitorRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/export-metrics': {
+      id: '/_authenticated/admin/export-metrics'
+      path: '/export-metrics'
+      fullPath: '/admin/export-metrics'
+      preLoaderRoute: typeof AuthenticatedAdminExportMetricsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/export-history': {
       id: '/_authenticated/admin/export-history'
       path: '/export-history'
@@ -2576,6 +2596,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
   AuthenticatedAdminExportHistoryRoute: typeof AuthenticatedAdminExportHistoryRoute
+  AuthenticatedAdminExportMetricsRoute: typeof AuthenticatedAdminExportMetricsRoute
   AuthenticatedAdminExportMonitorRoute: typeof AuthenticatedAdminExportMonitorRoute
   AuthenticatedAdminFeaturesReportRoute: typeof AuthenticatedAdminFeaturesReportRoute
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
@@ -2636,6 +2657,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
   AuthenticatedAdminExportHistoryRoute: AuthenticatedAdminExportHistoryRoute,
+  AuthenticatedAdminExportMetricsRoute: AuthenticatedAdminExportMetricsRoute,
   AuthenticatedAdminExportMonitorRoute: AuthenticatedAdminExportMonitorRoute,
   AuthenticatedAdminFeaturesReportRoute: AuthenticatedAdminFeaturesReportRoute,
   AuthenticatedAdminFiscalDeeplinksRejectedRoute:

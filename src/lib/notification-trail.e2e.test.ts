@@ -24,7 +24,12 @@ import {
   mapRealtimeStatus,
   shouldPoll,
 } from "@/lib/realtime-status";
-import type { AttemptEntry } from "@/lib/notification-thresholds";
+import {
+  buildErrorTypeAlertMessage,
+  evaluateErrorTypeBreaches,
+  type AttemptEntry,
+} from "@/lib/notification-thresholds";
+import { attemptsToCsv, parseExportRange } from "@/lib/trail-export-csv";
 
 /* ------------------------- dados de teste ------------------------- */
 
@@ -275,5 +280,114 @@ describe("E2E — indicadores de conexão do realtime", () => {
     expect(describeRealtimeStatus("connected")).toMatch(/conectado/i);
     expect(describeRealtimeStatus("error")).toMatch(/polling/i);
     expect(describeRealtimeStatus("paused")).toMatch(/pausada/i);
+  });
+});
+
+/* ------------------------- 4. CSV + paginação + auditoria de filtros ---- */
+
+describe("E2E — export CSV e paginação server-side", () => {
+  it("gera CSV com cabeçalho e separador do Excel", async () => {
+    const res = await GET({
+      request: req("t", "?format=csv&limit=1&offset=0&errorTypes=rate_limit&search=429&from=2026-01-01T00:00:00.000Z"),
+      params: { correlationId: "corr-1" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const text = await res.text();
+    expect(text.startsWith("\uFEFF")).toBe(true);
+    expect(text.split("\r\n")[0]).toContain('"correlation_id";"created_at"');
+  });
+
+  it("expõe o intervalo baixado e o próximo offset", async () => {
+    const res = await GET({ request: req("t", "?limit=1&offset=0"), params: { correlationId: "corr-1" } });
+    const body = await res.json();
+    expect(body.pagination).toMatchObject({ offset: 0, limit: 1, total: 2, nextOffset: 1, hasMore: true });
+    expect(res.headers.get("x-export-total")).toBe("2");
+    expect(res.headers.get("x-export-next-offset")).toBe("1");
+  });
+
+  it("audita formato, intervalo e filtros avançados usados", async () => {
+    await GET({
+      request: req("t", "?format=csv&offset=5&limit=50&sources=cron&errorTypes=timeout&search=timed"),
+      params: { correlationId: "corr-1" },
+    });
+    const audit = inserted.filter((r) => r.__table === "trail_export_downloads");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ format: "csv", offset_rows: 5, limit_rows: 50 });
+    expect(audit[0].filters).toMatchObject({
+      sources: ["cron"],
+      errorTypes: ["timeout"],
+      search: "timed",
+      format: "csv",
+    });
+  });
+
+  it("bloqueia quando o mesmo correlation_id excede o limite da janela", async () => {
+    const now = Date.now();
+    tables.trail_export_downloads = Array.from({ length: TRAIL_EXPORT_LIMITS.maxDownloads }, (_, i) => ({
+      actor_user_id: "admin-1",
+      correlation_id: "corr-1",
+      status: "allowed",
+      created_at: new Date(now - i * 1000).toISOString(),
+    }));
+    const res = await GET({ request: req("t"), params: { correlationId: "corr-1" } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("x-export-rate-scope")).toBeTruthy();
+  });
+});
+
+describe("E2E — CSV puro e paginação", () => {
+  it("escapa aspas e neutraliza fórmulas", () => {
+    const csv = attemptsToCsv([{ a: '=cmd|"x"', b: null }], ["a", "b"]);
+    expect(csv).toContain(`"'=cmd|""x"""`);
+    expect(csv).toContain('"a";"b"');
+  });
+
+  it("normaliza offset/limit inválidos e respeita o teto", () => {
+    expect(parseExportRange(new URLSearchParams("offset=-3&limit=99999"), 5000, 1000)).toEqual({
+      offset: 0,
+      limit: 5000,
+    });
+    expect(parseExportRange(new URLSearchParams(""), 5000, 1000)).toEqual({ offset: 0, limit: 1000 });
+  });
+});
+
+/* ------------------------- 5. alertas por tipo de erro ------------------ */
+
+describe("E2E — alertas de falhas persistentes por tipo de erro", () => {
+  const failures = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      correlationId: "corr-1",
+      errorType: "timeout",
+      error: "Request timed out",
+      createdAt: `2026-01-01T00:0${i}:00Z`,
+    })),
+    { correlationId: "corr-2", errorType: "timeout", error: "t", createdAt: "2026-01-01T00:01:00Z" },
+    { correlationId: "corr-1", errorType: "none", error: null, createdAt: "2026-01-01T00:02:00Z" },
+  ];
+
+  it("agrupa por correlação + tipo e aplica o limite", () => {
+    const breaches = evaluateErrorTypeBreaches(failures, { enabled: true, errorTypeThreshold: 5 });
+    expect(breaches).toHaveLength(1);
+    expect(breaches[0]).toMatchObject({ correlationId: "corr-1", errorType: "timeout", count: 5 });
+  });
+
+  it("respeita o desligamento dos alertas", () => {
+    expect(evaluateErrorTypeBreaches(failures, { enabled: false, errorTypeThreshold: 1 })).toHaveLength(0);
+  });
+
+  it("inclui correlação e contagem na mensagem interna", () => {
+    const [breach] = evaluateErrorTypeBreaches(failures, { enabled: true, errorTypeThreshold: 5 });
+    const msg = buildErrorTypeAlertMessage({
+      breach,
+      detectedAt: "2026-01-01T01:00:00Z",
+      cooldownMinutes: 60,
+      windowMinutes: 60,
+    });
+    expect(msg.subject).toContain("corr-1");
+    expect(msg.subject).toContain("5");
+    expect(msg.body).toContain("timeout");
+    expect(msg.deepLink).toContain("correlationId=corr-1");
+    expect(msg.payload).toMatchObject({ observed: 5, error_type: "timeout" });
   });
 });

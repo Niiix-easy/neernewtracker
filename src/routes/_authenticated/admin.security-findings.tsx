@@ -31,6 +31,10 @@ import {
 } from "@/lib/security-findings.functions";
 import { logSensitiveActionCloud } from "@/lib/audit-cloud.functions";
 import {
+  buildSecurityExportAuditEntry,
+  buildSecurityExportCorrelationId,
+} from "@/lib/security-export-audit";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,

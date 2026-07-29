@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_authenticated/admin/notification-queue")
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: NotificationQueueMetricsPage;
+  component: NotificationQueueMetricsPage,
 });
 
 function dt(v: string | null | undefined) {

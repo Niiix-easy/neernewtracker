@@ -107,7 +107,7 @@ export function ExportFailureAlertsCard() {
   async function scan() {
     setBusy(true);
     try {
-      const res = await runExportAlertScan({ data: {} });
+      const res = await runExportAlertScan();
       toast.success(`Varredura concluída: ${res.alerts} alerta(s) em ${res.evaluated} avaliação(ões).`);
       await refresh();
     } catch (e) {

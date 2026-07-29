@@ -15,6 +15,8 @@ import {
 import { useRequireRole } from "@/lib/require-role";
 import { getExportObservability, listRecentCorrelations } from "@/lib/export-metrics.functions";
 import { createSignedTrailExport } from "@/lib/trail-export-signed.functions";
+import { AlertDeadLettersCard } from "@/components/admin/AlertDeadLettersCard";
+import { ExportFailureAlertsCard } from "@/components/admin/ExportFailureAlertsCard";
 import { ExportProgressCard } from "@/components/admin/ExportProgressCard";
 import { AlertChannelMetricsCard } from "@/components/admin/AlertChannelMetricsCard";
 
@@ -371,6 +373,10 @@ function Page() {
       <ExportProgressCard selected={selected} format={format} includeArchive={includeArchive} />
 
       <AlertChannelMetricsCard windowHours={windowHours} />
+
+      <ExportFailureAlertsCard />
+
+      <AlertDeadLettersCard />
     </div>
   );
 }

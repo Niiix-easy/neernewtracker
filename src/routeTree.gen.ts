@@ -83,6 +83,7 @@ import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminPagamentosPixRouteImport } from './routes/_authenticated/admin.pagamentos-pix'
 import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminOfflineCacheMetricsRouteImport } from './routes/_authenticated/admin.offline-cache-metrics'
+import { Route as AuthenticatedAdminNotificationQueueRouteImport } from './routes/_authenticated/admin.notification-queue'
 import { Route as AuthenticatedAdminModuleHealthRouteImport } from './routes/_authenticated/admin.module-health'
 import { Route as AuthenticatedAdminMarketplaceWebhooksRouteImport } from './routes/_authenticated/admin.marketplace-webhooks'
 import { Route as AuthenticatedAdminMarketplaceStatusRouteImport } from './routes/_authenticated/admin.marketplace-status'
@@ -540,6 +541,12 @@ const AuthenticatedAdminOfflineCacheMetricsRoute =
     path: '/offline-cache-metrics',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminNotificationQueueRoute =
+  AuthenticatedAdminNotificationQueueRouteImport.update({
+    id: '/notification-queue',
+    path: '/notification-queue',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminModuleHealthRoute =
   AuthenticatedAdminModuleHealthRouteImport.update({
     id: '/module-health',
@@ -884,6 +891,7 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
@@ -1006,6 +1014,7 @@ export interface FileRoutesByTo {
   '/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
@@ -1130,6 +1139,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-status': typeof AuthenticatedAdminMarketplaceStatusRoute
   '/_authenticated/admin/marketplace-webhooks': typeof AuthenticatedAdminMarketplaceWebhooksRoute
   '/_authenticated/admin/module-health': typeof AuthenticatedAdminModuleHealthRoute
+  '/_authenticated/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/_authenticated/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
   '/_authenticated/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
@@ -1254,6 +1264,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/notification-queue'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
     | '/admin/pagamentos-pix'
@@ -1376,6 +1387,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-status'
     | '/admin/marketplace-webhooks'
     | '/admin/module-health'
+    | '/admin/notification-queue'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
     | '/admin/pagamentos-pix'
@@ -1499,6 +1511,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-status'
     | '/_authenticated/admin/marketplace-webhooks'
     | '/_authenticated/admin/module-health'
+    | '/_authenticated/admin/notification-queue'
     | '/_authenticated/admin/offline-cache-metrics'
     | '/_authenticated/admin/offline-downloads'
     | '/_authenticated/admin/pagamentos-pix'
@@ -2114,6 +2127,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminOfflineCacheMetricsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/notification-queue': {
+      id: '/_authenticated/admin/notification-queue'
+      path: '/notification-queue'
+      fullPath: '/admin/notification-queue'
+      preLoaderRoute: typeof AuthenticatedAdminNotificationQueueRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/module-health': {
       id: '/_authenticated/admin/module-health'
       path: '/module-health'
@@ -2504,6 +2524,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminMarketplaceStatusRoute: typeof AuthenticatedAdminMarketplaceStatusRoute
   AuthenticatedAdminMarketplaceWebhooksRoute: typeof AuthenticatedAdminMarketplaceWebhooksRoute
   AuthenticatedAdminModuleHealthRoute: typeof AuthenticatedAdminModuleHealthRoute
+  AuthenticatedAdminNotificationQueueRoute: typeof AuthenticatedAdminNotificationQueueRoute
   AuthenticatedAdminOfflineCacheMetricsRoute: typeof AuthenticatedAdminOfflineCacheMetricsRoute
   AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
   AuthenticatedAdminPagamentosPixRoute: typeof AuthenticatedAdminPagamentosPixRoute
@@ -2569,6 +2590,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminMarketplaceWebhooksRoute:
     AuthenticatedAdminMarketplaceWebhooksRoute,
   AuthenticatedAdminModuleHealthRoute: AuthenticatedAdminModuleHealthRoute,
+  AuthenticatedAdminNotificationQueueRoute:
+    AuthenticatedAdminNotificationQueueRoute,
   AuthenticatedAdminOfflineCacheMetricsRoute:
     AuthenticatedAdminOfflineCacheMetricsRoute,
   AuthenticatedAdminOfflineDownloadsRoute:

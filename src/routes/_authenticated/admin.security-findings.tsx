@@ -45,6 +45,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toCsv, downloadCsv } from "@/lib/csv";
+import { securityCsvFilename } from "@/lib/security-audit-xlsx";
 
 export const Route = createFileRoute("/_authenticated/admin/security-findings")({
   head: () => ({
@@ -93,6 +94,7 @@ function SecurityFindingsPage() {
   const [busy, setBusy] = useState(false);
   const [confirmXlsx, setConfirmXlsx] = useState(false);
   const [xlsxBusy, setXlsxBusy] = useState(false);
+  const [csvBusy, setCsvBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [q, setQ] = useState("");
 
@@ -151,7 +153,7 @@ function SecurityFindingsPage() {
       { key: "commit_sha", header: "Commit", value: (r) => r.commit_sha ?? "" },
       { key: "handled_at", header: "Tratado em", value: (r) => r.handled_at },
     ]);
-    downloadCsv(csv, `security-findings-${new Date().toISOString()}.csv`);
+    downloadCsv(`security-findings-${new Date().toISOString()}.csv`, csv);
   }
 
   /**
@@ -195,6 +197,63 @@ function SecurityFindingsPage() {
     }
   }
 
+
+  /**
+   * CSV com as mesmas colunas do XLSX (findings, evidências e auditoria),
+   * acrescido de actor, timestamp, correlation_id, IP de origem e user agent
+   * — estes dois últimos vêm do registro gravado no servidor.
+   */
+  async function exportSecurityCsv() {
+    setCsvBusy(true);
+    const correlationId = buildSecurityExportCorrelationId();
+    const internalIds = filtered.map((r) => r.internal_id);
+    const exportedAt = new Date().toISOString();
+    try {
+      const entry = buildSecurityExportAuditEntry({
+        correlationId,
+        internalIds,
+        fileName: securityCsvFilename(q || undefined),
+        filter: q,
+        statusFilter,
+        exportedAt,
+      });
+      let ctx = {
+        correlationId,
+        exportedAt,
+        actorId: null as string | null,
+        actorEmail: null as string | null,
+        clientIp: null as string | null,
+        userAgent: null as string | null,
+      };
+      try {
+        const row: any = await logAudit({ data: entry });
+        ctx = {
+          ...ctx,
+          actorId: row?.actor_id ?? null,
+          actorEmail: row?.actor_email ?? null,
+          clientIp: row?.payload?.client_ip ?? null,
+          userAgent: row?.payload?.user_agent ?? null,
+        };
+      } catch (auditErr) {
+        toast.warning(
+          `CSV gerado, mas a auditoria falhou: ${auditErr instanceof Error ? auditErr.message : auditErr}`,
+        );
+      }
+      const { downloadSecurityAuditCsv } = await import("@/lib/security-audit-xlsx");
+      const name = await downloadSecurityAuditCsv(
+        {
+          rows: filtered.map((r) => ({ ...r, correlation_id: correlationId })),
+          filter: q || undefined,
+        },
+        ctx,
+      );
+      toast.success(`CSV gerado: ${name} • correlation_id ${correlationId}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao gerar CSV.");
+    } finally {
+      setCsvBusy(false);
+    }
+  }
 
   async function exportPdf() {
     const [{ default: jsPDF }, autoTableModule] = await Promise.all([
@@ -480,6 +539,14 @@ function SecurityFindingsPage() {
             </Select>
             <Button variant="outline" size="sm" onClick={exportCsv}>
               <Download className="h-4 w-4 mr-1" /> CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void exportSecurityCsv()} disabled={csvBusy}>
+              {csvBusy ? (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4 mr-1" />
+              )}
+              CSV (evidências)
             </Button>
             <Button variant="outline" size="sm" onClick={exportPdf}>
               <FileText className="h-4 w-4 mr-1" /> PDF

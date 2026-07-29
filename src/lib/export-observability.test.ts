@@ -35,7 +35,7 @@ function payload(over: Partial<SignedExportPayload> = {}): SignedExportPayload {
     jti: "jti-1",
     key: "key-1",
     resume: false,
-
+    ...over,
   };
 }
 

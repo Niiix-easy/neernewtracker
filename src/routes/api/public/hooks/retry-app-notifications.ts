@@ -243,6 +243,16 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
                   });
                 if (!insErr) recipients += 1;
               }
+              // canais externos (Slack/Webhook + e-mail interno) com throttle
+              await dispatchQueueAlert(supabaseAdmin as never, {
+                metric: breach.metric,
+                severity: "error",
+                subject: msg.subject,
+                body: msg.body,
+                correlationId: msg.correlationId,
+                deepLink: msg.deepLink,
+                baseUrl,
+              });
               await supabaseAdmin.from("notification_threshold_alerts").insert({
                 metric: breach.metric,
                 observed: breach.observed,

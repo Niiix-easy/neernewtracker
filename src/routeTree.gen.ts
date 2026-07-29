@@ -133,6 +133,7 @@ import { Route as AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport } from '.
 import { Route as AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRouteImport } from './routes/_authenticated/admin.marketplace-audit-history.$connectionId'
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
+import { Route as ApiPublicExportsTrailTokenRouteImport } from './routes/api/public/exports/trail.$token'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -841,6 +842,12 @@ const ApiPublicWebhooksMarketplacePlatformRoute =
     path: '/api/public/webhooks/marketplace/$platform',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicExportsTrailTokenRoute =
+  ApiPublicExportsTrailTokenRouteImport.update({
+    id: '/api/public/exports/trail/$token',
+    path: '/api/public/exports/trail/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -965,6 +972,7 @@ export interface FileRoutesByFullPath {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRoutesByTo {
@@ -1090,6 +1098,7 @@ export interface FileRoutesByTo {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRoutesById {
@@ -1217,6 +1226,7 @@ export interface FileRoutesById {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 export interface FileRouteTypes {
@@ -1344,6 +1354,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1469,6 +1480,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   id:
     | '__root__'
@@ -1595,6 +1607,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   fileRoutesById: FileRoutesById
 }
@@ -1632,6 +1645,7 @@ export interface RootRouteChildren {
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
+  ApiPublicExportsTrailTokenRoute: typeof ApiPublicExportsTrailTokenRoute
   ApiPublicWebhooksMarketplacePlatformRoute: typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
 
@@ -2505,6 +2519,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksMarketplacePlatformRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/exports/trail/$token': {
+      id: '/api/public/exports/trail/$token'
+      path: '/api/public/exports/trail/$token'
+      fullPath: '/api/public/exports/trail/$token'
+      preLoaderRoute: typeof ApiPublicExportsTrailTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -2864,6 +2885,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
+  ApiPublicExportsTrailTokenRoute: ApiPublicExportsTrailTokenRoute,
   ApiPublicWebhooksMarketplacePlatformRoute:
     ApiPublicWebhooksMarketplacePlatformRoute,
 }

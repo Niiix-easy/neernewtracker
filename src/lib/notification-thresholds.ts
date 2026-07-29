@@ -226,3 +226,132 @@ export function summarizeBatch(results: BatchOutcome[]) {
     replayed: results.filter((r) => r.replayed).length,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Falhas persistentes por tipo de erro + correlação                   */
+/* ------------------------------------------------------------------ */
+
+export const ERROR_TYPE_ALERT_KIND = "notification_error_type_threshold";
+
+export type ErrorTypeFailure = {
+  correlationId: string;
+  errorType: string;
+  error: string | null;
+  createdAt: string;
+};
+
+export type ErrorTypeBreach = {
+  correlationId: string;
+  errorType: string;
+  count: number;
+  threshold: number;
+  firstAt: string;
+  lastAt: string;
+  lastError: string | null;
+};
+
+/** Correlation id determinístico do alerta (evita duplicatas na janela). */
+export function buildErrorTypeAlertCorrelationId(
+  correlationId: string,
+  errorType: string,
+  now: number,
+  cooldownMinutes: number,
+): string {
+  const bucket = Math.floor(now / Math.max(1, cooldownMinutes) / 60_000);
+  return `qerr-${errorType}-${correlationId}-${bucket}`;
+}
+
+/**
+ * Agrupa falhas por (correlation_id, tipo de erro) e devolve os grupos que
+ * ultrapassaram o limite configurado dentro da janela.
+ */
+export function evaluateErrorTypeBreaches(
+  failures: ErrorTypeFailure[],
+  thresholds: Pick<QueueThresholds, "enabled" | "errorTypeThreshold">,
+): ErrorTypeBreach[] {
+  if (!thresholds.enabled || thresholds.errorTypeThreshold <= 0) return [];
+  const groups = new Map<string, ErrorTypeBreach>();
+  for (const f of failures) {
+    if (f.errorType === "none") continue;
+    const key = `${f.correlationId}::${f.errorType}`;
+    const g = groups.get(key);
+    if (!g) {
+      groups.set(key, {
+        correlationId: f.correlationId,
+        errorType: f.errorType,
+        count: 1,
+        threshold: thresholds.errorTypeThreshold,
+        firstAt: f.createdAt,
+        lastAt: f.createdAt,
+        lastError: f.error,
+      });
+      continue;
+    }
+    g.count += 1;
+    if (f.createdAt < g.firstAt) g.firstAt = f.createdAt;
+    if (f.createdAt >= g.lastAt) {
+      g.lastAt = f.createdAt;
+      g.lastError = f.error ?? g.lastError;
+    }
+  }
+  return [...groups.values()]
+    .filter((g) => g.count >= thresholds.errorTypeThreshold)
+    .sort((a, b) => b.count - a.count);
+}
+
+/** Mensagem interna do alerta, com correlação e contagem explícitas. */
+export function buildErrorTypeAlertMessage(input: {
+  breach: ErrorTypeBreach;
+  detectedAt: string;
+  cooldownMinutes: number;
+  windowMinutes: number;
+}): {
+  kind: string;
+  subject: string;
+  body: string;
+  correlationId: string;
+  deepLink: string;
+  payload: Record<string, unknown>;
+} {
+  const { breach } = input;
+  const now = new Date(input.detectedAt).getTime();
+  const correlationId = buildErrorTypeAlertCorrelationId(
+    breach.correlationId,
+    breach.errorType,
+    Number.isFinite(now) ? now : Date.now(),
+    input.cooldownMinutes,
+  );
+  const deepLink = `${ADMIN_QUEUE_ROUTE}?status=failed&correlationId=${encodeURIComponent(
+    breach.correlationId,
+  )}&errorType=${encodeURIComponent(breach.errorType)}`;
+  const subject = `Falhas persistentes (${breach.errorType}): ${breach.count} em ${breach.correlationId}`;
+  const body = [
+    `Foram registradas ${breach.count} falhas do tipo "${breach.errorType}" na correlação ${breach.correlationId} ` +
+      `nos últimos ${input.windowMinutes} minutos (limite: ${breach.threshold}).`,
+    "",
+    `Primeira falha: ${breach.firstAt}`,
+    `Última falha: ${breach.lastAt}`,
+    `Último erro: ${breach.lastError ?? "—"}`,
+    "",
+    `Abra a trilha filtrada: ${deepLink}`,
+  ].join("\n");
+
+  return {
+    kind: ERROR_TYPE_ALERT_KIND,
+    subject,
+    body,
+    correlationId,
+    deepLink,
+    payload: {
+      metric: "error_type",
+      error_type: breach.errorType,
+      target_correlation_id: breach.correlationId,
+      observed: breach.count,
+      threshold: breach.threshold,
+      window_minutes: input.windowMinutes,
+      detected_at: input.detectedAt,
+      deep_link: deepLink,
+      channel: "in_app",
+    },
+  };
+}

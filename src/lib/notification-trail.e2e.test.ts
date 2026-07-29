@@ -1,0 +1,257 @@
+/**
+ * Suíte E2E da trilha de notificações:
+ *
+ * 1. Rota protegida de exportação JSON (auth, papel, rate limit, tetos de
+ *    tamanho e auditoria de download).
+ * 2. Filtros avançados aplicados sobre dados de teste.
+ * 3. Indicadores de conexão do realtime e fallback para polling.
+ */
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  TRAIL_EXPORT_LIMITS,
+  capRows,
+  decideTrailExportRate,
+  enforceByteLimit,
+} from "@/lib/trail-export-limits";
+import {
+  classifyErrorType,
+  countByErrorType,
+  filterAttempts,
+} from "@/lib/notification-trail-filters";
+import {
+  POLLING_INTERVAL_MS,
+  describeRealtimeStatus,
+  mapRealtimeStatus,
+  shouldPoll,
+} from "@/lib/realtime-status";
+import type { AttemptEntry } from "@/lib/notification-thresholds";
+
+/* ------------------------- dados de teste ------------------------- */
+
+type Row = Record<string, unknown>;
+const tables: Record<string, Row[]> = {};
+const inserted: Row[] = [];
+
+let currentUser: { id: string; email: string } | null = { id: "admin-1", email: "a@b.c" };
+let isAdmin = true;
+
+function makeBuilder(table: string) {
+  let rows = [...(tables[table] ?? [])];
+  const builder: Record<string, unknown> = {
+    select: () => builder,
+    eq: (col: string, val: unknown) => {
+      rows = rows.filter((r) => r[col] === val);
+      return builder;
+    },
+    gte: (col: string, val: string) => {
+      rows = rows.filter((r) => String(r[col]) >= val);
+      return builder;
+    },
+    order: () => builder,
+    limit: () => Promise.resolve({ data: rows, error: null }),
+    maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+    insert: (row: Row) => {
+      inserted.push({ __table: table, ...row });
+      tables[table] = [...(tables[table] ?? []), { created_at: new Date().toISOString(), ...row }];
+      return Promise.resolve({ data: null, error: null });
+    },
+    then: (res: (v: { data: Row[]; error: null }) => unknown) =>
+      Promise.resolve({ data: rows, error: null }).then(res),
+  };
+  return builder;
+}
+
+vi.mock("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: {
+    from: (t: string) => makeBuilder(t),
+    auth: { getUser: async () => ({ data: { user: currentUser }, error: currentUser ? null : new Error("no") }) },
+    rpc: async () => ({ data: isAdmin, error: null }),
+  },
+}));
+
+const { Route } = await import("@/routes/api/admin/notification-trail.$correlationId");
+const GET = (Route as never as { options: { server: { handlers: { GET: unknown } } } }).options
+  .server.handlers.GET as (c: {
+  request: Request;
+  params: Record<string, string>;
+}) => Promise<Response>;
+
+function req(token: string | null, qs = "") {
+  return new Request(`http://localhost/api/admin/notification-trail/corr-1${qs}`, {
+    headers: token
+      ? { authorization: `Bearer ${token}`, "user-agent": "vitest", "x-forwarded-for": "10.0.0.9" }
+      : {},
+  });
+}
+
+function attempt(i: number, over: Partial<Row> = {}): Row {
+  return {
+    id: `a${i}`,
+    correlation_id: "corr-1",
+    kind: "export_ready",
+    attempt_no: i,
+    outcome: "failed",
+    status_after: "pending",
+    backoff_ms: 1000 * i,
+    next_attempt_at: null,
+    error: "Request timed out",
+    source: "cron",
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  for (const k of Object.keys(tables)) delete tables[k];
+  inserted.length = 0;
+  currentUser = { id: "admin-1", email: "a@b.c" };
+  isAdmin = true;
+  tables.notification_attempt_log = [attempt(1), attempt(2, { error: "429 too many requests" })];
+  tables.app_notification_queue = [
+    { id: "q1", correlation_id: "corr-1", status: "failed", created_at: "2026-01-01T00:00:00Z" },
+  ];
+});
+
+/* ------------------------- 1. rota JSON ------------------------- */
+
+describe("E2E — exportação JSON da trilha", () => {
+  it("401 sem bearer", async () => {
+    expect((await GET({ request: req(null), params: { correlationId: "corr-1" } })).status).toBe(401);
+  });
+
+  it("401 com token inválido", async () => {
+    currentUser = null;
+    expect((await GET({ request: req("bad"), params: { correlationId: "corr-1" } })).status).toBe(401);
+  });
+
+  it("403 para usuário sem papel admin", async () => {
+    isAdmin = false;
+    expect((await GET({ request: req("t"), params: { correlationId: "corr-1" } })).status).toBe(403);
+  });
+
+  it("400 para correlation id ausente", async () => {
+    expect((await GET({ request: req("t"), params: { correlationId: "  " } })).status).toBe(400);
+  });
+
+  it("200 retorna trilha, actor e audita o download", async () => {
+    const res = await GET({ request: req("t"), params: { correlationId: "corr-1" } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.correlationId).toBe("corr-1");
+    expect(body.attempts).toHaveLength(2);
+    expect(body.actor).toMatchObject({ userId: "admin-1", email: "a@b.c", ip: "10.0.0.9" });
+
+    const audit = inserted.filter((r) => r.__table === "trail_export_downloads");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actor_user_id: "admin-1", status: "allowed", correlation_id: "corr-1" });
+    expect(Number(audit[0].bytes)).toBeGreaterThan(0);
+  });
+
+  it("429 quando o limite da janela é atingido e registra o bloqueio", async () => {
+    const now = Date.now();
+    tables.trail_export_downloads = Array.from({ length: TRAIL_EXPORT_LIMITS.maxDownloads }, (_, i) => ({
+      actor_user_id: "admin-1",
+      status: "allowed",
+      created_at: new Date(now - i * 1000).toISOString(),
+    }));
+
+    const res = await GET({ request: req("t"), params: { correlationId: "corr-1" } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    const blocked = inserted.filter((r) => r.status === "rate_limited");
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0].actor_user_id).toBe("admin-1");
+  });
+});
+
+/* ------------------------- limites ------------------------- */
+
+describe("limites de rate e tamanho", () => {
+  const now = new Date("2026-01-01T00:10:00.000Z");
+
+  it("permite abaixo do limite", () => {
+    const d = decideTrailExportRate(["2026-01-01T00:09:00.000Z"], now);
+    expect(d.allowed).toBe(true);
+  });
+
+  it("bloqueia no limite e calcula retry", () => {
+    const ts = Array.from({ length: TRAIL_EXPORT_LIMITS.maxDownloads }, (_, i) =>
+      new Date(now.getTime() - (i + 1) * 1000).toISOString(),
+    );
+    const d = decideTrailExportRate(ts, now);
+    expect(d.allowed).toBe(false);
+    if (!d.allowed) expect(d.retryAfterSeconds).toBeGreaterThan(0);
+  });
+
+  it("ignora downloads fora da janela", () => {
+    const old = Array.from({ length: 50 }, () => "2020-01-01T00:00:00.000Z");
+    expect(decideTrailExportRate(old, now).allowed).toBe(true);
+  });
+
+  it("corta linhas acima do teto", () => {
+    const r = capRows([1, 2, 3, 4], 2);
+    expect(r.rows).toEqual([1, 2]);
+    expect(r.truncated).toBe(true);
+    expect(r.dropped).toBe(2);
+  });
+
+  it("respeita o teto de bytes truncando tentativas", () => {
+    const big = Array.from({ length: 400 }, (_, i) => ({ i, error: "x".repeat(200) }));
+    const out = enforceByteLimit({ attempts: big, archivedAttempts: [], truncated: false }, 5000);
+    expect(out.truncated).toBe(true);
+    expect(out.bytes).toBeLessThanOrEqual(5000);
+  });
+});
+
+/* ------------------------- 2. filtros ------------------------- */
+
+describe("E2E — filtros avançados com dados de teste", () => {
+  const rows: AttemptEntry[] = [
+    { ...(attempt(1) as never), id: "1", error: "Request timed out", source: "cron", createdAt: "2026-01-01T00:01:00Z" },
+    { ...(attempt(2) as never), id: "2", error: "429 too many requests", source: "manual", createdAt: "2026-01-01T00:02:00Z" },
+    { ...(attempt(3) as never), id: "3", error: null, source: "process", createdAt: "2026-01-01T00:03:00Z" },
+  ] as AttemptEntry[];
+
+  it("filtra por tipo de erro derivado", () => {
+    expect(filterAttempts(rows, { errorTypes: ["rate_limit"] }).map((r) => r.id)).toEqual(["2"]);
+    expect(filterAttempts(rows, { errorTypes: ["none"] }).map((r) => r.id)).toEqual(["3"]);
+  });
+
+  it("combina busca livre e tipo", () => {
+    expect(filterAttempts(rows, { errorTypes: ["timeout"], search: "timed" }).map((r) => r.id)).toEqual(["1"]);
+    expect(filterAttempts(rows, { errorTypes: ["timeout"], search: "inexistente" })).toHaveLength(0);
+  });
+
+  it("resume as categorias exibidas nos chips", () => {
+    const counts = countByErrorType(rows);
+    expect(counts).toMatchObject({ timeout: 1, rate_limit: 1, none: 1 });
+    expect(classifyErrorType("deadlock detected")).toBe("database");
+  });
+});
+
+/* ------------------------- 3. realtime ------------------------- */
+
+describe("E2E — indicadores de conexão do realtime", () => {
+  it("mapeia status do canal", () => {
+    expect(mapRealtimeStatus("SUBSCRIBED")).toBe("connected");
+    expect(mapRealtimeStatus("CHANNEL_ERROR")).toBe("error");
+    expect(mapRealtimeStatus("TIMED_OUT")).toBe("error");
+    expect(mapRealtimeStatus("CLOSED")).toBe("polling");
+    expect(mapRealtimeStatus("JOINING")).toBe("connecting");
+  });
+
+  it("ativa polling apenas quando o tempo real não entrega eventos", () => {
+    expect(shouldPoll("connected")).toBe(false);
+    expect(shouldPoll("paused")).toBe(false);
+    expect(shouldPoll("error")).toBe(true);
+    expect(shouldPoll("polling")).toBe(true);
+    expect(shouldPoll("connecting")).toBe(true);
+    expect(POLLING_INTERVAL_MS).toBe(15_000);
+  });
+
+  it("descreve cada estado para o usuário", () => {
+    expect(describeRealtimeStatus("connected")).toMatch(/conectado/i);
+    expect(describeRealtimeStatus("error")).toMatch(/polling/i);
+    expect(describeRealtimeStatus("paused")).toMatch(/pausada/i);
+  });
+});

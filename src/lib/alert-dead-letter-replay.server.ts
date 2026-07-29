@@ -12,13 +12,20 @@ export type DeadLetterRow = {
   metric: string | null;
   correlation_id: string | null;
   payload: Record<string, unknown> | null;
+  status?: string | null;
+  attempts?: number | null;
 };
 
 /** Reenvia um item da dead-letter usando a política de retry atual. */
 export async function replayDeadLetter(
   supabaseAdmin: AdminClient,
   row: DeadLetterRow,
-): Promise<{ id: string; delivered: boolean; attempts: number; error: string | null }> {
+  opts: { mode?: "manual_replay" | "auto_replay"; actorUserId?: string | null } = {},
+): Promise<{ id: string; delivered: boolean; attempts: number; error: string | null; skipped?: boolean }> {
+  // Idempotência: um item já resolvido nunca é reenviado.
+  if (row.status === "resolved") {
+    return { id: row.id, delivered: true, attempts: row.attempts ?? 0, error: null, skipped: true };
+  }
   const payload = (row.payload ?? {}) as Record<string, any>;
   try {
     const result = await deliverWithRetry(supabaseAdmin as never, {
@@ -26,6 +33,9 @@ export async function replayDeadLetter(
       metric: row.metric ?? "replay",
       correlationId: row.correlation_id ?? "replay",
       payload,
+      mode: opts.mode ?? "manual_replay",
+      replayOf: row.id,
+      actorUserId: opts.actorUserId ?? null,
       send: async () => {
         if (row.channel === "email") {
           const { error } = await supabaseAdmin.from("webhook_notifications_sent").insert({
@@ -56,7 +66,11 @@ export async function replayDeadLetter(
     if (result.delivered) {
       await supabaseAdmin
         .from("alert_dead_letters")
-        .update({ status: "resolved", resolved_at: new Date().toISOString() })
+        .update({
+          status: "resolved",
+          resolved_at: new Date().toISOString(),
+          attempts: result.attempts,
+        })
         .eq("id", row.id);
     } else {
       await supabaseAdmin
@@ -78,30 +92,37 @@ export async function replayDeadLetter(
 /** Reprocessa em lote os itens pendentes (usado pelo botão "automático" e pelo cron). */
 export async function replayPendingDeadLetters(
   supabaseAdmin: AdminClient,
-  opts: { channel?: string | null; max?: number } = {},
-): Promise<{ processed: number; delivered: number; failed: number; results: Array<{ id: string; delivered: boolean }> }> {
+  opts: { channel?: string | null; reason?: string | null; max?: number; actorUserId?: string | null; mode?: "manual_replay" | "auto_replay" } = {},
+): Promise<{ processed: number; delivered: number; failed: number; skipped: number; results: Array<{ id: string; delivered: boolean; skipped: boolean }> }> {
   let q = supabaseAdmin
     .from("alert_dead_letters")
-    .select("id, channel, metric, correlation_id, payload")
+    .select("id, channel, metric, correlation_id, payload, status, attempts")
     .eq("status", "pending")
     .order("created_at", { ascending: true })
     .limit(Math.min(Math.max(opts.max ?? 20, 1), 100));
   if (opts.channel) q = q.eq("channel", opts.channel);
+  if (opts.reason) q = q.ilike("last_error", `%${opts.reason}%`);
 
   const { data, error } = await q;
   if (error) throw new Error(error.message);
 
-  const results: Array<{ id: string; delivered: boolean }> = [];
+  const results: Array<{ id: string; delivered: boolean; skipped: boolean }> = [];
   let delivered = 0;
+  let skipped = 0;
   for (const row of (data ?? []) as DeadLetterRow[]) {
-    const res = await replayDeadLetter(supabaseAdmin, row);
-    if (res.delivered) delivered += 1;
-    results.push({ id: res.id, delivered: res.delivered });
+    const res = await replayDeadLetter(supabaseAdmin, row, {
+      mode: opts.mode ?? "auto_replay",
+      actorUserId: opts.actorUserId ?? null,
+    });
+    if (res.skipped) skipped += 1;
+    else if (res.delivered) delivered += 1;
+    results.push({ id: res.id, delivered: res.delivered, skipped: !!res.skipped });
   }
   return {
     processed: results.length,
     delivered,
-    failed: results.length - delivered,
+    failed: results.length - delivered - skipped,
+    skipped,
     results,
   };
 }

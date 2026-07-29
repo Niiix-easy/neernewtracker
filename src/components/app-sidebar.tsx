@@ -317,6 +317,14 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/alert-delivery-timeline")}>
+                    <Link to="/admin/alert-delivery-timeline" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Timeline alertas</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/pwa-settings")}>
                     <Link to="/admin/pwa-settings" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

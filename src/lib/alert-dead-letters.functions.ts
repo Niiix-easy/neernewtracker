@@ -67,17 +67,23 @@ export const replayAlertDeadLetters = createServerFn({ method: "POST" })
 
     const { data: rows, error } = await supabaseAdmin
       .from("alert_dead_letters")
-      .select("id, channel, metric, correlation_id, payload")
+      .select("id, channel, metric, correlation_id, payload, status, attempts")
       .in("id", data.ids);
     if (error) throw new Error(error.message);
 
     const results = [];
     for (const row of rows ?? []) {
-      results.push(await replayDeadLetter(supabaseAdmin as never, row as never));
+      results.push(
+        await replayDeadLetter(supabaseAdmin as never, row as never, {
+          mode: "manual_replay",
+          actorUserId: ctx.userId,
+        }),
+      );
     }
     return {
       processed: results.length,
-      delivered: results.filter((r) => r.delivered).length,
+      delivered: results.filter((r) => r.delivered && !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
       results,
     };
   });
@@ -89,6 +95,7 @@ export const autoReplayAlertDeadLetters = createServerFn({ method: "POST" })
     z
       .object({
         channel: z.string().max(40).nullable().default(null),
+        reason: z.string().max(200).nullable().default(null),
         max: z.number().int().min(1).max(100).default(20),
       })
       .parse(d ?? {}),
@@ -100,7 +107,10 @@ export const autoReplayAlertDeadLetters = createServerFn({ method: "POST" })
     const { replayPendingDeadLetters } = await import("@/lib/alert-dead-letter-replay.server");
     return replayPendingDeadLetters(supabaseAdmin as never, {
       channel: data.channel,
+      reason: data.reason,
       max: data.max,
+      mode: "auto_replay",
+      actorUserId: ctx.userId,
     });
   });
 

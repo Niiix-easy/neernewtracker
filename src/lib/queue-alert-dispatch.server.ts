@@ -83,6 +83,12 @@ export async function deliverWithRetry(
     correlationId: string;
     payload: Record<string, unknown>;
     send: () => Promise<{ ok: boolean; status?: number | null; error?: string | null }>;
+    /** Origem da entrega: envio inicial, reprocesso manual ou automático. */
+    mode?: "initial" | "manual_replay" | "auto_replay";
+    /** Id do item de dead-letter reprocessado (quando aplicável). */
+    replayOf?: string | null;
+    /** Admin que acionou o reprocesso manual. */
+    actorUserId?: string | null;
   },
   cfg: AlertRetryConfig = ALERT_RETRY,
 ): Promise<{ delivered: boolean; attempts: number; deadLettered: boolean }> {
@@ -170,6 +176,9 @@ async function logAttempt(
     correlationId: string;
     attempt: number;
     status: string;
+    mode?: "initial" | "manual_replay" | "auto_replay";
+    replayOf?: string | null;
+    actorUserId?: string | null;
     httpStatus: number | null;
     latency: number;
     backoffMs: number | null;
@@ -190,6 +199,9 @@ async function logAttempt(
       backoff_ms: a.backoffMs,
       next_attempt_at: a.nextAttemptAt,
       error: a.error,
+      mode: a.mode ?? "initial",
+      replay_of: a.replayOf ?? null,
+      actor_user_id: a.actorUserId ?? null,
     });
   } catch {
     /* telemetria nunca derruba a entrega */

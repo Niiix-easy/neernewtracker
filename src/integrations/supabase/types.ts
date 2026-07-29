@@ -248,6 +248,7 @@ export type Database = {
       }
       alert_delivery_attempts: {
         Row: {
+          actor_user_id: string | null
           attempt_no: number
           backoff_ms: number | null
           channel: string
@@ -259,10 +260,13 @@ export type Database = {
           integration_key: string
           latency_ms: number | null
           metric: string | null
+          mode: string
           next_attempt_at: string | null
+          replay_of: string | null
           status: string
         }
         Insert: {
+          actor_user_id?: string | null
           attempt_no?: number
           backoff_ms?: number | null
           channel: string
@@ -274,10 +278,13 @@ export type Database = {
           integration_key: string
           latency_ms?: number | null
           metric?: string | null
+          mode?: string
           next_attempt_at?: string | null
+          replay_of?: string | null
           status: string
         }
         Update: {
+          actor_user_id?: string | null
           attempt_no?: number
           backoff_ms?: number | null
           channel?: string
@@ -289,7 +296,9 @@ export type Database = {
           integration_key?: string
           latency_ms?: number | null
           metric?: string | null
+          mode?: string
           next_attempt_at?: string | null
+          replay_of?: string | null
           status?: string
         }
         Relationships: []
@@ -805,6 +814,9 @@ export type Database = {
           cancel_requested: boolean
           canceled_at: string | null
           canceled_by: string | null
+          canceled_correlation_ids: string[]
+          completed_correlation_ids: string[]
+          content_sha256: string | null
           correlation_ids: string[]
           created_at: string
           cursor_created_at: string | null
@@ -812,12 +824,15 @@ export type Database = {
           cursor_table: string
           estimated_bytes: number | null
           estimated_rows: number | null
+          etag: string | null
           export_key: string
           filters: Json
           format: string
           id: string
           jti: string | null
           last_error: string | null
+          parts: Json
+          rows_by_correlation: Json
           rows_emitted: number
           status: string
           updated_at: string
@@ -829,6 +844,9 @@ export type Database = {
           cancel_requested?: boolean
           canceled_at?: string | null
           canceled_by?: string | null
+          canceled_correlation_ids?: string[]
+          completed_correlation_ids?: string[]
+          content_sha256?: string | null
           correlation_ids?: string[]
           created_at?: string
           cursor_created_at?: string | null
@@ -836,12 +854,15 @@ export type Database = {
           cursor_table?: string
           estimated_bytes?: number | null
           estimated_rows?: number | null
+          etag?: string | null
           export_key: string
           filters?: Json
           format?: string
           id?: string
           jti?: string | null
           last_error?: string | null
+          parts?: Json
+          rows_by_correlation?: Json
           rows_emitted?: number
           status?: string
           updated_at?: string
@@ -853,6 +874,9 @@ export type Database = {
           cancel_requested?: boolean
           canceled_at?: string | null
           canceled_by?: string | null
+          canceled_correlation_ids?: string[]
+          completed_correlation_ids?: string[]
+          content_sha256?: string | null
           correlation_ids?: string[]
           created_at?: string
           cursor_created_at?: string | null
@@ -860,12 +884,15 @@ export type Database = {
           cursor_table?: string
           estimated_bytes?: number | null
           estimated_rows?: number | null
+          etag?: string | null
           export_key?: string
           filters?: Json
           format?: string
           id?: string
           jti?: string | null
           last_error?: string | null
+          parts?: Json
+          rows_by_correlation?: Json
           rows_emitted?: number
           status?: string
           updated_at?: string
@@ -3312,15 +3339,20 @@ export type Database = {
           actor_email: string | null
           actor_user_id: string
           bytes: number
+          canceled_correlation_ids: string[]
           client_ip: string | null
+          completed_correlation_ids: string[]
+          content_sha256: string | null
           correlation_id: string
           created_at: string
+          etag: string | null
           filters: Json
           format: string
           id: string
           include_archive: boolean
           limit_rows: number | null
           offset_rows: number
+          rows_by_correlation: Json
           rows_returned: number
           status: string
           truncated: boolean
@@ -3330,15 +3362,20 @@ export type Database = {
           actor_email?: string | null
           actor_user_id: string
           bytes?: number
+          canceled_correlation_ids?: string[]
           client_ip?: string | null
+          completed_correlation_ids?: string[]
+          content_sha256?: string | null
           correlation_id: string
           created_at?: string
+          etag?: string | null
           filters?: Json
           format?: string
           id?: string
           include_archive?: boolean
           limit_rows?: number | null
           offset_rows?: number
+          rows_by_correlation?: Json
           rows_returned?: number
           status?: string
           truncated?: boolean
@@ -3348,15 +3385,20 @@ export type Database = {
           actor_email?: string | null
           actor_user_id?: string
           bytes?: number
+          canceled_correlation_ids?: string[]
           client_ip?: string | null
+          completed_correlation_ids?: string[]
+          content_sha256?: string | null
           correlation_id?: string
           created_at?: string
+          etag?: string | null
           filters?: Json
           format?: string
           id?: string
           include_archive?: boolean
           limit_rows?: number | null
           offset_rows?: number
+          rows_by_correlation?: Json
           rows_returned?: number
           status?: string
           truncated?: boolean

@@ -101,10 +101,15 @@ export function AlertDeadLettersCard() {
     setBusy(true);
     try {
       const res = await autoReplayAlertDeadLetters({
-        data: { channel: channel === "all" ? null : channel, max: 20 },
+        data: {
+          channel: channel === "all" ? null : channel,
+          reason: search.trim() || null,
+          max: 20,
+        },
       });
       toast.success(
-        `Reprocessamento automático: ${res.delivered} entregues, ${res.failed} ainda pendentes.`,
+        `Reprocessamento automático: ${res.delivered} entregues, ${res.failed} ainda pendentes` +
+          (res.skipped ? `, ${res.skipped} já resolvidos ignorados.` : "."),
       );
       await refresh();
     } catch (e) {

@@ -34,7 +34,9 @@ export const cancelSignedExport = createServerFn({ method: "POST" })
 
     const { data: cp, error: readErr } = await ctx.supabase
       .from("export_checkpoints")
-      .select("id, user_id, export_key, jti, format, correlation_ids, rows_emitted, bytes_emitted, status")
+      .select(
+        "id, user_id, export_key, jti, format, correlation_ids, rows_emitted, bytes_emitted, status, rows_by_correlation, content_sha256, etag, parts",
+      )
       .eq("id", data.checkpointId)
       .maybeSingle();
     if (readErr) throw new Error(readErr.message);
@@ -51,6 +53,10 @@ export const cancelSignedExport = createServerFn({ method: "POST" })
         canceled_at: now,
         canceled_by: ctx.userId,
         status: "canceled",
+        // Nenhuma correlação pode ser considerada completa em um lote
+        // interrompido: o arquivo consolidado para no meio da ordem temporal.
+        canceled_correlation_ids: cp.correlation_ids ?? [],
+        completed_correlation_ids: [],
       })
       .eq("id", cp.id);
     if (updErr) throw new Error(updErr.message);
@@ -69,6 +75,11 @@ export const cancelSignedExport = createServerFn({ method: "POST" })
       rows_returned: cp.rows_emitted ?? 0,
       bytes: 0,
       truncated: true,
+      rows_by_correlation: cp.rows_by_correlation ?? {},
+      canceled_correlation_ids: cp.correlation_ids ?? [],
+      completed_correlation_ids: [],
+      content_sha256: cp.content_sha256 ?? null,
+      etag: cp.etag ?? null,
       filters: {
         canceled: true,
         reason: data.reason,
@@ -82,7 +93,38 @@ export const cancelSignedExport = createServerFn({ method: "POST" })
       },
     });
 
-    return { ok: true, checkpointId: cp.id, canceledAt: now, reason: data.reason };
+    // Notifica o cancelamento (interna + webhook), com o que já entrou no arquivo.
+    try {
+      const { notifyExportDownloadOutcome } = await import("@/lib/export-download-notify.server");
+      await notifyExportDownloadOutcome(supabaseAdmin as never, {
+        outcome: "canceled",
+        userId: cp.user_id,
+        actorEmail: ctx.claims?.email ?? null,
+        exportKey: cp.export_key,
+        jti: cp.jti ?? "",
+        format: cp.format ?? "csv",
+        correlationIds: cp.correlation_ids ?? [],
+        interruptedCorrelationIds: cp.correlation_ids ?? [],
+        rowsIncluded: cp.rows_emitted ?? 0,
+        rowsByCorrelation: (cp.rows_by_correlation ?? {}) as Record<string, number>,
+        bytes: cp.bytes_emitted ?? 0,
+        sha256: cp.content_sha256 ?? null,
+        etag: cp.etag ?? null,
+        reason: data.reason,
+      });
+    } catch {
+      /* notificação nunca bloqueia o cancelamento */
+    }
+
+    return {
+      ok: true,
+      checkpointId: cp.id,
+      canceledAt: now,
+      reason: data.reason,
+      interruptedCorrelationIds: (cp.correlation_ids ?? []) as string[],
+      rowsIncluded: cp.rows_emitted ?? 0,
+      rowsByCorrelation: (cp.rows_by_correlation ?? {}) as Record<string, number>,
+    };
   });
 
 /** Auditoria específica das retomadas de export. */
@@ -200,4 +242,44 @@ export const runExportAlertScan = createServerFn({ method: "POST" })
     const base = process.env.PUBLIC_BASE_URL ?? "https://nertracker.lovable.app";
     const res = await runExportFailureAlertScan(supabaseAdmin as never, base);
     return { evaluated: res.evaluated, alerts: res.alerts.length };
+  });
+
+
+/**
+ * Integridade dos exports assinados: hash por parte, ETag consolidado e
+ * veredito de consistência (partes faltando, duplicadas ou em execução).
+ */
+export const listExportIntegrity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        exportKey: z.string().max(200).nullable().default(null),
+        limit: z.number().int().min(1).max(100).default(20),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as Ctx;
+    const admin = await isAdmin(ctx.supabase, ctx.userId);
+    const { verifyExportParts } = await import("@/lib/sha256-stream");
+
+    let q = ctx.supabase
+      .from("export_checkpoints")
+      .select(
+        "id, user_id, export_key, jti, format, correlation_ids, status, rows_emitted, bytes_emitted, content_sha256, etag, parts, rows_by_correlation, canceled_correlation_ids, completed_correlation_ids, updated_at",
+      )
+      .order("updated_at", { ascending: false })
+      .limit(data.limit);
+    if (!admin) q = q.eq("user_id", ctx.userId);
+    if (data.exportKey) q = q.eq("export_key", data.exportKey);
+
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    return (rows ?? []).map((r: any) => {
+      const parts = Array.isArray(r.parts) ? r.parts : [];
+      const verdict = verifyExportParts(parts, r.etag ?? null);
+      return { ...r, parts, verdict };
+    });
   });

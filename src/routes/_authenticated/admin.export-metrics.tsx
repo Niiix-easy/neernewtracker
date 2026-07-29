@@ -19,6 +19,7 @@ import { AlertDeadLettersCard } from "@/components/admin/AlertDeadLettersCard";
 import { ExportFailureAlertsCard } from "@/components/admin/ExportFailureAlertsCard";
 import { ExportProgressCard } from "@/components/admin/ExportProgressCard";
 import { AlertChannelMetricsCard } from "@/components/admin/AlertChannelMetricsCard";
+import { ExportIntegrityCard } from "@/components/admin/ExportIntegrityCard";
 
 export const Route = createFileRoute("/_authenticated/admin/export-metrics")({
   ssr: false,
@@ -371,6 +372,8 @@ function Page() {
       </Card>
 
       <ExportProgressCard selected={selected} format={format} includeArchive={includeArchive} />
+
+      <ExportIntegrityCard />
 
       <AlertChannelMetricsCard windowHours={windowHours} />
 

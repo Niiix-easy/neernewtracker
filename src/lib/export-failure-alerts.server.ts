@@ -11,6 +11,7 @@
 import {
   DEFAULT_EXPORT_ALERT_THRESHOLDS,
   evaluateExportFailureAlerts,
+  alertTimelineLinks,
   exportAlertDeepLink,
   type ChannelSample,
   type CheckpointSample,
@@ -103,7 +104,7 @@ export async function runExportFailureAlertScan(
         .limit(2000),
       supabaseAdmin
         .from("alert_delivery_attempts")
-        .select("channel, status, metric")
+        .select("channel, status, metric, correlation_id")
         .gte("created_at", since)
         .limit(5000),
       supabaseAdmin
@@ -140,11 +141,18 @@ export async function runExportFailureAlertScan(
   const results: Array<ExportFailureAlert & { dispatched: string[]; deadLettered: string[] }> = [];
   for (const alert of alerts) {
     const correlationId = `export-alert-${alert.dedupeKey}-${Date.now()}`;
+    const links = alertTimelineLinks(alert);
+    const bodyWithLinks =
+      alert.body +
+      "\n\nCorrelações na linha do tempo:\n" +
+      links
+        .map((l) => `• ${l.correlationId ?? "(todas do canal)"}: ${baseUrl}${l.href}`)
+        .join("\n");
     const dispatch = await dispatchQueueAlert(supabaseAdmin as never, {
       metric: alert.metric,
       severity: alert.severity,
       subject: alert.subject,
-      body: alert.body,
+      body: bodyWithLinks,
       correlationId,
       deepLink: exportAlertDeepLink(alert),
       baseUrl,
@@ -169,6 +177,8 @@ export async function runExportFailureAlertScan(
         deadLettered: dispatch.deadLettered,
         skipped: dispatch.skipped,
         deepLink: exportAlertDeepLink(alert),
+        correlationIds: alert.correlationIds,
+        timelineLinks: links,
       },
     });
 

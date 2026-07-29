@@ -22,6 +22,8 @@ export const getAlertDeliveryTimeline = createServerFn({ method: "POST" })
         windowHours: z.number().int().min(1).max(720).default(24),
         channel: z.string().max(40).nullable().default(null),
         correlationId: z.string().max(200).nullable().default(null),
+        /** Busca livre no motivo da falha (erro da tentativa ou do dead-letter). */
+        reason: z.string().max(200).nullable().default(null),
         onlyRateLimited: z.boolean().default(false),
         onlyReplays: z.boolean().default(false),
         limit: z.number().int().min(1).max(2000).default(500),
@@ -61,6 +63,19 @@ export const getAlertDeliveryTimeline = createServerFn({ method: "POST" })
     if (dErr) throw new Error(dErr.message);
 
     let groups = buildAlertTimeline((attempts ?? []) as AttemptRow[], (dls ?? []) as DeadLetterRow[]);
+    if (data.reason) {
+      const needle = data.reason.toLowerCase();
+      const dlMatch = new Set(
+        ((dls ?? []) as DeadLetterRow[])
+          .filter((d) => (d.last_error ?? "").toLowerCase().includes(needle))
+          .map((d) => `${d.correlation_id ?? "(sem correlação)"}::${d.channel}`),
+      );
+      groups = groups.filter(
+        (g) =>
+          dlMatch.has(g.key) ||
+          g.events.some((e) => (e.error ?? "").toLowerCase().includes(needle)),
+      );
+    }
     if (data.onlyRateLimited) groups = groups.filter((g) => g.rateLimited > 0);
     if (data.onlyReplays) groups = groups.filter((g) => g.manualReplays + g.autoReplays > 0);
 

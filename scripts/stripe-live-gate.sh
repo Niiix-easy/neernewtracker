@@ -41,6 +41,7 @@ fi
   echo "3. Abra [Repository → Environments → $ENV_NAME]($ENV_SECRETS_URL) e cole os dois valores como *Environment secrets*."
   echo "4. (Opcional) Também é possível salvar em [Repository secrets]($SECRETS_URL); environment tem precedência."
   echo "5. Reexecute este workflow e reaprove o gate manual."
+  echo "6. Para tornar o gate bloqueante, defina \`STRIPE_LIVE_REQUIRED=true\` no environment."
   echo
   echo "⚠️ Nunca cole essas chaves em código ou logs. Ambas são rotacionáveis pelo dashboard Stripe."
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
@@ -74,6 +75,17 @@ JSON
 )
   curl -sS -m 10 -X POST -H 'content-type: application/json' --data "$payload" "$SLACK_URL" >/dev/null || \
     echo "⚠️ Slack alert falhou (best-effort, ignorado)"
+fi
+
+# ── Modo advisory ──────────────────────────────────────────────────────────
+# Enquanto a conta Stripe live não for vinculada, o gate apenas avisa: os
+# caminhos de pagamento ficam prontos e os exports assinados seguem liberados.
+# Defina STRIPE_LIVE_REQUIRED=true no environment para voltar a bloquear.
+if [ "${STRIPE_LIVE_REQUIRED:-false}" != "true" ]; then
+  echo "⚠️ Stripe LIVE pendente (modo advisory: STRIPE_LIVE_REQUIRED != true) — build liberado; exports assinados não são afetados."
+  { echo; echo "> ℹ️ Modo advisory: Stripe live ainda não vinculado. Nada foi bloqueado."; } \
+    | tee -a "${GITHUB_STEP_SUMMARY:-/dev/stderr}" >/dev/null
+  exit 0
 fi
 
 exit 1

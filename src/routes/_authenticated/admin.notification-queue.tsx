@@ -17,7 +17,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Search, Play, Save } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import {
+  batchReprocessCorrelations,
+  getCorrelationTrail,
+  getQueueThresholds,
+  updateQueueThresholds,
+  type CorrelationTrail,
+} from "@/lib/notification-admin.functions";
+import { summarizeTrail, type BatchOutcome } from "@/lib/notification-thresholds";
 import { useRequireRole } from "@/lib/require-role";
 import { getNotificationQueueMetrics } from "@/lib/notification-queue-metrics.functions";
 
@@ -55,6 +65,7 @@ function NotificationQueueMetricsPage() {
   const [to, setTo] = useState("");
   const [correlationId, setCorrelationId] = useState("");
   const [applied, setApplied] = useState({ from: "", to: "", correlationId: "" });
+  const [trailId, setTrailId] = useState("");
 
   const q = useQuery({
     queryKey: ["notification-queue-metrics", applied],
@@ -230,7 +241,15 @@ function NotificationQueueMetricsPage() {
                 <TableBody>
                   {m!.topCorrelations.map((c) => (
                     <TableRow key={c.correlationId}>
-                      <TableCell className="font-mono text-xs">{c.correlationId}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        <button
+                          type="button"
+                          className="underline underline-offset-2 hover:text-primary"
+                          onClick={() => setTrailId(c.correlationId)}
+                        >
+                          {c.correlationId}
+                        </button>
+                      </TableCell>
                       <TableCell className="text-right text-xs">{c.total}</TableCell>
                       <TableCell className="text-right text-xs">{c.pending}</TableCell>
                       <TableCell className="text-right text-xs">{c.failed}</TableCell>
@@ -282,6 +301,373 @@ function NotificationQueueMetricsPage() {
           )}
         </CardContent>
       </Card>
+      <TrailSection correlationId={trailId} onChange={setTrailId} />
+      <BatchReprocessSection onDone={() => q.refetch()} />
+      <ThresholdsSection />
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Trilha de execução por correlation_id                               */
+/* ------------------------------------------------------------------ */
+
+function TrailSection({
+  correlationId,
+  onChange,
+}: {
+  correlationId: string;
+  onChange: (v: string) => void;
+}) {
+  const fetchTrail = useServerFn(getCorrelationTrail);
+  const [input, setInput] = useState(correlationId);
+  useEffect(() => setInput(correlationId), [correlationId]);
+
+  const trail = useQuery<CorrelationTrail>({
+    queryKey: ["correlation-trail", correlationId],
+    enabled: correlationId.trim().length > 0,
+    queryFn: () => fetchTrail({ data: { correlationId: correlationId.trim() } }),
+  });
+
+  const summary = trail.data ? summarizeTrail(trail.data.attempts) : null;
+
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-base">Trilha de execução por correlation_id</CardTitle>
+        <CardDescription>
+          Timestamps de cada tentativa, backoff aplicado e mensagem de erro completa.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-end gap-2">
+          <Input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="correlation_id exato"
+            className="h-9 w-[320px] font-mono text-xs"
+          />
+          <Button size="sm" onClick={() => onChange(input.trim())}>
+            <Search className="mr-2 h-4 w-4" /> Carregar trilha
+          </Button>
+          {correlationId && (
+            <Button size="sm" variant="outline" onClick={() => trail.refetch()} disabled={trail.isFetching}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${trail.isFetching ? "animate-spin" : ""}`} />
+              Atualizar
+            </Button>
+          )}
+        </div>
+
+        {trail.error && (
+          <p className="text-sm text-destructive">
+            {trail.error instanceof Error ? trail.error.message : "Falha ao carregar trilha."}
+          </p>
+        )}
+
+        {trail.data && (
+          <>
+            <div className="grid gap-2 text-sm md:grid-cols-4">
+              <div>Itens: <strong>{trail.data.items.length}</strong></div>
+              <div>Tentativas: <strong>{summary?.attempts ?? 0}</strong></div>
+              <div>Falhas: <strong>{summary?.failures ?? 0}</strong></div>
+              <div>
+                Backoff total:{" "}
+                <strong>{Math.round((summary?.totalBackoffMs ?? 0) / 1000)}s</strong>
+              </div>
+            </div>
+
+            <div className="rounded-md border p-3 text-sm">
+              <p className="mb-1 font-medium">Idempotência</p>
+              <p className="text-muted-foreground">{trail.data.idempotency.reason}</p>
+              <p className="text-xs text-muted-foreground">
+                Chave: {trail.data.idempotency.idempotencyKey ?? "—"} · Tentativas na janela:{" "}
+                {trail.data.idempotency.attemptsInWindow} · Última execução:{" "}
+                {dt(trail.data.idempotency.lastRunAt)}
+              </p>
+              <Badge
+                className="mt-2"
+                variant={trail.data.idempotency.canRetryNow ? "default" : "secondary"}
+              >
+                {trail.data.idempotency.canRetryNow
+                  ? "Novo retry liberado"
+                  : "Retry bloqueado (rate limit)"}
+              </Badge>
+            </div>
+
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Quando</TableHead>
+                    <TableHead>Tentativa</TableHead>
+                    <TableHead>Resultado</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Backoff</TableHead>
+                    <TableHead>Próxima</TableHead>
+                    <TableHead>Origem</TableHead>
+                    <TableHead>Erro</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {trail.data.attempts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-xs text-muted-foreground">
+                        Nenhuma tentativa registrada para este correlation_id.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    trail.data.attempts.map((a) => (
+                      <TableRow key={a.id}>
+                        <TableCell className="text-xs">{dt(a.createdAt)}</TableCell>
+                        <TableCell className="text-xs">#{a.attemptNo}</TableCell>
+                        <TableCell className="text-xs">{a.outcome}</TableCell>
+                        <TableCell className="text-xs">{a.statusAfter}</TableCell>
+                        <TableCell className="text-xs">
+                          {a.backoffMs == null ? "—" : `${Math.round(a.backoffMs / 1000)}s`}
+                        </TableCell>
+                        <TableCell className="text-xs">{dt(a.nextAttemptAt)}</TableCell>
+                        <TableCell className="text-xs">{a.source}</TableCell>
+                        <TableCell className="max-w-[380px] whitespace-pre-wrap break-words text-xs text-destructive">
+                          {a.error ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reprocessamento em lote                                             */
+/* ------------------------------------------------------------------ */
+
+function BatchReprocessSection({ onDone }: { onDone: () => void }) {
+  const run = useServerFn(batchReprocessCorrelations);
+  const [raw, setRaw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<BatchOutcome[]>([]);
+
+  const ids = raw
+    .split(/[\s,;]+/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  async function execute() {
+    if (ids.length === 0) return;
+    setBusy(true);
+    try {
+      const key = `batch-${Math.floor(Date.now() / 60_000)}`;
+      const res = await run({ data: { correlationIds: ids.slice(0, 50), idempotencyKey: key } });
+      setResults(res.results);
+      toast.success(
+        `${res.summary.correlations} correlação(ões) · ${res.summary.requeued} reenfileirado(s) · ` +
+          `${res.summary.rateLimited} bloqueado(s) por rate limit`,
+      );
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha no reprocessamento em lote.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-base">Reprocessar em lote</CardTitle>
+        <CardDescription>
+          Cole vários correlation_ids (um por linha, vírgula ou espaço). Máximo de 50 por execução.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Textarea
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          rows={4}
+          placeholder="corr-1&#10;corr-2"
+          className="font-mono text-xs"
+        />
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => void execute()} disabled={busy || ids.length === 0}>
+            <Play className="mr-2 h-4 w-4" /> Reprocessar {ids.length || ""}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {ids.length > 50 ? "Apenas os 50 primeiros serão processados." : ""}
+          </span>
+        </div>
+
+        {results.length > 0 && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Correlation ID</TableHead>
+                  <TableHead className="text-right">Reenfileirados</TableHead>
+                  <TableHead className="text-right">Esgotados</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Situação</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {results.map((r) => (
+                  <TableRow key={r.correlationId}>
+                    <TableCell className="font-mono text-xs">{r.correlationId}</TableCell>
+                    <TableCell className="text-right text-xs">{r.requeued}</TableCell>
+                    <TableCell className="text-right text-xs">{r.exhausted}</TableCell>
+                    <TableCell className="text-right text-xs">{r.total}</TableCell>
+                    <TableCell className="text-xs">
+                      <Badge
+                        variant={
+                          r.rateLimited ? "destructive" : r.replayed ? "secondary" : "default"
+                        }
+                      >
+                        {r.rateLimited ? "rate limit" : r.replayed ? "replay" : "ok"}
+                      </Badge>{" "}
+                      {r.message}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Limites (thresholds) e alertas internos                             */
+/* ------------------------------------------------------------------ */
+
+function ThresholdsSection() {
+  const load = useServerFn(getQueueThresholds);
+  const save = useServerFn(updateQueueThresholds);
+  const q = useQuery({ queryKey: ["queue-thresholds"], queryFn: () => load({ data: {} as never }) });
+  const [form, setForm] = useState<{
+    pendingThreshold: number;
+    failedThreshold: number;
+    cooldownMinutes: number;
+    enabled: boolean;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (q.data && !form) setForm({ ...q.data.thresholds });
+  }, [q.data, form]);
+
+  async function submit() {
+    if (!form) return;
+    setBusy(true);
+    try {
+      await save({ data: form });
+      toast.success("Limites atualizados.");
+      await q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao salvar limites.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-base">Alertas por limite da fila</CardTitle>
+        <CardDescription>
+          Quando pendentes ou erros ultrapassam o limite, uma notificação interna é criada para os
+          admins com link direto para os filtros deste painel.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {form && (
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label className="text-xs">Limite de pendentes</Label>
+              <Input
+                type="number"
+                className="h-9 w-32"
+                value={form.pendingThreshold}
+                onChange={(e) => setForm({ ...form, pendingThreshold: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Limite de erros</Label>
+              <Input
+                type="number"
+                className="h-9 w-32"
+                value={form.failedThreshold}
+                onChange={(e) => setForm({ ...form, failedThreshold: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Cooldown (min)</Label>
+              <Input
+                type="number"
+                className="h-9 w-32"
+                value={form.cooldownMinutes}
+                onChange={(e) => setForm({ ...form, cooldownMinutes: Number(e.target.value) })}
+              />
+            </div>
+            <div className="flex items-center gap-2 pb-2">
+              <Switch
+                checked={form.enabled}
+                onCheckedChange={(v) => setForm({ ...form, enabled: v })}
+                id="thr-enabled"
+              />
+              <Label htmlFor="thr-enabled" className="text-xs">Ativo</Label>
+            </div>
+            <Button size="sm" onClick={() => void submit()} disabled={busy}>
+              <Save className="mr-2 h-4 w-4" /> Salvar
+            </Button>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Quando</TableHead>
+                <TableHead>Métrica</TableHead>
+                <TableHead className="text-right">Observado</TableHead>
+                <TableHead className="text-right">Limite</TableHead>
+                <TableHead className="text-right">Admins notificados</TableHead>
+                <TableHead>Link</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(q.data?.alerts.length ?? 0) === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-xs text-muted-foreground">
+                    Nenhum alerta disparado.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                q.data!.alerts.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="text-xs">{dt(a.createdAt)}</TableCell>
+                    <TableCell className="text-xs">{a.metric}</TableCell>
+                    <TableCell className="text-right text-xs">{a.observed}</TableCell>
+                    <TableCell className="text-right text-xs">{a.threshold}</TableCell>
+                    <TableCell className="text-right text-xs">{a.recipients}</TableCell>
+                    <TableCell className="text-xs">
+                      <a className="underline underline-offset-2" href={a.deepLink}>
+                        abrir filtros
+                      </a>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

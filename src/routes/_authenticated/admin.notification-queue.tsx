@@ -1066,6 +1066,8 @@ function ThresholdsSection() {
               <TableRow>
                 <TableHead>Quando</TableHead>
                 <TableHead>Métrica</TableHead>
+                <TableHead>Tipo de erro</TableHead>
+                <TableHead>Correlação</TableHead>
                 <TableHead className="text-right">Observado</TableHead>
                 <TableHead className="text-right">Limite</TableHead>
                 <TableHead className="text-right">Admins notificados</TableHead>
@@ -1075,7 +1077,7 @@ function ThresholdsSection() {
             <TableBody>
               {(q.data?.alerts.length ?? 0) === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-xs text-muted-foreground">
+                  <TableCell colSpan={8} className="text-xs text-muted-foreground">
                     Nenhum alerta disparado.
                   </TableCell>
                 </TableRow>
@@ -1084,6 +1086,10 @@ function ThresholdsSection() {
                   <TableRow key={a.id}>
                     <TableCell className="text-xs">{dt(a.createdAt)}</TableCell>
                     <TableCell className="text-xs">{a.metric}</TableCell>
+                    <TableCell className="text-xs">{a.errorType ?? "—"}</TableCell>
+                    <TableCell className="max-w-[220px] truncate font-mono text-xs">
+                      {a.targetCorrelationId ?? a.correlationId}
+                    </TableCell>
                     <TableCell className="text-right text-xs">{a.observed}</TableCell>
                     <TableCell className="text-right text-xs">{a.threshold}</TableCell>
                     <TableCell className="text-right text-xs">{a.recipients}</TableCell>
@@ -1097,6 +1103,7 @@ function ThresholdsSection() {
               )}
             </TableBody>
           </Table>
+
         </div>
       </CardContent>
     </Card>

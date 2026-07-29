@@ -612,12 +612,81 @@ function TrailSection({
                 <RefreshCw className={`mr-2 h-4 w-4 ${trail.isFetching ? "animate-spin" : ""}`} />
                 Atualizar
               </Button>
-              <Button size="sm" variant="outline" onClick={exportJson}>
-                <Download className="mr-2 h-4 w-4" /> Exportar JSON
-              </Button>
             </>
           )}
         </div>
+
+        {correlationId && (
+          <div className="flex flex-wrap items-end gap-2 rounded-md border p-3">
+            <div>
+              <Label className="text-xs">Início (offset)</Label>
+              <Input
+                type="number"
+                min={0}
+                value={expOffset}
+                onChange={(e) => setExpOffset(Math.max(0, Number(e.target.value) || 0))}
+                className="h-9 w-28"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Tentativas por arquivo</Label>
+              <Input
+                type="number"
+                min={1}
+                max={5000}
+                value={expLimit}
+                onChange={(e) => setExpLimit(Math.max(1, Number(e.target.value) || 1))}
+                className="h-9 w-36"
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runExport("json")}
+              disabled={exporting !== null}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {exporting === "json" ? "Exportando…" : "Exportar JSON"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runExport("csv")}
+              disabled={exporting !== null}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {exporting === "csv" ? "Exportando…" : "Exportar CSV (Excel)"}
+            </Button>
+            {nextOffset !== null && (
+              <Button size="sm" variant="ghost" onClick={() => setExpOffset(nextOffset)}>
+                Próximo intervalo (offset {nextOffset})
+              </Button>
+            )}
+            <p className="w-full text-xs text-muted-foreground">
+              O export usa exatamente os filtros avançados abaixo e baixa apenas o intervalo
+              escolhido — sem truncar o restante.
+            </p>
+          </div>
+        )}
+
+        {exportNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="export-notice"
+            className={`rounded-md border p-3 text-sm ${
+              exportNotice.tone === "error"
+                ? "border-destructive/50 text-destructive"
+                : exportNotice.tone === "warning"
+                  ? "border-amber-500/50 text-amber-600 dark:text-amber-400"
+                  : "border-emerald-500/50 text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            <p className="font-medium">{exportNotice.title}</p>
+            <p className="text-muted-foreground">{exportNotice.detail}</p>
+          </div>
+        )}
+
 
         <div className="grid gap-3 rounded-md border p-3 md:grid-cols-2">
           <div className="flex flex-wrap items-end gap-2">

@@ -85,13 +85,74 @@ export const listMyNotificationQueue = createServerFn({ method: "GET" })
  * Reprocessa manualmente os itens com erro de um correlation_id,
  * respeitando o limite de tentativas (max_attempts).
  */
+/**
+ * Reprocessa itens em erro de um correlation_id.
+ *
+ * Protegido por rate limit (1 execução por correlation_id a cada 60s) e por
+ * idempotência: reenviar a mesma `idempotencyKey` devolve o resultado já
+ * registrado sem executar novamente.
+ */
 export const reprocessNotificationsByCorrelation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ correlationId: z.string().trim().min(1).max(200) }).parse(d),
+    z
+      .object({
+        correlationId: z.string().trim().min(1).max(200),
+        idempotencyKey: z.string().trim().min(8).max(120).nullable().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { decideRetry, describeRateLimit } = await import("@/lib/notification-retry");
+    const idempotencyKey = data.idempotencyKey ?? null;
+
+    const { data: claimRow } = await supabaseAdmin
+      .from("notification_retry_claims")
+      .select("*")
+      .eq("user_id", context.userId)
+      .eq("correlation_id", data.correlationId)
+      .maybeSingle();
+
+    const decision = decideRetry(
+      claimRow
+        ? {
+            correlationId: claimRow.correlation_id,
+            idempotencyKey: claimRow.idempotency_key,
+            windowStartedAt: claimRow.window_started_at,
+            attemptsInWindow: claimRow.attempts_in_window,
+            lastResult: (claimRow.last_result ?? {}) as Record<string, unknown>,
+            lastRunAt: claimRow.last_run_at,
+          }
+        : null,
+      idempotencyKey,
+    );
+
+    if (decision.kind === "replay") {
+      return {
+        ...(decision.result as { requeued?: number; exhausted?: number; total?: number }),
+        requeued: Number(decision.result.requeued ?? 0),
+        exhausted: Number(decision.result.exhausted ?? 0),
+        total: Number(decision.result.total ?? 0),
+        replayed: true as const,
+        rateLimited: false as const,
+        retryAfterMs: 0,
+        message: "Resultado reaproveitado pela chave de idempotência.",
+      };
+    }
+
+    if (decision.kind === "rate_limited") {
+      return {
+        requeued: 0,
+        exhausted: 0,
+        total: 0,
+        replayed: false as const,
+        rateLimited: true as const,
+        retryAfterMs: decision.retryAfterMs,
+        message: describeRateLimit(decision.retryAfterMs),
+      };
+    }
+
     const { data: rows, error } = await supabaseAdmin
       .from("app_notification_queue")
       .select("*")
@@ -114,8 +175,31 @@ export const reprocessNotificationsByCorrelation = createServerFn({ method: "POS
         .eq("id", row.id);
       if (!upErr) requeued += 1;
     }
-    return { requeued, exhausted, total: rows?.length ?? 0 };
+
+    const result = { requeued, exhausted, total: rows?.length ?? 0 };
+    const nowIso = new Date().toISOString();
+    await supabaseAdmin.from("notification_retry_claims").upsert(
+      {
+        user_id: context.userId,
+        correlation_id: data.correlationId,
+        idempotency_key: idempotencyKey,
+        window_started_at: decision.windowStartedAt,
+        attempts_in_window: decision.attemptsInWindow,
+        last_result: result as never,
+        last_run_at: nowIso,
+      },
+      { onConflict: "user_id,correlation_id" },
+    );
+
+    return {
+      ...result,
+      replayed: false as const,
+      rateLimited: false as const,
+      retryAfterMs: 0,
+      message: `Reprocessamento executado: ${requeued} reenfileirado(s), ${exhausted} esgotado(s).`,
+    };
   });
+
 
 
 /**

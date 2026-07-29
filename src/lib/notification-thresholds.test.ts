@@ -60,7 +60,7 @@ describe("buildThresholdMessage / deep link", () => {
   });
 
   it("gera deep link com filtros codificados", () => {
-    const link = buildAdminDeepLink({ correlationId: "corr id", status: "failed" });
+    const link = buildAdminDeepLink({ metric: "failed", correlationId: "corr id" });
     expect(link).toContain("correlationId=corr%20id");
     expect(link).toContain("status=failed");
   });

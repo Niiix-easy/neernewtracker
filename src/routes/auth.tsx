@@ -119,7 +119,19 @@ function AuthPage() {
   );
 }
 
+/**
+ * Enquanto a página não hidrata, um clique em "submit" faz o navegador
+ * enviar o formulário nativamente (GET), vazando e-mail e senha na URL e
+ * derrubando o login. Bloqueamos o submit até o JS assumir o controle.
+ */
+function useHydrated() {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+  return hydrated;
+}
+
 function SignInForm() {
+  const hydrated = useHydrated();
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -155,7 +167,7 @@ function SignInForm() {
               <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
             )}
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
+          <Button type="submit" className="w-full" disabled={loading || !hydrated}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Entrar
           </Button>
@@ -166,6 +178,7 @@ function SignInForm() {
 }
 
 function SignUpForm() {
+  const hydrated = useHydrated();
   const { signUp } = useAuth();
   const navigate = useNavigate();
   const { ref, inv } = Route.useSearch();
@@ -263,7 +276,7 @@ function SignUpForm() {
               <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
             )}
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
+          <Button type="submit" className="w-full" disabled={loading || !hydrated}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Criar conta
           </Button>
@@ -274,6 +287,7 @@ function SignUpForm() {
 }
 
 function ForgotForm() {
+  const hydrated = useHydrated();
   const { requestPasswordReset } = useAuth();
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -302,7 +316,7 @@ function ForgotForm() {
               <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>
             )}
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
+          <Button type="submit" className="w-full" disabled={loading || !hydrated}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Enviar link
           </Button>

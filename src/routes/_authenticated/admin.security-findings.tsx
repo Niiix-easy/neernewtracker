@@ -485,9 +485,38 @@ function SecurityFindingsPage() {
             <Button variant="outline" size="sm" onClick={exportPdf}>
               <FileText className="h-4 w-4 mr-1" /> PDF
             </Button>
-            <Button variant="outline" size="sm" onClick={exportSecurityXlsx}>
-              <Download className="h-4 w-4 mr-1" /> XLSX (evidências)
-            </Button>
+            <AlertDialog open={confirmXlsx} onOpenChange={setConfirmXlsx}>
+              <Button variant="outline" size="sm" onClick={() => setConfirmXlsx(true)}>
+                <Download className="h-4 w-4 mr-1" /> XLSX (evidências)
+              </Button>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Exportar XLSX de segurança?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    O arquivo inclui {filtered.length} finding(s) com evidências (políticas e
+                    trechos relevantes). A exportação é registrada na auditoria com o seu usuário,
+                    o timestamp, os internal_ids incluídos e um correlation_id próprio.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={xlsxBusy}>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void exportSecurityXlsx();
+                    }}
+                    disabled={xlsxBusy}
+                  >
+                    {xlsxBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Confirmar e exportar"
+                    )}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
             <Button variant="default" size="sm" onClick={requestRescan} disabled={busy}>
               <RefreshCw className={`h-4 w-4 mr-1 ${busy ? "animate-spin" : ""}`} /> Solicitar re-scan
             </Button>

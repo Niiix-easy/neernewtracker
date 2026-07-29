@@ -18,6 +18,7 @@ import {
   alertBackoffMs,
   decideRetry,
   type AlertChannel,
+  type AlertRetryConfig,
 } from "@/lib/alert-retry";
 
 export const QUEUE_ALERT_INTEGRATION_KEY = "notification_queue";
@@ -83,7 +84,7 @@ export async function deliverWithRetry(
     payload: Record<string, unknown>;
     send: () => Promise<{ ok: boolean; status?: number | null; error?: string | null }>;
   },
-  cfg = ALERT_RETRY,
+  cfg: AlertRetryConfig = ALERT_RETRY,
 ): Promise<{ delivered: boolean; attempts: number; deadLettered: boolean }> {
   let attempt = 1;
   for (;;) {

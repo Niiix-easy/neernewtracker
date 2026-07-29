@@ -10,13 +10,20 @@ export const ALERT_RETRY = {
   jitterRatio: 0.2,
 } as const;
 
+export type AlertRetryConfig = {
+  maxAttempts: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  jitterRatio: number;
+};
+
 export type AlertChannel = "webhook" | "email";
 
 /** Backoff exponencial com teto e jitter determinístico opcional. */
 export function alertBackoffMs(
   attempt: number,
   rnd = Math.random,
-  cfg = ALERT_RETRY,
+  cfg: AlertRetryConfig = ALERT_RETRY,
 ): number {
   const exp = Math.min(cfg.baseDelayMs * 2 ** Math.max(0, attempt - 1), cfg.maxDelayMs);
   const jitter = exp * cfg.jitterRatio * (rnd() * 2 - 1);
@@ -46,7 +53,7 @@ export function decideRetry(
   status: number | null,
   error: string | null,
   rnd = Math.random,
-  cfg = ALERT_RETRY,
+  cfg: AlertRetryConfig = ALERT_RETRY,
 ): RetryDecision {
   if (isPermanentFailure(status, error)) return { action: "dead_letter", reason: "permanent" };
   if (attempt >= cfg.maxAttempts) return { action: "dead_letter", reason: "exhausted" };

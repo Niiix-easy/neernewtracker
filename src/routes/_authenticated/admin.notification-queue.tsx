@@ -1027,6 +1027,25 @@ function ThresholdsSection() {
                 onChange={(e) => setForm({ ...form, cooldownMinutes: Number(e.target.value) })}
               />
             </div>
+            <div>
+              <Label className="text-xs">Falhas por tipo de erro</Label>
+              <Input
+                type="number"
+                className="h-9 w-36"
+                value={form.errorTypeThreshold}
+                onChange={(e) => setForm({ ...form, errorTypeThreshold: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Janela do tipo de erro (min)</Label>
+              <Input
+                type="number"
+                className="h-9 w-40"
+                value={form.errorWindowMinutes}
+                onChange={(e) => setForm({ ...form, errorWindowMinutes: Number(e.target.value) })}
+              />
+            </div>
+
             <div className="flex items-center gap-2 pb-2">
               <Switch
                 checked={form.enabled}

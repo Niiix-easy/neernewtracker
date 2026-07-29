@@ -1699,6 +1699,84 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_alert_thresholds: {
+        Row: {
+          cooldown_minutes: number
+          enabled: boolean
+          failed_threshold: number
+          id: boolean
+          pending_threshold: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          cooldown_minutes?: number
+          enabled?: boolean
+          failed_threshold?: number
+          id?: boolean
+          pending_threshold?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cooldown_minutes?: number
+          enabled?: boolean
+          failed_threshold?: number
+          id?: boolean
+          pending_threshold?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      notification_attempt_log: {
+        Row: {
+          attempt_no: number
+          backoff_ms: number | null
+          correlation_id: string
+          created_at: string
+          error: string | null
+          id: string
+          kind: string | null
+          next_attempt_at: string | null
+          outcome: string
+          queue_item_id: string | null
+          source: string
+          status_after: string | null
+          user_id: string
+        }
+        Insert: {
+          attempt_no?: number
+          backoff_ms?: number | null
+          correlation_id: string
+          created_at?: string
+          error?: string | null
+          id?: string
+          kind?: string | null
+          next_attempt_at?: string | null
+          outcome?: string
+          queue_item_id?: string | null
+          source?: string
+          status_after?: string | null
+          user_id: string
+        }
+        Update: {
+          attempt_no?: number
+          backoff_ms?: number | null
+          correlation_id?: string
+          created_at?: string
+          error?: string | null
+          id?: string
+          kind?: string | null
+          next_attempt_at?: string | null
+          outcome?: string
+          queue_item_id?: string | null
+          source?: string
+          status_after?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       notification_delivery_attempts: {
         Row: {
           attempt: number
@@ -1870,6 +1948,39 @@ export type Database = {
           updated_at?: string
           user_id?: string
           window_started_at?: string
+        }
+        Relationships: []
+      }
+      notification_threshold_alerts: {
+        Row: {
+          correlation_id: string
+          created_at: string
+          deep_link: string | null
+          id: string
+          metric: string
+          observed: number
+          recipients: number
+          threshold: number
+        }
+        Insert: {
+          correlation_id: string
+          created_at?: string
+          deep_link?: string | null
+          id?: string
+          metric: string
+          observed: number
+          recipients?: number
+          threshold: number
+        }
+        Update: {
+          correlation_id?: string
+          created_at?: string
+          deep_link?: string | null
+          id?: string
+          metric?: string
+          observed?: number
+          recipients?: number
+          threshold?: number
         }
         Relationships: []
       }

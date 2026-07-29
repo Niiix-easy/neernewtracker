@@ -121,15 +121,17 @@ export const Route = createFileRoute("/api/admin/notification-trail/$correlation
           ? "notification_attempt_log_archive"
           : "notification_attempt_log";
 
-        let attemptsQuery = supabaseAdmin
+        let attemptsFiltered = supabaseAdmin
           .from(attemptsTable)
           .select("*")
-          .eq("correlation_id", correlationId)
+          .eq("correlation_id", correlationId);
+        if (filters.from) attemptsFiltered = attemptsFiltered.gte("created_at", filters.from);
+        if (filters.to) attemptsFiltered = attemptsFiltered.lte("created_at", filters.to);
+        if (filters.sources.length) attemptsFiltered = attemptsFiltered.in("source", filters.sources);
+        const attemptsQuery = attemptsFiltered
           .order("created_at", { ascending: true })
           .range(range.offset, range.offset + range.limit - 1);
-        if (filters.from) attemptsQuery = attemptsQuery.gte("created_at", filters.from);
-        if (filters.to) attemptsQuery = attemptsQuery.lte("created_at", filters.to);
-        if (filters.sources.length) attemptsQuery = attemptsQuery.in("source", filters.sources);
+
 
         const [{ data: items }, { data: attemptRows }, { data: claims }, { count: totalAttempts }] =
           await Promise.all([

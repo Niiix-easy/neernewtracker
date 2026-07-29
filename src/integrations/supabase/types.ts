@@ -1703,6 +1703,8 @@ export type Database = {
         Row: {
           cooldown_minutes: number
           enabled: boolean
+          error_type_threshold: number
+          error_window_minutes: number
           failed_threshold: number
           id: boolean
           pending_threshold: number
@@ -1712,6 +1714,8 @@ export type Database = {
         Insert: {
           cooldown_minutes?: number
           enabled?: boolean
+          error_type_threshold?: number
+          error_window_minutes?: number
           failed_threshold?: number
           id?: boolean
           pending_threshold?: number
@@ -1721,6 +1725,8 @@ export type Database = {
         Update: {
           cooldown_minutes?: number
           enabled?: boolean
+          error_type_threshold?: number
+          error_window_minutes?: number
           failed_threshold?: number
           id?: boolean
           pending_threshold?: number
@@ -2046,30 +2052,36 @@ export type Database = {
           correlation_id: string
           created_at: string
           deep_link: string | null
+          error_type: string | null
           id: string
           metric: string
           observed: number
           recipients: number
+          target_correlation_id: string | null
           threshold: number
         }
         Insert: {
           correlation_id: string
           created_at?: string
           deep_link?: string | null
+          error_type?: string | null
           id?: string
           metric: string
           observed: number
           recipients?: number
+          target_correlation_id?: string | null
           threshold: number
         }
         Update: {
           correlation_id?: string
           created_at?: string
           deep_link?: string | null
+          error_type?: string | null
           id?: string
           metric?: string
           observed?: number
           recipients?: number
+          target_correlation_id?: string | null
           threshold?: number
         }
         Relationships: []
@@ -2928,8 +2940,12 @@ export type Database = {
           client_ip: string | null
           correlation_id: string
           created_at: string
+          filters: Json
+          format: string
           id: string
           include_archive: boolean
+          limit_rows: number | null
+          offset_rows: number
           rows_returned: number
           status: string
           truncated: boolean
@@ -2942,8 +2958,12 @@ export type Database = {
           client_ip?: string | null
           correlation_id: string
           created_at?: string
+          filters?: Json
+          format?: string
           id?: string
           include_archive?: boolean
+          limit_rows?: number | null
+          offset_rows?: number
           rows_returned?: number
           status?: string
           truncated?: boolean
@@ -2956,8 +2976,12 @@ export type Database = {
           client_ip?: string | null
           correlation_id?: string
           created_at?: string
+          filters?: Json
+          format?: string
           id?: string
           include_archive?: boolean
+          limit_rows?: number | null
+          offset_rows?: number
           rows_returned?: number
           status?: string
           truncated?: boolean

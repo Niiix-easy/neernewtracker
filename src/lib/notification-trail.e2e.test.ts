@@ -296,8 +296,10 @@ describe("E2E — export CSV e paginação server-side", () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
-    const text = await res.text();
-    expect(text.startsWith("\uFEFF")).toBe(true);
+    // Response.text() remove o BOM na decodificação; validamos nos bytes crus.
+    const raw = new Uint8Array(await res.arrayBuffer());
+    expect([raw[0], raw[1], raw[2]]).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder().decode(raw);
     expect(text.split("\r\n")[0]).toContain('"correlation_id";"created_at"');
   });
 

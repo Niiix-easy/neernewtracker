@@ -32,13 +32,13 @@ const Schema = z.object({
 });
 
 type AuthedContext = {
-  supabase: { rpc: (fn: never, args: never) => never; from: (t: string) => any };
+  supabase: any;
   userId: string;
   claims?: { email?: string };
 };
 
 async function loadCapability(context: unknown): Promise<ExportCapability> {
-  const ctx = context as AuthedContext & { supabase: any };
+  const ctx = context as unknown as AuthedContext;
   const admin = await isAdmin(ctx.supabase, ctx.userId);
   if (admin) return resolveExportCapability(true, null);
   const { data } = await ctx.supabase
@@ -136,7 +136,7 @@ export const estimateTrailExport = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const cap = await loadCapability(context);
     if (!cap.canExport) throw new Error("Sem permissão para exports assinados.");
-    const ctx = context as AuthedContext & { supabase: any };
+    const ctx = context as unknown as AuthedContext;
 
     const countIn = async (table: string) => {
       let q = ctx.supabase
@@ -169,7 +169,7 @@ export const estimateTrailExport = createServerFn({ method: "POST" })
 export const listExportCheckpoints = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const ctx = context as AuthedContext & { supabase: any };
+    const ctx = context as unknown as AuthedContext;
     const { data, error } = await ctx.supabase
       .from("export_checkpoints")
       .select("*")
@@ -184,7 +184,7 @@ export const deleteExportCheckpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const ctx = context as AuthedContext & { supabase: any };
+    const ctx = context as unknown as AuthedContext;
     const { error } = await ctx.supabase.from("export_checkpoints").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };

@@ -125,10 +125,29 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
               })
               .eq("id", auditRow.id);
           }
+          // Fecha o checkpoint e notifica o cancelamento (mesmo sem stream).
+          await supabaseAdmin
+            .from("export_checkpoints")
+            .update({ status: "canceled", cancel_requested: false, updated_at: new Date().toISOString() })
+            .eq("id", existing.id);
+          await notifyExportDownloadOutcome(supabaseAdmin as never, {
+            outcome: "canceled",
+            exportKey: p.key,
+            jti: p.jti,
+            userId: p.uid,
+            email: p.email,
+            format: p.format,
+            rows: existing.rows_emitted ?? 0,
+            bytes: existing.bytes_emitted ?? 0,
+            etag: existing.etag ?? null,
+            correlationIds: p.cids,
+            reason: existing.cancel_reason ?? "cancelado no Admin",
+          });
           return new Response("export canceled", {
             status: 409,
             headers: { "x-export-canceled": "1" },
           });
+
         }
 
         const resuming = p.resume && !!existing && existing.status !== "completed";

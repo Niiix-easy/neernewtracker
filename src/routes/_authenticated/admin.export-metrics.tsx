@@ -15,6 +15,8 @@ import {
 import { useRequireRole } from "@/lib/require-role";
 import { getExportObservability, listRecentCorrelations } from "@/lib/export-metrics.functions";
 import { createSignedTrailExport } from "@/lib/trail-export-signed.functions";
+import { ExportProgressCard } from "@/components/admin/ExportProgressCard";
+import { AlertChannelMetricsCard } from "@/components/admin/AlertChannelMetricsCard";
 
 export const Route = createFileRoute("/_authenticated/admin/export-metrics")({
   ssr: false,
@@ -111,6 +113,7 @@ function Page() {
           errorTypes: errorType === "all" ? [] : [errorType],
           search: null,
           ttlSeconds: 900,
+          resume: false,
         },
       });
       const url = `${window.location.origin}${res.path}`;
@@ -364,6 +367,10 @@ function Page() {
           )}
         </CardContent>
       </Card>
+
+      <ExportProgressCard selected={selected} format={format} includeArchive={includeArchive} />
+
+      <AlertChannelMetricsCard windowHours={windowHours} />
     </div>
   );
 }

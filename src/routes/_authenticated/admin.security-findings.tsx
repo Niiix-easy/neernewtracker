@@ -72,9 +72,12 @@ function SecurityFindingsPage() {
   const list = useServerFn(listSecurityFindings);
   const record = useServerFn(recordSecurityFinding);
   const diffFn = useServerFn(getSecurityFindingsDiff);
+  const logAudit = useServerFn(logSensitiveActionCloud);
   const [rows, setRows] = useState<Row[]>([]);
   const [diff, setDiff] = useState<Awaited<ReturnType<typeof getSecurityFindingsDiff>> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmXlsx, setConfirmXlsx] = useState(false);
+  const [xlsxBusy, setXlsxBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [q, setQ] = useState("");
 

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { getMyReferral } from "@/lib/referrals.functions";
 import {
+  describeSignupBlock,
   describeSignupReason,
   INVITE_TTL_MS,
   REFERRAL_CYCLE_DAYS,

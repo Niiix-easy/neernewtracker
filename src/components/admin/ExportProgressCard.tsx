@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Gauge, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, Gauge, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import {
   getMyExportCapability,
   listExportCheckpoints,
 } from "@/lib/trail-export-signed.functions";
+import { cancelSignedExport } from "@/lib/export-controls.functions";
 
 type Checkpoint = {
   id: string;
@@ -44,6 +45,7 @@ const STATUS_LABEL: Record<string, string> = {
   partial: "Truncado / interrompido",
   completed: "Concluído",
   failed: "Falhou",
+  canceled: "Cancelado",
 };
 
 export function ExportProgressCard({
@@ -133,6 +135,22 @@ export function ExportProgressCard({
     }
   }
 
+  /** Cancela um download em andamento; o streaming encerra no próximo checkpoint. */
+  async function cancel(id: string) {
+    const reason =
+      window.prompt("Motivo do cancelamento (registrado na auditoria):", "Cancelado pelo administrador") ??
+      null;
+    if (reason === null) return;
+    try {
+      await cancelSignedExport({ data: { checkpointId: id, reason: reason || "Cancelado pelo administrador" } });
+      toast.success("Cancelamento solicitado e registrado na auditoria.");
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao cancelar export");
+    }
+  }
+
+
   return (
     <Card data-testid="export-progress-card">
       <CardHeader>
@@ -179,7 +197,7 @@ export function ExportProgressCard({
               return (
                 <div key={cp.id} className="rounded border p-3 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={cp.status === "completed" ? "secondary" : cp.status === "failed" ? "destructive" : "outline"}>
+                    <Badge variant={cp.status === "completed" ? "secondary" : cp.status === "failed" || cp.status === "canceled" ? "destructive" : "outline"}>
                       {STATUS_LABEL[cp.status] ?? cp.status}
                     </Badge>
                     <span className="font-mono">{cp.format.toUpperCase()}</span>
@@ -194,9 +212,14 @@ export function ExportProgressCard({
                   {pct !== null && <Progress value={pct} className="h-2" />}
                   {cp.last_error && <p className="text-destructive break-all">{cp.last_error}</p>}
                   <div className="flex gap-2">
-                    {cp.status !== "completed" && (
+                    {cp.status !== "completed" && cp.status !== "canceled" && (
                       <Button size="sm" onClick={() => void resume(cp)} disabled={busy}>
                         <PlayCircle className="h-4 w-4 mr-1" /> Retomar
+                      </Button>
+                    )}
+                    {(cp.status === "running" || cp.status === "partial") && (
+                      <Button size="sm" variant="destructive" onClick={() => void cancel(cp.id)}>
+                        <Ban className="h-4 w-4 mr-1" /> Cancelar
                       </Button>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => void discard(cp.id)}>

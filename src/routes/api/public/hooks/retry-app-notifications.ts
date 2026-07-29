@@ -169,8 +169,13 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
                 failedThreshold: thrRow.failed_threshold,
                 cooldownMinutes: thrRow.cooldown_minutes,
                 enabled: thrRow.enabled,
+                errorTypeThreshold:
+                  thrRow.error_type_threshold ?? DEFAULT_THRESHOLDS.errorTypeThreshold,
+                errorWindowMinutes:
+                  thrRow.error_window_minutes ?? DEFAULT_THRESHOLDS.errorWindowMinutes,
               }
             : DEFAULT_THRESHOLDS;
+
 
           const [{ count: pendingCount }, { count: failedCount }] = await Promise.all([
             supabaseAdmin

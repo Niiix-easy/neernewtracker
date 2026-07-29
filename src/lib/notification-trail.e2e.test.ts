@@ -42,9 +42,12 @@ let isAdmin = true;
 
 function makeBuilder(table: string) {
   let rows = [...(tables[table] ?? [])];
+  let head = false;
   const builder: Record<string, unknown> = {
-    select: (_cols?: string, opts?: { count?: string; head?: boolean }) =>
-      opts?.head ? Promise.resolve({ data: null, error: null, count: rows.length }) : builder,
+    select: (_cols?: string, opts?: { count?: string; head?: boolean }) => {
+      head = Boolean(opts?.head);
+      return builder;
+    },
     eq: (col: string, val: unknown) => {
       rows = rows.filter((r) => r[col] === val);
       return builder;
@@ -71,8 +74,8 @@ function makeBuilder(table: string) {
       tables[table] = [...(tables[table] ?? []), { created_at: new Date().toISOString(), ...row }];
       return Promise.resolve({ data: null, error: null });
     },
-    then: (res: (v: { data: Row[]; error: null }) => unknown) =>
-      Promise.resolve({ data: rows, error: null }).then(res),
+    then: (res: (v: { data: Row[] | null; error: null; count: number }) => unknown) =>
+      Promise.resolve({ data: head ? null : rows, error: null, count: rows.length }).then(res),
   };
   return builder;
 }

@@ -33,6 +33,8 @@ function payload(over: Partial<SignedExportPayload> = {}): SignedExportPayload {
     iat: now,
     exp: now + SIGNED_EXPORT_TTL_SECONDS * 1000,
     jti: "jti-1",
+    key: "key-1",
+    resume: false,
     ...over,
   };
 }

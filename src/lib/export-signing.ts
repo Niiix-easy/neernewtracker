@@ -28,6 +28,10 @@ export type SignedExportPayload = {
   exp: number;
   /** Identificador único do link (auditoria / troubleshooting). */
   jti: string;
+  /** Chave estável do export — identifica o checkpoint de retomada. */
+  key: string;
+  /** Quando true, o download continua do checkpoint salvo. */
+  resume: boolean;
 };
 
 export const SIGNED_EXPORT_TTL_SECONDS = 15 * 60;

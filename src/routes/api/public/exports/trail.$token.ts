@@ -2,12 +2,13 @@
  * Download por URL assinada (streaming) da trilha de notificações.
  *
  * - Aceita 1..N correlation_ids em um único arquivo consolidado (CSV/JSON).
- * - Serve por `ReadableStream`, paginando o banco em blocos: nem o servidor
- *   nem a resposta materializam o payload inteiro (evita timeout/OOM).
- * - O token é HMAC-assinado, expira em minutos e carrega o actor para
- *   auditoria em `trail_export_downloads`.
- * - Rate limit por actor (janela deslizante) reaproveitando a mesma política
- *   do export por correlation_id.
+ * - Serve por `ReadableStream`, paginando o banco por keyset (created_at,id):
+ *   nem o servidor nem a resposta materializam o payload inteiro.
+ * - Retomável: o progresso é salvo em `export_checkpoints` (cursor + linhas +
+ *   bytes). Com `resume`, o download continua do último cursor gravado, sem
+ *   reprocessar o que já foi baixado.
+ * - Token HMAC-assinado, com expiração e actor para auditoria em
+ *   `trail_export_downloads`; rate limit por actor.
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { verifyExportToken } from "@/lib/export-signing";
@@ -16,9 +17,12 @@ import { classifyErrorType } from "@/lib/notification-trail-filters";
 import { decideTrailExportRate, TRAIL_EXPORT_LIMITS } from "@/lib/trail-export-limits";
 
 const PAGE = 500;
+/** Grava o checkpoint a cada N linhas emitidas. */
+const CHECKPOINT_EVERY = 1_000;
 const MAX_BYTES = TRAIL_EXPORT_LIMITS.maxBytes * 4; // streaming permite payload maior
 
 type Row = Record<string, unknown>;
+type TrailTable = "notification_attempt_log" | "notification_attempt_log_archive";
 
 export const Route = createFileRoute("/api/public/exports/trail/$token")({
   server: {
@@ -64,6 +68,8 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
           filters: {
             signed: true,
             jti: p.jti,
+            exportKey: p.key,
+            resume: p.resume,
             correlationIds: p.cids,
             from: p.from,
             to: p.to,
@@ -89,22 +95,84 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
           .select("id")
           .single();
 
+        // --- checkpoint (retomada) ----------------------------------------
+        const { data: existing } = await supabaseAdmin
+          .from("export_checkpoints")
+          .select("id, cursor_created_at, cursor_id, cursor_table, rows_emitted, bytes_emitted, status")
+          .eq("user_id", p.uid)
+          .eq("export_key", p.key)
+          .maybeSingle();
+
+        const resuming = p.resume && !!existing && existing.status !== "completed";
+        let cursorCreatedAt: string | null = resuming ? existing?.cursor_created_at ?? null : null;
+        let cursorId: string | null = resuming ? existing?.cursor_id ?? null : null;
+        let cursorTable: TrailTable = (resuming ? existing?.cursor_table : null) === "notification_attempt_log_archive"
+          ? "notification_attempt_log_archive"
+          : "notification_attempt_log";
+        const carriedRows = resuming ? existing?.rows_emitted ?? 0 : 0;
+        const carriedBytes = resuming ? existing?.bytes_emitted ?? 0 : 0;
+
+        const checkpointBase = {
+          user_id: p.uid,
+          export_key: p.key,
+          jti: p.jti,
+          format: p.format,
+          correlation_ids: p.cids,
+          filters: {
+            from: p.from,
+            to: p.to,
+            sources: p.sources,
+            errorTypes: p.errorTypes,
+            search: p.search,
+            includeArchive: p.includeArchive,
+          } as never,
+        };
+
+        const saveCheckpoint = async (patch: Record<string, unknown>) => {
+          try {
+            await supabaseAdmin
+              .from("export_checkpoints")
+              .upsert({ ...checkpointBase, ...patch }, { onConflict: "user_id,export_key" });
+          } catch {
+            /* checkpoint é best-effort: nunca interrompe o download */
+          }
+        };
+
+        await saveCheckpoint({
+          status: "running",
+          cursor_created_at: cursorCreatedAt,
+          cursor_id: cursorId,
+          cursor_table: cursorTable,
+          rows_emitted: carriedRows,
+          bytes_emitted: carriedBytes,
+          last_error: null,
+        });
+
         const wantTypes = p.errorTypes.length ? new Set(p.errorTypes) : null;
         const term = p.search?.toLowerCase() ?? null;
 
-        const fetchPage = async (table: "notification_attempt_log" | "notification_attempt_log_archive", from: number) => {
+        /** Página por keyset: (created_at, id) > cursor. */
+        const fetchPage = async (table: TrailTable, after: { at: string | null; id: string | null }) => {
           let q = supabaseAdmin
             .from(table)
             .select(
-              "correlation_id, created_at, attempt_no, outcome, status_after, kind, source, backoff_ms, next_attempt_at, queue_item_id, error",
+              "id, correlation_id, created_at, attempt_no, outcome, status_after, kind, source, backoff_ms, next_attempt_at, queue_item_id, error",
             )
             .in("correlation_id", p.cids)
             .order("created_at", { ascending: true })
-            .range(from, from + PAGE - 1);
+            .order("id", { ascending: true })
+            .limit(PAGE);
           if (p.from) q = q.gte("created_at", p.from);
           if (p.to) q = q.lte("created_at", p.to);
           if (p.sources.length) q = q.in("source", p.sources);
-          const { data } = await q;
+          if (after.at) {
+            // keyset: linhas posteriores ao cursor (desempate por id)
+            q = q.or(
+              `created_at.gt.${after.at},and(created_at.eq.${after.at},id.gt.${after.id ?? "00000000-0000-0000-0000-000000000000"})`,
+            );
+          }
+          const { data, error } = await q;
+          if (error) throw new Error(error.message);
           return (data ?? []) as Row[];
         };
 
@@ -121,11 +189,14 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         let emitted = 0;
         let bytes = 0;
         let truncated = false;
+        let failure: string | null = null;
 
-        const tables: ("notification_attempt_log" | "notification_attempt_log_archive")[] =
-          p.includeArchive
-            ? ["notification_attempt_log", "notification_attempt_log_archive"]
-            : ["notification_attempt_log"];
+        const tables: TrailTable[] = p.includeArchive
+          ? ["notification_attempt_log", "notification_attempt_log_archive"]
+          : ["notification_attempt_log"];
+        // Ao retomar, pula as tabelas já concluídas.
+        const startIdx = Math.max(0, tables.indexOf(cursorTable));
+        const pending = tables.slice(startIdx);
 
         const stream = new ReadableStream<Uint8Array>({
           async start(controller) {
@@ -135,33 +206,42 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
               controller.enqueue(chunk);
             };
 
+            // Cabeçalho só na primeira parte — retomada continua o arquivo.
             if (p.format === "csv") {
-              push(attemptsToCsv([]).replace(/\r\n$/, "\r\n"));
+              if (!resuming) push(attemptsToCsv([]).replace(/\r\n$/, "\r\n"));
             } else {
               push(
-                `{"generatedAt":${JSON.stringify(new Date().toISOString())},"correlationIds":${JSON.stringify(p.cids)},"jti":${JSON.stringify(p.jti)},"offset":${p.offset},"limit":${p.limit},"attempts":[`,
+                resuming
+                  ? "["
+                  : `{"generatedAt":${JSON.stringify(new Date().toISOString())},"correlationIds":${JSON.stringify(p.cids)},"jti":${JSON.stringify(p.jti)},"exportKey":${JSON.stringify(p.key)},"resumedFrom":${carriedRows},"limit":${p.limit},"attempts":[`,
               );
             }
 
-            let skipped = 0;
+            let skipped = resuming ? p.offset : 0; // ao retomar o offset já foi consumido
             let first = true;
+            let sinceCheckpoint = 0;
             try {
-              outer: for (const table of tables) {
-                let from = 0;
+              outer: for (const table of pending) {
+                cursorTable = table;
+                if (table !== (resuming ? existing?.cursor_table : null)) {
+                  // nova tabela: reinicia o cursor
+                  if (table !== tables[startIdx]) {
+                    cursorCreatedAt = null;
+                    cursorId = null;
+                  }
+                }
                 for (;;) {
-                  const page = await fetchPage(table, from);
+                  const page = await fetchPage(table, { at: cursorCreatedAt, id: cursorId });
                   if (page.length === 0) break;
                   for (const row of page) {
+                    cursorCreatedAt = String(row.created_at);
+                    cursorId = String(row.id);
                     if (!keep(row)) continue;
                     if (skipped < p.offset) {
                       skipped += 1;
                       continue;
                     }
-                    if (emitted >= p.limit) {
-                      truncated = true;
-                      break outer;
-                    }
-                    if (bytes >= MAX_BYTES) {
+                    if (emitted >= p.limit || bytes >= MAX_BYTES) {
                       truncated = true;
                       break outer;
                     }
@@ -172,21 +252,46 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                     }
                     first = false;
                     emitted += 1;
+                    sinceCheckpoint += 1;
+                    if (sinceCheckpoint >= CHECKPOINT_EVERY) {
+                      sinceCheckpoint = 0;
+                      await saveCheckpoint({
+                        status: "running",
+                        cursor_created_at: cursorCreatedAt,
+                        cursor_id: cursorId,
+                        cursor_table: cursorTable,
+                        rows_emitted: carriedRows + emitted,
+                        bytes_emitted: carriedBytes + bytes,
+                      });
+                    }
                   }
                   if (page.length < PAGE) break;
-                  from += PAGE;
                 }
               }
               if (p.format === "json") {
-                push(`],"rows":${emitted},"truncated":${truncated}}`);
+                push(
+                  resuming
+                    ? "]"
+                    : `],"rows":${emitted},"truncated":${truncated}}`,
+                );
               }
             } catch (e) {
-              if (p.format === "json") {
-                push(`],"rows":${emitted},"truncated":true,"error":${JSON.stringify(String(e))}}`);
-              }
+              failure = e instanceof Error ? e.message : String(e);
               truncated = true;
+              if (p.format === "json") {
+                push(resuming ? "]" : `],"rows":${emitted},"truncated":true,"error":${JSON.stringify(failure)}}`);
+              }
             } finally {
               controller.close();
+              await saveCheckpoint({
+                status: failure ? "failed" : truncated ? "partial" : "completed",
+                cursor_created_at: cursorCreatedAt,
+                cursor_id: cursorId,
+                cursor_table: cursorTable,
+                rows_emitted: carriedRows + emitted,
+                bytes_emitted: carriedBytes + bytes,
+                last_error: failure,
+              });
               if (auditRow?.id) {
                 await supabaseAdmin
                   .from("trail_export_downloads")
@@ -198,10 +303,11 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         });
 
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-        const name =
+        const base =
           p.cids.length === 1
             ? `trilha-${p.cids[0].slice(0, 40)}-${stamp}`
             : `trilha-lote-${p.cids.length}-${stamp}`;
+        const name = resuming ? `${base}-parte2` : base;
 
         return new Response(stream, {
           headers: {
@@ -209,6 +315,9 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
             "Content-Disposition": `attachment; filename="${name}.${p.format}"`,
             "Cache-Control": "no-store",
             "x-export-jti": p.jti,
+            "x-export-key": p.key,
+            "x-export-resumed": resuming ? "1" : "0",
+            "x-export-resumed-rows": String(carriedRows),
             "x-export-correlations": String(p.cids.length),
           },
         });

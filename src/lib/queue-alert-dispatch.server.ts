@@ -7,7 +7,19 @@
  * `cooldown_minutes` do destino — se já houve alerta do mesmo `metric`
  * dentro da janela, o envio externo é suprimido (evita spam quando a fila
  * fica em falha persistente).
+ *
+ * Confiabilidade: cada canal é entregue com retentativa e backoff
+ * exponencial; toda tentativa vai para `alert_delivery_attempts` e, quando
+ * todas falham (ou o erro é permanente), o alerta cai em `alert_dead_letters`
+ * para reprocessamento manual no Admin.
  */
+import {
+  ALERT_RETRY,
+  alertBackoffMs,
+  decideRetry,
+  type AlertChannel,
+  type AlertRetryConfig,
+} from "@/lib/alert-retry";
 
 export const QUEUE_ALERT_INTEGRATION_KEY = "notification_queue";
 
@@ -55,17 +67,150 @@ export type QueueAlertPayload = {
   baseUrl: string;
 };
 
+type AdminClient = { from: (t: string) => any };
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 10_000)));
+
 /**
- * Envia o alerta para os destinos configurados. Nunca lança — falhas de
- * canal externo não podem derrubar o job de retentativa.
+ * Entrega em um canal com retry + backoff. Registra cada tentativa e envia
+ * para dead-letter quando esgota ou o erro é permanente.
+ */
+export async function deliverWithRetry(
+  supabaseAdmin: AdminClient,
+  args: {
+    channel: AlertChannel;
+    metric: string;
+    correlationId: string;
+    payload: Record<string, unknown>;
+    send: () => Promise<{ ok: boolean; status?: number | null; error?: string | null }>;
+  },
+  cfg: AlertRetryConfig = ALERT_RETRY,
+): Promise<{ delivered: boolean; attempts: number; deadLettered: boolean }> {
+  let attempt = 1;
+  for (;;) {
+    const startedAt = Date.now();
+    let ok = false;
+    let status: number | null = null;
+    let error: string | null = null;
+    try {
+      const res = await args.send();
+      ok = res.ok;
+      status = res.status ?? null;
+      error = res.error ?? null;
+    } catch (e) {
+      ok = false;
+      error = e instanceof Error ? e.message : String(e);
+    }
+    const latency = Date.now() - startedAt;
+
+    if (ok) {
+      await logAttempt(supabaseAdmin, {
+        ...args,
+        attempt,
+        status: "delivered",
+        httpStatus: status,
+        latency,
+        backoffMs: null,
+        nextAttemptAt: null,
+        error: null,
+      });
+      return { delivered: true, attempts: attempt, deadLettered: false };
+    }
+
+    const decision = decideRetry(attempt, status, error, Math.random, cfg);
+    if (decision.action === "retry") {
+      await logAttempt(supabaseAdmin, {
+        ...args,
+        attempt,
+        status: "retrying",
+        httpStatus: status,
+        latency,
+        backoffMs: decision.delayMs,
+        nextAttemptAt: new Date(Date.now() + decision.delayMs).toISOString(),
+        error,
+      });
+      await sleep(decision.delayMs);
+      attempt = decision.attempt;
+      continue;
+    }
+
+    await logAttempt(supabaseAdmin, {
+      ...args,
+      attempt,
+      status: "dead_letter",
+      httpStatus: status,
+      latency,
+      backoffMs: null,
+      nextAttemptAt: null,
+      error: `${decision.reason}: ${error ?? status ?? "unknown"}`,
+    });
+    try {
+      await supabaseAdmin.from("alert_dead_letters").insert({
+        integration_key: QUEUE_ALERT_INTEGRATION_KEY,
+        channel: args.channel,
+        metric: args.metric,
+        correlation_id: args.correlationId,
+        payload: args.payload,
+        attempts: attempt,
+        last_error: `${decision.reason}: ${error ?? status ?? "unknown"}`,
+        status: "pending",
+      });
+    } catch {
+      /* dead-letter é best-effort */
+    }
+    return { delivered: false, attempts: attempt, deadLettered: true };
+  }
+}
+
+async function logAttempt(
+  supabaseAdmin: AdminClient,
+  a: {
+    channel: string;
+    metric: string;
+    correlationId: string;
+    attempt: number;
+    status: string;
+    httpStatus: number | null;
+    latency: number;
+    backoffMs: number | null;
+    nextAttemptAt: string | null;
+    error: string | null;
+  },
+) {
+  try {
+    await supabaseAdmin.from("alert_delivery_attempts").insert({
+      integration_key: QUEUE_ALERT_INTEGRATION_KEY,
+      channel: a.channel,
+      metric: a.metric,
+      correlation_id: a.correlationId,
+      attempt_no: a.attempt,
+      status: a.status,
+      http_status: a.httpStatus,
+      latency_ms: a.latency,
+      backoff_ms: a.backoffMs,
+      next_attempt_at: a.nextAttemptAt,
+      error: a.error,
+    });
+  } catch {
+    /* telemetria nunca derruba a entrega */
+  }
+}
+
+/** Monta o texto único usado nos dois canais. */
+export function buildAlertText(payload: QueueAlertPayload, link: string): string {
+  return `🚨 *${payload.subject}*\n${payload.body}\nCorrelation: \`${payload.correlationId}\`\n${link}`;
+}
+
+/**
+ * Envia o alerta para os destinos configurados, com retry/backoff por canal.
+ * Nunca lança — falhas de canal externo não podem derrubar o job.
  */
 export async function dispatchQueueAlert(
-  supabaseAdmin: {
-    from: (t: string) => any;
-  },
+  supabaseAdmin: AdminClient,
   payload: QueueAlertPayload,
-): Promise<{ dispatched: string[]; skipped: string | null }> {
+): Promise<{ dispatched: string[]; skipped: string | null; deadLettered: string[] }> {
   const dispatched: string[] = [];
+  const deadLettered: string[] = [];
   try {
     const { data: dest } = await supabaseAdmin
       .from("alert_destinations")
@@ -86,42 +231,57 @@ export async function dispatchQueueAlert(
       payload.severity,
       last?.created_at ?? null,
     );
-    if (!decision.send) return { dispatched, skipped: decision.reason };
+    if (!decision.send) return { dispatched, skipped: decision.reason, deadLettered };
 
     const link = payload.deepLink
       ? `${payload.baseUrl}${payload.deepLink}`
       : `${payload.baseUrl}/admin/notification-queue`;
-    const text = `🚨 *${payload.subject}*\n${payload.body}\nCorrelation: \`${payload.correlationId}\`\n${link}`;
+    const text = buildAlertText(payload, link);
 
     if (dest?.slack_webhook_url) {
-      try {
-        await fetch(dest.slack_webhook_url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-        });
-        dispatched.push("webhook");
-      } catch {
-        /* canal externo é best-effort */
-      }
+      const res = await deliverWithRetry(supabaseAdmin, {
+        channel: "webhook",
+        metric: payload.metric,
+        correlationId: payload.correlationId,
+        payload: { text, link, severity: payload.severity, subject: payload.subject },
+        send: async () => {
+          const r = await fetch(dest.slack_webhook_url as string, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+          });
+          return { ok: r.ok, status: r.status, error: r.ok ? null : await r.text().catch(() => null) };
+        },
+      });
+      if (res.delivered) dispatched.push("webhook");
+      if (res.deadLettered) deadLettered.push("webhook");
     }
+
     if (dest?.email_to) {
-      try {
-        await supabaseAdmin.from("webhook_notifications_sent").insert({
-          channel: "email",
-          recipient: dest.email_to,
-          subject: payload.subject,
-          body: text,
-          severity: payload.severity,
-          metadata: { metric: payload.metric, correlationId: payload.correlationId, link },
-        });
-        dispatched.push("email");
-      } catch {
-        /* idem */
-      }
+      const res = await deliverWithRetry(supabaseAdmin, {
+        channel: "email",
+        metric: payload.metric,
+        correlationId: payload.correlationId,
+        payload: { to: dest.email_to, subject: payload.subject, text, link },
+        send: async () => {
+          const { error } = await supabaseAdmin.from("webhook_notifications_sent").insert({
+            channel: "email",
+            recipient: dest.email_to,
+            subject: payload.subject,
+            body: text,
+            severity: payload.severity,
+            metadata: { metric: payload.metric, correlationId: payload.correlationId, link },
+          });
+          return { ok: !error, status: null, error: error?.message ?? null };
+        },
+      });
+      if (res.delivered) dispatched.push("email");
+      if (res.deadLettered) deadLettered.push("email");
     }
   } catch {
     /* nunca propaga */
   }
-  return { dispatched, skipped: null };
+  return { dispatched, skipped: null, deadLettered };
 }
+
+export { alertBackoffMs };

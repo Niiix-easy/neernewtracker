@@ -198,6 +198,102 @@ export type Database = {
         }
         Relationships: []
       }
+      alert_dead_letters: {
+        Row: {
+          attempts: number
+          channel: string
+          correlation_id: string | null
+          created_at: string
+          id: string
+          integration_key: string
+          last_error: string | null
+          metric: string | null
+          payload: Json
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          channel: string
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          integration_key: string
+          last_error?: string | null
+          metric?: string | null
+          payload?: Json
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          channel?: string
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          integration_key?: string
+          last_error?: string | null
+          metric?: string | null
+          payload?: Json
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      alert_delivery_attempts: {
+        Row: {
+          attempt_no: number
+          backoff_ms: number | null
+          channel: string
+          correlation_id: string | null
+          created_at: string
+          error: string | null
+          http_status: number | null
+          id: string
+          integration_key: string
+          latency_ms: number | null
+          metric: string | null
+          next_attempt_at: string | null
+          status: string
+        }
+        Insert: {
+          attempt_no?: number
+          backoff_ms?: number | null
+          channel: string
+          correlation_id?: string | null
+          created_at?: string
+          error?: string | null
+          http_status?: number | null
+          id?: string
+          integration_key: string
+          latency_ms?: number | null
+          metric?: string | null
+          next_attempt_at?: string | null
+          status: string
+        }
+        Update: {
+          attempt_no?: number
+          backoff_ms?: number | null
+          channel?: string
+          correlation_id?: string | null
+          created_at?: string
+          error?: string | null
+          http_status?: number | null
+          id?: string
+          integration_key?: string
+          latency_ms?: number | null
+          metric?: string | null
+          next_attempt_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       alert_destinations: {
         Row: {
           category: string
@@ -663,6 +759,69 @@ export type Database = {
         }
         Relationships: []
       }
+      export_checkpoints: {
+        Row: {
+          bytes_emitted: number
+          correlation_ids: string[]
+          created_at: string
+          cursor_created_at: string | null
+          cursor_id: string | null
+          cursor_table: string
+          estimated_bytes: number | null
+          estimated_rows: number | null
+          export_key: string
+          filters: Json
+          format: string
+          id: string
+          jti: string | null
+          last_error: string | null
+          rows_emitted: number
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          bytes_emitted?: number
+          correlation_ids?: string[]
+          created_at?: string
+          cursor_created_at?: string | null
+          cursor_id?: string | null
+          cursor_table?: string
+          estimated_bytes?: number | null
+          estimated_rows?: number | null
+          export_key: string
+          filters?: Json
+          format?: string
+          id?: string
+          jti?: string | null
+          last_error?: string | null
+          rows_emitted?: number
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          bytes_emitted?: number
+          correlation_ids?: string[]
+          created_at?: string
+          cursor_created_at?: string | null
+          cursor_id?: string | null
+          cursor_table?: string
+          estimated_bytes?: number | null
+          estimated_rows?: number | null
+          export_key?: string
+          filters?: Json
+          format?: string
+          id?: string
+          jti?: string | null
+          last_error?: string | null
+          rows_emitted?: number
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       export_job_records: {
         Row: {
           attempts: number
@@ -712,6 +871,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      export_privileges: {
+        Row: {
+          can_batch: boolean
+          can_export: boolean
+          created_at: string
+          max_rows: number
+          note: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          can_batch?: boolean
+          can_export?: boolean
+          created_at?: string
+          max_rows?: number
+          note?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          can_batch?: boolean
+          can_export?: boolean
+          created_at?: string
+          max_rows?: number
+          note?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       fiscal_config: {
         Row: {
@@ -3646,6 +3835,8 @@ export type Database = {
           job_runs_archived: number
         }[]
       }
+      can_batch_export: { Args: { _user_id: string }; Returns: boolean }
+      can_signed_export: { Args: { _user_id: string }; Returns: boolean }
       check_export_rate_limit: {
         Args: {
           _format: string

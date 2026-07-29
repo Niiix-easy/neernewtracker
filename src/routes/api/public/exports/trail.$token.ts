@@ -392,6 +392,27 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                   : truncated
                     ? "partial"
                     : "completed";
+              // --- integridade do conteúdo entregue -----------------------
+              const sha256 = hasher.digestHex();
+              const parts: ExportPart[] = [
+                ...previousParts,
+                {
+                  index: previousParts.length,
+                  sha256,
+                  rows: emitted,
+                  bytes,
+                  status: finalStatus,
+                  at: new Date().toISOString(),
+                },
+              ];
+              const etag = computeExportEtag(parts);
+
+              // Em qualquer interrupção o arquivo consolidado fica incompleto:
+              // como as linhas saem em ordem cronológica (e não agrupadas por
+              // correlação), nenhuma correlação pode ser dada como completa.
+              const interrupted = finalStatus === "completed" ? [] : p.cids;
+              const completedCids = finalStatus === "completed" ? p.cids : [];
+
               await saveCheckpoint({
                 status: finalStatus,
                 cursor_created_at: cursorCreatedAt,
@@ -400,6 +421,12 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                 rows_emitted: carriedRows + emitted,
                 bytes_emitted: carriedBytes + bytes,
                 last_error: failure ?? canceled,
+                content_sha256: sha256,
+                etag,
+                parts: parts as never,
+                rows_by_correlation: rowsByCid as never,
+                completed_correlation_ids: completedCids,
+                canceled_correlation_ids: interrupted,
               });
               if (auditRow?.id) {
                 await supabaseAdmin
@@ -409,9 +436,32 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                     bytes,
                     truncated,
                     status: canceled ? "canceled" : failure ? "error" : "success",
+                    content_sha256: sha256,
+                    etag,
+                    rows_by_correlation: rowsByCid as never,
+                    completed_correlation_ids: completedCids,
+                    canceled_correlation_ids: interrupted,
                   })
                   .eq("id", auditRow.id);
               }
+
+              // --- notificação do desfecho (interna + webhook) -------------
+              await notifyExportDownloadOutcome(supabaseAdmin as never, {
+                outcome: finalStatus as "completed" | "partial" | "failed" | "canceled",
+                userId: p.uid,
+                actorEmail: p.email,
+                exportKey: p.key,
+                jti: p.jti,
+                format: p.format,
+                correlationIds: p.cids,
+                interruptedCorrelationIds: interrupted,
+                rowsIncluded: carriedRows + emitted,
+                rowsByCorrelation: rowsByCid,
+                bytes: carriedBytes + bytes,
+                sha256,
+                etag,
+                reason: canceled ?? failure,
+              });
               if (resumeAuditId) {
                 await supabaseAdmin
                   .from("export_resume_audit")

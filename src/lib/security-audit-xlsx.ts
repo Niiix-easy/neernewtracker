@@ -261,6 +261,6 @@ export async function downloadSecurityAuditCsv(
     keys.map((k) => ({ key: k, header: k, value: (r: SecurityCsvRow) => r[k] ?? "" })),
   );
   const name = securityCsvFilename(input.filter);
-  downloadCsv(csv, name);
+  downloadCsv(name, csv);
   return name;
 }

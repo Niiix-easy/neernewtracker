@@ -63,7 +63,7 @@ export type CorrelationTrail = {
     windowStartedAt: string | null;
     attemptsInWindow: number;
     lastRunAt: string | null;
-    lastResult: Record<string, unknown>;
+    lastResult: Record<string, number>;
     canRetryNow: boolean;
     retryAfterMs: number;
     reason: string;
@@ -136,7 +136,7 @@ export const getCorrelationTrail = createServerFn({ method: "GET" })
         windowStartedAt: claim?.window_started_at ?? null,
         attemptsInWindow: Number(claim?.attempts_in_window ?? 0),
         lastRunAt: claim?.last_run_at ?? null,
-        lastResult: (claim?.last_result ?? {}) as Record<string, unknown>,
+        lastResult: (claim?.last_result ?? {}) as Record<string, number>,
         canRetryNow: decision.kind === "run",
         retryAfterMs: decision.kind === "rate_limited" ? decision.retryAfterMs : 0,
         reason:

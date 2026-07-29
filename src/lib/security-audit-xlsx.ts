@@ -139,3 +139,128 @@ export async function downloadSecurityAuditXlsx(input: SecurityXlsxInput): Promi
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return name;
 }
+
+/* ------------------------------------------------------------------ */
+/* Exportação CSV — mesmas colunas do XLSX + contexto da auditoria     */
+/* ------------------------------------------------------------------ */
+
+export type SecurityAuditContext = {
+  actorId?: string | null;
+  actorEmail?: string | null;
+  clientIp?: string | null;
+  userAgent?: string | null;
+  correlationId: string;
+  exportedAt?: string;
+};
+
+export type SecurityCsvRow = {
+  secao: string;
+  internal_id: string;
+  finding: string;
+  scanner: string;
+  severidade: string;
+  status: string;
+  racional: string;
+  evidencia_tipo: string;
+  evidencia_trecho: string;
+  evidencia_url: string;
+  commit: string;
+  verificado_em: string;
+  correlation_id: string;
+  actor_id: string;
+  actor_email: string;
+  client_ip: string;
+  user_agent: string;
+  exportado_em: string;
+};
+
+/**
+ * Linhas do CSV: mantém as três seções do XLSX (Findings, Evidências,
+ * Auditoria) e acrescenta actor, timestamp, IP e user agent em cada linha.
+ */
+export function buildSecurityAuditCsvRows(
+  input: SecurityXlsxInput,
+  ctx: SecurityAuditContext,
+): SecurityCsvRow[] {
+  const { findings, evidences, audit, generated } = buildSecuritySheets(input);
+  const base = {
+    correlation_id: ctx.correlationId,
+    actor_id: ctx.actorId ?? "",
+    actor_email: ctx.actorEmail ?? "",
+    client_ip: ctx.clientIp ?? "",
+    user_agent: ctx.userAgent ?? "",
+    exportado_em: ctx.exportedAt ?? generated,
+  };
+  const empty = {
+    finding: "",
+    scanner: "",
+    severidade: "",
+    status: "",
+    racional: "",
+    evidencia_tipo: "",
+    evidencia_trecho: "",
+    evidencia_url: "",
+    commit: "",
+  };
+
+  return [
+    ...findings.map((f) => ({
+      secao: "finding",
+      internal_id: f.internal_id,
+      ...empty,
+      finding: f.finding,
+      scanner: f.scanner,
+      severidade: f.severidade,
+      status: f.status,
+      racional: f.racional,
+      evidencia_url: f.evidencia_url,
+      commit: f.commit,
+      verificado_em: f.verificado_em,
+      ...base,
+    })),
+    ...evidences.map((e) => ({
+      secao: "evidencia",
+      internal_id: e.internal_id,
+      ...empty,
+      evidencia_tipo: e.tipo,
+      evidencia_trecho: e.trecho,
+      verificado_em: e.verificado_em,
+      ...base,
+    })),
+    ...audit.map((a) => ({
+      secao: "auditoria",
+      internal_id: a.internal_id,
+      ...empty,
+      status: a.status,
+      verificado_em: a.verificado_em,
+      ...base,
+    })),
+  ];
+}
+
+export function securityCsvFilename(filter?: string, at = Date.now()): string {
+  return securityReportFilename(filter, at).replace(/\.xlsx$/, ".csv");
+}
+
+/** Gera e baixa o CSV equivalente ao relatório XLSX de segurança. */
+export async function downloadSecurityAuditCsv(
+  input: SecurityXlsxInput,
+  ctx: SecurityAuditContext,
+): Promise<string> {
+  const { toCsv, downloadCsv } = await import("@/lib/csv");
+  const rows = buildSecurityAuditCsvRows(input, ctx);
+  const keys = Object.keys(
+    rows[0] ?? {
+      secao: "",
+      internal_id: "",
+      correlation_id: "",
+    },
+  ) as (keyof SecurityCsvRow)[];
+  const csv = toCsv(
+    rows,
+    keys.map((k) => ({ key: k, header: k, value: (r: SecurityCsvRow) => r[k] ?? "" })),
+  );
+  const name = securityCsvFilename(input.filter);
+  downloadCsv(csv, name);
+  return name;
+}

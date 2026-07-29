@@ -124,6 +124,7 @@ import { Route as ApiPublicHooksPlansSyncRouteImport } from './routes/api/public
 import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/public/hooks/marketplace-sync'
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/public/hooks/fiscal-sync'
+import { Route as ApiPublicHooksExportFailureAlertsRouteImport } from './routes/api/public/hooks/export-failure-alerts'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as ApiPublicHooksArchiveNotificationHistoryRouteImport } from './routes/api/public/hooks/archive-notification-history'
 import { Route as ApiAdminNotificationTrailCorrelationIdRouteImport } from './routes/api/admin/notification-trail.$correlationId'
@@ -789,6 +790,12 @@ const ApiPublicHooksFiscalSyncRoute =
     path: '/api/public/hooks/fiscal-sync',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksExportFailureAlertsRoute =
+  ApiPublicHooksExportFailureAlertsRouteImport.update({
+    id: '/api/public/hooks/export-failure-alerts',
+    path: '/api/public/hooks/export-failure-alerts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksEvaluateSalesAlertsRoute =
   ApiPublicHooksEvaluateSalesAlertsRouteImport.update({
     id: '/api/public/hooks/evaluate-sales-alerts',
@@ -968,6 +975,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
@@ -1095,6 +1103,7 @@ export interface FileRoutesByTo {
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
@@ -1224,6 +1233,7 @@ export interface FileRoutesById {
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
   '/api/public/hooks/marketplace-sync': typeof ApiPublicHooksMarketplaceSyncRoute
@@ -1353,6 +1363,7 @@ export interface FileRouteTypes {
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/export-failure-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
@@ -1480,6 +1491,7 @@ export interface FileRouteTypes {
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/export-failure-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
@@ -1608,6 +1620,7 @@ export interface FileRouteTypes {
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
+    | '/api/public/hooks/export-failure-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
     | '/api/public/hooks/marketplace-sync'
@@ -1646,6 +1659,7 @@ export interface RootRouteChildren {
   ApiAdminNotificationTrailCorrelationIdRoute: typeof ApiAdminNotificationTrailCorrelationIdRoute
   ApiPublicHooksArchiveNotificationHistoryRoute: typeof ApiPublicHooksArchiveNotificationHistoryRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
+  ApiPublicHooksExportFailureAlertsRoute: typeof ApiPublicHooksExportFailureAlertsRoute
   ApiPublicHooksFiscalSyncRoute: typeof ApiPublicHooksFiscalSyncRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
   ApiPublicHooksMarketplaceSyncRoute: typeof ApiPublicHooksMarketplaceSyncRoute
@@ -2469,6 +2483,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksFiscalSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/export-failure-alerts': {
+      id: '/api/public/hooks/export-failure-alerts'
+      path: '/api/public/hooks/export-failure-alerts'
+      fullPath: '/api/public/hooks/export-failure-alerts'
+      preLoaderRoute: typeof ApiPublicHooksExportFailureAlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/evaluate-sales-alerts': {
       id: '/api/public/hooks/evaluate-sales-alerts'
       path: '/api/public/hooks/evaluate-sales-alerts'
@@ -2894,6 +2915,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksArchiveNotificationHistoryRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
     ApiPublicHooksEvaluateSalesAlertsRoute,
+  ApiPublicHooksExportFailureAlertsRoute:
+    ApiPublicHooksExportFailureAlertsRoute,
   ApiPublicHooksFiscalSyncRoute: ApiPublicHooksFiscalSyncRoute,
   ApiPublicHooksLgpdCleanupRoute: ApiPublicHooksLgpdCleanupRoute,
   ApiPublicHooksMarketplaceSyncRoute: ApiPublicHooksMarketplaceSyncRoute,

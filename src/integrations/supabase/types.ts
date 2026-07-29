@@ -681,6 +681,45 @@ export type Database = {
         }
         Relationships: []
       }
+      export_alert_thresholds: {
+        Row: {
+          cooldown_minutes: number
+          created_at: string
+          enabled: boolean
+          id: string
+          min_volume: number
+          rate_limited_pct: number
+          streaming_failures: number
+          truncated_pct: number
+          updated_at: string
+          window_minutes: number
+        }
+        Insert: {
+          cooldown_minutes?: number
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          min_volume?: number
+          rate_limited_pct?: number
+          streaming_failures?: number
+          truncated_pct?: number
+          updated_at?: string
+          window_minutes?: number
+        }
+        Update: {
+          cooldown_minutes?: number
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          min_volume?: number
+          rate_limited_pct?: number
+          streaming_failures?: number
+          truncated_pct?: number
+          updated_at?: string
+          window_minutes?: number
+        }
+        Relationships: []
+      }
       export_audit_log: {
         Row: {
           actor_email: string | null
@@ -762,6 +801,10 @@ export type Database = {
       export_checkpoints: {
         Row: {
           bytes_emitted: number
+          cancel_reason: string | null
+          cancel_requested: boolean
+          canceled_at: string | null
+          canceled_by: string | null
           correlation_ids: string[]
           created_at: string
           cursor_created_at: string | null
@@ -782,6 +825,10 @@ export type Database = {
         }
         Insert: {
           bytes_emitted?: number
+          cancel_reason?: string | null
+          cancel_requested?: boolean
+          canceled_at?: string | null
+          canceled_by?: string | null
           correlation_ids?: string[]
           created_at?: string
           cursor_created_at?: string | null
@@ -802,6 +849,10 @@ export type Database = {
         }
         Update: {
           bytes_emitted?: number
+          cancel_reason?: string | null
+          cancel_requested?: boolean
+          canceled_at?: string | null
+          canceled_by?: string | null
           correlation_ids?: string[]
           created_at?: string
           cursor_created_at?: string | null
@@ -819,6 +870,66 @@ export type Database = {
           status?: string
           updated_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      export_failure_alerts: {
+        Row: {
+          acknowledged_at: string | null
+          acknowledged_by: string | null
+          channel: string | null
+          correlation_id: string | null
+          created_at: string
+          details: Json
+          dispatched: boolean
+          id: string
+          metric: string
+          observed: number
+          profile: string | null
+          sample_size: number
+          scope: string
+          severity: string
+          threshold: number
+          updated_at: string
+          window_minutes: number
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          channel?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          details?: Json
+          dispatched?: boolean
+          id?: string
+          metric: string
+          observed?: number
+          profile?: string | null
+          sample_size?: number
+          scope?: string
+          severity?: string
+          threshold?: number
+          updated_at?: string
+          window_minutes?: number
+        }
+        Update: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          channel?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          details?: Json
+          dispatched?: boolean
+          id?: string
+          metric?: string
+          observed?: number
+          profile?: string | null
+          sample_size?: number
+          scope?: string
+          severity?: string
+          threshold?: number
+          updated_at?: string
+          window_minutes?: number
         }
         Relationships: []
       }
@@ -898,6 +1009,81 @@ export type Database = {
           max_rows?: number
           note?: string | null
           updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      export_resume_audit: {
+        Row: {
+          actor_email: string | null
+          bytes_added: number
+          checkpoint_id: string | null
+          client_ip: string | null
+          correlation_ids: string[]
+          created_at: string
+          cursor_created_at: string | null
+          cursor_id: string | null
+          cursor_table: string | null
+          export_key: string
+          format: string
+          id: string
+          jti: string | null
+          outcome: string | null
+          previous_status: string | null
+          reason: string
+          resumed_bytes: number
+          resumed_rows: number
+          rows_added: number
+          updated_at: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          actor_email?: string | null
+          bytes_added?: number
+          checkpoint_id?: string | null
+          client_ip?: string | null
+          correlation_ids?: string[]
+          created_at?: string
+          cursor_created_at?: string | null
+          cursor_id?: string | null
+          cursor_table?: string | null
+          export_key: string
+          format?: string
+          id?: string
+          jti?: string | null
+          outcome?: string | null
+          previous_status?: string | null
+          reason?: string
+          resumed_bytes?: number
+          resumed_rows?: number
+          rows_added?: number
+          updated_at?: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          actor_email?: string | null
+          bytes_added?: number
+          checkpoint_id?: string | null
+          client_ip?: string | null
+          correlation_ids?: string[]
+          created_at?: string
+          cursor_created_at?: string | null
+          cursor_id?: string | null
+          cursor_table?: string | null
+          export_key?: string
+          format?: string
+          id?: string
+          jti?: string | null
+          outcome?: string | null
+          previous_status?: string | null
+          reason?: string
+          resumed_bytes?: number
+          resumed_rows?: number
+          rows_added?: number
+          updated_at?: string
+          user_agent?: string | null
           user_id?: string
         }
         Relationships: []

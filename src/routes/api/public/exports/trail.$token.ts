@@ -98,10 +98,36 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         // --- checkpoint (retomada) ----------------------------------------
         const { data: existing } = await supabaseAdmin
           .from("export_checkpoints")
-          .select("id, cursor_created_at, cursor_id, cursor_table, rows_emitted, bytes_emitted, status")
+          .select(
+            "id, cursor_created_at, cursor_id, cursor_table, rows_emitted, bytes_emitted, status, cancel_requested, cancel_reason",
+          )
           .eq("user_id", p.uid)
           .eq("export_key", p.key)
           .maybeSingle();
+
+        // Cancelamento pedido no Admin: nem inicia um novo download.
+        if (existing?.cancel_requested) {
+          if (auditRow?.id) {
+            await supabaseAdmin
+              .from("trail_export_downloads")
+              .update({
+                status: "canceled",
+                truncated: true,
+                filters: {
+                  canceled: true,
+                  reason: existing.cancel_reason,
+                  exportKey: p.key,
+                  jti: p.jti,
+                  correlationIds: p.cids,
+                } as never,
+              })
+              .eq("id", auditRow.id);
+          }
+          return new Response("export canceled", {
+            status: 409,
+            headers: { "x-export-canceled": "1" },
+          });
+        }
 
         const resuming = p.resume && !!existing && existing.status !== "completed";
         let cursorCreatedAt: string | null = resuming ? existing?.cursor_created_at ?? null : null;
@@ -111,6 +137,43 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
           : "notification_attempt_log";
         const carriedRows = resuming ? existing?.rows_emitted ?? 0 : 0;
         const carriedBytes = resuming ? existing?.bytes_emitted ?? 0 : 0;
+        const previousStatus: string | null = existing?.status ?? null;
+
+        // Auditoria específica da retomada: cursor/checkpoint usado, quanto já
+        // havia sido baixado e por que o download está sendo retomado.
+        let resumeAuditId: string | null = null;
+        if (resuming) {
+          const reason =
+            previousStatus === "failed"
+              ? "retomada_apos_falha"
+              : previousStatus === "partial"
+                ? "retomada_apos_truncamento"
+                : "retomada_download_interrompido";
+          const { data: resumeRow } = await supabaseAdmin
+            .from("export_resume_audit")
+            .insert({
+              user_id: p.uid,
+              actor_email: p.email,
+              export_key: p.key,
+              jti: p.jti,
+              checkpoint_id: existing?.id ?? null,
+              cursor_created_at: cursorCreatedAt,
+              cursor_id: cursorId,
+              cursor_table: cursorTable,
+              resumed_rows: carriedRows,
+              resumed_bytes: carriedBytes,
+              reason,
+              previous_status: previousStatus,
+              outcome: "running",
+              correlation_ids: p.cids,
+              format: p.format,
+              client_ip: auditBase.client_ip,
+              user_agent: auditBase.user_agent,
+            })
+            .select("id")
+            .single();
+          resumeAuditId = resumeRow?.id ?? null;
+        }
 
         const checkpointBase = {
           user_id: p.uid,
@@ -138,8 +201,24 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
           }
         };
 
+        /** Lê a flag de cancelamento (checada entre páginas). */
+        const cancelRequested = async (): Promise<string | null> => {
+          try {
+            const { data } = await supabaseAdmin
+              .from("export_checkpoints")
+              .select("cancel_requested, cancel_reason")
+              .eq("user_id", p.uid)
+              .eq("export_key", p.key)
+              .maybeSingle();
+            return data?.cancel_requested ? (data.cancel_reason ?? "cancelado") : null;
+          } catch {
+            return null;
+          }
+        };
+
         await saveCheckpoint({
           status: "running",
+          cancel_requested: false,
           cursor_created_at: cursorCreatedAt,
           cursor_id: cursorId,
           cursor_table: cursorTable,
@@ -190,6 +269,7 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
         let bytes = 0;
         let truncated = false;
         let failure: string | null = null;
+        let canceled: string | null = null;
 
         const tables: TrailTable[] = p.includeArchive
           ? ["notification_attempt_log", "notification_attempt_log_archive"]
@@ -263,6 +343,13 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
                         rows_emitted: carriedRows + emitted,
                         bytes_emitted: carriedBytes + bytes,
                       });
+                      // Cancelamento cooperativo: checado a cada checkpoint.
+                      const reason = await cancelRequested();
+                      if (reason) {
+                        canceled = reason;
+                        truncated = true;
+                        break outer;
+                      }
                     }
                   }
                   if (page.length < PAGE) break;
@@ -283,20 +370,42 @@ export const Route = createFileRoute("/api/public/exports/trail/$token")({
               }
             } finally {
               controller.close();
+              const finalStatus = canceled
+                ? "canceled"
+                : failure
+                  ? "failed"
+                  : truncated
+                    ? "partial"
+                    : "completed";
               await saveCheckpoint({
-                status: failure ? "failed" : truncated ? "partial" : "completed",
+                status: finalStatus,
                 cursor_created_at: cursorCreatedAt,
                 cursor_id: cursorId,
                 cursor_table: cursorTable,
                 rows_emitted: carriedRows + emitted,
                 bytes_emitted: carriedBytes + bytes,
-                last_error: failure,
+                last_error: failure ?? canceled,
               });
               if (auditRow?.id) {
                 await supabaseAdmin
                   .from("trail_export_downloads")
-                  .update({ rows_returned: emitted, bytes, truncated })
+                  .update({
+                    rows_returned: emitted,
+                    bytes,
+                    truncated,
+                    status: canceled ? "canceled" : failure ? "error" : "success",
+                  })
                   .eq("id", auditRow.id);
+              }
+              if (resumeAuditId) {
+                await supabaseAdmin
+                  .from("export_resume_audit")
+                  .update({
+                    outcome: finalStatus,
+                    rows_added: emitted,
+                    bytes_added: bytes,
+                  })
+                  .eq("id", resumeAuditId);
               }
             }
           },

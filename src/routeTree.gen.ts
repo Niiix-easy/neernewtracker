@@ -111,6 +111,7 @@ import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
 import { Route as AuthenticatedAdminApiCatalogRouteImport } from './routes/_authenticated/admin.api-catalog'
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
+import { Route as AuthenticatedAdminAlertDeliveryTimelineRouteImport } from './routes/_authenticated/admin.alert-delivery-timeline'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
@@ -713,6 +714,12 @@ const AuthenticatedAdminAlertDestinationsRoute =
     path: '/alert-destinations',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAlertDeliveryTimelineRoute =
+  AuthenticatedAdminAlertDeliveryTimelineRouteImport.update({
+    id: '/alert-delivery-timeline',
+    path: '/alert-delivery-timeline',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAlertAuditRoute =
   AuthenticatedAdminAlertAuditRouteImport.update({
     id: '/alert-audit',
@@ -900,6 +907,7 @@ export interface FileRoutesByFullPath {
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
@@ -1028,6 +1036,7 @@ export interface FileRoutesByTo {
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
@@ -1158,6 +1167,7 @@ export interface FileRoutesById {
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
+  '/_authenticated/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
   '/_authenticated/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
@@ -1288,6 +1298,7 @@ export interface FileRouteTypes {
     | '/dev/bg-exports'
     | '/planos/pix'
     | '/admin/alert-audit'
+    | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
     | '/admin/api-catalog'
     | '/admin/apis'
@@ -1416,6 +1427,7 @@ export interface FileRouteTypes {
     | '/dev/bg-exports'
     | '/planos/pix'
     | '/admin/alert-audit'
+    | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
     | '/admin/api-catalog'
     | '/admin/apis'
@@ -1545,6 +1557,7 @@ export interface FileRouteTypes {
     | '/dev/bg-exports'
     | '/planos/pix'
     | '/_authenticated/admin/alert-audit'
+    | '/_authenticated/admin/alert-delivery-timeline'
     | '/_authenticated/admin/alert-destinations'
     | '/_authenticated/admin/api-catalog'
     | '/_authenticated/admin/apis'
@@ -2392,6 +2405,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAlertDestinationsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/alert-delivery-timeline': {
+      id: '/_authenticated/admin/alert-delivery-timeline'
+      path: '/alert-delivery-timeline'
+      fullPath: '/admin/alert-delivery-timeline'
+      preLoaderRoute: typeof AuthenticatedAdminAlertDeliveryTimelineRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/alert-audit': {
       id: '/_authenticated/admin/alert-audit'
       path: '/alert-audit'
@@ -2602,6 +2622,7 @@ const AuthenticatedAdminPlanosRouteWithChildren =
 
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
+  AuthenticatedAdminAlertDeliveryTimelineRoute: typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
   AuthenticatedAdminApiCatalogRoute: typeof AuthenticatedAdminApiCatalogRoute
   AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
@@ -2661,6 +2682,8 @@ interface AuthenticatedAdminRouteChildren {
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
+  AuthenticatedAdminAlertDeliveryTimelineRoute:
+    AuthenticatedAdminAlertDeliveryTimelineRoute,
   AuthenticatedAdminAlertDestinationsRoute:
     AuthenticatedAdminAlertDestinationsRoute,
   AuthenticatedAdminApiCatalogRoute: AuthenticatedAdminApiCatalogRoute,

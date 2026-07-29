@@ -17,10 +17,14 @@ import {
 } from "@/lib/notification-retry";
 import {
   DEFAULT_THRESHOLDS,
+  buildErrorTypeAlertMessage,
   buildThresholdMessage,
+  evaluateErrorTypeBreaches,
   evaluateQueueThresholds,
   type QueueThresholds,
 } from "@/lib/notification-thresholds";
+import { classifyErrorType } from "@/lib/notification-trail-filters";
+
 
 export const Route = createFileRoute("/api/public/hooks/retry-app-notifications")({
   server: {
@@ -169,8 +173,13 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
                 failedThreshold: thrRow.failed_threshold,
                 cooldownMinutes: thrRow.cooldown_minutes,
                 enabled: thrRow.enabled,
+                errorTypeThreshold:
+                  thrRow.error_type_threshold ?? DEFAULT_THRESHOLDS.errorTypeThreshold,
+                errorWindowMinutes:
+                  thrRow.error_window_minutes ?? DEFAULT_THRESHOLDS.errorWindowMinutes,
               }
             : DEFAULT_THRESHOLDS;
+
 
           const [{ count: pendingCount }, { count: failedCount }] = await Promise.all([
             supabaseAdmin
@@ -248,6 +257,97 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
         } catch {
           // alertas de threshold nunca devem derrubar o job de retentativa
         }
+
+        // --- Alertas de falhas persistentes por tipo de erro + correlação --
+        try {
+          const { data: thrRow } = await supabaseAdmin
+            .from("notification_alert_thresholds")
+            .select("*")
+            .eq("id", true)
+            .maybeSingle();
+          const enabled = thrRow?.enabled ?? DEFAULT_THRESHOLDS.enabled;
+          const errorTypeThreshold =
+            thrRow?.error_type_threshold ?? DEFAULT_THRESHOLDS.errorTypeThreshold;
+          const windowMinutes =
+            thrRow?.error_window_minutes ?? DEFAULT_THRESHOLDS.errorWindowMinutes;
+          const cooldownMinutes = thrRow?.cooldown_minutes ?? DEFAULT_THRESHOLDS.cooldownMinutes;
+
+          if (enabled && errorTypeThreshold > 0) {
+            const sinceIso = new Date(Date.now() - windowMinutes * 60_000).toISOString();
+            const { data: failRows } = await supabaseAdmin
+              .from("notification_attempt_log")
+              .select("correlation_id, error, created_at, outcome")
+              .gte("created_at", sinceIso)
+              .in("outcome", ["failed", "error", "exhausted"])
+              .limit(2000);
+
+            const breaches = evaluateErrorTypeBreaches(
+              (failRows ?? []).map((r) => ({
+                correlationId: String(r.correlation_id),
+                errorType: classifyErrorType(r.error),
+                error: r.error,
+                createdAt: r.created_at,
+              })),
+              { enabled, errorTypeThreshold },
+            ).slice(0, 10);
+
+            if (breaches.length > 0) {
+              const { data: admins } = await supabaseAdmin
+                .from("user_roles")
+                .select("user_id")
+                .eq("role", "admin");
+              const adminIds = [...new Set((admins ?? []).map((a) => a.user_id))];
+
+              for (const breach of breaches) {
+                const msg = buildErrorTypeAlertMessage({
+                  breach,
+                  detectedAt: new Date().toISOString(),
+                  cooldownMinutes,
+                  windowMinutes,
+                });
+                let recipients = 0;
+                for (const adminId of adminIds) {
+                  const { data: dup } = await supabaseAdmin
+                    .from("app_notification_queue")
+                    .select("id")
+                    .eq("user_id", adminId)
+                    .eq("correlation_id", msg.correlationId)
+                    .maybeSingle();
+                  if (dup) continue;
+                  const { error: insErr } = await supabaseAdmin
+                    .from("app_notification_queue")
+                    .insert({
+                      user_id: adminId,
+                      kind: msg.kind,
+                      sender: NOTIFICATION_SENDER,
+                      subject: msg.subject,
+                      body: msg.body,
+                      correlation_id: msg.correlationId,
+                      payload: msg.payload as never,
+                    });
+                  if (!insErr) recipients += 1;
+                }
+                if (recipients > 0) {
+                  await supabaseAdmin.from("notification_threshold_alerts").insert({
+                    metric: "error_type",
+                    observed: breach.count,
+                    threshold: breach.threshold,
+                    correlation_id: msg.correlationId,
+                    error_type: breach.errorType,
+                    target_correlation_id: breach.correlationId,
+                    recipients,
+                    deep_link: msg.deepLink,
+                  });
+                  alerted += 1;
+                }
+              }
+            }
+          }
+        } catch {
+          // alertas por tipo de erro nunca devem derrubar o job
+        }
+
+
 
         return finish({
           requeued,

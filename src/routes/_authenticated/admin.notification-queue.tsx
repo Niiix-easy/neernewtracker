@@ -436,6 +436,18 @@ function TrailSection({
   const [pages, setPages] = useState<CorrelationTrail[]>([]);
   const [cursor, setCursor] = useState<{ createdAt: string; id: string } | null>(null);
 
+  // Paginação server-side do export (baixa apenas um intervalo, sem truncar).
+  const [expOffset, setExpOffset] = useState(0);
+  const [expLimit, setExpLimit] = useState(1000);
+  const [exporting, setExporting] = useState<"json" | "csv" | null>(null);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    tone: "success" | "warning" | "error";
+    title: string;
+    detail: string;
+  } | null>(null);
+
+
   const filters = { tFrom, tTo, sources, errorTypes, search, includeArchive };
   // Nova combinação de filtros reinicia a paginação keyset.
   useEffect(() => {
@@ -479,7 +491,7 @@ function TrailSection({
     set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
   }
 
-  async function exportJson() {
+  async function runExport(format: "json" | "csv") {
     const { supabase } = await import("@/integrations/supabase/client");
     const { data: sess } = await supabase.auth.getSession();
     const token = sess.session?.access_token;
@@ -487,33 +499,93 @@ function TrailSection({
       toast.error("Sessão expirada. Entre novamente.");
       return;
     }
-    const res = await fetch(
-      `/api/admin/notification-trail/${encodeURIComponent(correlationId.trim())}?includeArchive=${includeArchive ? 1 : 0}`,
-      { headers: { authorization: `Bearer ${token}` } },
-    );
-    if (res.status === 429) {
-      const info = await res.json().catch(() => ({}) as Record<string, number>);
-      toast.error(
-        `Limite de exportações atingido (${info.limit ?? "?"} a cada ${Math.round((info.windowSeconds ?? 300) / 60)} min). Tente novamente em ${info.retryAfterSeconds ?? "?"}s.`,
+    const params = new URLSearchParams({
+      format,
+      includeArchive: includeArchive ? "1" : "0",
+      offset: String(Math.max(0, Number(expOffset) || 0)),
+      limit: String(Math.max(1, Number(expLimit) || 1000)),
+    });
+    if (tFrom) params.set("from", new Date(`${tFrom}:00`).toISOString());
+    if (tTo) params.set("to", new Date(`${tTo}:00`).toISOString());
+    if (sources.length) params.set("sources", sources.join(","));
+    if (errorTypes.length) params.set("errorTypes", errorTypes.join(","));
+    if (search.trim()) params.set("search", search.trim());
+
+    setExporting(format);
+    try {
+      const res = await fetch(
+        `/api/admin/notification-trail/${encodeURIComponent(correlationId.trim())}?${params}`,
+        { headers: { authorization: `Bearer ${token}` } },
       );
-      return;
+
+      if (res.status === 429) {
+        const info = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const secs = Number(info.retryAfterSeconds ?? res.headers.get("retry-after") ?? 0);
+        const scope = res.headers.get("x-export-rate-scope") === "correlation_id"
+          ? "para este correlation_id"
+          : "para o seu usuário";
+        setExportNotice({
+          tone: "error",
+          title: `Exportação bloqueada por rate limit ${scope}`,
+          detail:
+            `Motivo: limite de ${info.limit ?? "?"} downloads a cada ` +
+            `${Math.round(Number(info.windowSeconds ?? 300) / 60)} min. ` +
+            `Tente novamente em ${secs}s (${new Date(Date.now() + secs * 1000).toLocaleTimeString("pt-BR")}).`,
+        });
+        toast.error(`Rate limit — tente novamente em ${secs}s.`);
+        return;
+      }
+      if (!res.ok) {
+        setExportNotice({
+          tone: "error",
+          title: `Falha na exportação (HTTP ${res.status})`,
+          detail: "Verifique o correlation_id e os filtros aplicados.",
+        });
+        toast.error(`Falha na exportação (${res.status}).`);
+        return;
+      }
+
+      const truncated = res.headers.get("x-export-truncated") === "1";
+      const rows = Number(res.headers.get("x-export-rows") ?? 0);
+      const total = Number(res.headers.get("x-export-total") ?? 0);
+      const nextOffsetHeader = res.headers.get("x-export-next-offset") ?? "";
+      const nextOffset = nextOffsetHeader ? Number(nextOffsetHeader) : null;
+      setNextOffset(nextOffset);
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `trilha-${correlationId.trim()}-${expOffset}-${expLimit}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      setExportNotice({
+        tone: truncated ? "warning" : "success",
+        title: truncated
+          ? "Export gerado, porém truncado pelo limite de tamanho"
+          : `Export ${format.toUpperCase()} concluído`,
+        detail:
+          `${rows} linha(s) de ${total} no total · intervalo ${Number(expOffset) + 1}–${Number(expOffset) + Number(expLimit)}` +
+          (truncated
+            ? " · Motivo: payload acima do teto de bytes. Reduza o intervalo (limit) ou refine os filtros."
+            : nextOffset !== null
+              ? ` · Ainda restam registros: use offset ${nextOffset} para baixar o próximo intervalo.`
+              : " · Todos os registros do filtro foram baixados."),
+      });
+      if (truncated) toast.warning("Export truncado — reduza o intervalo.");
+      else toast.success(`Trilha exportada em ${format.toUpperCase()}.`);
+    } catch (e) {
+      setExportNotice({
+        tone: "error",
+        title: "Erro de rede na exportação",
+        detail: e instanceof Error ? e.message : "Tente novamente.",
+      });
+    } finally {
+      setExporting(null);
     }
-    if (!res.ok) {
-      toast.error(`Falha na exportação (${res.status}).`);
-      return;
-    }
-    if (res.headers.get("x-export-truncated") === "1") {
-      toast.warning("Export truncado pelo limite de tamanho — refine os filtros ou use o arquivo.");
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `trilha-${correlationId.trim()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Trilha exportada em JSON.");
   }
+
 
   return (
     <Card className="mt-4">
@@ -540,12 +612,81 @@ function TrailSection({
                 <RefreshCw className={`mr-2 h-4 w-4 ${trail.isFetching ? "animate-spin" : ""}`} />
                 Atualizar
               </Button>
-              <Button size="sm" variant="outline" onClick={exportJson}>
-                <Download className="mr-2 h-4 w-4" /> Exportar JSON
-              </Button>
             </>
           )}
         </div>
+
+        {correlationId && (
+          <div className="flex flex-wrap items-end gap-2 rounded-md border p-3">
+            <div>
+              <Label className="text-xs">Início (offset)</Label>
+              <Input
+                type="number"
+                min={0}
+                value={expOffset}
+                onChange={(e) => setExpOffset(Math.max(0, Number(e.target.value) || 0))}
+                className="h-9 w-28"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Tentativas por arquivo</Label>
+              <Input
+                type="number"
+                min={1}
+                max={5000}
+                value={expLimit}
+                onChange={(e) => setExpLimit(Math.max(1, Number(e.target.value) || 1))}
+                className="h-9 w-36"
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runExport("json")}
+              disabled={exporting !== null}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {exporting === "json" ? "Exportando…" : "Exportar JSON"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runExport("csv")}
+              disabled={exporting !== null}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {exporting === "csv" ? "Exportando…" : "Exportar CSV (Excel)"}
+            </Button>
+            {nextOffset !== null && (
+              <Button size="sm" variant="ghost" onClick={() => setExpOffset(nextOffset)}>
+                Próximo intervalo (offset {nextOffset})
+              </Button>
+            )}
+            <p className="w-full text-xs text-muted-foreground">
+              O export usa exatamente os filtros avançados abaixo e baixa apenas o intervalo
+              escolhido — sem truncar o restante.
+            </p>
+          </div>
+        )}
+
+        {exportNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="export-notice"
+            className={`rounded-md border p-3 text-sm ${
+              exportNotice.tone === "error"
+                ? "border-destructive/50 text-destructive"
+                : exportNotice.tone === "warning"
+                  ? "border-amber-500/50 text-amber-600 dark:text-amber-400"
+                  : "border-emerald-500/50 text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            <p className="font-medium">{exportNotice.title}</p>
+            <p className="text-muted-foreground">{exportNotice.detail}</p>
+          </div>
+        )}
+
 
         <div className="grid gap-3 rounded-md border p-3 md:grid-cols-2">
           <div className="flex flex-wrap items-end gap-2">
@@ -823,7 +964,10 @@ function ThresholdsSection() {
     failedThreshold: number;
     cooldownMinutes: number;
     enabled: boolean;
+    errorTypeThreshold: number;
+    errorWindowMinutes: number;
   } | null>(null);
+
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -883,6 +1027,25 @@ function ThresholdsSection() {
                 onChange={(e) => setForm({ ...form, cooldownMinutes: Number(e.target.value) })}
               />
             </div>
+            <div>
+              <Label className="text-xs">Falhas por tipo de erro</Label>
+              <Input
+                type="number"
+                className="h-9 w-36"
+                value={form.errorTypeThreshold}
+                onChange={(e) => setForm({ ...form, errorTypeThreshold: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Janela do tipo de erro (min)</Label>
+              <Input
+                type="number"
+                className="h-9 w-40"
+                value={form.errorWindowMinutes}
+                onChange={(e) => setForm({ ...form, errorWindowMinutes: Number(e.target.value) })}
+              />
+            </div>
+
             <div className="flex items-center gap-2 pb-2">
               <Switch
                 checked={form.enabled}
@@ -903,6 +1066,8 @@ function ThresholdsSection() {
               <TableRow>
                 <TableHead>Quando</TableHead>
                 <TableHead>Métrica</TableHead>
+                <TableHead>Tipo de erro</TableHead>
+                <TableHead>Correlação</TableHead>
                 <TableHead className="text-right">Observado</TableHead>
                 <TableHead className="text-right">Limite</TableHead>
                 <TableHead className="text-right">Admins notificados</TableHead>
@@ -912,7 +1077,7 @@ function ThresholdsSection() {
             <TableBody>
               {(q.data?.alerts.length ?? 0) === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-xs text-muted-foreground">
+                  <TableCell colSpan={8} className="text-xs text-muted-foreground">
                     Nenhum alerta disparado.
                   </TableCell>
                 </TableRow>
@@ -921,6 +1086,10 @@ function ThresholdsSection() {
                   <TableRow key={a.id}>
                     <TableCell className="text-xs">{dt(a.createdAt)}</TableCell>
                     <TableCell className="text-xs">{a.metric}</TableCell>
+                    <TableCell className="text-xs">{a.errorType ?? "—"}</TableCell>
+                    <TableCell className="max-w-[220px] truncate font-mono text-xs">
+                      {a.targetCorrelationId ?? a.correlationId}
+                    </TableCell>
                     <TableCell className="text-right text-xs">{a.observed}</TableCell>
                     <TableCell className="text-right text-xs">{a.threshold}</TableCell>
                     <TableCell className="text-right text-xs">{a.recipients}</TableCell>
@@ -934,6 +1103,7 @@ function ThresholdsSection() {
               )}
             </TableBody>
           </Table>
+
         </div>
       </CardContent>
     </Card>

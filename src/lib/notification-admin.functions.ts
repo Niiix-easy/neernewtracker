@@ -373,6 +373,8 @@ export const getQueueThresholds = createServerFn({ method: "GET" })
           failedThreshold: row.failed_threshold,
           cooldownMinutes: row.cooldown_minutes,
           enabled: row.enabled,
+          errorTypeThreshold: row.error_type_threshold ?? DEFAULT_THRESHOLDS.errorTypeThreshold,
+          errorWindowMinutes: row.error_window_minutes ?? DEFAULT_THRESHOLDS.errorWindowMinutes,
         }
       : DEFAULT_THRESHOLDS;
     return {
@@ -384,11 +386,14 @@ export const getQueueThresholds = createServerFn({ method: "GET" })
         observed: a.observed,
         threshold: a.threshold,
         correlationId: a.correlation_id,
+        errorType: a.error_type ?? null,
+        targetCorrelationId: a.target_correlation_id ?? null,
         recipients: a.recipients,
         deepLink: a.deep_link,
         createdAt: a.created_at,
       })),
     };
+
   });
 
 export const updateQueueThresholds = createServerFn({ method: "POST" })
@@ -400,6 +405,8 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
         failedThreshold: z.number().int().min(0).max(100000),
         cooldownMinutes: z.number().int().min(1).max(10080),
         enabled: z.boolean(),
+        errorTypeThreshold: z.number().int().min(0).max(100000).default(5),
+        errorWindowMinutes: z.number().int().min(5).max(10080).default(60),
       })
       .parse(d),
   )
@@ -413,6 +420,8 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
         failed_threshold: data.failedThreshold,
         cooldown_minutes: data.cooldownMinutes,
         enabled: data.enabled,
+        error_type_threshold: data.errorTypeThreshold,
+        error_window_minutes: data.errorWindowMinutes,
         updated_at: new Date().toISOString(),
         updated_by: context.userId,
       },
@@ -421,3 +430,4 @@ export const updateQueueThresholds = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
+

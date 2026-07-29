@@ -31,6 +31,22 @@ export const logSensitiveActionCloud = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => LogInput.parse(data))
   .handler(async ({ data, context }) => {
+    // IP de origem e user agent vêm do request no servidor (não confiáveis se
+    // enviados pelo cliente) e são anexados ao payload da auditoria.
+    const { getRequestHeader } = await import("@tanstack/react-start/server");
+    const ip =
+      (getRequestHeader("cf-connecting-ip") ||
+        getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() ||
+        getRequestHeader("x-real-ip") ||
+        null) ?? null;
+    const userAgent = getRequestHeader("user-agent") ?? null;
+    const basePayload =
+      data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
+        ? (data.payload as Record<string, unknown>)
+        : data.payload != null
+          ? { value: data.payload }
+          : {};
+
     const { data: row, error } = await context.supabase
       .from("admin_sensitive_audit")
       .insert({
@@ -40,13 +56,19 @@ export const logSensitiveActionCloud = createServerFn({ method: "POST" })
         route: data.route ?? "",
         target: data.target ?? null,
         details: data.details ?? null,
-        payload: (data.payload ?? null) as never,
+        payload: {
+          ...basePayload,
+          client_ip: ip,
+          user_agent: userAgent,
+          logged_at: new Date().toISOString(),
+        } as never,
       })
       .select("*")
       .single();
     if (error) throw new Error(error.message);
     return row;
   });
+
 
 export const listSensitiveAuditCloud = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

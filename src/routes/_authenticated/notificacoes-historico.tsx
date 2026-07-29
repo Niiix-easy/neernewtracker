@@ -183,8 +183,15 @@ function HistoricoPage() {
   async function retryCorrelation(correlationId: string) {
     setRetrying(correlationId);
     try {
-      const res = await reprocess({ data: { correlationId } });
-      if (res.requeued === 0) {
+      // Chave de idempotência estável por minuto: cliques repetidos (ou
+      // duplo-clique/retry de rede) não disparam reprocessos concorrentes.
+      const idempotencyKey = `retry-${correlationId}-${Math.floor(Date.now() / 60_000)}`;
+      const res = await reprocess({ data: { correlationId, idempotencyKey } });
+      if (res.rateLimited) {
+        toast.warning(res.message);
+      } else if (res.replayed) {
+        toast.info(`${res.message} (${res.requeued} reenfileirado(s) na execução original).`);
+      } else if (res.requeued === 0) {
         toast.warning(
           `Nada reenfileirado (${res.exhausted} item(ns) já atingiram o limite de tentativas).`,
         );
@@ -198,6 +205,7 @@ function HistoricoPage() {
       setRetrying(null);
     }
   }
+
 
   return (
     <div>

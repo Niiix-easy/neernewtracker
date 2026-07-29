@@ -1798,6 +1798,81 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_job_runs: {
+        Row: {
+          correlations: string[]
+          created_at: string
+          error: string | null
+          exhausted: number
+          finished_at: string | null
+          id: string
+          notified: number
+          requeued: number
+          started_at: string
+        }
+        Insert: {
+          correlations?: string[]
+          created_at?: string
+          error?: string | null
+          exhausted?: number
+          finished_at?: string | null
+          id?: string
+          notified?: number
+          requeued?: number
+          started_at?: string
+        }
+        Update: {
+          correlations?: string[]
+          created_at?: string
+          error?: string | null
+          exhausted?: number
+          finished_at?: string | null
+          id?: string
+          notified?: number
+          requeued?: number
+          started_at?: string
+        }
+        Relationships: []
+      }
+      notification_retry_claims: {
+        Row: {
+          attempts_in_window: number
+          correlation_id: string
+          created_at: string
+          id: string
+          idempotency_key: string | null
+          last_result: Json
+          last_run_at: string
+          updated_at: string
+          user_id: string
+          window_started_at: string
+        }
+        Insert: {
+          attempts_in_window?: number
+          correlation_id: string
+          created_at?: string
+          id?: string
+          idempotency_key?: string | null
+          last_result?: Json
+          last_run_at?: string
+          updated_at?: string
+          user_id: string
+          window_started_at?: string
+        }
+        Update: {
+          attempts_in_window?: number
+          correlation_id?: string
+          created_at?: string
+          id?: string
+          idempotency_key?: string | null
+          last_result?: Json
+          last_run_at?: string
+          updated_at?: string
+          user_id?: string
+          window_started_at?: string
+        }
+        Relationships: []
+      }
       pix_payment_events: {
         Row: {
           actor_user_id: string | null

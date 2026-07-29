@@ -31,6 +31,10 @@ import {
 } from "@/lib/security-findings.functions";
 import { logSensitiveActionCloud } from "@/lib/audit-cloud.functions";
 import {
+  buildSecurityExportAuditEntry,
+  buildSecurityExportCorrelationId,
+} from "@/lib/security-export-audit";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -157,7 +161,7 @@ function SecurityFindingsPage() {
    */
   async function exportSecurityXlsx() {
     setXlsxBusy(true);
-    const correlationId = `secxlsx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const correlationId = buildSecurityExportCorrelationId();
     const internalIds = filtered.map((r) => r.internal_id);
     try {
       const { downloadSecurityAuditXlsx } = await import("@/lib/security-audit-xlsx");
@@ -165,28 +169,23 @@ function SecurityFindingsPage() {
         rows: filtered.map((r) => ({ ...r, correlation_id: correlationId })),
         filter: q || undefined,
       });
+      const entry = buildSecurityExportAuditEntry({
+        correlationId,
+        internalIds,
+        fileName: name,
+        filter: q,
+        statusFilter,
+        exportedAt: new Date().toISOString(),
+      });
       try {
-        await logAudit({
-          data: {
-            action: "export_xlsx",
-            route: "/admin/security-findings",
-            target: correlationId,
-            details: `XLSX de segurança exportado (${internalIds.length} finding(s)) em ${new Date().toISOString()}. Arquivo: ${name}.`,
-            payload: {
-              correlation_id: correlationId,
-              internal_ids: internalIds,
-              filter: q || null,
-              status_filter: statusFilter,
-              file_name: name,
-              exported_at: new Date().toISOString(),
-            },
-          },
-        });
+        // IP de origem e user agent são anexados no servidor.
+        await logAudit({ data: entry });
       } catch (auditErr) {
         toast.warning(
           `Relatório gerado, mas a auditoria falhou: ${auditErr instanceof Error ? auditErr.message : auditErr}`,
         );
       }
+
       toast.success(`Relatório gerado: ${name} • correlation_id ${correlationId}`);
       setConfirmXlsx(false);
     } catch (e) {

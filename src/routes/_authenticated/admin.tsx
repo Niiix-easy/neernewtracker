@@ -342,6 +342,12 @@ function AdminPage() {
           desc="Criar, resetar e exportar os dados usados pelas suítes autenticadas."
         />
         <AdminNavCard
+          to="/admin/notification-queue"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Fila de notificações"
+          desc="Pendentes, erros, faixas de tentativas e última execução do job."
+        />
+        <AdminNavCard
           to="/admin/security-findings"
           icon={<AlertTriangle className="h-5 w-5" />}
           title="Security findings"

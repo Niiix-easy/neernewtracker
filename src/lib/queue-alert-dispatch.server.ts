@@ -117,7 +117,7 @@ export async function deliverWithRetry(
       return { delivered: true, attempts: attempt, deadLettered: false };
     }
 
-    const decision = decideRetry(attempt, status, error);
+    const decision = decideRetry(attempt, status, error, Math.random, cfg);
     if (decision.action === "retry") {
       await logAttempt(supabaseAdmin, {
         ...args,

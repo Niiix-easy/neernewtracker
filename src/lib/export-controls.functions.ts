@@ -262,9 +262,7 @@ export const listExportIntegrity = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
     const admin = await isAdmin(ctx.supabase, ctx.userId);
-    const { verifyExportParts, type ExportPart } = await import("@/lib/sha256-stream").then(
-      (m) => ({ verifyExportParts: m.verifyExportParts, type: null as never }),
-    );
+    const { verifyExportParts } = await import("@/lib/sha256-stream");
 
     let q = ctx.supabase
       .from("export_checkpoints")

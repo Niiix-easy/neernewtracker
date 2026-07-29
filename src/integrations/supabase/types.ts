@@ -1777,6 +1777,57 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_attempt_log_archive: {
+        Row: {
+          archived_at: string
+          attempt_no: number | null
+          backoff_ms: number | null
+          correlation_id: string | null
+          created_at: string
+          error: string | null
+          id: string
+          kind: string | null
+          next_attempt_at: string | null
+          outcome: string | null
+          queue_item_id: string | null
+          source: string | null
+          status_after: string | null
+          user_id: string | null
+        }
+        Insert: {
+          archived_at?: string
+          attempt_no?: number | null
+          backoff_ms?: number | null
+          correlation_id?: string | null
+          created_at: string
+          error?: string | null
+          id: string
+          kind?: string | null
+          next_attempt_at?: string | null
+          outcome?: string | null
+          queue_item_id?: string | null
+          source?: string | null
+          status_after?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          archived_at?: string
+          attempt_no?: number | null
+          backoff_ms?: number | null
+          correlation_id?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          kind?: string | null
+          next_attempt_at?: string | null
+          outcome?: string | null
+          queue_item_id?: string | null
+          source?: string | null
+          status_after?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       notification_delivery_attempts: {
         Row: {
           attempt: number
@@ -1909,6 +1960,45 @@ export type Database = {
           notified?: number
           requeued?: number
           started_at?: string
+        }
+        Relationships: []
+      }
+      notification_job_runs_archive: {
+        Row: {
+          archived_at: string
+          correlations: string[] | null
+          created_at: string
+          error: string | null
+          exhausted: number | null
+          finished_at: string | null
+          id: string
+          notified: number | null
+          requeued: number | null
+          started_at: string | null
+        }
+        Insert: {
+          archived_at?: string
+          correlations?: string[] | null
+          created_at: string
+          error?: string | null
+          exhausted?: number | null
+          finished_at?: string | null
+          id: string
+          notified?: number | null
+          requeued?: number | null
+          started_at?: string | null
+        }
+        Update: {
+          archived_at?: string
+          correlations?: string[] | null
+          created_at?: string
+          error?: string | null
+          exhausted?: number | null
+          finished_at?: string | null
+          id?: string
+          notified?: number | null
+          requeued?: number | null
+          started_at?: string | null
         }
         Relationships: []
       }
@@ -2484,6 +2574,8 @@ export type Database = {
           id: string
           last_run_at: string | null
           last_run_summary: Json | null
+          notification_attempts_days: number
+          notification_job_runs_days: number
           updated_at: string
           updated_by: string | null
         }
@@ -2497,6 +2589,8 @@ export type Database = {
           id?: string
           last_run_at?: string | null
           last_run_summary?: Json | null
+          notification_attempts_days?: number
+          notification_job_runs_days?: number
           updated_at?: string
           updated_by?: string | null
         }
@@ -2510,6 +2604,8 @@ export type Database = {
           id?: string
           last_run_at?: string | null
           last_run_summary?: Json | null
+          notification_attempts_days?: number
+          notification_job_runs_days?: number
           updated_at?: string
           updated_by?: string | null
         }
@@ -3472,6 +3568,13 @@ export type Database = {
           runid: number
           start_time: string
           status: string
+        }[]
+      }
+      archive_notification_history: {
+        Args: { _attempts_days?: number; _job_runs_days?: number }
+        Returns: {
+          attempts_archived: number
+          job_runs_archived: number
         }[]
       }
       check_export_rate_limit: {

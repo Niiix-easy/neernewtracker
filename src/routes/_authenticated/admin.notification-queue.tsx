@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { RefreshCw, Search, Play, Save } from "lucide-react";
+import { RefreshCw, Search, Play, Save, Download } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -28,6 +28,12 @@ import {
   type CorrelationTrail,
 } from "@/lib/notification-admin.functions";
 import { summarizeTrail, type BatchOutcome } from "@/lib/notification-thresholds";
+import {
+  ERROR_TYPES,
+  TRAIL_SOURCES,
+  type ErrorType,
+  type TrailSource,
+} from "@/lib/notification-trail-filters";
 import { useRequireRole } from "@/lib/require-role";
 import { getNotificationQueueMetrics } from "@/lib/notification-queue-metrics.functions";
 
@@ -84,6 +90,39 @@ function NotificationQueueMetricsPage() {
     if (q.error) toast.error(q.error instanceof Error ? q.error.message : "Falha ao carregar.");
   }, [q.error]);
 
+  // Tempo real: novas tentativas e mudanças de status atualizam o painel
+  // sem recarregar a página.
+  const queryClient = useQueryClient();
+  const [live, setLive] = useState(true);
+  useEffect(() => {
+    if (!allowed || !live) return;
+    let channel: { unsubscribe?: () => void } | null = null;
+    let cancelled = false;
+    (async () => {
+      const { supabase } = await import("@/integrations/supabase/client");
+      const ch = supabase
+        .channel("notification-queue-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "app_notification_queue" }, () => {
+          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "notification_attempt_log" }, () => {
+          queryClient.invalidateQueries({ queryKey: ["notification-queue-metrics"] });
+          queryClient.invalidateQueries({ queryKey: ["correlation-trail"] });
+        })
+        .subscribe();
+      if (cancelled) supabase.removeChannel(ch);
+      else channel = ch as never;
+    })();
+    return () => {
+      cancelled = true;
+      if (channel) {
+        void import("@/integrations/supabase/client").then(({ supabase }) =>
+          supabase.removeChannel(channel as never),
+        );
+      }
+    };
+  }, [allowed, live, queryClient]);
+
   if (loading) return <p className="p-6 text-sm text-muted-foreground">Carregando…</p>;
   if (!allowed) return null;
 
@@ -95,6 +134,13 @@ function NotificationQueueMetricsPage() {
         title="Fila de notificações — métricas"
         description="Pendentes, erros, itens por faixa de tentativas e última execução do job automático."
       />
+
+      <div className="mb-3 flex items-center gap-2">
+        <Switch id="live" checked={live} onCheckedChange={setLive} />
+        <Label htmlFor="live" className="text-xs">
+          Atualização em tempo real {live ? "(ativa)" : "(pausada)"}
+        </Label>
+      </div>
 
       <Card className="mb-4">
         <CardHeader className="pb-3">
@@ -323,13 +369,84 @@ function TrailSection({
   const [input, setInput] = useState(correlationId);
   useEffect(() => setInput(correlationId), [correlationId]);
 
+  // Filtros avançados da trilha
+  const [tFrom, setTFrom] = useState("");
+  const [tTo, setTTo] = useState("");
+  const [sources, setSources] = useState<TrailSource[]>([]);
+  const [errorTypes, setErrorTypes] = useState<ErrorType[]>([]);
+  const [search, setSearch] = useState("");
+  const [includeArchive, setIncludeArchive] = useState(false);
+  const [pages, setPages] = useState<CorrelationTrail[]>([]);
+  const [cursor, setCursor] = useState<{ createdAt: string; id: string } | null>(null);
+
+  const filters = { tFrom, tTo, sources, errorTypes, search, includeArchive };
+  // Nova combinação de filtros reinicia a paginação keyset.
+  useEffect(() => {
+    setPages([]);
+    setCursor(null);
+  }, [correlationId, tFrom, tTo, sources, errorTypes, search, includeArchive]);
+
   const trail = useQuery<CorrelationTrail>({
-    queryKey: ["correlation-trail", correlationId],
+    queryKey: ["correlation-trail", correlationId, filters, cursor],
     enabled: correlationId.trim().length > 0,
-    queryFn: () => fetchTrail({ data: { correlationId: correlationId.trim() } }),
+    queryFn: () =>
+      fetchTrail({
+        data: {
+          correlationId: correlationId.trim(),
+          from: tFrom || null,
+          to: tTo || null,
+          sources: sources.length ? sources : null,
+          errorTypes: errorTypes.length ? errorTypes : null,
+          search: search.trim() || null,
+          limit: 100,
+          cursor,
+          includeArchive,
+        },
+      }),
   });
 
-  const summary = trail.data ? summarizeTrail(trail.data.attempts) : null;
+  useEffect(() => {
+    if (!trail.data) return;
+    setPages((prev) => {
+      if (prev.some((p) => p.attempts[0]?.id === trail.data!.attempts[0]?.id && prev.length > 0 && !cursor))
+        return prev;
+      return cursor ? [...prev, trail.data!] : [trail.data!];
+    });
+  }, [trail.data, cursor]);
+
+  const attempts = pages.flatMap((p) => p.attempts);
+  const summary = attempts.length ? summarizeTrail(attempts) : null;
+  const head = trail.data;
+
+  function toggle<T>(list: T[], value: T, set: (v: T[]) => void) {
+    set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  }
+
+  async function exportJson() {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data: sess } = await supabase.auth.getSession();
+    const token = sess.session?.access_token;
+    if (!token) {
+      toast.error("Sessão expirada. Entre novamente.");
+      return;
+    }
+    const res = await fetch(
+      `/api/admin/notification-trail/${encodeURIComponent(correlationId.trim())}?includeArchive=${includeArchive ? 1 : 0}`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    if (!res.ok) {
+      toast.error(`Falha na exportação (${res.status}).`);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `trilha-${correlationId.trim()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Trilha exportada em JSON.");
+  }
 
   return (
     <Card className="mt-4">
@@ -351,11 +468,83 @@ function TrailSection({
             <Search className="mr-2 h-4 w-4" /> Carregar trilha
           </Button>
           {correlationId && (
-            <Button size="sm" variant="outline" onClick={() => trail.refetch()} disabled={trail.isFetching}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${trail.isFetching ? "animate-spin" : ""}`} />
-              Atualizar
-            </Button>
+            <>
+              <Button size="sm" variant="outline" onClick={() => trail.refetch()} disabled={trail.isFetching}>
+                <RefreshCw className={`mr-2 h-4 w-4 ${trail.isFetching ? "animate-spin" : ""}`} />
+                Atualizar
+              </Button>
+              <Button size="sm" variant="outline" onClick={exportJson}>
+                <Download className="mr-2 h-4 w-4" /> Exportar JSON
+              </Button>
+            </>
           )}
+        </div>
+
+        <div className="grid gap-3 rounded-md border p-3 md:grid-cols-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <Label className="text-xs">De</Label>
+              <Input type="datetime-local" value={tFrom} onChange={(e) => setTFrom(e.target.value)} className="h-9" />
+            </div>
+            <div>
+              <Label className="text-xs">Até</Label>
+              <Input type="datetime-local" value={tTo} onChange={(e) => setTTo(e.target.value)} className="h-9" />
+            </div>
+            <div>
+              <Label className="text-xs">Busca no erro</Label>
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="texto do erro / kind"
+                className="h-9 w-[220px]"
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div>
+              <Label className="text-xs">Origem</Label>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {TRAIL_SOURCES.map((s) => (
+                  <Badge
+                    key={s}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggle(sources, s, setSources)}
+                    onKeyDown={(e) => e.key === "Enter" && toggle(sources, s, setSources)}
+                    variant={sources.includes(s) ? "default" : "outline"}
+                    className="cursor-pointer"
+                  >
+                    {s}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs">Tipo de erro</Label>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {ERROR_TYPES.map((t) => (
+                  <Badge
+                    key={t}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggle(errorTypes, t, setErrorTypes)}
+                    onKeyDown={(e) => e.key === "Enter" && toggle(errorTypes, t, setErrorTypes)}
+                    variant={errorTypes.includes(t) ? "default" : "outline"}
+                    className="cursor-pointer"
+                  >
+                    {t}
+                    {head?.errorTypeCounts?.[t] ? ` (${head.errorTypeCounts[t]})` : ""}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch id="arch" checked={includeArchive} onCheckedChange={setIncludeArchive} />
+              <Label htmlFor="arch" className="text-xs">
+                Consultar registros arquivados (retenção)
+              </Label>
+            </div>
+          </div>
         </div>
 
         {trail.error && (
@@ -364,10 +553,10 @@ function TrailSection({
           </p>
         )}
 
-        {trail.data && (
+        {head && (
           <>
             <div className="grid gap-2 text-sm md:grid-cols-4">
-              <div>Itens: <strong>{trail.data.items.length}</strong></div>
+              <div>Itens: <strong>{head.items.length}</strong></div>
               <div>Tentativas: <strong>{summary?.attempts ?? 0}</strong></div>
               <div>Falhas: <strong>{summary?.failures ?? 0}</strong></div>
               <div>
@@ -378,17 +567,17 @@ function TrailSection({
 
             <div className="rounded-md border p-3 text-sm">
               <p className="mb-1 font-medium">Idempotência</p>
-              <p className="text-muted-foreground">{trail.data.idempotency.reason}</p>
+              <p className="text-muted-foreground">{head.idempotency.reason}</p>
               <p className="text-xs text-muted-foreground">
-                Chave: {trail.data.idempotency.idempotencyKey ?? "—"} · Tentativas na janela:{" "}
-                {trail.data.idempotency.attemptsInWindow} · Última execução:{" "}
-                {dt(trail.data.idempotency.lastRunAt)}
+                Chave: {head.idempotency.idempotencyKey ?? "—"} · Tentativas na janela:{" "}
+                {head.idempotency.attemptsInWindow} · Última execução:{" "}
+                {dt(head.idempotency.lastRunAt)}
               </p>
               <Badge
                 className="mt-2"
-                variant={trail.data.idempotency.canRetryNow ? "default" : "secondary"}
+                variant={head.idempotency.canRetryNow ? "default" : "secondary"}
               >
-                {trail.data.idempotency.canRetryNow
+                {head.idempotency.canRetryNow
                   ? "Novo retry liberado"
                   : "Retry bloqueado (rate limit)"}
               </Badge>
@@ -409,14 +598,14 @@ function TrailSection({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {trail.data.attempts.length === 0 ? (
+                  {attempts.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-xs text-muted-foreground">
-                        Nenhuma tentativa registrada para este correlation_id.
+                        Nenhuma tentativa registrada para estes filtros.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    trail.data.attempts.map((a) => (
+                    attempts.map((a) => (
                       <TableRow key={a.id}>
                         <TableCell className="text-xs">{dt(a.createdAt)}</TableCell>
                         <TableCell className="text-xs">#{a.attemptNo}</TableCell>
@@ -436,12 +625,24 @@ function TrailSection({
                 </TableBody>
               </Table>
             </div>
+
+            {head.nextCursor && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setCursor(head.nextCursor)}
+                disabled={trail.isFetching}
+              >
+                Carregar mais tentativas
+              </Button>
+            )}
           </>
         )}
       </CardContent>
     </Card>
   );
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Reprocessamento em lote                                             */

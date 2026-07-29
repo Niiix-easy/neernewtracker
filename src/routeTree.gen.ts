@@ -124,6 +124,8 @@ import { Route as ApiPublicHooksMarketplaceSyncRouteImport } from './routes/api/
 import { Route as ApiPublicHooksLgpdCleanupRouteImport } from './routes/api/public/hooks/lgpd-cleanup'
 import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/public/hooks/fiscal-sync'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
+import { Route as ApiPublicHooksArchiveNotificationHistoryRouteImport } from './routes/api/public/hooks/archive-notification-history'
+import { Route as ApiAdminNotificationTrailCorrelationIdRouteImport } from './routes/api/admin/notification-trail.$correlationId'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
 import { Route as AuthenticatedAdminPlanosAuditoriaRouteImport } from './routes/_authenticated/admin.planos.auditoria'
 import { Route as AuthenticatedAdminMarketplaceTimelineConnectionIdRouteImport } from './routes/_authenticated/admin.marketplace-timeline.$connectionId'
@@ -785,6 +787,18 @@ const ApiPublicHooksEvaluateSalesAlertsRoute =
     path: '/api/public/hooks/evaluate-sales-alerts',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksArchiveNotificationHistoryRoute =
+  ApiPublicHooksArchiveNotificationHistoryRouteImport.update({
+    id: '/api/public/hooks/archive-notification-history',
+    path: '/api/public/hooks/archive-notification-history',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiAdminNotificationTrailCorrelationIdRoute =
+  ApiAdminNotificationTrailCorrelationIdRouteImport.update({
+    id: '/api/admin/notification-trail/$correlationId',
+    path: '/api/admin/notification-trail/$correlationId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedNotificacoesExportJobIdRoute =
   AuthenticatedNotificacoesExportJobIdRouteImport.update({
     id: '/export/$jobId',
@@ -936,6 +950,8 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
+  '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
+  '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
@@ -1059,6 +1075,8 @@ export interface FileRoutesByTo {
   '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
+  '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
+  '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
@@ -1184,6 +1202,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/_authenticated/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
+  '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
+  '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/fiscal-sync': typeof ApiPublicHooksFiscalSyncRoute
   '/api/public/hooks/lgpd-cleanup': typeof ApiPublicHooksLgpdCleanupRoute
@@ -1309,6 +1329,8 @@ export interface FileRouteTypes {
     | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
+    | '/api/admin/notification-trail/$correlationId'
+    | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
@@ -1432,6 +1454,8 @@ export interface FileRouteTypes {
     | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
     | '/notificacoes/export/$jobId'
+    | '/api/admin/notification-trail/$correlationId'
+    | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
@@ -1556,6 +1580,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-timeline/$connectionId'
     | '/_authenticated/admin/planos/auditoria'
     | '/_authenticated/notificacoes/export/$jobId'
+    | '/api/admin/notification-trail/$correlationId'
+    | '/api/public/hooks/archive-notification-history'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/fiscal-sync'
     | '/api/public/hooks/lgpd-cleanup'
@@ -1591,6 +1617,8 @@ export interface RootRouteChildren {
   ApiPublicPlansSyncStreamRoute: typeof ApiPublicPlansSyncStreamRoute
   ApiPublicPwaManifestRoute: typeof ApiPublicPwaManifestRoute
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
+  ApiAdminNotificationTrailCorrelationIdRoute: typeof ApiAdminNotificationTrailCorrelationIdRoute
+  ApiPublicHooksArchiveNotificationHistoryRoute: typeof ApiPublicHooksArchiveNotificationHistoryRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksFiscalSyncRoute: typeof ApiPublicHooksFiscalSyncRoute
   ApiPublicHooksLgpdCleanupRoute: typeof ApiPublicHooksLgpdCleanupRoute
@@ -2414,6 +2442,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksEvaluateSalesAlertsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/archive-notification-history': {
+      id: '/api/public/hooks/archive-notification-history'
+      path: '/api/public/hooks/archive-notification-history'
+      fullPath: '/api/public/hooks/archive-notification-history'
+      preLoaderRoute: typeof ApiPublicHooksArchiveNotificationHistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/notification-trail/$correlationId': {
+      id: '/api/admin/notification-trail/$correlationId'
+      path: '/api/admin/notification-trail/$correlationId'
+      fullPath: '/api/admin/notification-trail/$correlationId'
+      preLoaderRoute: typeof ApiAdminNotificationTrailCorrelationIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/notificacoes/export/$jobId': {
       id: '/_authenticated/notificacoes/export/$jobId'
       path: '/export/$jobId'
@@ -2803,6 +2845,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPlansSyncStreamRoute: ApiPublicPlansSyncStreamRoute,
   ApiPublicPwaManifestRoute: ApiPublicPwaManifestRoute,
   ApiAdminIndexRoute: ApiAdminIndexRoute,
+  ApiAdminNotificationTrailCorrelationIdRoute:
+    ApiAdminNotificationTrailCorrelationIdRoute,
+  ApiPublicHooksArchiveNotificationHistoryRoute:
+    ApiPublicHooksArchiveNotificationHistoryRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
     ApiPublicHooksEvaluateSalesAlertsRoute,
   ApiPublicHooksFiscalSyncRoute: ApiPublicHooksFiscalSyncRoute,

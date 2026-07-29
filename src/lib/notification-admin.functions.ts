@@ -16,6 +16,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { decideRetry, describeRateLimit } from "@/lib/notification-retry";
 import type { AttemptEntry, BatchOutcome, QueueThresholds } from "@/lib/notification-thresholds";
 import { DEFAULT_THRESHOLDS } from "@/lib/notification-thresholds";
+import {
+  ERROR_TYPES,
+  TRAIL_SOURCES,
+  countByErrorType,
+  filterAttempts,
+  toIsoBound,
+  type ErrorType,
+} from "@/lib/notification-trail-filters";
 
 async function assertAdmin(context: { supabase: any; userId: string }) {
   const { data: isAdmin } = await context.supabase.rpc("has_role", {
@@ -57,6 +65,10 @@ export type CorrelationTrail = {
     createdAt: string;
   }[];
   attempts: AttemptEntry[];
+  /** Cursor keyset para a próxima página de tentativas (mais antigas). */
+  nextCursor: { createdAt: string; id: string } | null;
+  errorTypeCounts: Record<ErrorType, number>;
+  fromArchive: boolean;
   idempotency: {
     hasClaim: boolean;
     idempotencyKey: string | null;
@@ -74,25 +86,58 @@ export type CorrelationTrail = {
 export const getCorrelationTrail = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ correlationId: z.string().trim().min(1).max(200) }).parse(d),
+    z
+      .object({
+        correlationId: z.string().trim().min(1).max(200),
+        from: z.string().trim().max(40).nullable().optional(),
+        to: z.string().trim().max(40).nullable().optional(),
+        sources: z.array(z.enum(TRAIL_SOURCES)).nullable().optional(),
+        outcomes: z.array(z.string().trim().max(40)).max(10).nullable().optional(),
+        errorTypes: z.array(z.enum(ERROR_TYPES)).nullable().optional(),
+        search: z.string().trim().max(200).nullable().optional(),
+        limit: z.number().int().min(1).max(500).default(100),
+        cursor: z.object({ createdAt: z.string(), id: z.string() }).nullable().optional(),
+        includeArchive: z.boolean().default(false),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }): Promise<CorrelationTrail> => {
     await assertAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const [{ data: items }, { data: attempts }, { data: claim }] = await Promise.all([
+    const table = data.includeArchive
+      ? "notification_attempt_log_archive"
+      : "notification_attempt_log";
+    const fromIso = toIsoBound(data.from);
+    const toIso = toIsoBound(data.to);
+
+    // Paginação keyset (created_at DESC, id DESC) — usa o índice dedicado e
+    // evita OFFSET caro em correlações com muitas tentativas.
+    let attemptsQuery = supabaseAdmin
+      .from(table)
+      .select("*")
+      .eq("correlation_id", data.correlationId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(data.limit + 1);
+    if (fromIso) attemptsQuery = attemptsQuery.gte("created_at", fromIso);
+    if (toIso) attemptsQuery = attemptsQuery.lte("created_at", toIso);
+    if (data.sources?.length) attemptsQuery = attemptsQuery.in("source", data.sources);
+    if (data.outcomes?.length) attemptsQuery = attemptsQuery.in("outcome", data.outcomes);
+    if (data.cursor) {
+      attemptsQuery = attemptsQuery.or(
+        `created_at.lt.${data.cursor.createdAt},and(created_at.eq.${data.cursor.createdAt},id.lt.${data.cursor.id})`,
+      );
+    }
+
+    const [{ data: items }, { data: attemptRows }, { data: claim }] = await Promise.all([
       supabaseAdmin
         .from("app_notification_queue")
         .select("id, user_id, kind, subject, status, attempts, max_attempts, next_attempt_at, last_error, created_at")
         .eq("correlation_id", data.correlationId)
         .order("created_at", { ascending: true })
         .limit(200),
-      supabaseAdmin
-        .from("notification_attempt_log")
-        .select("*")
-        .eq("correlation_id", data.correlationId)
-        .order("created_at", { ascending: true })
-        .limit(500),
+      attemptsQuery,
       supabaseAdmin
         .from("notification_retry_claims")
         .select("*")
@@ -115,8 +160,20 @@ export const getCorrelationTrail = createServerFn({ method: "GET" })
       null,
     );
 
+    const rows = attemptRows ?? [];
+    const hasMore = rows.length > data.limit;
+    const page = (hasMore ? rows.slice(0, data.limit) : rows).map(toAttempt);
+    const last = page[page.length - 1];
+    const attempts = filterAttempts(page, {
+      errorTypes: data.errorTypes ?? null,
+      search: data.search ?? null,
+    }).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
     return {
       correlationId: data.correlationId,
+      nextCursor: hasMore && last ? { createdAt: last.createdAt, id: last.id } : null,
+      errorTypeCounts: countByErrorType(page),
+      fromArchive: data.includeArchive,
       items: (items ?? []).map((r) => ({
         id: r.id,
         userId: r.user_id,
@@ -129,7 +186,7 @@ export const getCorrelationTrail = createServerFn({ method: "GET" })
         lastError: r.last_error,
         createdAt: r.created_at,
       })),
-      attempts: (attempts ?? []).map(toAttempt),
+      attempts,
       idempotency: {
         hasClaim: !!claim,
         idempotencyKey: claim?.idempotency_key ?? null,

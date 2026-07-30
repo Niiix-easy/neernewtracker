@@ -14,6 +14,7 @@ export type SecurityAuditAction =
   | "finding_unaccepted"
   | "diff_exported"
   | "scan_exported"
+  | "schedule_updated"
   | "audit_exported";
 
 export type SecurityAuditRawRow = {

@@ -182,7 +182,11 @@ function MarketplacesPage() {
         description="Conecte múltiplas contas por plataforma. Autorização única — as credenciais ficam salvas."
       />
 
-      <div className="mb-6 flex justify-end">
+      <div className="mb-6 flex justify-end gap-2">
+        <Button variant="outline" asChild>
+          <Link to="/marketplaces/connection-tests">Histórico de testes</Link>
+        </Button>
+
         <Button
           onClick={() => {
             setPlatform("woocommerce");

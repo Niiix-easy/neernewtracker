@@ -82,7 +82,7 @@ describe("sla-action-audit", () => {
 
   it("sanitiza user agent, fuso e offset", () => {
     expect(sanitizeUserAgent("  ")).toBeNull();
-    expect(sanitizeUserAgent("x".repeat(600))?.length).toBe(512);
+    expect(sanitizeUserAgent("x".repeat(600))?.length).toBe(400);
     expect(sanitizeTimezone("America/Sao_Paulo")).toBe("America/Sao_Paulo");
     expect(sanitizeTimezone("")).toBeNull();
     expect(sanitizeTzOffset(180)).toBe(180);
@@ -165,7 +165,7 @@ describe("sla-bulk-actions", () => {
       errors: [],
     });
     expect(msg).toContain("2");
-    expect(msg).toMatch(/ignorad/i);
+    expect(msg).toMatch(/já estavam/i);
   });
 });
 
@@ -198,7 +198,8 @@ describe("sla-history-query", () => {
     expect(b.fromIso).toContain("2026-07-01");
     expect(b.toIso).toContain("2026-07-31");
     expect(isoBounds("", "").fromIso).toBeNull();
-    expect(pageLabel(1, 0, 50)).toMatch(/0/);
+    expect(pageLabel(1, 0, 50)).toBe("Nenhum registro");
+    expect(pageLabel(2, 120, 50)).toBe("51–100 de 120");
   });
 });
 
@@ -211,7 +212,9 @@ describe("amazon-connection-test", () => {
 
   it("considera aprovado quando não há falhas", () => {
     expect(isAmazonTestOk(checks)).toBe(true);
-    expect(isAmazonTestOk([...checks, { id: "inventory_scope", label: "Inv", status: "fail", detail: "403" }])).toBe(false);
+    // Etapas não críticas (inventário) não reprovam o teste.
+    expect(isAmazonTestOk([...checks, { id: "inventory_scope", label: "Inv", status: "fail", detail: "403" }])).toBe(true);
+    expect(isAmazonTestOk([{ id: "lwa", label: "LWA", status: "fail", detail: "invalid_grant" }])).toBe(false);
   });
 
   it("resume e monta relatório completo", () => {

@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Bell, RefreshCw, Save, Send } from "lucide-react";
+import { ArrowLeft, Bell, RefreshCw, Save, Search, Send } from "lucide-react";
+import { SortableHead, TablePager } from "@/components/admin/TablePager";
+import { applyTableView, nextSort, normalizePageSize, type SortDir } from "@/lib/table-view";
+
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,12 +25,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { RetentionAlertSimulateCard } from "@/components/admin/RetentionAlertSimulateCard";
 import { RetentionAlertRetryCard } from "@/components/admin/RetentionAlertRetryCard";
+import { RetentionAlertAuditCard } from "@/components/admin/RetentionAlertAuditCard";
+
 import {
   getRetentionAlertSettings,
   listRetentionAlertDispatches,
   saveRetentionAlertSettings,
   sendRetentionAlertTest,
 } from "@/lib/retention-alerts.functions";
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
 import {
   DEFAULT_RETENTION_ALERT_SETTINGS,
   RETENTION_ALERT_SEVERITIES,
@@ -100,6 +106,14 @@ function Page() {
         },
       }),
     onSuccess: () => {
+      void recordRetentionAlertAudit({
+        data: {
+          action: "settings_saved",
+          channel: form.slack_webhook_url ? "slack" : form.internal_enabled ? "internal" : null,
+          details: `severidade mínima ${form.min_severity}, limiar ${form.failure_threshold}`,
+          payload: {},
+        },
+      });
       toast.success("Configuração de alertas salva.");
       void settingsQuery.refetch();
     },
@@ -109,6 +123,14 @@ function Page() {
   const test = useMutation({
     mutationFn: () => testFn({}),
     onSuccess: (res) => {
+      void recordRetentionAlertAudit({
+        data: {
+          action: "alert_test_send",
+          channel: res.channels.map((c) => c.channel).join(",") || null,
+          details: res.sent ? "teste entregue" : `teste sem entrega (${res.reason ?? "sem canal"})`,
+          payload: {},
+        },
+      });
       if (!res.sent) toast.warning(`Nenhum canal entregou o teste (${res.reason ?? "sem canal ativo"}).`);
       else toast.success(`Alerta de teste enviado (${res.channels.map((c) => c.channel).join(", ")}).`);
       void dispatchesQuery.refetch();
@@ -116,9 +138,37 @@ function Page() {
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Falha no teste."),
   });
 
+  const rows = dispatchesQuery.data?.rows ?? [];
+
+  const [dispatchSearch, setDispatchSearch] = useState("");
+  const [dispatchSort, setDispatchSort] = useState<{ key: string | null; dir: SortDir }>({
+    key: "created_at",
+    dir: "desc",
+  });
+  const [dispatchPage, setDispatchPage] = useState(1);
+  const [dispatchPageSize, setDispatchPageSize] = useState(25);
+
+  const dispatchView = useMemo(
+    () =>
+      applyTableView(rows as unknown as Array<(typeof rows)[number] & Record<string, unknown>>, {
+        search: dispatchSearch,
+        searchFields: ["correlation_id", "channel", "severity", "error", "error_summary", "suppressed_reason"],
+        sortKey: dispatchSort.key ?? undefined,
+        sortDir: dispatchSort.dir,
+        page: dispatchPage,
+        pageSize: dispatchPageSize,
+      }),
+    [rows, dispatchSearch, dispatchSort, dispatchPage, dispatchPageSize],
+  );
+
+  const onDispatchSort = (key: string) => {
+    setDispatchSort((s) => nextSort(s, key));
+    setDispatchPage(1);
+  };
+
   if (!role.allowed) return <AccessDeniedCard />;
 
-  const rows = dispatchesQuery.data?.rows ?? [];
+
 
   return (
     <div className="space-y-4">
@@ -131,6 +181,11 @@ function Page() {
         <Button variant="outline" size="sm" asChild>
           <Link to="/admin/retention-runs">
             <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Histórico de execuções
+          </Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/security-notify-prefs">
+            <Bell className="mr-1 h-3.5 w-3.5" /> Minhas preferências de alerta
           </Link>
         </Button>
         <Button
@@ -280,28 +335,56 @@ function Page() {
 
       <RetentionAlertRetryCard />
 
+      <RetentionAlertAuditCard />
+
+
+
 
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Histórico de envios ({rows.length})</CardTitle>
+          <CardTitle className="text-base">Histórico de envios ({dispatchView.filtered})</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              aria-label="Buscar no histórico de envios"
+              placeholder="Buscar por correlation id, canal, erro…"
+              className="pl-7"
+              value={dispatchSearch}
+              onChange={(e) => {
+                setDispatchSearch(e.target.value);
+                setDispatchPage(1);
+              }}
+            />
+          </div>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quando</TableHead>
-                  <TableHead>Severidade</TableHead>
-                  <TableHead>Canal</TableHead>
-                  <TableHead className="text-right">Ocorrências</TableHead>
-                  <TableHead>Correlation ID</TableHead>
-                  <TableHead>Resultado</TableHead>
+                  <SortableHead label="Quando" columnKey="created_at" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead label="Severidade" columnKey="severity" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead label="Canal" columnKey="channel" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead
+                    label="Ocorrências"
+                    columnKey="occurrences"
+                    sort={dispatchSort}
+                    onSort={onDispatchSort}
+                    className="text-right"
+                  />
+                  <SortableHead
+                    label="Correlation ID"
+                    columnKey="correlation_id"
+                    sort={dispatchSort}
+                    onSort={onDispatchSort}
+                  />
+                  <SortableHead label="Resultado" columnKey="ok" sort={dispatchSort} onSort={onDispatchSort} />
                   <TableHead>Erro resumido</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((d) => (
+                {dispatchView.rows.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="text-xs">
                       {new Date(d.created_at).toLocaleString("pt-BR")}
@@ -326,7 +409,7 @@ function Page() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!rows.length && (
+                {!dispatchView.rows.length && (
                   <TableRow>
                     <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
                       Nenhum alerta registrado ainda.
@@ -336,8 +419,17 @@ function Page() {
               </TableBody>
             </Table>
           </div>
+          <TablePager
+            view={dispatchView}
+            onPage={setDispatchPage}
+            onPageSize={(s) => {
+              setDispatchPageSize(normalizePageSize(s));
+              setDispatchPage(1);
+            }}
+          />
         </CardContent>
       </Card>
+
     </div>
   );
 }

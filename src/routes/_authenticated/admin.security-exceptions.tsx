@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import { SecurityDiffExportButtons } from "@/components/admin/SecurityDiffExportButtons";
+
 import {
   ackNewFindingAlert,
   buildAllowlistDiffReport,
@@ -314,6 +316,14 @@ function Page() {
         </CardContent>
       </Card>
 
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/security-notify-prefs">
+            <BellRing className="mr-1 h-3.5 w-3.5" /> Preferências de alerta do re-scan
+          </Link>
+        </Button>
+      </div>
+
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -353,6 +363,13 @@ function Page() {
                   </Badge>
                 )}
               </div>
+              <SecurityDiffExportButtons
+                entries={diff.entries}
+                allowlist={diff.allowlist}
+                missing={diff.missing}
+                summary={diff.summary as unknown as Record<string, number>}
+              />
+
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>

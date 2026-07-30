@@ -5,7 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { Download, RefreshCw, Trash2 } from "lucide-react";
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
 import {
+
   deleteRetentionExportJob,
   downloadRetentionExportJob,
   formatBytes,
@@ -55,6 +57,15 @@ export function RetentionExportCenter() {
       a.download = res.filename;
       a.click();
       URL.revokeObjectURL(url);
+      void recordRetentionAlertAudit({
+        data: {
+          action: "export_download",
+          correlationId: rows.find((j) => j.id === id)?.correlation_id ?? null,
+          targetIds: [id],
+          details: `arquivo ${res.filename}`,
+          payload: {},
+        },
+      });
       toast.success("Download reenviado.");
       await reload();
     } catch (e) {

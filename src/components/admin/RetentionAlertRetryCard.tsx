@@ -10,7 +10,9 @@ import {
   summarizeRetryQueue,
   type RetryQueueItem,
 } from "@/lib/retention-alert-retry";
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
 import {
+
   cancelRetentionAlertRetry,
   listRetentionAlertRetries,
   processRetentionAlertRetries,
@@ -43,6 +45,9 @@ export function RetentionAlertRetryCard() {
     setBusy(true);
     try {
       const res = await processRetentionAlertRetries({ data: { max: 10 } });
+      void recordRetentionAlertAudit({
+        data: { action: "retry_process", details: "fila de retentativas processada (até 10)", payload: {} },
+      });
       toast.success(
         `Processadas ${res.processed} · entregues ${res.sent} · reagendadas ${res.requeued} · esgotadas ${res.exhausted}`,
       );
@@ -58,6 +63,15 @@ export function RetentionAlertRetryCard() {
     try {
       if (kind === "now") await retryRetentionAlertNow({ data: { ids: [id] } });
       else await cancelRetentionAlertRetry({ data: { ids: [id] } });
+      void recordRetentionAlertAudit({
+        data: {
+          action: kind === "now" ? "retry_now" : "retry_cancel",
+          correlationId: rows.find((r) => r.id === id)?.correlation_id ?? null,
+          targetIds: [id],
+          details: kind === "now" ? "reenvio imediato solicitado" : "retentativa cancelada",
+          payload: {},
+        },
+      });
       await reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Ação falhou.");

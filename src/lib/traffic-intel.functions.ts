@@ -33,7 +33,7 @@ export type TrackingEventRow = {
   value: number | null;
   currency: string | null;
   click_ids: Record<string, string>;
-  behavior: Record<string, unknown>;
+  behavior: Record<string, string | number | boolean | null>;
   occurred_at: string;
 };
 

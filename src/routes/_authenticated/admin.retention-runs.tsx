@@ -109,6 +109,26 @@ function Page() {
 
       <RetentionFailureAlertsCard rows={rows} />
 
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/retention-alerts">
+            <Bell className="mr-1 h-3.5 w-3.5" /> Configurar alertas
+          </Link>
+        </Button>
+      </div>
+
+      <RetentionExportButtons
+        filters={{
+          from: from || undefined,
+          to: to || undefined,
+          source: source === "__all__" ? undefined : source,
+          status: status === "__all__" ? undefined : status,
+          correlationId: correlationId || undefined,
+        }}
+      />
+
+
+
 
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

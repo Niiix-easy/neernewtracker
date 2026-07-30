@@ -63,11 +63,11 @@ export function buildThresholdTestAlert(
   row: ThresholdProfileRow,
   input: TestAlertInput,
   correlationId: string,
-): { metric: string; severity: "warning"; subject: string; body: string } {
+): { metric: string; severity: "warn"; subject: string; body: string } {
   const limite = thresholdFor(row, input.metric);
   return {
     metric: `${input.metric}_test`,
-    severity: "warning",
+    severity: "warn",
     subject: `[TESTE] ${METRIC_LABEL[input.metric]} — perfil ${input.profile} / canal ${input.channel}`,
     body: [
       "Disparo de teste dos limites de alerta (nenhuma anomalia real foi detectada).",

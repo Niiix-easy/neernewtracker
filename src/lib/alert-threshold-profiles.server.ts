@@ -18,7 +18,7 @@ export type ThresholdTestDeps = {
   /** Entrega o alerta pelos canais configurados. */
   dispatch: (payload: {
     metric: string;
-    severity: "warning";
+    severity: "warn";
     subject: string;
     body: string;
     correlationId: string;

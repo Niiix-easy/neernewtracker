@@ -4519,6 +4519,108 @@ export type Database = {
         }
         Relationships: []
       }
+      security_scan_runs: {
+        Row: {
+          accepted_findings: number
+          correlation_id: string
+          created_at: string
+          finished_at: string | null
+          id: string
+          notes: string | null
+          remaining_findings: number
+          snapshot: Json
+          source: string
+          started_at: string
+          status: string
+          total_findings: number
+          triggered_by: string | null
+        }
+        Insert: {
+          accepted_findings?: number
+          correlation_id: string
+          created_at?: string
+          finished_at?: string | null
+          id?: string
+          notes?: string | null
+          remaining_findings?: number
+          snapshot?: Json
+          source?: string
+          started_at?: string
+          status?: string
+          total_findings?: number
+          triggered_by?: string | null
+        }
+        Update: {
+          accepted_findings?: number
+          correlation_id?: string
+          created_at?: string
+          finished_at?: string | null
+          id?: string
+          notes?: string | null
+          remaining_findings?: number
+          snapshot?: Json
+          source?: string
+          started_at?: string
+          status?: string
+          total_findings?: number
+          triggered_by?: string | null
+        }
+        Relationships: []
+      }
+      security_scan_schedule: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          frequency: string
+          id: string
+          last_run_at: string | null
+          next_run_at: string | null
+          notify_internal: boolean
+          notify_slack: boolean
+          notify_webhook: boolean
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+          webhook_url: string | null
+          window_end_hour: number
+          window_start_hour: number
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          frequency?: string
+          id?: string
+          last_run_at?: string | null
+          next_run_at?: string | null
+          notify_internal?: boolean
+          notify_slack?: boolean
+          notify_webhook?: boolean
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          webhook_url?: string | null
+          window_end_hour?: number
+          window_start_hour?: number
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          frequency?: string
+          id?: string
+          last_run_at?: string | null
+          next_run_at?: string | null
+          notify_internal?: boolean
+          notify_slack?: boolean
+          notify_webhook?: boolean
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          webhook_url?: string | null
+          window_end_hour?: number
+          window_start_hour?: number
+        }
+        Relationships: []
+      }
       sla_bulk_claims: {
         Row: {
           action: string

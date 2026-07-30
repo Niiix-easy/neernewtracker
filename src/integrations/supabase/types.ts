@@ -747,6 +747,45 @@ export type Database = {
         }
         Relationships: []
       }
+      campaign_rollup_runs: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string | null
+          error: string | null
+          finished_at: string | null
+          id: string
+          rows_upserted: number
+          source: string
+          started_at: string
+          status: string
+          window_days: number
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          rows_upserted?: number
+          source?: string
+          started_at?: string
+          status?: string
+          window_days?: number
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          rows_upserted?: number
+          source?: string
+          started_at?: string
+          status?: string
+          window_days?: number
+        }
+        Relationships: []
+      }
       e2e_test_runs: {
         Row: {
           created_at: string

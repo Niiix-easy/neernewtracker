@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Copy, Download, RefreshCw } from "lucide-react";
+import { ArrowLeft, Copy, Download, PlayCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,8 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { getRetentionRun } from "@/lib/retention-runs.functions";
+import { rerunRetentionCleanup } from "@/lib/retention-rerun.functions";
 import { retentionStatusLabel, toTableMetrics } from "@/lib/retention-metrics";
+import { readTraces, summarizeTraces } from "@/lib/retention-trace";
 import { summarizeRetentionError } from "@/lib/retention-alerts";
+
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs/$runId")({
   ssr: false,

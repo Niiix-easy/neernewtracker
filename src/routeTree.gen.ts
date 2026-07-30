@@ -51,6 +51,7 @@ import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/publi
 import { Route as ApiPublicPixelRouteImport } from './routes/api/public/pixel'
 import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
 import { Route as ApiPublicMarketplaceStatusStreamRouteImport } from './routes/api/public/marketplace-status-stream'
+import { Route as ApiPublicEventsRouteImport } from './routes/api/public/events'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
@@ -66,6 +67,8 @@ import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_
 import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
 import { Route as AuthenticatedAdminWebhookEventsRouteImport } from './routes/_authenticated/admin.webhook-events'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
+import { Route as AuthenticatedAdminVisitorsRouteImport } from './routes/_authenticated/admin.visitors'
+import { Route as AuthenticatedAdminVisitorScoresRouteImport } from './routes/_authenticated/admin.visitor-scores'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
@@ -91,12 +94,14 @@ import { Route as AuthenticatedAdminMarketplaceMaintenanceRouteImport } from './
 import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
 import { Route as AuthenticatedAdminMarketplaceAlertConfigsRouteImport } from './routes/_authenticated/admin.marketplace-alert-configs'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
+import { Route as AuthenticatedAdminFraudShieldRouteImport } from './routes/_authenticated/admin.fraud-shield'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
 import { Route as AuthenticatedAdminFeaturesReportRouteImport } from './routes/_authenticated/admin.features-report'
 import { Route as AuthenticatedAdminExportMonitorRouteImport } from './routes/_authenticated/admin.export-monitor'
 import { Route as AuthenticatedAdminExportMetricsRouteImport } from './routes/_authenticated/admin.export-metrics'
 import { Route as AuthenticatedAdminExportHistoryRouteImport } from './routes/_authenticated/admin.export-history'
+import { Route as AuthenticatedAdminEventEngineRouteImport } from './routes/_authenticated/admin.event-engine'
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
 import { Route as AuthenticatedAdminE2eRerunAuditRouteImport } from './routes/_authenticated/admin.e2e-rerun-audit'
@@ -362,6 +367,11 @@ const ApiPublicMarketplaceStatusStreamRoute =
     path: '/api/public/marketplace-status-stream',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicEventsRoute = ApiPublicEventsRouteImport.update({
+  id: '/api/public/events',
+  path: '/api/public/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
   id: '/api/public/audit-stream',
   path: '/api/public/audit-stream',
@@ -446,6 +456,18 @@ const AuthenticatedAdminWebhookAlertsRoute =
   AuthenticatedAdminWebhookAlertsRouteImport.update({
     id: '/webhook-alerts',
     path: '/webhook-alerts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminVisitorsRoute =
+  AuthenticatedAdminVisitorsRouteImport.update({
+    id: '/visitors',
+    path: '/visitors',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminVisitorScoresRoute =
+  AuthenticatedAdminVisitorScoresRouteImport.update({
+    id: '/visitor-scores',
+    path: '/visitor-scores',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminUsuariosRoute =
@@ -598,6 +620,12 @@ const AuthenticatedAdminLgpdCleanupRoute =
     path: '/lgpd-cleanup',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminFraudShieldRoute =
+  AuthenticatedAdminFraudShieldRouteImport.update({
+    id: '/fraud-shield',
+    path: '/fraud-shield',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminFiscalSefazRoute =
   AuthenticatedAdminFiscalSefazRouteImport.update({
     id: '/fiscal-sefaz',
@@ -632,6 +660,12 @@ const AuthenticatedAdminExportHistoryRoute =
   AuthenticatedAdminExportHistoryRouteImport.update({
     id: '/export-history',
     path: '/export-history',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminEventEngineRoute =
+  AuthenticatedAdminEventEngineRouteImport.update({
+    id: '/event-engine',
+    path: '/event-engine',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminE2eSeedsRoute =
@@ -946,12 +980,14 @@ export interface FileRoutesByFullPath {
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -977,6 +1013,8 @@ export interface FileRoutesByFullPath {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
+  '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -992,6 +1030,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1078,12 +1117,14 @@ export interface FileRoutesByTo {
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1109,6 +1150,8 @@ export interface FileRoutesByTo {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
+  '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -1124,6 +1167,7 @@ export interface FileRoutesByTo {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1212,12 +1256,14 @@ export interface FileRoutesById {
   '/_authenticated/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/_authenticated/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/_authenticated/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/_authenticated/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/_authenticated/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
   '/_authenticated/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/_authenticated/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1243,6 +1289,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
+  '/_authenticated/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/_authenticated/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -1258,6 +1306,7 @@ export interface FileRoutesById {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1346,12 +1395,14 @@ export interface FileRouteTypes {
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
+    | '/admin/event-engine'
     | '/admin/export-history'
     | '/admin/export-metrics'
     | '/admin/export-monitor'
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
+    | '/admin/fraud-shield'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1377,6 +1428,8 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitor-scores'
+    | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
     | '/admin/webhook-notifications'
@@ -1392,6 +1445,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1478,12 +1532,14 @@ export interface FileRouteTypes {
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
+    | '/admin/event-engine'
     | '/admin/export-history'
     | '/admin/export-metrics'
     | '/admin/export-monitor'
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
+    | '/admin/fraud-shield'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1509,6 +1565,8 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitor-scores'
+    | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
     | '/admin/webhook-notifications'
@@ -1524,6 +1582,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1611,12 +1670,14 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/e2e-rerun-audit'
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
+    | '/_authenticated/admin/event-engine'
     | '/_authenticated/admin/export-history'
     | '/_authenticated/admin/export-metrics'
     | '/_authenticated/admin/export-monitor'
     | '/_authenticated/admin/features-report'
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
+    | '/_authenticated/admin/fraud-shield'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-alert-configs'
     | '/_authenticated/admin/marketplace-credential-audit'
@@ -1642,6 +1703,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/visitor-scores'
+    | '/_authenticated/admin/visitors'
     | '/_authenticated/admin/webhook-alerts'
     | '/_authenticated/admin/webhook-events'
     | '/_authenticated/admin/webhook-notifications'
@@ -1657,6 +1720,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1702,6 +1766,7 @@ export interface RootRouteChildren {
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
+  ApiPublicEventsRoute: typeof ApiPublicEventsRoute
   ApiPublicMarketplaceStatusStreamRoute: typeof ApiPublicMarketplaceStatusStreamRoute
   ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
   ApiPublicPixelRoute: typeof ApiPublicPixelRoute
@@ -2024,6 +2089,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMarketplaceStatusStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/events': {
+      id: '/api/public/events'
+      path: '/api/public/events'
+      fullPath: '/api/public/events'
+      preLoaderRoute: typeof ApiPublicEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/audit-stream': {
       id: '/api/public/audit-stream'
       path: '/api/public/audit-stream'
@@ -2127,6 +2199,20 @@ declare module '@tanstack/react-router' {
       path: '/webhook-alerts'
       fullPath: '/admin/webhook-alerts'
       preLoaderRoute: typeof AuthenticatedAdminWebhookAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/visitors': {
+      id: '/_authenticated/admin/visitors'
+      path: '/visitors'
+      fullPath: '/admin/visitors'
+      preLoaderRoute: typeof AuthenticatedAdminVisitorsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/visitor-scores': {
+      id: '/_authenticated/admin/visitor-scores'
+      path: '/visitor-scores'
+      fullPath: '/admin/visitor-scores'
+      preLoaderRoute: typeof AuthenticatedAdminVisitorScoresRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/usuarios': {
@@ -2304,6 +2390,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/fraud-shield': {
+      id: '/_authenticated/admin/fraud-shield'
+      path: '/fraud-shield'
+      fullPath: '/admin/fraud-shield'
+      preLoaderRoute: typeof AuthenticatedAdminFraudShieldRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/fiscal-sefaz': {
       id: '/_authenticated/admin/fiscal-sefaz'
       path: '/fiscal-sefaz'
@@ -2344,6 +2437,13 @@ declare module '@tanstack/react-router' {
       path: '/export-history'
       fullPath: '/admin/export-history'
       preLoaderRoute: typeof AuthenticatedAdminExportHistoryRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/event-engine': {
+      id: '/_authenticated/admin/event-engine'
+      path: '/event-engine'
+      fullPath: '/admin/event-engine'
+      preLoaderRoute: typeof AuthenticatedAdminEventEngineRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/e2e-seeds': {
@@ -2700,12 +2800,14 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminE2eRerunAuditRoute: typeof AuthenticatedAdminE2eRerunAuditRoute
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
+  AuthenticatedAdminEventEngineRoute: typeof AuthenticatedAdminEventEngineRoute
   AuthenticatedAdminExportHistoryRoute: typeof AuthenticatedAdminExportHistoryRoute
   AuthenticatedAdminExportMetricsRoute: typeof AuthenticatedAdminExportMetricsRoute
   AuthenticatedAdminExportMonitorRoute: typeof AuthenticatedAdminExportMonitorRoute
   AuthenticatedAdminFeaturesReportRoute: typeof AuthenticatedAdminFeaturesReportRoute
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
+  AuthenticatedAdminFraudShieldRoute: typeof AuthenticatedAdminFraudShieldRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceAlertConfigsRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -2731,6 +2833,8 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminVisitorScoresRoute: typeof AuthenticatedAdminVisitorScoresRoute
+  AuthenticatedAdminVisitorsRoute: typeof AuthenticatedAdminVisitorsRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
   AuthenticatedAdminWebhookEventsRoute: typeof AuthenticatedAdminWebhookEventsRoute
   AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -2767,6 +2871,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminE2eRerunAuditRoute: AuthenticatedAdminE2eRerunAuditRoute,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
+  AuthenticatedAdminEventEngineRoute: AuthenticatedAdminEventEngineRoute,
   AuthenticatedAdminExportHistoryRoute: AuthenticatedAdminExportHistoryRoute,
   AuthenticatedAdminExportMetricsRoute: AuthenticatedAdminExportMetricsRoute,
   AuthenticatedAdminExportMonitorRoute: AuthenticatedAdminExportMonitorRoute,
@@ -2774,6 +2879,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminFiscalDeeplinksRejectedRoute:
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
+  AuthenticatedAdminFraudShieldRoute: AuthenticatedAdminFraudShieldRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceAlertConfigsRoute:
     AuthenticatedAdminMarketplaceAlertConfigsRoute,
@@ -2814,6 +2920,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminTelemetryHealthRoute:
     AuthenticatedAdminTelemetryHealthRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminVisitorScoresRoute: AuthenticatedAdminVisitorScoresRoute,
+  AuthenticatedAdminVisitorsRoute: AuthenticatedAdminVisitorsRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
   AuthenticatedAdminWebhookEventsRoute: AuthenticatedAdminWebhookEventsRoute,
   AuthenticatedAdminWebhookNotificationsRoute:
@@ -2993,6 +3101,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
+  ApiPublicEventsRoute: ApiPublicEventsRoute,
   ApiPublicMarketplaceStatusStreamRoute: ApiPublicMarketplaceStatusStreamRoute,
   ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
   ApiPublicPixelRoute: ApiPublicPixelRoute,

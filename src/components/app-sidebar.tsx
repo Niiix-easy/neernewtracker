@@ -350,6 +350,41 @@ export function AppSidebar() {
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/event-engine")}>
+                    <Link to="/admin/event-engine" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Event Engine</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/visitors")}>
+                    <Link to="/admin/visitors" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Visitantes</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/fraud-shield")}>
+                    <Link to="/admin/fraud-shield" className="flex items-center gap-2">
+                      <Sliders className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Fraud Shield</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/visitor-scores")}>
+                    <Link to="/admin/visitor-scores" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Visitor Score</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/pwa-settings")}>
                     <Link to="/admin/pwa-settings" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

@@ -24,7 +24,7 @@ export type TableViewOptions<T> = {
   page?: number;
   pageSize?: number;
   /** Extrator alternativo de valor para ordenação (ex.: campos calculados). */
-  valueOf?: (row: T, key: string) => unknown;
+  getValue?: (row: T, key: string) => unknown;
 };
 
 export type TableViewResult<T> = {
@@ -109,7 +109,7 @@ export function applyTableView<T extends Record<string, unknown>>(
   const key = options.sortKey ?? null;
   if (key) {
     const dir = options.sortDir === "asc" ? 1 : -1;
-    const read = options.valueOf ?? ((row: T, k: string) => (row as Record<string, unknown>)[k]);
+    const read = options.getValue ?? ((row: T, k: string) => (row as Record<string, unknown>)[k]);
     filteredRows.sort((a, b) => compareValues(read(a, key), read(b, key)) * dir);
   }
 

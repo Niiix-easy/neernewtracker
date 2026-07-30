@@ -76,7 +76,7 @@ export function RetentionExportCenter() {
   const purge = async () => {
     setBusy(true);
     try {
-      const res = await purgeExpiredRetentionExportJobs({ data: {} });
+      const res = await purgeExpiredRetentionExportJobs();
       toast.success(`${res.purged} job(s) expirado(s) limpos.`);
       await reload();
     } catch (e) {

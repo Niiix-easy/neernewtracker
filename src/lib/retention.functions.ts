@@ -55,18 +55,28 @@ export const saveRetentionSettings = createServerFn({ method: "POST" })
 
 export async function runRetentionCleanup(
   supabase: any,
-  opts: { source?: "cron" | "manual"; correlationId?: string; actorId?: string | null } = {},
+  opts: {
+    source?: "cron" | "manual";
+    correlationId?: string;
+    actorId?: string | null;
+    /** Reexecução manual: id da execução original (auditoria/tracing). */
+    rerunOf?: string | null;
+  } = {},
 ): Promise<Record<string, number>> {
   const { buildRetentionRunRow, retentionLogLine, newRetentionCorrelationId } = await import(
     "@/lib/retention-metrics"
   );
+  const { createTraceCollector, summarizeTraces } = await import("@/lib/retention-trace");
   const source = opts.source ?? "cron";
   const correlationId = opts.correlationId ?? newRetentionCorrelationId(source);
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
+  const tracer = createTraceCollector();
 
   /** Log estruturado + métrica persistida (nunca derruba o cleanup). */
   const finish = async (summary: Record<string, number>, error?: string | null) => {
+    const traces = tracer.traces();
+    const traceStats = summarizeTraces(traces);
     const ctx = {
       source,
       correlationId,
@@ -76,12 +86,43 @@ export async function runRetentionCleanup(
       error: error ?? null,
     } as const;
     try {
-      console.info(retentionLogLine(summary, ctx));
-    } catch { /* ignore */ }
+      console.info(
+        JSON.stringify({
+          ...JSON.parse(retentionLogLine(summary, ctx)),
+          traces: traces.map((t) => ({ t: t.table, ms: t.durationMs, rows: t.rows, st: t.status })),
+          bottlenecks: traceStats.bottlenecks,
+          rerun_of: opts.rerunOf ?? null,
+        }),
+      );
+    } catch {
+      /* ignore */
+    }
+    let runId: string | null = null;
     try {
-      await supabase.from("retention_cleanup_runs").insert(buildRetentionRunRow(summary, ctx));
-    } catch { /* métrica nunca derruba a rotina */ }
-    return { ...summary, correlation_id: correlationId } as any;
+      const base = buildRetentionRunRow(summary, ctx) as any;
+      const { data } = await supabase
+        .from("retention_cleanup_runs")
+        .insert({
+          ...base,
+          rerun_of: opts.rerunOf ?? null,
+          metrics: { ...(base.metrics ?? {}), traces, trace_stats: traceStats },
+        })
+        .select("*")
+        .maybeSingle();
+      runId = data?.id ?? null;
+      // Alertas automáticos (Slack/e-mail interno) com severidade e limiar.
+      if (data && (data.status === "error" || data.status === "partial")) {
+        try {
+          const { dispatchRetentionAlert } = await import("@/lib/retention-alert-dispatch.server");
+          await dispatchRetentionAlert(supabase, data);
+        } catch {
+          /* alerta nunca derruba a rotina */
+        }
+      }
+    } catch {
+      /* métrica nunca derruba a rotina */
+    }
+    return { ...summary, correlation_id: correlationId, run_id: runId } as any;
   };
 
   const { data: s } = await supabase.from("retention_settings").select("*").eq("id", "default").maybeSingle();
@@ -90,12 +131,16 @@ export async function runRetentionCleanup(
   const cut = (days: number) => new Date(now - days * 86_400_000).toISOString();
   const summary: Record<string, number> = {};
 
+  /** Deleta medindo tempo, linhas e status (tracing por tabela). */
   const del = async (table: string, days: number, filter?: (q: any) => any) => {
-    let q = supabase.from(table).delete({ count: "exact" }).lt("created_at", cut(days));
-    if (filter) q = filter(q);
-    const { count, error } = await q;
-    if (error) return -1;
-    return count ?? 0;
+    const res = await tracer.span(table, async () => {
+      let q = supabase.from(table).delete({ count: "exact" }).lt("created_at", cut(days));
+      if (filter) q = filter(q);
+      const { count, error } = await q;
+      if (error) return { rows: 0, error: error.message ?? String(error) };
+      return { rows: count ?? 0, error: null as string | null };
+    });
+    return res.error ? -1 : res.rows;
   };
 
   try {
@@ -122,6 +167,7 @@ export async function runRetentionCleanup(
   }
   return await finish(summary);
 }
+
 
 
 export const runRetentionNow = createServerFn({ method: "POST" })

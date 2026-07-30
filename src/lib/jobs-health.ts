@@ -168,7 +168,7 @@ export function formatLatency(ms: number | null): string {
   return `${(ms / 60_000).toFixed(1)} min`;
 }
 
-export const jobsHealthExportColumns = [
+export const jobsHealthExportColumns: { key: string; label: string; value: (row: JobKindHealth) => unknown }[] = [
   { key: "kind", label: "Tipo", value: (h: JobKindHealth) => h.label },
   { key: "total", label: "Total", value: (h: JobKindHealth) => h.total },
   { key: "pending", label: "Pendentes", value: (h: JobKindHealth) => h.pending },

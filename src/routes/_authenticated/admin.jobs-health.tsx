@@ -97,10 +97,9 @@ function JobsHealthPage() {
           Atualizar
         </Button>
         <OpsExportButtons
-          baseName="jobs-health"
+          name={`jobs-health-${hours}h`}
           rows={health}
           columns={jobsHealthExportColumns}
-          filters={{ hours }}
         />
       </div>
 

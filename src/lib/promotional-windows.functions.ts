@@ -110,6 +110,7 @@ export const upsertWindow = createServerFn({ method: "POST" })
           starts_at: data.starts_at,
           ends_at: data.ends_at,
           reason: data.reason,
+          public_label: data.public_label?.trim() || data.reason,
           active: data.active,
         })
         .eq("id", data.id);
@@ -124,6 +125,7 @@ export const upsertWindow = createServerFn({ method: "POST" })
         starts_at: data.starts_at,
         ends_at: data.ends_at,
         reason: data.reason,
+        public_label: data.public_label?.trim() || data.reason,
         active: data.active,
         created_by: context.userId,
       })

@@ -372,6 +372,10 @@ function Page() {
                 summary={diff.summary as unknown as Record<string, number>}
               />
 
+              <SecurityDiffSummaryCard entries={diff.entries} />
+
+
+
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>

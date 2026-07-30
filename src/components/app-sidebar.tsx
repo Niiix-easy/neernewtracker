@@ -376,6 +376,43 @@ export function AppSidebar() {
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/rollup-health")}>
+                    <Link to="/admin/rollup-health" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Saúde do rollup</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/campaign-incremental")}>
+                    <Link to="/admin/campaign-incremental" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Recálculo incremental</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/campaign-exports")}>
+                    <Link to="/admin/campaign-exports" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Exportações de campanha</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/campaign-reconciliation")}>
+                    <Link to="/admin/campaign-reconciliation" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Reconciliação</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/fraud-shield")}>
                     <Link to="/admin/fraud-shield" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

@@ -119,6 +119,25 @@ function Page() {
         </Button>
       </div>
 
+      <FilterPresetsBar
+        scope="retention-runs"
+        path="/admin/retention-runs"
+        currentFilters={{
+          from: from || undefined,
+          to: to || undefined,
+          source: source === "__all__" ? undefined : source,
+          status: status === "__all__" ? undefined : status,
+          correlationId: correlationId || undefined,
+        }}
+        onApply={(f) => {
+          setFrom(f.from ?? "");
+          setTo(f.to ?? "");
+          setSource(f.source ?? "__all__");
+          setStatus(f.status ?? "__all__");
+          setCorrelationId(f.correlationId ?? "");
+        }}
+      />
+
       <RetentionExportButtons
         filters={{
           from: from || undefined,
@@ -128,6 +147,12 @@ function Page() {
           correlationId: correlationId || undefined,
         }}
       />
+
+      <TraceExportButtons runs={rows} />
+
+      <RetentionExportCenter />
+
+
 
 
 

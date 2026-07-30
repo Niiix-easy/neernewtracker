@@ -1394,6 +1394,51 @@ export type Database = {
         }
         Relationships: []
       }
+      fraud_signals: {
+        Row: {
+          created_at: string
+          detail: Json
+          id: string
+          session_id: string | null
+          severity: number
+          signal_type: string
+          visitor_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          detail?: Json
+          id?: string
+          session_id?: string | null
+          severity?: number
+          signal_type: string
+          visitor_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          detail?: Json
+          id?: string
+          session_id?: string | null
+          severity?: number
+          signal_type?: string
+          visitor_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fraud_signals_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "visitor_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fraud_signals_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       isolation_probe_runs: {
         Row: {
           actor_id: string | null
@@ -3379,6 +3424,99 @@ export type Database = {
         }
         Relationships: []
       }
+      tracking_events: {
+        Row: {
+          behavior: Json
+          campaign: string | null
+          click_ids: Json
+          content: string | null
+          currency: string | null
+          dedupe_key: string | null
+          event_category: string
+          event_name: string
+          id: string
+          ingest_source: string
+          medium: string | null
+          occurred_at: string
+          page_path: string | null
+          pixel_key: string | null
+          props: Json
+          received_at: string
+          referrer: string | null
+          session_id: string | null
+          source: string
+          term: string | null
+          url: string | null
+          value: number | null
+          visitor_id: string | null
+        }
+        Insert: {
+          behavior?: Json
+          campaign?: string | null
+          click_ids?: Json
+          content?: string | null
+          currency?: string | null
+          dedupe_key?: string | null
+          event_category?: string
+          event_name: string
+          id?: string
+          ingest_source?: string
+          medium?: string | null
+          occurred_at?: string
+          page_path?: string | null
+          pixel_key?: string | null
+          props?: Json
+          received_at?: string
+          referrer?: string | null
+          session_id?: string | null
+          source?: string
+          term?: string | null
+          url?: string | null
+          value?: number | null
+          visitor_id?: string | null
+        }
+        Update: {
+          behavior?: Json
+          campaign?: string | null
+          click_ids?: Json
+          content?: string | null
+          currency?: string | null
+          dedupe_key?: string | null
+          event_category?: string
+          event_name?: string
+          id?: string
+          ingest_source?: string
+          medium?: string | null
+          occurred_at?: string
+          page_path?: string | null
+          pixel_key?: string | null
+          props?: Json
+          received_at?: string
+          referrer?: string | null
+          session_id?: string | null
+          source?: string
+          term?: string | null
+          url?: string | null
+          value?: number | null
+          visitor_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tracking_events_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "visitor_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tracking_events_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trail_export_downloads: {
         Row: {
           actor_email: string | null
@@ -3624,6 +3762,301 @@ export type Database = {
           stripe_subscription_id?: string | null
           updated_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      visitor_devices: {
+        Row: {
+          browser: string | null
+          device_hash: string
+          device_type: string | null
+          first_seen_at: string
+          id: string
+          language: string | null
+          last_seen_at: string
+          os: string | null
+          screen: string | null
+          timezone: string | null
+          ua: string | null
+          visitor_id: string
+        }
+        Insert: {
+          browser?: string | null
+          device_hash: string
+          device_type?: string | null
+          first_seen_at?: string
+          id?: string
+          language?: string | null
+          last_seen_at?: string
+          os?: string | null
+          screen?: string | null
+          timezone?: string | null
+          ua?: string | null
+          visitor_id: string
+        }
+        Update: {
+          browser?: string | null
+          device_hash?: string
+          device_type?: string | null
+          first_seen_at?: string
+          id?: string
+          language?: string | null
+          last_seen_at?: string
+          os?: string | null
+          screen?: string | null
+          timezone?: string | null
+          ua?: string | null
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_devices_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visitor_fraud_state: {
+        Row: {
+          is_automated: boolean
+          is_bot: boolean
+          is_datacenter: boolean
+          is_vpn: boolean
+          reasons: Json
+          risk_level: string
+          trust_score: number
+          updated_at: string
+          visitor_id: string
+        }
+        Insert: {
+          is_automated?: boolean
+          is_bot?: boolean
+          is_datacenter?: boolean
+          is_vpn?: boolean
+          reasons?: Json
+          risk_level?: string
+          trust_score?: number
+          updated_at?: string
+          visitor_id: string
+        }
+        Update: {
+          is_automated?: boolean
+          is_bot?: boolean
+          is_datacenter?: boolean
+          is_vpn?: boolean
+          reasons?: Json
+          risk_level?: string
+          trust_score?: number
+          updated_at?: string
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_fraud_state_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: true
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visitor_identities: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          source: string | null
+          value: string
+          visitor_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          source?: string | null
+          value: string
+          visitor_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          source?: string | null
+          value?: string
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_identities_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visitor_scores: {
+        Row: {
+          breakdown: Json
+          computed_at: string
+          score: number
+          tier: string
+          visitor_id: string
+        }
+        Insert: {
+          breakdown?: Json
+          computed_at?: string
+          score?: number
+          tier?: string
+          visitor_id: string
+        }
+        Update: {
+          breakdown?: Json
+          computed_at?: string
+          score?: number
+          tier?: string
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_scores_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: true
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visitor_sessions: {
+        Row: {
+          campaign: string | null
+          country: string | null
+          duration_ms: number
+          events_count: number
+          id: string
+          ip_hash: string | null
+          landing_url: string | null
+          last_event_at: string
+          max_scroll_pct: number
+          medium: string | null
+          pages_count: number
+          pixel_key: string | null
+          referrer: string | null
+          session_key: string
+          source: string | null
+          started_at: string
+          ua: string | null
+          visitor_id: string
+        }
+        Insert: {
+          campaign?: string | null
+          country?: string | null
+          duration_ms?: number
+          events_count?: number
+          id?: string
+          ip_hash?: string | null
+          landing_url?: string | null
+          last_event_at?: string
+          max_scroll_pct?: number
+          medium?: string | null
+          pages_count?: number
+          pixel_key?: string | null
+          referrer?: string | null
+          session_key: string
+          source?: string | null
+          started_at?: string
+          ua?: string | null
+          visitor_id: string
+        }
+        Update: {
+          campaign?: string | null
+          country?: string | null
+          duration_ms?: number
+          events_count?: number
+          id?: string
+          ip_hash?: string | null
+          landing_url?: string | null
+          last_event_at?: string
+          max_scroll_pct?: number
+          medium?: string | null
+          pages_count?: number
+          pixel_key?: string | null
+          referrer?: string | null
+          session_key?: string
+          source?: string | null
+          started_at?: string
+          ua?: string | null
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_sessions_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visitors: {
+        Row: {
+          created_at: string
+          email: string | null
+          events_count: number
+          first_seen_at: string
+          first_source: string | null
+          id: string
+          last_seen_at: string
+          last_source: string | null
+          max_scroll_pct: number
+          media_ids: Json
+          phone: string | null
+          pixel_id: string | null
+          pixel_key: string | null
+          sessions_count: number
+          total_time_ms: number
+          updated_at: string
+          visitor_key: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          events_count?: number
+          first_seen_at?: string
+          first_source?: string | null
+          id?: string
+          last_seen_at?: string
+          last_source?: string | null
+          max_scroll_pct?: number
+          media_ids?: Json
+          phone?: string | null
+          pixel_id?: string | null
+          pixel_key?: string | null
+          sessions_count?: number
+          total_time_ms?: number
+          updated_at?: string
+          visitor_key: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          events_count?: number
+          first_seen_at?: string
+          first_source?: string | null
+          id?: string
+          last_seen_at?: string
+          last_source?: string | null
+          max_scroll_pct?: number
+          media_ids?: Json
+          phone?: string | null
+          pixel_id?: string | null
+          pixel_key?: string | null
+          sessions_count?: number
+          total_time_ms?: number
+          updated_at?: string
+          visitor_key?: string
         }
         Relationships: []
       }

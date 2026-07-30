@@ -106,6 +106,7 @@ import { Route as AuthenticatedAdminMarketplaceMaintenanceRouteImport } from './
 import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
 import { Route as AuthenticatedAdminMarketplaceAlertConfigsRouteImport } from './routes/_authenticated/admin.marketplace-alert-configs'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
+import { Route as AuthenticatedAdminJobsHealthRouteImport } from './routes/_authenticated/admin.jobs-health'
 import { Route as AuthenticatedAdminFraudShieldRouteImport } from './routes/_authenticated/admin.fraud-shield'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
@@ -711,6 +712,12 @@ const AuthenticatedAdminLgpdCleanupRoute =
     path: '/lgpd-cleanup',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminJobsHealthRoute =
+  AuthenticatedAdminJobsHealthRouteImport.update({
+    id: '/jobs-health',
+    path: '/jobs-health',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminFraudShieldRoute =
   AuthenticatedAdminFraudShieldRouteImport.update({
     id: '/fraud-shield',
@@ -1125,6 +1132,7 @@ export interface FileRoutesByFullPath {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
+  '/admin/jobs-health': typeof AuthenticatedAdminJobsHealthRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1281,6 +1289,7 @@ export interface FileRoutesByTo {
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
+  '/admin/jobs-health': typeof AuthenticatedAdminJobsHealthRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1439,6 +1448,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
   '/_authenticated/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
+  '/_authenticated/admin/jobs-health': typeof AuthenticatedAdminJobsHealthRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1597,6 +1607,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/fraud-shield'
+    | '/admin/jobs-health'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1753,6 +1764,7 @@ export interface FileRouteTypes {
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
     | '/admin/fraud-shield'
+    | '/admin/jobs-health'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1910,6 +1922,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
     | '/_authenticated/admin/fraud-shield'
+    | '/_authenticated/admin/jobs-health'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-alert-configs'
     | '/_authenticated/admin/marketplace-credential-audit'
@@ -2724,6 +2737,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/jobs-health': {
+      id: '/_authenticated/admin/jobs-health'
+      path: '/jobs-health'
+      fullPath: '/admin/jobs-health'
+      preLoaderRoute: typeof AuthenticatedAdminJobsHealthRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/fraud-shield': {
       id: '/_authenticated/admin/fraud-shield'
       path: '/fraud-shield'
@@ -3195,6 +3215,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
   AuthenticatedAdminFraudShieldRoute: typeof AuthenticatedAdminFraudShieldRoute
+  AuthenticatedAdminJobsHealthRoute: typeof AuthenticatedAdminJobsHealthRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceAlertConfigsRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -3287,6 +3308,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
   AuthenticatedAdminFraudShieldRoute: AuthenticatedAdminFraudShieldRoute,
+  AuthenticatedAdminJobsHealthRoute: AuthenticatedAdminJobsHealthRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceAlertConfigsRoute:
     AuthenticatedAdminMarketplaceAlertConfigsRoute,

@@ -117,6 +117,7 @@ describe("destinos de notificação de SLA", () => {
     ])).toEqual({
       sent: 1,
       failed: 1,
+      channels: ["slack", "email"],
     });
   });
 });

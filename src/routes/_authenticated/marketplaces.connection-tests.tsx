@@ -89,6 +89,23 @@ function Page() {
         description="Cada execução do “Testar conexão” da Amazon com etapas, duração e erro traduzido — sem credenciais."
       />
 
+      <FilterPresetsBar
+        scope="connection-tests"
+        path="/marketplaces/connection-tests"
+        currentFilters={{
+          from: from || undefined,
+          to: to || undefined,
+          connectionId: account || undefined,
+          result: result === "any" ? undefined : result,
+        }}
+        onApply={(f: PresetFilters) => {
+          setFrom(f.from ?? "");
+          setTo(f.to ?? "");
+          setAccount(f.connectionId ?? "");
+          setResult((f.result as "any" | "ok" | "failed") ?? "any");
+        }}
+      />
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Testes" value={String(stats.total)} />
         <Metric label="Sucesso" value={String(stats.ok)} />

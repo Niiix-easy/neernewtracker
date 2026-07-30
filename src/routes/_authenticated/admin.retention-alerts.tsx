@@ -121,9 +121,37 @@ function Page() {
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Falha no teste."),
   });
 
+  const rows = dispatchesQuery.data?.rows ?? [];
+
+  const [dispatchSearch, setDispatchSearch] = useState("");
+  const [dispatchSort, setDispatchSort] = useState<{ key: string | null; dir: SortDir }>({
+    key: "created_at",
+    dir: "desc",
+  });
+  const [dispatchPage, setDispatchPage] = useState(1);
+  const [dispatchPageSize, setDispatchPageSize] = useState(25);
+
+  const dispatchView = useMemo(
+    () =>
+      applyTableView(rows as unknown as Array<Record<string, unknown>>, {
+        search: dispatchSearch,
+        searchFields: ["correlation_id", "channel", "severity", "error", "error_summary", "suppressed_reason"],
+        sortKey: dispatchSort.key ?? undefined,
+        sortDir: dispatchSort.dir,
+        page: dispatchPage,
+        pageSize: dispatchPageSize,
+      }),
+    [rows, dispatchSearch, dispatchSort, dispatchPage, dispatchPageSize],
+  );
+
+  const onDispatchSort = (key: string) => {
+    setDispatchSort((s) => nextSort(s, key));
+    setDispatchPage(1);
+  };
+
   if (!role.allowed) return <AccessDeniedCard />;
 
-  const rows = dispatchesQuery.data?.rows ?? [];
+
 
   return (
     <div className="space-y-4">

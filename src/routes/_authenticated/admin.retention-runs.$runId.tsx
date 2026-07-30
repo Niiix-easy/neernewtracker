@@ -195,6 +195,56 @@ function Page() {
 
           <Card>
             <CardHeader>
+              <CardTitle className="text-base">Tracing por tabela (tempo, linhas, status)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {traceStats.bottlenecks.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Gargalos detectados: <span className="font-medium">{traceStats.bottlenecks.join(", ")}</span>
+                  {traceStats.slowest ? ` · mais lenta: ${traceStats.slowest.table} (${traceStats.slowest.durationMs} ms)` : ""}
+                </p>
+              )}
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tabela</TableHead>
+                      <TableHead className="text-right">Duração</TableHead>
+                      <TableHead className="text-right">Linhas</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Erro</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {traces.map((t) => (
+                      <TableRow key={`${t.table}-${t.startedAt ?? t.durationMs}`}>
+                        <TableCell className="font-mono text-xs">{t.table}</TableCell>
+                        <TableCell className="text-right text-xs">{t.durationMs} ms</TableCell>
+                        <TableCell className="text-right text-xs">{t.rows}</TableCell>
+                        <TableCell>
+                          <Badge variant={t.status === "ok" ? "default" : "destructive"}>{t.status}</Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[280px] truncate text-xs text-muted-foreground">
+                          {t.error ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {!traces.length && (
+                      <TableRow>
+                        <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
+                          Sem tracing registrado nesta execução (anterior à instrumentação).
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+
               <CardTitle className="text-base">Breakdown por tabela</CardTitle>
             </CardHeader>
             <CardContent>

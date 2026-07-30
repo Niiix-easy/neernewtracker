@@ -25,6 +25,9 @@ import { RetentionFailureAlertsCard } from "@/components/admin/RetentionFailureA
 import { Link } from "@tanstack/react-router";
 import { SortableHead, TablePager } from "@/components/admin/TablePager";
 import { applyTableView, nextSort, normalizePageSize, type SortDir } from "@/lib/table-view";
+import { RetentionRetryBulkCard } from "@/components/admin/RetentionRetryBulkCard";
+import { RealtimeBadge } from "@/components/admin/RealtimeBadge";
+import { useRealtimeTable } from "@/hooks/use-realtime-table";
 
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs")({
@@ -77,6 +80,12 @@ function Page() {
 
   const rows: RetentionRunRow[] = data?.rows ?? [];
   const stats = data?.stats;
+
+  const { status: liveStatus } = useRealtimeTable(["retention_cleanup_runs"], () => void refetch(), {
+    enabled: role.allowed,
+  });
+
+
 
   const [tableSearch, setTableSearch] = useState("");
   const [sort, setSort] = useState<{ key: string | null; dir: SortDir }>({
@@ -184,6 +193,9 @@ function Page() {
 
       <RetentionExportCenter />
 
+      <RetentionRetryBulkCard />
+
+
 
 
 
@@ -204,7 +216,9 @@ function Page() {
             <span className="flex items-center gap-2">
               <Activity className="h-4 w-4" /> Histórico
             </span>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <RealtimeBadge status={liveStatus} />
+
               <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
                 <RefreshCw className={`mr-1 h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Atualizar
               </Button>

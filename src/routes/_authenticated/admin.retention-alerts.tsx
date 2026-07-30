@@ -26,6 +26,8 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { RetentionAlertSimulateCard } from "@/components/admin/RetentionAlertSimulateCard";
 import { RetentionAlertRetryCard } from "@/components/admin/RetentionAlertRetryCard";
 import { RetentionAlertAuditCard } from "@/components/admin/RetentionAlertAuditCard";
+import { RealtimeBadge } from "@/components/admin/RealtimeBadge";
+import { useRealtimeTable } from "@/hooks/use-realtime-table";
 
 import {
   getRetentionAlertSettings,
@@ -139,6 +141,13 @@ function Page() {
   });
 
   const rows = dispatchesQuery.data?.rows ?? [];
+
+  const { status: liveStatus } = useRealtimeTable(
+    ["retention_alert_dispatches", "retention_alert_retry_queue"],
+    () => void dispatchesQuery.refetch(),
+  );
+
+
 
   const [dispatchSearch, setDispatchSearch] = useState("");
   const [dispatchSort, setDispatchSort] = useState<{ key: string | null; dir: SortDir }>({
@@ -343,7 +352,10 @@ function Page() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Histórico de envios ({dispatchView.filtered})</CardTitle>
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+            <span>Histórico de envios ({dispatchView.filtered})</span>
+            <RealtimeBadge status={liveStatus} />
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="relative max-w-sm">

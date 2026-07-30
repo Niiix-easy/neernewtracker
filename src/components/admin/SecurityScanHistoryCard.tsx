@@ -230,10 +230,10 @@ export function SecurityScanHistoryCard({ enabled }: { enabled: boolean }) {
                       <td className="p-2 font-mono">{row.internal_id}</td>
                       <td className="p-2">{row.change}</td>
                       <td className="p-2 text-muted-foreground">
-                        {row.before ? `${row.before.severity}/${row.before.status}` : "—"}
+                        {row.before_severity ? `${row.before_severity}/${row.before_status ?? "-"}` : "—"}
                       </td>
                       <td className="p-2">
-                        {row.after ? `${row.after.severity}/${row.after.status}` : "—"}
+                        {row.after_severity ? `${row.after_severity}/${row.after_status ?? "-"}` : "—"}
                       </td>
                     </tr>
                   ))}

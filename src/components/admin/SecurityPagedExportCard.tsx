@@ -9,7 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
 import { downloadTextFile, parseInternalIds } from "@/lib/security-scan-view";
-import { pagedFilename, SEVERITY_OPTIONS } from "@/lib/security-export-paging";
+import { pagedFilename } from "@/lib/security-export-paging";
+
+const SEVERITY_OPTIONS: string[] = ["critical", "error", "warn", "info"];
 import { exportFindingsPage } from "@/lib/security-scan-ops.functions";
 
 export function SecurityPagedExportCard({ enabled }: { enabled: boolean }) {

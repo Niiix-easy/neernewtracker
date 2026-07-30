@@ -1,0 +1,335 @@
+import { useEffect, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { ArrowLeft, Bell, RefreshCw, Save, Send } from "lucide-react";
+import { PageHeader } from "@/components/page-parts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import {
+  getRetentionAlertSettings,
+  listRetentionAlertDispatches,
+  saveRetentionAlertSettings,
+  sendRetentionAlertTest,
+} from "@/lib/retention-alerts.functions";
+import {
+  DEFAULT_RETENTION_ALERT_SETTINGS,
+  RETENTION_ALERT_SEVERITIES,
+  severityLabel,
+  type RetentionAlertSettings,
+  type RetentionAlertSeverity,
+} from "@/lib/retention-alert-policy";
+
+export const Route = createFileRoute("/_authenticated/admin/retention-alerts")({
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "Alertas do cleanup de retenção — Admin" },
+      {
+        name: "description",
+        content:
+          "Configure severidade, limiar e agrupamento dos alertas do cron de retenção e envie para Slack ou notificação interna.",
+      },
+      { property: "og:title", content: "Alertas do cleanup de retenção" },
+      {
+        property: "og:description",
+        content: "Severidade, limiar, cooldown, canais e histórico de envios dos alertas de retenção.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
+  component: Page,
+});
+
+function Page() {
+  const role = useRequireRole("admin", { mode: "deny" });
+  const getFn = useServerFn(getRetentionAlertSettings);
+  const saveFn = useServerFn(saveRetentionAlertSettings);
+  const testFn = useServerFn(sendRetentionAlertTest);
+  const listFn = useServerFn(listRetentionAlertDispatches);
+
+  const [form, setForm] = useState<RetentionAlertSettings>(DEFAULT_RETENTION_ALERT_SETTINGS);
+
+  const settingsQuery = useQuery({
+    queryKey: ["admin", "retention-alert-settings"],
+    queryFn: () => getFn({}),
+    enabled: role.allowed,
+  });
+
+  const dispatchesQuery = useQuery({
+    queryKey: ["admin", "retention-alert-dispatches"],
+    queryFn: () => listFn({ data: { limit: 100, onlySuppressed: false } }),
+    enabled: role.allowed,
+  });
+
+  useEffect(() => {
+    if (settingsQuery.data?.settings) setForm(settingsQuery.data.settings);
+  }, [settingsQuery.data]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      saveFn({
+        data: {
+          enabled: form.enabled,
+          slack_webhook_url: form.slack_webhook_url,
+          email_to: form.email_to,
+          internal_enabled: form.internal_enabled,
+          min_severity: form.min_severity,
+          cooldown_minutes: form.cooldown_minutes,
+          group_window_minutes: form.group_window_minutes,
+          failure_threshold: form.failure_threshold,
+          admin_base_url: form.admin_base_url,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Configuração de alertas salva.");
+      void settingsQuery.refetch();
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Falha ao salvar."),
+  });
+
+  const test = useMutation({
+    mutationFn: () => testFn({}),
+    onSuccess: (res) => {
+      if (!res.sent) toast.warning(`Nenhum canal entregou o teste (${res.reason ?? "sem canal ativo"}).`);
+      else toast.success(`Alerta de teste enviado (${res.channels.map((c) => c.channel).join(", ")}).`);
+      void dispatchesQuery.refetch();
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Falha no teste."),
+  });
+
+  if (!role.allowed) return <AccessDeniedCard />;
+
+  const rows = dispatchesQuery.data?.rows ?? [];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Alertas do cleanup de retenção"
+        description="Severidade e limiar configuráveis, agrupamento por janela e envio para Slack ou notificação interna."
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/retention-runs">
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Histórico de execuções
+          </Link>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void settingsQuery.refetch();
+            void dispatchesQuery.refetch();
+          }}
+        >
+          <RefreshCw className="mr-1 h-3.5 w-3.5" /> Atualizar
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => test.mutate()} disabled={test.isPending}>
+          <Send className="mr-1 h-3.5 w-3.5" /> {test.isPending ? "Enviando…" : "Enviar teste"}
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bell className="h-4 w-4" /> Configuração
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div>
+              <p className="text-sm font-medium">Alertas ativos</p>
+              <p className="text-xs text-muted-foreground">
+                Quando desligado, nenhuma falha do cron gera envio.
+              </p>
+            </div>
+            <Switch
+              checked={form.enabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="slack">Webhook do Slack</Label>
+              <Input
+                id="slack"
+                placeholder="https://hooks.slack.com/services/..."
+                value={form.slack_webhook_url ?? ""}
+                onChange={(e) => setForm((f) => ({ ...f, slack_webhook_url: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="email">E-mail de destino (via fila interna)</Label>
+              <Input
+                id="email"
+                placeholder="ops@empresa.com"
+                value={form.email_to ?? ""}
+                onChange={(e) => setForm((f) => ({ ...f, email_to: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Severidade mínima</Label>
+              <Select
+                value={form.min_severity}
+                onValueChange={(v) =>
+                  setForm((f) => ({ ...f, min_severity: v as RetentionAlertSeverity }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {RETENTION_ALERT_SEVERITIES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {severityLabel(s)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="threshold">Limiar de falhas na janela</Label>
+              <Input
+                id="threshold"
+                type="number"
+                min={1}
+                max={50}
+                value={form.failure_threshold}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, failure_threshold: Number(e.target.value) || 1 }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="window">Janela de agrupamento (min)</Label>
+              <Input
+                id="window"
+                type="number"
+                min={5}
+                max={1440}
+                value={form.group_window_minutes}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, group_window_minutes: Number(e.target.value) || 60 }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cooldown">Cooldown por grupo (min)</Label>
+              <Input
+                id="cooldown"
+                type="number"
+                min={0}
+                max={1440}
+                value={form.cooldown_minutes}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, cooldown_minutes: Number(e.target.value) || 0 }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="base">URL base do Admin (deep link nos alertas)</Label>
+              <Input
+                id="base"
+                placeholder="https://nertracker.lovable.app"
+                value={form.admin_base_url ?? ""}
+                onChange={(e) => setForm((f) => ({ ...f, admin_base_url: e.target.value }))}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div>
+              <p className="text-sm font-medium">Notificação interna</p>
+              <p className="text-xs text-muted-foreground">
+                Enfileira o alerta para todos os administradores no app.
+              </p>
+            </div>
+            <Switch
+              checked={form.internal_enabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, internal_enabled: v }))}
+            />
+          </div>
+
+          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            <Save className="mr-2 h-4 w-4" /> {save.isPending ? "Salvando…" : "Salvar configuração"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Histórico de envios ({rows.length})</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Quando</TableHead>
+                  <TableHead>Severidade</TableHead>
+                  <TableHead>Canal</TableHead>
+                  <TableHead className="text-right">Ocorrências</TableHead>
+                  <TableHead>Correlation ID</TableHead>
+                  <TableHead>Resultado</TableHead>
+                  <TableHead>Erro resumido</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((d) => (
+                  <TableRow key={d.id}>
+                    <TableCell className="text-xs">
+                      {new Date(d.created_at).toLocaleString("pt-BR")}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={d.severity === "critical" ? "destructive" : "secondary"}>
+                        {severityLabel(d.severity as RetentionAlertSeverity)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">{d.channel}</TableCell>
+                    <TableCell className="text-right text-xs">{d.occurrences}</TableCell>
+                    <TableCell className="font-mono text-[11px]">{d.correlation_id}</TableCell>
+                    <TableCell className="text-xs">
+                      {d.suppressed_reason ? (
+                        <Badge variant="outline">suprimido: {d.suppressed_reason}</Badge>
+                      ) : (
+                        <Badge variant={d.ok ? "default" : "destructive"}>{d.ok ? "enviado" : "falhou"}</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[260px] truncate text-xs text-muted-foreground">
+                      {d.error ?? d.error_summary ?? "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!rows.length && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
+                      Nenhum alerta registrado ainda.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

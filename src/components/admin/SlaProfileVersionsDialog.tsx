@@ -109,7 +109,7 @@ export function SlaProfileVersionsDialog({
                       variant="outline"
                       data-testid={`rollback-${v.version}`}
                       disabled={busy}
-                      title={describeRollback(v)}
+                      title={rows[0] ? describeRollback(rows[0].snapshot, v) : undefined}
                       onClick={() => void restore(v)}
                     >
                       <RotateCcw className="mr-1 h-3 w-3" />

@@ -83,6 +83,7 @@ import {
   type BulkAction,
   type BulkPreview,
 } from "@/lib/sla-bulk-actions";
+import { SlaHistoryExportButtons } from "@/components/admin/sla-history-export-buttons";
 import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
 
 export const Route = createFileRoute("/_authenticated/admin/sla-history")({
@@ -294,7 +295,10 @@ function SlaHistoryPage() {
           </Button>
         )}
         {can("export.run") ? (
-          <OpsExportButtons rows={rows} name="sla-historico-correcoes" columns={columns} />
+          <>
+            <OpsExportButtons rows={rows} name="sla-historico-correcoes" columns={columns} />
+            <SlaHistoryExportButtons query={query as unknown as Record<string, unknown>} disabled={busy} />
+          </>
         ) : (
           <span className="text-xs text-muted-foreground">
             Exportação disponível para operadores e administradores.

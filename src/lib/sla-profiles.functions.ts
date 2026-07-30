@@ -7,6 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin } from "@/lib/admin-check";
 import { z } from "zod";
 import { normalizeProfile, validateProfile, type SlaProfile, type SlaProfileInput } from "@/lib/sla-profiles";
+import { buildSnapshot } from "@/lib/sla-profile-versions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -31,6 +32,24 @@ const inputSchema = z.object({
   notify_webhook_url: z.string().max(500).nullable().default(null),
 });
 
+/** Grava o snapshot versionado do perfil (histórico para rollback). */
+async function recordVersion(
+  context: any,
+  profileId: string,
+  version: number,
+  input: SlaProfileInput,
+  note: string | null,
+): Promise<void> {
+  await context.supabase.from("rollup_sla_profile_versions").insert({
+    profile_id: profileId,
+    version,
+    snapshot: buildSnapshot(input),
+    change_note: note,
+    actor_user_id: context.userId,
+    actor_email: (context.claims as any)?.email ?? null,
+  });
+}
+
 export const listSlaProfiles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<{ rows: SlaProfile[]; error: string | null }> => {
@@ -45,7 +64,15 @@ export const listSlaProfiles = createServerFn({ method: "GET" })
 
 export const saveSlaProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid().nullable().default(null), input: inputSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid().nullable().default(null),
+        input: inputSchema,
+        change_note: z.string().max(300).nullable().default(null),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }): Promise<{ ok: boolean; id: string | null; error: string | null }> => {
     await assertAdmin(context.supabase as any, context.userId);
 
@@ -61,20 +88,30 @@ export const saveSlaProfile = createServerFn({ method: "POST" })
     if (!check.valid) return { ok: false, id: null, error: Object.values(check.errors).join(" ") };
 
     if (data.id) {
+      const { data: current } = await (context.supabase as any)
+        .from("rollup_sla_profiles")
+        .select("version")
+        .eq("id", data.id)
+        .single();
+      const nextVersion = Number(current?.version ?? 1) + 1;
+
       const { error } = await (context.supabase as any)
         .from("rollup_sla_profiles")
-        .update(normalized)
+        .update({ ...normalized, version: nextVersion })
         .eq("id", data.id);
       if (error) return { ok: false, id: null, error: error.message };
+
+      await recordVersion(context, data.id, nextVersion, normalized, data.change_note);
       return { ok: true, id: data.id, error: null };
     }
 
     const { data: created, error } = await (context.supabase as any)
       .from("rollup_sla_profiles")
-      .insert({ ...normalized, created_by: context.userId })
+      .insert({ ...normalized, version: 1, created_by: context.userId })
       .select("id")
       .single();
     if (error) return { ok: false, id: null, error: error.message };
+    await recordVersion(context, created.id as string, 1, normalized, data.change_note ?? "Criação do perfil");
     return { ok: true, id: created.id as string, error: null };
   });
 

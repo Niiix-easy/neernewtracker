@@ -22,6 +22,9 @@ import { SecurityBulkActionsCard } from "@/components/admin/SecurityBulkActionsC
 import { SecurityScheduleCard } from "@/components/admin/SecurityScheduleCard";
 import { SecurityScanHistoryCard } from "@/components/admin/SecurityScanHistoryCard";
 import { SecurityPagedExportCard } from "@/components/admin/SecurityPagedExportCard";
+import { SecurityBaselineRefCard } from "@/components/admin/SecurityBaselineRefCard";
+import { SecurityNotifyDeliveriesCard } from "@/components/admin/SecurityNotifyDeliveriesCard";
+import { SecurityConsolidatedExportCard } from "@/components/admin/SecurityConsolidatedExportCard";
 
 import {
   ackNewFindingAlert,
@@ -200,7 +203,13 @@ function Page() {
 
       <SecurityScanHistoryCard enabled={role.allowed} />
 
+      <SecurityBaselineRefCard enabled={role.allowed} />
+
+      <SecurityNotifyDeliveriesCard enabled={role.allowed} />
+
       <SecurityPagedExportCard enabled={role.allowed} />
+
+      <SecurityConsolidatedExportCard enabled={role.allowed} />
 
       <SecurityAuditTrailCard enabled={role.allowed} />
 

@@ -33,6 +33,7 @@ import {
   validateSchedule,
   type ScheduleConfig,
 } from "@/lib/security-scan-schedule";
+import { sanitizeNote } from "@/lib/security-decision-notes";
 import {
   applyExportFilter,
   buildPageCsv,
@@ -88,6 +89,32 @@ async function loadSchedule(supabase: any): Promise<ScheduleConfig & { id?: stri
 }
 
 /** Envia a notificação pelos canais habilitados. Nunca lança. */
+async function logDelivery(
+  supabase: any,
+  row: {
+    correlation_id: string;
+    kind: string;
+    channel: string;
+    status: "sent" | "failed" | "skipped";
+    http_status?: number | null;
+    error?: string | null;
+    target?: string | null;
+    internal_ids?: string[];
+    payload?: unknown;
+    actor_id?: string | null;
+  },
+) {
+  try {
+    await supabase.from("security_notify_deliveries").insert({
+      ...row,
+      internal_ids: row.internal_ids ?? [],
+      payload: (row.payload ?? {}) as any,
+    });
+  } catch {
+    /* registro de entrega nunca bloqueia */
+  }
+}
+
 async function dispatchNotification(
   supabase: any,
   input: ScanNotifyInput & { actorId?: string | null },
@@ -101,31 +128,74 @@ async function dispatchNotification(
 
   if (cfg.notify_slack) {
     const url = process.env.SECURITY_SLACK_WEBHOOK_URL;
-    if (!url) skipped.push("slack_sem_url");
-    else {
+    const slackPayload = buildSlackPayload(msg, link);
+    const base = {
+      correlation_id: input.correlationId,
+      kind: input.kind,
+      channel: "slack",
+      internal_ids: input.internalIds ?? [],
+      payload: { slack: slackPayload, internal: { subject: msg.subject, text: msg.text, correlation_id: input.correlationId } },
+      actor_id: input.actorId ?? null,
+    };
+    if (!url) {
+      skipped.push("slack_sem_url");
+      await logDelivery(supabase, { ...base, status: "failed", error: "SECURITY_SLACK_WEBHOOK_URL ausente" });
+    } else {
       try {
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildSlackPayload(msg, link)),
+          body: JSON.stringify(slackPayload),
         });
         res.ok ? sent.push("slack") : skipped.push(`slack_http_${res.status}`);
-      } catch {
+        await logDelivery(supabase, {
+          ...base,
+          status: res.ok ? "sent" : "failed",
+          http_status: res.status,
+          error: res.ok ? null : `HTTP ${res.status}`,
+        });
+      } catch (e) {
         skipped.push("slack_erro_rede");
+        await logDelivery(supabase, {
+          ...base,
+          status: "failed",
+          error: e instanceof Error ? e.message : "erro de rede",
+        });
       }
     }
   }
 
   if (cfg.notify_webhook && cfg.webhook_url) {
+    const webhookPayload = buildWebhookPayload(input, msg);
+    const base = {
+      correlation_id: input.correlationId,
+      kind: input.kind,
+      channel: "webhook",
+      target: cfg.webhook_url,
+      internal_ids: input.internalIds ?? [],
+      payload: { webhook: webhookPayload },
+      actor_id: input.actorId ?? null,
+    };
     try {
       const res = await fetch(cfg.webhook_url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildWebhookPayload(input, msg)),
+        body: JSON.stringify(webhookPayload),
       });
       res.ok ? sent.push("webhook") : skipped.push(`webhook_http_${res.status}`);
-    } catch {
+      await logDelivery(supabase, {
+        ...base,
+        status: res.ok ? "sent" : "failed",
+        http_status: res.status,
+        error: res.ok ? null : `HTTP ${res.status}`,
+      });
+    } catch (e) {
       skipped.push("webhook_erro_rede");
+      await logDelivery(supabase, {
+        ...base,
+        status: "failed",
+        error: e instanceof Error ? e.message : "erro de rede",
+      });
     }
   }
 
@@ -148,8 +218,28 @@ async function dispatchNotification(
         );
         sent.push(`interno:${list.length}`);
       }
-    } catch {
+      await logDelivery(supabase, {
+        correlation_id: input.correlationId,
+        kind: input.kind,
+        channel: "internal",
+        status: list.length ? "sent" : "skipped",
+        target: `interno:${list.length}`,
+        internal_ids: input.internalIds ?? [],
+        payload: { internal: { subject: msg.subject, text: msg.text, correlation_id: input.correlationId } },
+        actor_id: input.actorId ?? null,
+      });
+    } catch (e) {
       skipped.push("interno_erro");
+      await logDelivery(supabase, {
+        correlation_id: input.correlationId,
+        kind: input.kind,
+        channel: "internal",
+        status: "failed",
+        error: e instanceof Error ? e.message : "erro interno",
+        internal_ids: input.internalIds ?? [],
+        payload: { internal: { subject: msg.subject, text: msg.text, correlation_id: input.correlationId } },
+        actor_id: input.actorId ?? null,
+      });
     }
   }
 
@@ -166,6 +256,7 @@ const bulkItemSchema = z.object({
   finding_name: z.string().max(200).nullable().optional(),
   severity: z.string().max(20).nullable().optional(),
   rationale: z.string().min(10).max(2000),
+  note: z.string().max(4000).nullable().optional(),
 });
 
 export const bulkUpdateFindings = createServerFn({ method: "POST" })
@@ -196,6 +287,9 @@ export const bulkUpdateFindings = createServerFn({ method: "POST" })
               internal_id: item.internal_id,
               finding_name: item.finding_name ?? null,
               rationale: item.rationale,
+              notes: item.note ? sanitizeNote(item.note) : null,
+              notes_updated_by: item.note ? context.userId : null,
+              notes_updated_at: item.note ? decidedAt : null,
               active: true,
               decided_by: context.userId,
               decided_at: decidedAt,
@@ -206,7 +300,14 @@ export const bulkUpdateFindings = createServerFn({ method: "POST" })
         } else {
           const { error } = await (context.supabase as any)
             .from("security_exceptions")
-            .update({ active: false, decided_by: context.userId, decided_at: decidedAt })
+            .update({
+              active: false,
+              decided_by: context.userId,
+              decided_at: decidedAt,
+              ...(item.note
+                ? { notes: sanitizeNote(item.note), notes_updated_by: context.userId, notes_updated_at: decidedAt }
+                : {}),
+            })
             .eq("scanner_name", item.scanner_name)
             .eq("internal_id", item.internal_id);
           if (error) throw new Error(error.message);
@@ -429,6 +530,14 @@ export const exportFindingsPage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const findings = await loadFindings(context.supabase);
+    const { data: noteRows } = await (context.supabase as any)
+      .from("security_exceptions")
+      .select("internal_id,notes");
+    const notes = new Map<string, string>(
+      ((noteRows ?? []) as Array<{ internal_id: string; notes: string | null }>)
+        .filter((r) => r.notes)
+        .map((r) => [r.internal_id, r.notes as string]),
+    );
     const rows: ExportableFinding[] = findings.map((f) => ({
       internal_id: f.internal_id,
       scanner_name: f.scanner_name,
@@ -437,6 +546,7 @@ export const exportFindingsPage = createServerFn({ method: "POST" })
       status: f.status,
       accepted: f.accepted,
       accepted_rationale: f.accepted_rationale ?? null,
+      note: notes.get(f.internal_id) ?? null,
       handled_at: f.handled_at ?? null,
     }));
 

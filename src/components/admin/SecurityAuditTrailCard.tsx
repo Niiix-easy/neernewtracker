@@ -38,6 +38,8 @@ const ACTIONS = [
   { value: "diff_exported", label: "Export diff" },
   { value: "scan_exported", label: "Export scan" },
   { value: "schedule_updated", label: "Agendamento" },
+  { value: "baseline_recorded", label: "Linha de base" },
+  { value: "notify_retried", label: "Reenvio de notificação" },
   { value: "audit_exported", label: "Export trilha" },
 ];
 

@@ -4291,6 +4291,47 @@ export type Database = {
         }
         Relationships: []
       }
+      security_baseline_ref: {
+        Row: {
+          correlation_id: string | null
+          created_at: string
+          id: string
+          mode: string
+          note: string | null
+          run_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          note?: string | null
+          run_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          note?: string | null
+          run_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "security_baseline_ref_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "security_scan_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       security_exceptions: {
         Row: {
           active: boolean
@@ -4302,6 +4343,9 @@ export type Database = {
           internal_id: string
           migration_path: string | null
           migration_url: string | null
+          notes: string | null
+          notes_updated_at: string | null
+          notes_updated_by: string | null
           rationale: string
           scanner_name: string
           updated_at: string
@@ -4316,6 +4360,9 @@ export type Database = {
           internal_id: string
           migration_path?: string | null
           migration_url?: string | null
+          notes?: string | null
+          notes_updated_at?: string | null
+          notes_updated_by?: string | null
           rationale: string
           scanner_name: string
           updated_at?: string
@@ -4330,6 +4377,9 @@ export type Database = {
           internal_id?: string
           migration_path?: string | null
           migration_url?: string | null
+          notes?: string | null
+          notes_updated_at?: string | null
+          notes_updated_by?: string | null
           rationale?: string
           scanner_name?: string
           updated_at?: string
@@ -4458,6 +4508,60 @@ export type Database = {
           internal_id?: string
           scanner_name?: string
           severity?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      security_notify_deliveries: {
+        Row: {
+          actor_id: string | null
+          attempt: number
+          channel: string
+          correlation_id: string
+          created_at: string
+          error: string | null
+          http_status: number | null
+          id: string
+          internal_ids: string[]
+          kind: string
+          payload: Json
+          replay_of: string | null
+          status: string
+          target: string | null
+          updated_at: string
+        }
+        Insert: {
+          actor_id?: string | null
+          attempt?: number
+          channel: string
+          correlation_id: string
+          created_at?: string
+          error?: string | null
+          http_status?: number | null
+          id?: string
+          internal_ids?: string[]
+          kind: string
+          payload?: Json
+          replay_of?: string | null
+          status?: string
+          target?: string | null
+          updated_at?: string
+        }
+        Update: {
+          actor_id?: string | null
+          attempt?: number
+          channel?: string
+          correlation_id?: string
+          created_at?: string
+          error?: string | null
+          http_status?: number | null
+          id?: string
+          internal_ids?: string[]
+          kind?: string
+          payload?: Json
+          replay_of?: string | null
+          status?: string
+          target?: string | null
           updated_at?: string
         }
         Relationships: []

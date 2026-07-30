@@ -16,6 +16,7 @@ import {
   summarizeBulk,
   type BulkItemInput,
 } from "@/lib/security-bulk-actions";
+import { resolveNotes, describeNotes } from "@/lib/security-decision-notes";
 import { bulkUpdateFindings } from "@/lib/security-scan-ops.functions";
 import { listScanFindings } from "@/lib/security-rescan.functions";
 
@@ -47,6 +48,8 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [shared, setShared] = useState("");
   const [perItem, setPerItem] = useState<Record<string, string>>({});
+  const [sharedNote, setSharedNote] = useState("");
+  const [perItemNote, setPerItemNote] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -70,6 +73,17 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
     return buildBulkPlan({ mode, items, sharedRationale: shared });
   }, [chosen, mode, perItem, shared]);
 
+  const notes = useMemo(
+    () =>
+      resolveNotes({
+        internalIds: plan.items.map((i) => i.internal_id),
+        perItem: perItemNote,
+        shared: sharedNote,
+      }),
+    [plan.items, perItemNote, sharedNote],
+  );
+  const noteFor = (id: string) => notes.find((n) => n.internal_id === id)?.note ?? null;
+
   async function submit() {
     if (!plan.items.length) {
       toast.error("Nenhum item válido — informe uma justificativa por item ou para a seleção.");
@@ -86,17 +100,20 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
             finding_name: i.finding_name ?? null,
             severity: i.severity ?? null,
             rationale: i.rationale,
+            note: noteFor(i.internal_id),
           })),
           appUrl: typeof window !== "undefined" ? window.location.origin : undefined,
         },
       });
       const summary = summarizeBulk(plan, res.outcomes);
-      toast.success(describeBulkSummary(summary), {
+      toast.success(`${describeBulkSummary(summary)} · ${describeNotes(notes)}`, {
         description: `Correlation: ${res.correlationId}${res.notify?.sent?.length ? ` · Notificado: ${res.notify.sent.join(", ")}` : ""}`,
       });
       setSelected({});
       setPerItem({});
       setShared("");
+      setPerItemNote({});
+      setSharedNote("");
       onDone?.();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na ação em lote");
@@ -155,6 +172,17 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
           />
         </div>
 
+        <div className="space-y-1">
+          <Label htmlFor="shared-note">Notas adicionais da seleção (opcional)</Label>
+          <Textarea
+            id="shared-note"
+            rows={2}
+            value={sharedNote}
+            onChange={(e) => setSharedNote(e.target.value)}
+            placeholder="Contexto extra, prazo de revisão, ticket relacionado… Aparece nos exports e no diff do histórico."
+          />
+        </div>
+
         <ScrollArea className="h-72 rounded-md border">
           <div className="divide-y">
             {visible.length === 0 && (
@@ -187,6 +215,15 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
                       onChange={(e) => setPerItem((p) => ({ ...p, [f.internal_id]: e.target.value }))}
                     />
                   )}
+                  {selected[f.internal_id] && (
+                    <Textarea
+                      rows={2}
+                      className="text-xs"
+                      placeholder="Notas adicionais deste internal_id (opcional)"
+                      value={perItemNote[f.internal_id] ?? ""}
+                      onChange={(e) => setPerItemNote((p) => ({ ...p, [f.internal_id]: e.target.value }))}
+                    />
+                  )}
                 </div>
               </div>
             ))}
@@ -195,7 +232,7 @@ export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-muted-foreground">
-            {plan.items.length} pronto(s) · {plan.invalid.length} sem justificativa válida
+            {plan.items.length} pronto(s) · {plan.invalid.length} sem justificativa válida · {notes.length} com nota
           </span>
           <Button disabled={busy || plan.items.length === 0} onClick={submit}>
             {busy ? "Processando…" : mode === "accept" ? "Aceitar selecionados" : "Revogar selecionados"}

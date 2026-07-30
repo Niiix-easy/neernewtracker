@@ -11,6 +11,7 @@ export type ExportableFinding = {
   status: string;
   accepted: boolean;
   accepted_rationale?: string | null;
+  note?: string | null;
   handled_at?: string | null;
 };
 
@@ -86,6 +87,7 @@ export const EXPORT_CSV_HEADER = [
   "status",
   "aceito",
   "rationale",
+  "notas",
   "atualizado_em",
 ].join(",");
 
@@ -100,6 +102,7 @@ export function buildPageCsv(page: ExportPage<ExportableFinding>): string {
       r.status,
       r.accepted ? "sim" : "nao",
       r.accepted_rationale ?? "",
+      (r.note ?? "").replace(/\r?\n/g, " "),
       r.handled_at ?? "",
     ]
       .map((v) => cell(String(v)))

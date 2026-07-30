@@ -23,8 +23,33 @@ export type SlaAlertRow = {
   scope_campaign: string | null;
   acknowledged: boolean;
   acknowledged_at: string | null;
+  acknowledged_by?: string | null;
+  ack_note: string | null;
+  resolved: boolean;
+  resolved_at: string | null;
+  resolved_by?: string | null;
+  resolution_note: string | null;
   created_at: string;
 };
+
+/** Estado do ciclo de vida do alerta. */
+export function alertLifecycle(r: Pick<SlaAlertRow, "acknowledged" | "resolved">): "open" | "acknowledged" | "resolved" {
+  if (r.resolved) return "resolved";
+  if (r.acknowledged) return "acknowledged";
+  return "open";
+}
+
+export function lifecycleLabel(state: "open" | "acknowledged" | "resolved"): string {
+  return state === "resolved" ? "Resolvido" : state === "acknowledged" ? "Reconhecido" : "Em aberto";
+}
+
+/** A observação é obrigatória ao resolver e opcional ao reconhecer. */
+export function validateAlertNote(note: string, action: "ack" | "resolve"): string | null {
+  const t = note.trim();
+  if (action === "resolve" && t.length < 5) return "Descreva em pelo menos 5 caracteres o motivo da correção.";
+  if (t.length > 500) return "A observação deve ter no máximo 500 caracteres.";
+  return null;
+}
 
 export type SlaObservation = {
   avgDelayHours: number | null;

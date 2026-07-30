@@ -3498,6 +3498,48 @@ export type Database = {
         }
         Relationships: []
       }
+      retention_alert_audit: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string
+          channel: string | null
+          correlation_id: string | null
+          created_at: string
+          details: string | null
+          id: string
+          payload: Json
+          target_ids: string[]
+          updated_at: string
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id: string
+          channel?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          payload?: Json
+          target_ids?: string[]
+          updated_at?: string
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string
+          channel?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          payload?: Json
+          target_ids?: string[]
+          updated_at?: string
+        }
+        Relationships: []
+      }
       retention_alert_dispatches: {
         Row: {
           attempt_no: number
@@ -4414,6 +4456,63 @@ export type Database = {
           scanner_name?: string
           severity?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      security_rescan_notify_prefs: {
+        Row: {
+          created_at: string
+          email_address: string | null
+          email_enabled: boolean
+          frequency: string
+          id: string
+          internal_enabled: boolean
+          last_notified_at: string | null
+          min_severity: string
+          quiet_days: number[]
+          quiet_hours_end: number | null
+          quiet_hours_start: number | null
+          slack_enabled: boolean
+          slack_webhook_url: string | null
+          timezone: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          email_address?: string | null
+          email_enabled?: boolean
+          frequency?: string
+          id?: string
+          internal_enabled?: boolean
+          last_notified_at?: string | null
+          min_severity?: string
+          quiet_days?: number[]
+          quiet_hours_end?: number | null
+          quiet_hours_start?: number | null
+          slack_enabled?: boolean
+          slack_webhook_url?: string | null
+          timezone?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email_address?: string | null
+          email_enabled?: boolean
+          frequency?: string
+          id?: string
+          internal_enabled?: boolean
+          last_notified_at?: string | null
+          min_severity?: string
+          quiet_days?: number[]
+          quiet_hours_end?: number | null
+          quiet_hours_start?: number | null
+          slack_enabled?: boolean
+          slack_webhook_url?: string | null
+          timezone?: string
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }

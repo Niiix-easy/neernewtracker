@@ -530,6 +530,14 @@ export const exportFindingsPage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const findings = await loadFindings(context.supabase);
+    const { data: noteRows } = await (context.supabase as any)
+      .from("security_exceptions")
+      .select("internal_id,notes");
+    const notes = new Map<string, string>(
+      ((noteRows ?? []) as Array<{ internal_id: string; notes: string | null }>)
+        .filter((r) => r.notes)
+        .map((r) => [r.internal_id, r.notes as string]),
+    );
     const rows: ExportableFinding[] = findings.map((f) => ({
       internal_id: f.internal_id,
       scanner_name: f.scanner_name,
@@ -538,6 +546,7 @@ export const exportFindingsPage = createServerFn({ method: "POST" })
       status: f.status,
       accepted: f.accepted,
       accepted_rationale: f.accepted_rationale ?? null,
+      note: notes.get(f.internal_id) ?? null,
       handled_at: f.handled_at ?? null,
     }));
 

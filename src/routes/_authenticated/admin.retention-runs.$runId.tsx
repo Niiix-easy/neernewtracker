@@ -50,12 +50,34 @@ function Page() {
     enabled: role.allowed,
   });
 
+  const rerunFn = useServerFn(rerunRetentionCleanup);
+  const rerun = useMutation({
+    mutationFn: () => rerunFn({ data: { runId } }),
+    onSuccess: (res) => {
+      if (res.blocked) {
+        toast.warning(res.reason ?? "Reexecução bloqueada por idempotência.");
+        return;
+      }
+      if (!res.ok) {
+        toast.error(res.reason ?? "Falha na reexecução.");
+        return;
+      }
+      toast.success(`Reexecução concluída (correlation id ${res.correlationId ?? "—"}).`);
+      void refetch();
+    },
+    onError: (e: unknown) =>
+      toast.error(e instanceof Error ? e.message : "Falha ao reexecutar o cleanup."),
+  });
+
   if (!role.allowed) return <AccessDeniedCard />;
 
   const run = data?.run ?? null;
   const tables = run ? toTableMetrics((run.metrics?.raw ?? {}) as Record<string, number>) : [];
+  const traces = run ? readTraces(run.metrics) : [];
+  const traceStats = summarizeTraces(traces);
   const structuredLog = run
     ? {
+
         evt: "retention_cleanup",
         correlation_id: run.correlation_id,
         source: run.source,

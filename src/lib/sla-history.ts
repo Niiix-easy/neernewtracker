@@ -5,6 +5,7 @@
  * gerar as linhas prontas para exportação em CSV/JSON.
  */
 import type { SlaAlertRow } from "@/lib/sla-alerts";
+import { offsetLabel, shortUserAgent, sourceLabel } from "@/lib/sla-action-audit";
 
 export type HistoryState = "all" | "acknowledged" | "resolved";
 
@@ -110,7 +111,36 @@ export type HistoryExportRow = {
   handle_time_minutes: number | null;
   acknowledged_by: string | null;
   resolved_by: string | null;
+  actor_email: string | null;
+  origin_ip: string | null;
+  user_agent: string | null;
+  browser: string;
+  timezone: string | null;
+  tz_offset: string;
+  handled_at_local: string;
+  action_source: string;
 };
+
+/** Metadados de auditoria do último ato (resolução tem prioridade sobre ack). */
+export function auditOf(r: SlaAlertRow): {
+  email: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  timezone: string | null;
+  tzOffsetMinutes: number | null;
+  source: string | null;
+} {
+  const useResolve = Boolean(r.resolved);
+  return {
+    email: (useResolve ? r.resolve_actor_email : r.ack_actor_email) ?? r.ack_actor_email ?? null,
+    ip: (useResolve ? r.resolve_ip : r.ack_ip) ?? r.ack_ip ?? null,
+    userAgent: (useResolve ? r.resolve_user_agent : r.ack_user_agent) ?? r.ack_user_agent ?? null,
+    timezone: (useResolve ? r.resolve_timezone : r.ack_timezone) ?? r.ack_timezone ?? null,
+    tzOffsetMinutes:
+      (useResolve ? r.resolve_tz_offset_minutes : r.ack_tz_offset_minutes) ?? r.ack_tz_offset_minutes ?? null,
+    source: (useResolve ? r.resolve_source : r.ack_source) ?? r.ack_source ?? null,
+  };
+}
 
 export function toHistoryExportRows(rows: SlaAlertRow[]): HistoryExportRow[] {
   return rows.map((r) => ({
@@ -126,10 +156,35 @@ export function toHistoryExportRows(rows: SlaAlertRow[]): HistoryExportRow[] {
     handle_time_minutes: handleTimeMinutes(r),
     acknowledged_by: r.acknowledged_by ?? null,
     resolved_by: r.resolved_by ?? null,
+    actor_email: auditOf(r).email,
+    origin_ip: auditOf(r).ip,
+    user_agent: auditOf(r).userAgent,
+    browser: shortUserAgent(auditOf(r).userAgent),
+    timezone: auditOf(r).timezone,
+    tz_offset: offsetLabel(auditOf(r).tzOffsetMinutes),
+    handled_at_local: localHandledAt(r),
+    action_source: sourceLabel(auditOf(r).source),
   }));
 }
 
 /** Nomes de perfil presentes no histórico, para popular o filtro. */
 export function profileOptions(rows: SlaAlertRow[]): string[] {
   return [...new Set(onlyHandled(rows).map((r) => r.profile_name))].sort();
+}
+
+/** Momento do tratamento formatado no fuso registrado do operador. */
+export function localHandledAt(r: SlaAlertRow): string {
+  const when = handledAt(r);
+  if (!when) return "—";
+  const tz = auditOf(r).timezone;
+  try {
+    return new Intl.DateTimeFormat("pt-BR", {
+      dateStyle: "short",
+      timeStyle: "medium",
+      timeZone: tz ?? "UTC",
+      timeZoneName: "short",
+    }).format(new Date(when));
+  } catch {
+    return when;
+  }
 }

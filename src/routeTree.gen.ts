@@ -80,6 +80,7 @@ import { Route as AuthenticatedAdminSlaSimulatorRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminSlaHistoryRouteImport } from './routes/_authenticated/admin.sla-history'
 import { Route as AuthenticatedAdminSlaConfigRouteImport } from './routes/_authenticated/admin.sla-config'
 import { Route as AuthenticatedAdminSlaAlertsRouteImport } from './routes/_authenticated/admin.sla-alerts'
+import { Route as AuthenticatedAdminSecurityNotifyPrefsRouteImport } from './routes/_authenticated/admin.security-notify-prefs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityExceptionsRouteImport } from './routes/_authenticated/admin.security-exceptions'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
@@ -561,6 +562,12 @@ const AuthenticatedAdminSlaAlertsRoute =
   AuthenticatedAdminSlaAlertsRouteImport.update({
     id: '/sla-alerts',
     path: '/sla-alerts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminSecurityNotifyPrefsRoute =
+  AuthenticatedAdminSecurityNotifyPrefsRouteImport.update({
+    id: '/security-notify-prefs',
+    path: '/security-notify-prefs',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminSecurityFindingsRoute =
@@ -1214,6 +1221,7 @@ export interface FileRoutesByFullPath {
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/admin/security-notify-prefs': typeof AuthenticatedAdminSecurityNotifyPrefsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
@@ -1378,6 +1386,7 @@ export interface FileRoutesByTo {
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/admin/security-notify-prefs': typeof AuthenticatedAdminSecurityNotifyPrefsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
@@ -1544,6 +1553,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/_authenticated/admin/security-notify-prefs': typeof AuthenticatedAdminSecurityNotifyPrefsRoute
   '/_authenticated/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/_authenticated/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/_authenticated/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
@@ -1710,6 +1720,7 @@ export interface FileRouteTypes {
     | '/admin/security-diff-run'
     | '/admin/security-exceptions'
     | '/admin/security-findings'
+    | '/admin/security-notify-prefs'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
     | '/admin/sla-history'
@@ -1874,6 +1885,7 @@ export interface FileRouteTypes {
     | '/admin/security-diff-run'
     | '/admin/security-exceptions'
     | '/admin/security-findings'
+    | '/admin/security-notify-prefs'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
     | '/admin/sla-history'
@@ -2039,6 +2051,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-exceptions'
     | '/_authenticated/admin/security-findings'
+    | '/_authenticated/admin/security-notify-prefs'
     | '/_authenticated/admin/sla-alerts'
     | '/_authenticated/admin/sla-config'
     | '/_authenticated/admin/sla-history'
@@ -2644,6 +2657,13 @@ declare module '@tanstack/react-router' {
       path: '/sla-alerts'
       fullPath: '/admin/sla-alerts'
       preLoaderRoute: typeof AuthenticatedAdminSlaAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/security-notify-prefs': {
+      id: '/_authenticated/admin/security-notify-prefs'
+      path: '/security-notify-prefs'
+      fullPath: '/admin/security-notify-prefs'
+      preLoaderRoute: typeof AuthenticatedAdminSecurityNotifyPrefsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/security-findings': {
@@ -3403,6 +3423,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityExceptionsRoute: typeof AuthenticatedAdminSecurityExceptionsRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
+  AuthenticatedAdminSecurityNotifyPrefsRoute: typeof AuthenticatedAdminSecurityNotifyPrefsRoute
   AuthenticatedAdminSlaAlertsRoute: typeof AuthenticatedAdminSlaAlertsRoute
   AuthenticatedAdminSlaConfigRoute: typeof AuthenticatedAdminSlaConfigRoute
   AuthenticatedAdminSlaHistoryRoute: typeof AuthenticatedAdminSlaHistoryRoute
@@ -3516,6 +3537,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminSecurityExceptionsRoute,
   AuthenticatedAdminSecurityFindingsRoute:
     AuthenticatedAdminSecurityFindingsRoute,
+  AuthenticatedAdminSecurityNotifyPrefsRoute:
+    AuthenticatedAdminSecurityNotifyPrefsRoute,
   AuthenticatedAdminSlaAlertsRoute: AuthenticatedAdminSlaAlertsRoute,
   AuthenticatedAdminSlaConfigRoute: AuthenticatedAdminSlaConfigRoute,
   AuthenticatedAdminSlaHistoryRoute: AuthenticatedAdminSlaHistoryRoute,

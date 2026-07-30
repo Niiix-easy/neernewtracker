@@ -93,6 +93,11 @@ function Page() {
         <Metric label="Duração média" value={formatDuration(stats.avgDurationMs)} />
       </div>
 
+      <AmazonHistoryCharts rows={rows} />
+
+      <AmazonHistoryExportJob filters={filters} />
+
+
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">

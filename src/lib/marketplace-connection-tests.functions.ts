@@ -25,6 +25,7 @@ export const listConnectionTests = createServerFn({ method: "POST" })
         to: z.string().max(40).optional(),
         result: z.enum(["any", "ok", "failed"]).default("any"),
         limit: z.number().int().min(1).max(2000).default(25),
+        offset: z.number().int().min(0).max(200_000).default(0),
       })
       .parse(d ?? {}),
   )
@@ -34,7 +35,7 @@ export const listConnectionTests = createServerFn({ method: "POST" })
       .select(COLUMNS)
       .eq("user_id", context.userId)
       .order("created_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.connectionId) q = q.eq("connection_id", data.connectionId);
     if (data.account) q = q.ilike("account_label", `%${data.account}%`);
     if (data.from) q = q.gte("created_at", new Date(data.from).toISOString());
@@ -42,6 +43,7 @@ export const listConnectionTests = createServerFn({ method: "POST" })
     if (data.result === "ok") q = q.eq("ok", true);
     if (data.result === "failed") q = q.eq("ok", false);
     const { data: rows, error } = await q;
+
     if (error) return { rows: [], error: error.message };
     return { rows: (rows ?? []) as ConnectionTestRow[], error: null };
   });

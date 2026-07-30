@@ -161,6 +161,7 @@ import { Route as ApiPublicHooksCampaignReconciliationRouteImport } from './rout
 import { Route as ApiPublicHooksArchiveNotificationHistoryRouteImport } from './routes/api/public/hooks/archive-notification-history'
 import { Route as ApiAdminNotificationTrailCorrelationIdRouteImport } from './routes/api/admin/notification-trail.$correlationId'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
+import { Route as AuthenticatedAdminRetentionRunsRunIdRouteImport } from './routes/_authenticated/admin.retention-runs.$runId'
 import { Route as AuthenticatedAdminPlanosAuditoriaRouteImport } from './routes/_authenticated/admin.planos.auditoria'
 import { Route as AuthenticatedAdminMarketplaceTimelineConnectionIdRouteImport } from './routes/_authenticated/admin.marketplace-timeline.$connectionId'
 import { Route as AuthenticatedAdminMarketplaceSyncRunRunIdRouteImport } from './routes/_authenticated/admin.marketplace-sync-run.$runId'
@@ -1044,6 +1045,12 @@ const AuthenticatedNotificacoesExportJobIdRoute =
     path: '/export/$jobId',
     getParentRoute: () => AuthenticatedNotificacoesRoute,
   } as any)
+const AuthenticatedAdminRetentionRunsRunIdRoute =
+  AuthenticatedAdminRetentionRunsRunIdRouteImport.update({
+    id: '/$runId',
+    path: '/$runId',
+    getParentRoute: () => AuthenticatedAdminRetentionRunsRoute,
+  } as any)
 const AuthenticatedAdminPlanosAuditoriaRoute =
   AuthenticatedAdminPlanosAuditoriaRouteImport.update({
     id: '/auditoria',
@@ -1181,7 +1188,7 @@ export interface FileRoutesByFullPath {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
-  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
+  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1231,6 +1238,7 @@ export interface FileRoutesByFullPath {
   '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
+  '/admin/retention-runs/$runId': typeof AuthenticatedAdminRetentionRunsRunIdRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
@@ -1342,7 +1350,7 @@ export interface FileRoutesByTo {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
-  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
+  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1392,6 +1400,7 @@ export interface FileRoutesByTo {
   '/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
+  '/admin/retention-runs/$runId': typeof AuthenticatedAdminRetentionRunsRunIdRoute
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
@@ -1505,7 +1514,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
-  '/_authenticated/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
+  '/_authenticated/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/_authenticated/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1555,6 +1564,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/marketplace-sync-run/$runId': typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   '/_authenticated/admin/marketplace-timeline/$connectionId': typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
   '/_authenticated/admin/planos/auditoria': typeof AuthenticatedAdminPlanosAuditoriaRoute
+  '/_authenticated/admin/retention-runs/$runId': typeof AuthenticatedAdminRetentionRunsRunIdRoute
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
@@ -1718,6 +1728,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-sync-run/$runId'
     | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
+    | '/admin/retention-runs/$runId'
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
@@ -1879,6 +1890,7 @@ export interface FileRouteTypes {
     | '/admin/marketplace-sync-run/$runId'
     | '/admin/marketplace-timeline/$connectionId'
     | '/admin/planos/auditoria'
+    | '/admin/retention-runs/$runId'
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
@@ -2041,6 +2053,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/marketplace-sync-run/$runId'
     | '/_authenticated/admin/marketplace-timeline/$connectionId'
     | '/_authenticated/admin/planos/auditoria'
+    | '/_authenticated/admin/retention-runs/$runId'
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
@@ -3174,6 +3187,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNotificacoesExportJobIdRouteImport
       parentRoute: typeof AuthenticatedNotificacoesRoute
     }
+    '/_authenticated/admin/retention-runs/$runId': {
+      id: '/_authenticated/admin/retention-runs/$runId'
+      path: '/$runId'
+      fullPath: '/admin/retention-runs/$runId'
+      preLoaderRoute: typeof AuthenticatedAdminRetentionRunsRunIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRetentionRunsRoute
+    }
     '/_authenticated/admin/planos/auditoria': {
       id: '/_authenticated/admin/planos/auditoria'
       path: '/auditoria'
@@ -3263,6 +3283,21 @@ const AuthenticatedAdminPlanosRouteWithChildren =
     AuthenticatedAdminPlanosRouteChildren,
   )
 
+interface AuthenticatedAdminRetentionRunsRouteChildren {
+  AuthenticatedAdminRetentionRunsRunIdRoute: typeof AuthenticatedAdminRetentionRunsRunIdRoute
+}
+
+const AuthenticatedAdminRetentionRunsRouteChildren: AuthenticatedAdminRetentionRunsRouteChildren =
+  {
+    AuthenticatedAdminRetentionRunsRunIdRoute:
+      AuthenticatedAdminRetentionRunsRunIdRoute,
+  }
+
+const AuthenticatedAdminRetentionRunsRouteWithChildren =
+  AuthenticatedAdminRetentionRunsRoute._addFileChildren(
+    AuthenticatedAdminRetentionRunsRouteChildren,
+  )
+
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAcoesAuditoriaRoute: typeof AuthenticatedAdminAcoesAuditoriaRoute
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
@@ -3316,7 +3351,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminReconFixAuditRoute: typeof AuthenticatedAdminReconFixAuditRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
-  AuthenticatedAdminRetentionRunsRoute: typeof AuthenticatedAdminRetentionRunsRoute
+  AuthenticatedAdminRetentionRunsRoute: typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   AuthenticatedAdminRetryLogRoute: typeof AuthenticatedAdminRetryLogRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
@@ -3421,7 +3456,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminReconFixAuditRoute: AuthenticatedAdminReconFixAuditRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
-  AuthenticatedAdminRetentionRunsRoute: AuthenticatedAdminRetentionRunsRoute,
+  AuthenticatedAdminRetentionRunsRoute:
+    AuthenticatedAdminRetentionRunsRouteWithChildren,
   AuthenticatedAdminRetryLogRoute: AuthenticatedAdminRetryLogRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
@@ -3671,13 +3707,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

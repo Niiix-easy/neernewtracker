@@ -66,6 +66,67 @@ export const Route = createFileRoute("/api/public/hooks/security-rescan")({
           results.e2e_error = e instanceof Error ? e.message : String(e);
         }
 
+        // Avisa quando o scan trouxe achados fora da linha de base/exceções.
+        try {
+          const [findingsRes, baselineRes, exceptionsRes] = await Promise.all([
+            admin
+              .from("security_findings_log")
+              .select("scanner_name,internal_id,finding_name,severity,status,handled_at")
+              .order("handled_at", { ascending: false })
+              .limit(2000),
+            admin.from("security_finding_baseline").select("scanner_name,internal_id,state"),
+            admin.from("security_exceptions").select("scanner_name,internal_id").eq("active", true),
+          ]);
+
+          const { detectNewFindings, buildNewFindingsMessage } = await import(
+            "@/lib/security-allowlist"
+          );
+          const latest = new Map<string, Record<string, unknown>>();
+          for (const r of (findingsRes.data ?? []) as Array<Record<string, unknown>>) {
+            const k = `${r.scanner_name}:${r.internal_id}`;
+            if (!latest.has(k)) latest.set(k, r);
+          }
+          const alerts = detectNewFindings(
+            [...latest.values()] as never,
+            (baselineRes.data ?? []) as never,
+            (exceptionsRes.data ?? []) as never,
+            { minSeverity: "warn" },
+          ).filter((a) => a.scanner_name !== "cron_rescan");
+
+          if (alerts.length) {
+            const correlationId = `sec-new-${runId}`;
+            const msg = buildNewFindingsMessage(alerts, correlationId, process.env.ADMIN_BASE_URL ?? null);
+            await admin.from("security_new_finding_alerts").insert(
+              alerts.map((a) => ({
+                scanner_name: a.scanner_name,
+                internal_id: a.internal_id,
+                finding_name: a.finding_name,
+                severity: a.severity,
+                correlation_id: correlationId,
+                channels: ["internal"],
+              })),
+            );
+            const { data: admins } = await admin.from("user_roles").select("user_id").eq("role", "admin");
+            const list = (admins ?? []) as Array<{ user_id: string }>;
+            if (list.length) {
+              await admin.from("app_notification_queue").insert(
+                list.map((a) => ({
+                  user_id: a.user_id,
+                  kind: "security_new_finding",
+                  sender: "security-rescan",
+                  subject: msg.subject,
+                  body: msg.text,
+                  correlation_id: correlationId,
+                  status: "pending",
+                })),
+              );
+            }
+          }
+          results.new_findings = alerts.length;
+        } catch (e) {
+          results.new_findings_error = e instanceof Error ? e.message : String(e);
+        }
+
         const hasFailure =
           results.security_finding_logged === false || results.e2e_smoke_enqueued === false;
 

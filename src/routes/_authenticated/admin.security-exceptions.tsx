@@ -200,7 +200,13 @@ function Page() {
 
       <SecurityScanHistoryCard enabled={role.allowed} />
 
+      <SecurityBaselineRefCard enabled={role.allowed} />
+
+      <SecurityNotifyDeliveriesCard enabled={role.allowed} />
+
       <SecurityPagedExportCard enabled={role.allowed} />
+
+      <SecurityConsolidatedExportCard enabled={role.allowed} />
 
       <SecurityAuditTrailCard enabled={role.allowed} />
 

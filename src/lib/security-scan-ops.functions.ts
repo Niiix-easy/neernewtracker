@@ -253,6 +253,7 @@ export const bulkUpdateFindings = createServerFn({ method: "POST" })
 
 export const getScanSchedule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({}).passthrough().parse(d ?? {}))
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
     const cfg = await loadSchedule(context.supabase);

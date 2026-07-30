@@ -16,7 +16,7 @@ import {
 import {
   DEFAULT_SCHEDULE,
   describeSchedule,
-  FREQUENCIES,
+  FREQUENCY_LABELS,
   validateSchedule,
   type ScheduleConfig,
 } from "@/lib/security-scan-schedule";
@@ -97,9 +97,9 @@ export function SecurityScheduleCard({ enabled }: { enabled: boolean }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {FREQUENCIES.map((f) => (
-                  <SelectItem key={f.value} value={f.value}>
-                    {f.label}
+                {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>

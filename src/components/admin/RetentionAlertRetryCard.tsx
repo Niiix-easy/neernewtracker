@@ -11,6 +11,7 @@ import {
   type RetryQueueItem,
 } from "@/lib/retention-alert-retry";
 import {
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
   cancelRetentionAlertRetry,
   listRetentionAlertRetries,
   processRetentionAlertRetries,
@@ -43,6 +44,9 @@ export function RetentionAlertRetryCard() {
     setBusy(true);
     try {
       const res = await processRetentionAlertRetries({ data: { max: 10 } });
+      void recordRetentionAlertAudit({
+        data: { action: "retry_process", details: "fila de retentativas processada (até 10)", payload: {} },
+      });
       toast.success(
         `Processadas ${res.processed} · entregues ${res.sent} · reagendadas ${res.requeued} · esgotadas ${res.exhausted}`,
       );

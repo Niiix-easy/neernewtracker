@@ -18,6 +18,7 @@ import {
   previewRetentionAlert,
   runRetentionAlertSimulation,
 } from "@/lib/retention-alert-simulate.functions";
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
 
 /**
  * MÓDULO INDEPENDENTE (UI) — Simulador de alerta do retention-cleanup.
@@ -40,6 +41,13 @@ export function RetentionAlertSimulateCard() {
     try {
       const res = await previewRetentionAlert({ data: payload });
       setPreview(res);
+      void recordRetentionAlertAudit({
+        data: {
+          action: "alert_simulation_preview",
+          details: `prévia status=${status} ocorrências=${occurrences}`,
+          payload,
+        },
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na prévia da simulação.");
     } finally {
@@ -51,6 +59,15 @@ export function RetentionAlertSimulateCard() {
     setBusy(true);
     try {
       const res = await runRetentionAlertSimulation({ data: payload });
+      void recordRetentionAlertAudit({
+        data: {
+          action: "alert_simulation_send",
+          correlationId: res.correlationId ?? null,
+          channel: res.channels?.map((c) => c.channel).join(",") ?? null,
+          details: res.wouldSend ? `enviada status=${status}` : `suprimida: ${res.reason ?? "sem motivo"}`,
+          payload,
+        },
+      });
       if (res.wouldSend) {
         const okCount = res.channels.filter((c) => c.ok).length;
         toast.success(`Simulação enviada (${okCount}/${res.channels.length} canais) · ${res.correlationId}`);

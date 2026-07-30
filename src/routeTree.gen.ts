@@ -110,6 +110,7 @@ import { Route as AuthenticatedAdminAuditActionsRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_authenticated/admin.assinaturas'
 import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
 import { Route as AuthenticatedAdminApiCatalogRouteImport } from './routes/_authenticated/admin.api-catalog'
+import { Route as AuthenticatedAdminAlertThresholdsRouteImport } from './routes/_authenticated/admin.alert-thresholds'
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertDeliveryTimelineRouteImport } from './routes/_authenticated/admin.alert-delivery-timeline'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
@@ -708,6 +709,12 @@ const AuthenticatedAdminApiCatalogRoute =
     path: '/api-catalog',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAlertThresholdsRoute =
+  AuthenticatedAdminAlertThresholdsRouteImport.update({
+    id: '/alert-thresholds',
+    path: '/alert-thresholds',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAlertDestinationsRoute =
   AuthenticatedAdminAlertDestinationsRouteImport.update({
     id: '/alert-destinations',
@@ -909,6 +916,7 @@ export interface FileRoutesByFullPath {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -1038,6 +1046,7 @@ export interface FileRoutesByTo {
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -1169,6 +1178,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/_authenticated/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/_authenticated/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
   '/_authenticated/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -1300,6 +1310,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
+    | '/admin/alert-thresholds'
     | '/admin/api-catalog'
     | '/admin/apis'
     | '/admin/assinaturas'
@@ -1429,6 +1440,7 @@ export interface FileRouteTypes {
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
+    | '/admin/alert-thresholds'
     | '/admin/api-catalog'
     | '/admin/apis'
     | '/admin/assinaturas'
@@ -1559,6 +1571,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-delivery-timeline'
     | '/_authenticated/admin/alert-destinations'
+    | '/_authenticated/admin/alert-thresholds'
     | '/_authenticated/admin/api-catalog'
     | '/_authenticated/admin/apis'
     | '/_authenticated/admin/assinaturas'
@@ -2398,6 +2411,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminApiCatalogRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/alert-thresholds': {
+      id: '/_authenticated/admin/alert-thresholds'
+      path: '/alert-thresholds'
+      fullPath: '/admin/alert-thresholds'
+      preLoaderRoute: typeof AuthenticatedAdminAlertThresholdsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/alert-destinations': {
       id: '/_authenticated/admin/alert-destinations'
       path: '/alert-destinations'
@@ -2624,6 +2644,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAlertDeliveryTimelineRoute: typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
+  AuthenticatedAdminAlertThresholdsRoute: typeof AuthenticatedAdminAlertThresholdsRoute
   AuthenticatedAdminApiCatalogRoute: typeof AuthenticatedAdminApiCatalogRoute
   AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
   AuthenticatedAdminAssinaturasRoute: typeof AuthenticatedAdminAssinaturasRoute
@@ -2686,6 +2707,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminAlertDeliveryTimelineRoute,
   AuthenticatedAdminAlertDestinationsRoute:
     AuthenticatedAdminAlertDestinationsRoute,
+  AuthenticatedAdminAlertThresholdsRoute:
+    AuthenticatedAdminAlertThresholdsRoute,
   AuthenticatedAdminApiCatalogRoute: AuthenticatedAdminApiCatalogRoute,
   AuthenticatedAdminApisRoute: AuthenticatedAdminApisRoute,
   AuthenticatedAdminAssinaturasRoute: AuthenticatedAdminAssinaturasRoute,

@@ -108,7 +108,7 @@ function SlaHistoryPage() {
   const fetchProfiles = useServerFn(listSlaHistoryProfiles);
   const bulkFn = useServerFn(bulkHandleSlaAlerts);
 
-  const [query, setQuery] = useState<HistoryQuery>(defaultHistoryQuery);
+  const [query, setQuery] = useState<HistoryQuery>(() => defaultHistoryQuery());
   const [rows, setRows] = useState<SlaAlertRow[]>([]);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);

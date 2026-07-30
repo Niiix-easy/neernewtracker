@@ -3186,6 +3186,7 @@ export type Database = {
           ends_at: string
           id: string
           plan_slug: string
+          public_label: string | null
           reason: string
           starts_at: string
           updated_at: string
@@ -3197,6 +3198,7 @@ export type Database = {
           ends_at: string
           id?: string
           plan_slug: string
+          public_label?: string | null
           reason: string
           starts_at: string
           updated_at?: string
@@ -3208,6 +3210,7 @@ export type Database = {
           ends_at?: string
           id?: string
           plan_slug?: string
+          public_label?: string | null
           reason?: string
           starts_at?: string
           updated_at?: string

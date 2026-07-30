@@ -366,6 +366,16 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/campaign-metrics")}>
+                    <Link to="/admin/campaign-metrics" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Campanhas e sessões</span>}
+                    </Link>
+                  </SidebarMenuButton>
+
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/fraud-shield")}>
                     <Link to="/admin/fraud-shield" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

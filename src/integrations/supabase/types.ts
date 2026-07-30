@@ -687,6 +687,66 @@ export type Database = {
         }
         Relationships: []
       }
+      campaign_metrics: {
+        Row: {
+          avg_duration_ms: number
+          avg_scroll_pct: number
+          bounce_sessions: number
+          campaign: string | null
+          computed_at: string
+          conversions_count: number
+          day: string
+          events_count: number
+          id: string
+          intent_count: number
+          medium: string | null
+          pageviews_count: number
+          pixel_key: string | null
+          revenue: number
+          sessions_count: number
+          source: string
+          visitors_count: number
+        }
+        Insert: {
+          avg_duration_ms?: number
+          avg_scroll_pct?: number
+          bounce_sessions?: number
+          campaign?: string | null
+          computed_at?: string
+          conversions_count?: number
+          day: string
+          events_count?: number
+          id?: string
+          intent_count?: number
+          medium?: string | null
+          pageviews_count?: number
+          pixel_key?: string | null
+          revenue?: number
+          sessions_count?: number
+          source?: string
+          visitors_count?: number
+        }
+        Update: {
+          avg_duration_ms?: number
+          avg_scroll_pct?: number
+          bounce_sessions?: number
+          campaign?: string | null
+          computed_at?: string
+          conversions_count?: number
+          day?: string
+          events_count?: number
+          id?: string
+          intent_count?: number
+          medium?: string | null
+          pageviews_count?: number
+          pixel_key?: string | null
+          revenue?: number
+          sessions_count?: number
+          source?: string
+          visitors_count?: number
+        }
+        Relationships: []
+      }
       e2e_test_runs: {
         Row: {
           created_at: string
@@ -4628,6 +4688,13 @@ export type Database = {
           expires_at: string
           reason: string
           valid: boolean
+        }[]
+      }
+      rollup_campaign_metrics: {
+        Args: { _days?: number }
+        Returns: {
+          rows_upserted: number
+          window_days: number
         }[]
       }
       show_limit: { Args: never; Returns: number }

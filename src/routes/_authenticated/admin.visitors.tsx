@@ -1,6 +1,7 @@
 /**
  * Módulo 2 — Visitor Identity: visitantes unificados, devices e sessões.
  */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -136,7 +137,7 @@ function VisitorsPage() {
                 <div>
                   <p className="mb-1 font-medium">Identidades ({detail.identities.length})</p>
                   <div className="flex flex-wrap gap-1">
-                    {detail.identities.map((i, idx) => (
+                    {(detail.identities as Array<Record<string, string>>).map((i, idx: number) => (
                       <Badge key={idx} variant="outline" className="font-mono text-[10px]">
                         {i.kind}: {String(i.value).slice(0, 18)}…
                       </Badge>
@@ -145,7 +146,7 @@ function VisitorsPage() {
                 </div>
                 <div>
                   <p className="mb-1 font-medium">Devices ({detail.devices.length})</p>
-                  {detail.devices.map((d, idx) => (
+                  {(detail.devices as Array<Record<string, string | null>>).map((d, idx: number) => (
                     <p key={idx} className="text-xs text-muted-foreground">
                       {d.device_type} · {d.browser ?? "?"} · {d.os ?? "?"} · {d.timezone ?? "?"}
                     </p>
@@ -153,7 +154,7 @@ function VisitorsPage() {
                 </div>
                 <div>
                   <p className="mb-1 font-medium">Sessões ({detail.sessions.length})</p>
-                  {detail.sessions.slice(0, 10).map((s, idx) => (
+                  {(detail.sessions as Array<Record<string, any>>).slice(0, 10).map((s, idx: number) => (
                     <p key={idx} className="text-xs text-muted-foreground">
                       {new Date(s.started_at).toLocaleString("pt-BR")} · {s.source} · {s.events_count} eventos ·{" "}
                       {Math.round((s.duration_ms ?? 0) / 1000)}s · scroll {s.max_scroll_pct}%

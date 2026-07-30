@@ -15,6 +15,9 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { listRetentionRuns } from "@/lib/retention-runs.functions";
 import { retentionStatusLabel, type RetentionRunRow } from "@/lib/retention-metrics";
 import { toCsv, downloadCsv } from "@/lib/csv";
+import { RetentionFailureAlertsCard } from "@/components/admin/RetentionFailureAlertsCard";
+import { Link } from "@tanstack/react-router";
+
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs")({
   ssr: false,

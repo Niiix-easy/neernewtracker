@@ -19,7 +19,7 @@ import { signCampaignExportToken, CAMPAIGN_EXPORT_TTL_SECONDS } from "@/lib/camp
 export type CampaignExportJobRow = {
   id: string;
   format: string;
-  filters: Record<string, unknown>;
+  filters: { days?: number; source?: string; campaign?: string; scope?: string };
   status: string;
   rows_count: number;
   bytes_count: number;

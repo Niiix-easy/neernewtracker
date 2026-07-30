@@ -81,6 +81,12 @@ function Page() {
   const rows: RetentionRunRow[] = data?.rows ?? [];
   const stats = data?.stats;
 
+  const { status: liveStatus } = useRealtimeTable(["retention_cleanup_runs"], () => void refetch(), {
+    enabled: role.allowed,
+  });
+
+
+
   const [tableSearch, setTableSearch] = useState("");
   const [sort, setSort] = useState<{ key: string | null; dir: SortDir }>({
     key: "started_at",
@@ -186,6 +192,9 @@ function Page() {
       <TraceExportButtons runs={rows} />
 
       <RetentionExportCenter />
+
+      <RetentionRetryBulkCard />
+
 
 
 

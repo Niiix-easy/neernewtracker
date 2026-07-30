@@ -111,7 +111,9 @@ function PublicPlansPage() {
                   </div>
                   {promo && (
                     <div className="flex flex-col gap-1 pt-2">
-                      <p className="text-xs font-medium text-primary">🎁 {promo.reason}</p>
+                      <p className="text-xs font-medium text-primary">
+                        🎁 {promo.public_label ?? "Promoção ativa"}
+                      </p>
                       <CountdownBadge endsAt={promo.ends_at} />
                     </div>
                   )}

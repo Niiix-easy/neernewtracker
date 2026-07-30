@@ -38,7 +38,7 @@ export function SecurityBaselineRefCard({ enabled }: { enabled: boolean }) {
   const q = useQuery({
     queryKey: ["admin", "security-baseline-ref"],
     queryFn: async () => {
-      const res = await getFn();
+      const res = await getFn({ data: {} });
       setMode((m) => m ?? (res.ref.mode as BaselineMode));
       setRunId((r) => r ?? res.ref.run_id ?? null);
       setNote((n) => n || (res.ref.note ?? ""));

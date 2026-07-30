@@ -141,6 +141,45 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_filter_presets: {
+        Row: {
+          created_at: string
+          filters: Json
+          id: string
+          name: string
+          owner_user_id: string
+          scope: string
+          share_token: string | null
+          shared: boolean
+          updated_at: string
+          use_count: number
+        }
+        Insert: {
+          created_at?: string
+          filters?: Json
+          id?: string
+          name: string
+          owner_user_id: string
+          scope: string
+          share_token?: string | null
+          shared?: boolean
+          updated_at?: string
+          use_count?: number
+        }
+        Update: {
+          created_at?: string
+          filters?: Json
+          id?: string
+          name?: string
+          owner_user_id?: string
+          scope?: string
+          share_token?: string | null
+          shared?: boolean
+          updated_at?: string
+          use_count?: number
+        }
+        Relationships: []
+      }
       admin_live_thresholds: {
         Row: {
           duplicates: number
@@ -3461,6 +3500,7 @@ export type Database = {
       }
       retention_alert_dispatches: {
         Row: {
+          attempt_no: number
           channel: string
           correlation_id: string
           created_at: string
@@ -3473,9 +3513,11 @@ export type Database = {
           payload: Json
           run_id: string | null
           severity: string
+          simulated: boolean
           suppressed_reason: string | null
         }
         Insert: {
+          attempt_no?: number
           channel: string
           correlation_id: string
           created_at?: string
@@ -3488,9 +3530,11 @@ export type Database = {
           payload?: Json
           run_id?: string | null
           severity: string
+          simulated?: boolean
           suppressed_reason?: string | null
         }
         Update: {
+          attempt_no?: number
           channel?: string
           correlation_id?: string
           created_at?: string
@@ -3503,7 +3547,74 @@ export type Database = {
           payload?: Json
           run_id?: string | null
           severity?: string
+          simulated?: boolean
           suppressed_reason?: string | null
+        }
+        Relationships: []
+      }
+      retention_alert_retry_queue: {
+        Row: {
+          attempt_no: number
+          backoff_ms: number
+          body: string
+          channel: string
+          correlation_id: string
+          created_at: string
+          dispatch_id: string | null
+          group_key: string
+          id: string
+          last_error: string | null
+          max_attempts: number
+          next_attempt_at: string
+          payload: Json
+          run_id: string | null
+          severity: string
+          simulated: boolean
+          status: string
+          subject: string
+          updated_at: string
+        }
+        Insert: {
+          attempt_no?: number
+          backoff_ms?: number
+          body?: string
+          channel: string
+          correlation_id: string
+          created_at?: string
+          dispatch_id?: string | null
+          group_key?: string
+          id?: string
+          last_error?: string | null
+          max_attempts?: number
+          next_attempt_at?: string
+          payload?: Json
+          run_id?: string | null
+          severity?: string
+          simulated?: boolean
+          status?: string
+          subject?: string
+          updated_at?: string
+        }
+        Update: {
+          attempt_no?: number
+          backoff_ms?: number
+          body?: string
+          channel?: string
+          correlation_id?: string
+          created_at?: string
+          dispatch_id?: string | null
+          group_key?: string
+          id?: string
+          last_error?: string | null
+          max_attempts?: number
+          next_attempt_at?: string
+          payload?: Json
+          run_id?: string | null
+          severity?: string
+          simulated?: boolean
+          status?: string
+          subject?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -3606,6 +3717,78 @@ export type Database = {
           status?: string
           tables_failed?: number
           tables_ok?: number
+        }
+        Relationships: []
+      }
+      retention_export_jobs: {
+        Row: {
+          content: string | null
+          content_sha256: string | null
+          correlation_id: string
+          created_at: string
+          download_count: number
+          error: string | null
+          expires_at: string
+          filename: string | null
+          filters: Json
+          finished_at: string | null
+          format: string
+          id: string
+          last_download_at: string | null
+          pages: number
+          rows_count: number
+          scope: string
+          size_bytes: number
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content?: string | null
+          content_sha256?: string | null
+          correlation_id: string
+          created_at?: string
+          download_count?: number
+          error?: string | null
+          expires_at?: string
+          filename?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          last_download_at?: string | null
+          pages?: number
+          rows_count?: number
+          scope?: string
+          size_bytes?: number
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string | null
+          content_sha256?: string | null
+          correlation_id?: string
+          created_at?: string
+          download_count?: number
+          error?: string | null
+          expires_at?: string
+          filename?: string | null
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          last_download_at?: string | null
+          pages?: number
+          rows_count?: number
+          scope?: string
+          size_bytes?: number
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -4063,6 +4246,87 @@ export type Database = {
         }
         Relationships: []
       }
+      security_exceptions: {
+        Row: {
+          active: boolean
+          created_at: string
+          decided_at: string
+          decided_by: string | null
+          finding_name: string | null
+          id: string
+          internal_id: string
+          migration_path: string | null
+          migration_url: string | null
+          rationale: string
+          scanner_name: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          decided_at?: string
+          decided_by?: string | null
+          finding_name?: string | null
+          id?: string
+          internal_id: string
+          migration_path?: string | null
+          migration_url?: string | null
+          rationale: string
+          scanner_name: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          decided_at?: string
+          decided_by?: string | null
+          finding_name?: string | null
+          id?: string
+          internal_id?: string
+          migration_path?: string | null
+          migration_url?: string | null
+          rationale?: string
+          scanner_name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      security_finding_baseline: {
+        Row: {
+          created_at: string
+          id: string
+          internal_id: string
+          migration_path: string | null
+          note: string | null
+          recorded_by: string | null
+          scanner_name: string
+          state: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          internal_id: string
+          migration_path?: string | null
+          note?: string | null
+          recorded_by?: string | null
+          scanner_name: string
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          internal_id?: string
+          migration_path?: string | null
+          note?: string | null
+          recorded_by?: string | null
+          scanner_name?: string
+          state?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       security_findings_log: {
         Row: {
           commit_sha: string | null
@@ -4107,6 +4371,48 @@ export type Database = {
           scanner_name?: string
           severity?: string
           status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      security_new_finding_alerts: {
+        Row: {
+          acknowledged_at: string | null
+          acknowledged_by: string | null
+          channels: Json
+          correlation_id: string
+          created_at: string
+          finding_name: string | null
+          id: string
+          internal_id: string
+          scanner_name: string
+          severity: string
+          updated_at: string
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          channels?: Json
+          correlation_id: string
+          created_at?: string
+          finding_name?: string | null
+          id?: string
+          internal_id: string
+          scanner_name: string
+          severity?: string
+          updated_at?: string
+        }
+        Update: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          channels?: Json
+          correlation_id?: string
+          created_at?: string
+          finding_name?: string | null
+          id?: string
+          internal_id?: string
+          scanner_name?: string
+          severity?: string
           updated_at?: string
         }
         Relationships: []

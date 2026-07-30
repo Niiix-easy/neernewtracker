@@ -55,10 +55,11 @@ export async function resolveAppRole(
   userId: string,
 ): Promise<AppRole> {
   const found: string[] = [];
-  for (const role of ["admin", "operator", "viewer"]) {
+  for (const role of ["admin", "operator", "viewer"] as const) {
     const { data, error } = await supabase.rpc("has_role", { _user_id: userId, _role: role });
     if (!error && data === true) {
       found.push(role);
+
       break; // ordem decrescente: o primeiro encontrado já é o maior.
     }
   }

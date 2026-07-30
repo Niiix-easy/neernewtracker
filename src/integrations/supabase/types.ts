@@ -3594,6 +3594,7 @@ export type Database = {
       }
       rollup_sla_alerts: {
         Row: {
+          ack_note: string | null
           acknowledged: boolean
           acknowledged_at: string | null
           acknowledged_by: string | null
@@ -3604,6 +3605,10 @@ export type Database = {
           observed_failure_rate_pct: number | null
           profile_id: string | null
           profile_name: string
+          resolution_note: string | null
+          resolved: boolean
+          resolved_at: string | null
+          resolved_by: string | null
           rollup_kind: string
           scope_campaign: string | null
           scope_source: string | null
@@ -3614,6 +3619,7 @@ export type Database = {
           window_days: number | null
         }
         Insert: {
+          ack_note?: string | null
           acknowledged?: boolean
           acknowledged_at?: string | null
           acknowledged_by?: string | null
@@ -3624,6 +3630,10 @@ export type Database = {
           observed_failure_rate_pct?: number | null
           profile_id?: string | null
           profile_name: string
+          resolution_note?: string | null
+          resolved?: boolean
+          resolved_at?: string | null
+          resolved_by?: string | null
           rollup_kind?: string
           scope_campaign?: string | null
           scope_source?: string | null
@@ -3634,6 +3644,7 @@ export type Database = {
           window_days?: number | null
         }
         Update: {
+          ack_note?: string | null
           acknowledged?: boolean
           acknowledged_at?: string | null
           acknowledged_by?: string | null
@@ -3644,6 +3655,10 @@ export type Database = {
           observed_failure_rate_pct?: number | null
           profile_id?: string | null
           profile_name?: string
+          resolution_note?: string | null
+          resolved?: boolean
+          resolved_at?: string | null
+          resolved_by?: string | null
           rollup_kind?: string
           scope_campaign?: string | null
           scope_source?: string | null
@@ -3663,6 +3678,47 @@ export type Database = {
           },
         ]
       }
+      rollup_sla_profile_versions: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string | null
+          change_note: string | null
+          created_at: string
+          id: string
+          profile_id: string
+          snapshot: Json
+          version: number
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          change_note?: string | null
+          created_at?: string
+          id?: string
+          profile_id: string
+          snapshot: Json
+          version: number
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string | null
+          change_note?: string | null
+          created_at?: string
+          id?: string
+          profile_id?: string
+          snapshot?: Json
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rollup_sla_profile_versions_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "rollup_sla_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rollup_sla_profiles: {
         Row: {
           active: boolean
@@ -3674,11 +3730,16 @@ export type Database = {
           max_delay_hours: number
           max_failure_rate_pct: number
           name: string
+          notify_channels: string[]
+          notify_email: string | null
+          notify_slack_webhook: string | null
+          notify_webhook_url: string | null
           rollup_kind: string
           scope_campaign: string | null
           scope_source: string | null
           target_hour_utc: number
           updated_at: string
+          version: number
           window_days: number
         }
         Insert: {
@@ -3691,11 +3752,16 @@ export type Database = {
           max_delay_hours?: number
           max_failure_rate_pct?: number
           name: string
+          notify_channels?: string[]
+          notify_email?: string | null
+          notify_slack_webhook?: string | null
+          notify_webhook_url?: string | null
           rollup_kind?: string
           scope_campaign?: string | null
           scope_source?: string | null
           target_hour_utc?: number
           updated_at?: string
+          version?: number
           window_days?: number
         }
         Update: {
@@ -3708,11 +3774,16 @@ export type Database = {
           max_delay_hours?: number
           max_failure_rate_pct?: number
           name?: string
+          notify_channels?: string[]
+          notify_email?: string | null
+          notify_slack_webhook?: string | null
+          notify_webhook_url?: string | null
           rollup_kind?: string
           scope_campaign?: string | null
           scope_source?: string | null
           target_hour_utc?: number
           updated_at?: string
+          version?: number
           window_days?: number
         }
         Relationships: []

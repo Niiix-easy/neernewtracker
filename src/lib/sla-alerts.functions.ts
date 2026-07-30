@@ -9,11 +9,37 @@ import { z } from "zod";
 import { buildSlaDays, summarizeSla, type SlaRunLike } from "@/lib/rollup-sla";
 import type { SlaProfile } from "@/lib/sla-profiles";
 import { evaluateSlaAlert, isWithinCooldown, validateAlertNote, type SlaAlertRow } from "@/lib/sla-alerts";
+import { auditColumns, buildAuditTrace, pickClientIp } from "@/lib/sla-action-audit";
+
+/** Coleta IP, user agent, fuso e e-mail do ator para a trilha de auditoria. */
+async function collectTrace(
+  claims: unknown,
+  tz: { timezone?: string; tzOffsetMinutes?: number },
+) {
+  const { getRequestHeader } = await import("@tanstack/react-start/server");
+  const ip = pickClientIp({
+    "cf-connecting-ip": getRequestHeader("cf-connecting-ip") ?? null,
+    "x-forwarded-for": getRequestHeader("x-forwarded-for") ?? null,
+    "x-real-ip": getRequestHeader("x-real-ip") ?? null,
+    "true-client-ip": getRequestHeader("true-client-ip") ?? null,
+  });
+  return buildAuditTrace({
+    ip,
+    userAgent: getRequestHeader("user-agent") ?? null,
+    timezone: tz.timezone ?? null,
+    tzOffsetMinutes: tz.tzOffsetMinutes ?? null,
+    email: (claims as any)?.email ?? null,
+    source: "ui",
+  });
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+const AUDIT_COLUMNS =
+  "ack_actor_email,ack_ip,ack_user_agent,ack_timezone,ack_tz_offset_minutes,ack_source,resolve_actor_email,resolve_ip,resolve_user_agent,resolve_timezone,resolve_tz_offset_minutes,resolve_source";
+
 const ALERT_COLUMNS =
-  "id,profile_id,profile_name,rollup_kind,trigger,condition,severity,observed_delay_hours,observed_failure_rate_pct,threshold_delay_hours,threshold_failure_rate_pct,window_days,scope_source,scope_campaign,acknowledged,acknowledged_at,acknowledged_by,ack_note,resolved,resolved_at,resolved_by,resolution_note,created_at";
+  "id,profile_id,profile_name,rollup_kind,trigger,condition,severity,observed_delay_hours,observed_failure_rate_pct,threshold_delay_hours,threshold_failure_rate_pct,window_days,scope_source,scope_campaign,acknowledged,acknowledged_at,acknowledged_by,ack_note,resolved,resolved_at,resolved_by,resolution_note,created_at," + AUDIT_COLUMNS;
 
 export const listSlaAlerts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -44,11 +70,21 @@ export const listSlaAlerts = createServerFn({ method: "GET" })
 
 export const acknowledgeSlaAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500).default("") }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        note: z.string().max(500).default(""),
+        timezone: z.string().max(64).optional(),
+        tzOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
     await assertPermission(context.supabase as any, context.userId, "sla.ack");
     const invalid = validateAlertNote(data.note, "ack");
     if (invalid) return { ok: false, error: invalid };
+    const trace = await collectTrace(context.claims, data);
     const { error } = await (context.supabase as any)
       .from("rollup_sla_alerts")
       .update({
@@ -56,6 +92,7 @@ export const acknowledgeSlaAlert = createServerFn({ method: "POST" })
         acknowledged_by: context.userId,
         acknowledged_at: new Date().toISOString(),
         ack_note: data.note.trim() || null,
+        ...auditColumns("ack", trace),
       })
       .eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };
@@ -64,12 +101,22 @@ export const acknowledgeSlaAlert = createServerFn({ method: "POST" })
 /** Marca o alerta como resolvido, exigindo a observação do motivo da correção. */
 export const resolveSlaAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500) }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        note: z.string().max(500),
+        timezone: z.string().max(64).optional(),
+        tzOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
     await assertPermission(context.supabase as any, context.userId, "sla.resolve");
     const invalid = validateAlertNote(data.note, "resolve");
     if (invalid) return { ok: false, error: invalid };
     const now = new Date().toISOString();
+    const trace = await collectTrace(context.claims, data);
     const { data: current } = await (context.supabase as any)
       .from("rollup_sla_alerts")
       .select("acknowledged")
@@ -86,6 +133,8 @@ export const resolveSlaAlert = createServerFn({ method: "POST" })
         acknowledged: true,
         acknowledged_by: current?.acknowledged ? undefined : context.userId,
         acknowledged_at: current?.acknowledged ? undefined : now,
+        ...auditColumns("resolve", trace),
+        ...(current?.acknowledged ? {} : auditColumns("ack", trace)),
       })
       .eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };

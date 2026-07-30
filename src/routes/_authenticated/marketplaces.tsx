@@ -47,6 +47,7 @@ import {
   listChannelsForConnection,
   saveChannelMappings,
 } from "@/lib/marketplace-sync.functions";
+import { AmazonConnectionTestButton } from "@/components/marketplaces/AmazonConnectionTestButton";
 
 export const Route = createFileRoute("/_authenticated/marketplaces")({
   head: () => ({
@@ -286,6 +287,9 @@ function MarketplacesPage() {
                     <Button size="sm" variant="ghost" onClick={() => openChannels(c)}>
                       <Layers className="mr-1 h-3.5 w-3.5" /> Canais
                     </Button>
+                    {c.platform === "amazon" && (
+                      <AmazonConnectionTestButton connectionId={c.id} accountLabel={c.account_label} />
+                    )}
                   </div>
                 </div>
               ))}

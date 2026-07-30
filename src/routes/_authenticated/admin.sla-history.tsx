@@ -47,7 +47,7 @@ import { AccessDeniedCard, useRequirePermission } from "@/lib/require-role";
 import { rollupKindLabel } from "@/lib/sla-profiles";
 import { triggerLabel, type SlaAlertRow } from "@/lib/sla-alerts";
 import { listSlaAlertHistoryPage, listSlaHistoryProfiles } from "@/lib/sla-history.functions";
-import { bulkHandleSlaAlerts } from "@/lib/sla-bulk-actions.functions";
+import { bulkHandleSlaAlerts, previewBulkSlaAlerts } from "@/lib/sla-bulk-actions.functions";
 import {
   auditOf,
   handleTimeMinutes,
@@ -78,9 +78,12 @@ import {
   summarizeBulkResult,
   toggleAllVisible,
   toggleSelection,
+  summarizePreview,
   validateBulkNote,
   type BulkAction,
+  type BulkPreview,
 } from "@/lib/sla-bulk-actions";
+import { SlaHistoryExportButtons } from "@/components/admin/sla-history-export-buttons";
 import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
 
 export const Route = createFileRoute("/_authenticated/admin/sla-history")({
@@ -107,6 +110,7 @@ function SlaHistoryPage() {
   const fetchPage = useServerFn(listSlaAlertHistoryPage);
   const fetchProfiles = useServerFn(listSlaHistoryProfiles);
   const bulkFn = useServerFn(bulkHandleSlaAlerts);
+  const previewFn = useServerFn(previewBulkSlaAlerts);
 
   const [query, setQuery] = useState<HistoryQuery>(() => defaultHistoryQuery());
   const [rows, setRows] = useState<SlaAlertRow[]>([]);
@@ -118,6 +122,8 @@ function SlaHistoryPage() {
   const [detail, setDetail] = useState<SlaAlertRow | null>(null);
   const [bulk, setBulk] = useState<{ action: BulkAction; note: string } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [preview, setPreview] = useState<BulkPreview | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
 
   const patch = useCallback((p: Partial<HistoryQuery>) => {
     // Qualquer mudança de filtro volta para a primeira página.
@@ -181,6 +187,25 @@ function SlaHistoryPage() {
     [],
   );
 
+  async function loadPreview() {
+    if (!bulk) return;
+    const ids = selected.slice(0, BULK_MAX);
+    if (ids.length === 0) {
+      toast.error("Selecione ao menos um alerta.");
+      return;
+    }
+    setPreviewBusy(true);
+    try {
+      const res = await previewFn({ data: { ids, action: bulk.action } });
+      setPreview(res);
+      if (res.error) toast.error(res.error);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao gerar a prévia.");
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
   async function runBulk() {
     if (!bulk) return;
     const noteError = validateBulkNote(bulk.note, bulk.action);
@@ -208,6 +233,7 @@ function SlaHistoryPage() {
       if (res.error) toast.error(res.error);
       else toast.success(summarizeBulkResult(res));
       setBulk(null);
+      setPreview(null);
       setSelected([]);
       await load();
     } catch (e) {
@@ -249,7 +275,7 @@ function SlaHistoryPage() {
             variant="secondary"
             size="sm"
             disabled={selected.length === 0}
-            onClick={() => setBulk({ action: "ack", note: "" })}
+            onClick={() => { setPreview(null); setBulk({ action: "ack", note: "" }); }}
           >
             <CheckCheck className="mr-2 h-4 w-4" /> Reconhecer selecionados ({selected.length})
           </Button>
@@ -258,7 +284,7 @@ function SlaHistoryPage() {
           <Button
             size="sm"
             disabled={selected.length === 0}
-            onClick={() => setBulk({ action: "resolve", note: "" })}
+            onClick={() => { setPreview(null); setBulk({ action: "resolve", note: "" }); }}
           >
             <ShieldCheck className="mr-2 h-4 w-4" /> Resolver selecionados ({selected.length})
           </Button>
@@ -269,7 +295,10 @@ function SlaHistoryPage() {
           </Button>
         )}
         {can("export.run") ? (
-          <OpsExportButtons rows={rows} name="sla-historico-correcoes" columns={columns} />
+          <>
+            <OpsExportButtons rows={rows} name="sla-historico-correcoes" columns={columns} />
+            <SlaHistoryExportButtons query={query as unknown as Record<string, unknown>} disabled={busy} />
+          </>
         ) : (
           <span className="text-xs text-muted-foreground">
             Exportação disponível para operadores e administradores.
@@ -510,8 +539,8 @@ function SlaHistoryPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={Boolean(bulk)} onOpenChange={(o) => !o && setBulk(null)}>
-        <DialogContent>
+      <Dialog open={Boolean(bulk)} onOpenChange={(o) => { if (!o) { setBulk(null); setPreview(null); } }}>
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {bulkAction === "resolve" ? "Resolver em lote" : "Reconhecer em lote"}
@@ -534,11 +563,61 @@ function SlaHistoryPage() {
               onChange={(e) => setBulk((b) => (b ? { ...b, note: e.target.value } : b))}
             />
           </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Prévia da ação</Label>
+              <Button variant="outline" size="sm" onClick={() => void loadPreview()} disabled={previewBusy}>
+                {previewBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Info className="mr-2 h-4 w-4" />}
+                {preview ? "Recalcular prévia" : "Gerar prévia"}
+              </Button>
+            </div>
+            {!preview ? (
+              <p className="text-xs text-muted-foreground">
+                Gere a prévia para ver exatamente quais alertas serão alterados e quais serão ignorados antes de
+                confirmar.
+              </p>
+            ) : (
+              <div className="space-y-2 rounded-md border p-3">
+                <p className="text-sm font-medium">{summarizePreview(preview)}</p>
+                <div className="max-h-56 space-y-1 overflow-y-auto text-xs">
+                  {preview.willChange.map((i) => (
+                    <div key={`c-${i.id}`} className="flex items-start gap-2">
+                      <Badge variant="default" className="shrink-0">Alterar</Badge>
+                      <span className="text-muted-foreground">
+                        <strong className="text-foreground">{i.profileName}</strong> · {i.state} · {i.reason}
+                      </span>
+                    </div>
+                  ))}
+                  {preview.willSkip.map((i) => (
+                    <div key={`s-${i.id}`} className="flex items-start gap-2">
+                      <Badge variant="secondary" className="shrink-0">Ignorar</Badge>
+                      <span className="text-muted-foreground">
+                        <strong className="text-foreground">{i.profileName}</strong> · {i.state} · {i.reason}
+                      </span>
+                    </div>
+                  ))}
+                  {preview.missing.map((id) => (
+                    <div key={`m-${id}`} className="flex items-start gap-2">
+                      <Badge variant="destructive" className="shrink-0">Não encontrado</Badge>
+                      <span className="text-muted-foreground">{id}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Execuções idênticas repetidas em menos de 2 minutos são deduplicadas e ações simultâneas do mesmo
+                  usuário são bloqueadas — tudo registrado no log de auditoria.
+                </p>
+              </div>
+            )}
+          </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setBulk(null)} disabled={bulkBusy}>
+            <Button variant="ghost" onClick={() => { setBulk(null); setPreview(null); }} disabled={bulkBusy}>
               Cancelar
             </Button>
-            <Button onClick={() => void runBulk()} disabled={bulkBusy}>
+            <Button
+              onClick={() => void runBulk()}
+              disabled={bulkBusy || previewBusy || !preview || preview.willChange.length === 0}
+            >
               {bulkBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar
             </Button>

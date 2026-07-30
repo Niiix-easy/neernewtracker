@@ -19,7 +19,7 @@ export const listMarketplaceIntegrationStatus = createServerFn({ method: "GET" }
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data: conns, error } = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, user_id, platform, account_label, status, last_sync_at, error_message, updated_at, auto_sync_paused, auto_sync_paused_at, auto_sync_paused_reason, auto_sync_paused_by")
       .order("platform", { ascending: true });
     if (error) throw new Error(error.message);
@@ -104,7 +104,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data: conn, error: cErr } = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, user_id, platform, account_label")
       .eq("id", data.connectionId)
       .maybeSingle();
@@ -114,7 +114,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
     const { data: last } = await context.supabase
       .from("marketplace_sync_runs")
       .select("id, parent_run_id")
-      .eq("connection_id", conn.id)
+      .eq("connection_id", conn.id as string)
       .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -171,7 +171,7 @@ export const retryMarketplaceIntegration = createServerFn({ method: "POST" })
       .from("marketplace_sync_runs")
       .insert({
         user_id: (conn as any).user_id,
-        connection_id: conn.id,
+        connection_id: conn.id as string,
         platform: (conn as any).platform,
         kind: "manual_retry",
         status: "pending",
@@ -289,7 +289,7 @@ export const getMarketplaceSyncRunDetail = createServerFn({ method: "POST" })
 
     const attempts = (family ?? []) as any[];
     const conn = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, platform, account_label, status, error_message, last_sync_at, user_id")
       .eq("id", (root as any).connection_id)
       .maybeSingle();

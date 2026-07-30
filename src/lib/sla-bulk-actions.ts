@@ -58,6 +58,91 @@ export function planBulkAction(rows: SlaAlertRow[], ids: string[], action: BulkA
   return { eligible, skipped, error: null };
 }
 
+export type BulkPreviewItem = {
+  id: string;
+  profileName: string;
+  condition: string;
+  severity: string;
+  state: "aberto" | "reconhecido" | "resolvido";
+  willChange: boolean;
+  reason: string;
+};
+
+export type BulkPreview = {
+  action: BulkAction;
+  requested: number;
+  willChange: BulkPreviewItem[];
+  willSkip: BulkPreviewItem[];
+  missing: string[];
+  error: string | null;
+};
+
+function stateOf(row: SlaAlertRow): BulkPreviewItem["state"] {
+  if (row.resolved) return "resolvido";
+  if (row.acknowledged) return "reconhecido";
+  return "aberto";
+}
+
+/**
+ * Prévia da ação em lote: mostra exatamente quais alertas serão alterados,
+ * quais serão ignorados (e por quê) e quais não foram encontrados.
+ */
+export function previewBulkAction(rows: SlaAlertRow[], ids: string[], action: BulkAction): BulkPreview {
+  const unique = [...new Set(ids.filter((id) => id.trim().length > 0))];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const willChange: BulkPreviewItem[] = [];
+  const willSkip: BulkPreviewItem[] = [];
+  const missing: string[] = [];
+
+  for (const id of unique) {
+    const row = byId.get(id);
+    if (!row) {
+      missing.push(id);
+      continue;
+    }
+    const state = stateOf(row);
+    const done = action === "resolve" ? row.resolved : row.acknowledged || row.resolved;
+    const item: BulkPreviewItem = {
+      id,
+      profileName: row.profile_name,
+      condition: row.condition,
+      severity: row.severity,
+      state,
+      willChange: !done,
+      reason: done
+        ? action === "resolve"
+          ? "Já está resolvido."
+          : state === "resolvido"
+            ? "Já resolvido — o reconhecimento não se aplica."
+            : "Já reconhecido."
+        : action === "resolve"
+          ? state === "reconhecido"
+            ? "Será resolvido (já reconhecido)."
+            : "Será reconhecido e resolvido."
+          : "Será reconhecido.",
+    };
+    if (done) willSkip.push(item);
+    else willChange.push(item);
+  }
+
+  let error: string | null = null;
+  if (unique.length === 0) error = "Selecione ao menos um alerta.";
+  else if (unique.length > BULK_MAX) error = `Selecione no máximo ${BULK_MAX} alertas por vez.`;
+  else if (willChange.length === 0 && missing.length === 0)
+    error = "Todos os alertas selecionados já estão nesse estado.";
+
+  return { action, requested: unique.length, willChange, willSkip, missing, error };
+}
+
+export function summarizePreview(p: BulkPreview): string {
+  const verb = p.action === "resolve" ? "serão resolvidos" : "serão reconhecidos";
+  const parts = [`${p.willChange.length} ${verb}`];
+  if (p.willSkip.length > 0) parts.push(`${p.willSkip.length} ignorado(s)`);
+  if (p.missing.length > 0) parts.push(`${p.missing.length} não encontrado(s)`);
+  return parts.join(" · ");
+}
+
+
 export function chunkIds(ids: string[], size: number = BULK_CHUNK): string[][] {
   const out: string[][] = [];
   for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));

@@ -77,6 +77,7 @@ import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
+import { Route as AuthenticatedAdminRollupRetriesRouteImport } from './routes/_authenticated/admin.rollup-retries'
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
@@ -525,6 +526,12 @@ const AuthenticatedAdminSecurityDiffRunRoute =
   AuthenticatedAdminSecurityDiffRunRouteImport.update({
     id: '/security-diff-run',
     path: '/security-diff-run',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRollupRetriesRoute =
+  AuthenticatedAdminRollupRetriesRouteImport.update({
+    id: '/rollup-retries',
+    path: '/rollup-retries',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRollupHealthRoute =
@@ -1074,6 +1081,7 @@ export interface FileRoutesByFullPath {
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1220,6 +1228,7 @@ export interface FileRoutesByTo {
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1368,6 +1377,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/_authenticated/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1516,6 +1526,7 @@ export interface FileRouteTypes {
     | '/admin/retention'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
+    | '/admin/rollup-retries'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1662,6 +1673,7 @@ export interface FileRouteTypes {
     | '/admin/retention'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
+    | '/admin/rollup-retries'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1809,6 +1821,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/retention'
     | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
+    | '/_authenticated/admin/rollup-retries'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
@@ -2389,6 +2402,13 @@ declare module '@tanstack/react-router' {
       path: '/security-diff-run'
       fullPath: '/admin/security-diff-run'
       preLoaderRoute: typeof AuthenticatedAdminSecurityDiffRunRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/rollup-retries': {
+      id: '/_authenticated/admin/rollup-retries'
+      path: '/rollup-retries'
+      fullPath: '/admin/rollup-retries'
+      preLoaderRoute: typeof AuthenticatedAdminRollupRetriesRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/rollup-health': {
@@ -3014,6 +3034,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
+  AuthenticatedAdminRollupRetriesRoute: typeof AuthenticatedAdminRollupRetriesRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -3105,6 +3126,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
+  AuthenticatedAdminRollupRetriesRoute: AuthenticatedAdminRollupRetriesRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:

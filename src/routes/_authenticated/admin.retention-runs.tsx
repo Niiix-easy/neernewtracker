@@ -107,6 +107,10 @@ function Page() {
         description="Logs estruturados, métricas de sucesso/erro, duração e registros removidos por execução do cron."
       />
 
+      <RetentionFailureAlertsCard rows={rows} />
+
+
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Metric label="Execuções" value={String(stats?.total ?? 0)} />
         <Metric label="Sucesso" value={String(stats?.success ?? 0)} />

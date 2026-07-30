@@ -22,6 +22,7 @@ const FilterSchema = z.object({
   status: z.enum(["success", "partial", "error", "skipped"]).optional(),
   correlationId: z.string().max(120).optional(),
   limit: z.number().int().min(1).max(500).default(100),
+  offset: z.number().int().min(0).max(100_000).default(0),
 });
 
 export const listRetentionRuns = createServerFn({ method: "POST" })
@@ -33,12 +34,13 @@ export const listRetentionRuns = createServerFn({ method: "POST" })
       .from("retention_cleanup_runs")
       .select(COLUMNS)
       .order("started_at", { ascending: false })
-      .limit(data.limit);
+      .range(data.offset, data.offset + data.limit - 1);
     if (data.from) q = q.gte("started_at", data.from);
     if (data.to) q = q.lte("started_at", data.to);
     if (data.source) q = q.eq("source", data.source);
     if (data.status) q = q.eq("status", data.status);
     if (data.correlationId) q = q.ilike("correlation_id", `%${data.correlationId}%`);
+
     const { data: rows, error } = await q;
     if (error) return { rows: [] as RetentionRunRow[], stats: summarizeRetentionRuns([]), error: error.message };
     const list = (rows ?? []) as RetentionRunRow[];

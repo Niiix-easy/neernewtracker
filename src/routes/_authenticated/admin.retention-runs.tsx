@@ -133,7 +133,7 @@ function Page() {
           status: status === "__all__" ? undefined : status,
           correlationId: correlationId || undefined,
         }}
-        onApply={(f) => {
+        onApply={(f: PresetFilters) => {
           setFrom(f.from ?? "");
           setTo(f.to ?? "");
           setSource(f.source ?? "__all__");

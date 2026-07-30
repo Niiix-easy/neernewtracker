@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import { RetentionAlertSimulateCard } from "@/components/admin/RetentionAlertSimulateCard";
+import { RetentionAlertRetryCard } from "@/components/admin/RetentionAlertRetryCard";
 import {
   getRetentionAlertSettings,
   listRetentionAlertDispatches,
@@ -273,6 +275,12 @@ function Page() {
           </Button>
         </CardContent>
       </Card>
+
+      <RetentionAlertSimulateCard />
+
+      <RetentionAlertRetryCard />
+
+
 
       <Card>
         <CardHeader>

@@ -361,6 +361,12 @@ function AdminPage() {
           desc="Dashboard de achados, PDF de auditoria e re-scan sob demanda."
         />
         <AdminNavCard
+          to="/admin/security-exceptions"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          title="Exceções de segurança"
+          desc="Achados não aplicáveis com justificativa, allowlist, linha de base e avisos de novos achados."
+        />
+        <AdminNavCard
           to="/admin/api-catalog"
           icon={<Link2 className="h-5 w-5" />}
           title="Catálogo de APIs"

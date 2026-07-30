@@ -22,6 +22,8 @@ import {
 } from "@/lib/amazon-test-history";
 import { toCsv, downloadCsv } from "@/lib/csv";
 import { AmazonHistoryCharts } from "@/components/marketplaces/AmazonHistoryCharts";
+import { FilterPresetsBar } from "@/components/admin/FilterPresetsBar";
+import type { PresetFilters } from "@/lib/filter-presets";
 import { AmazonHistoryExportJob } from "@/components/marketplaces/AmazonHistoryExportJob";
 
 
@@ -87,6 +89,23 @@ function Page() {
       <PageHeader
         title="Histórico de testes de conexão"
         description="Cada execução do “Testar conexão” da Amazon com etapas, duração e erro traduzido — sem credenciais."
+      />
+
+      <FilterPresetsBar
+        scope="connection-tests"
+        path="/marketplaces/connection-tests"
+        currentFilters={{
+          from: from || undefined,
+          to: to || undefined,
+          connectionId: account || undefined,
+          result: result === "any" ? undefined : result,
+        }}
+        onApply={(f: PresetFilters) => {
+          setFrom(f.from ?? "");
+          setTo(f.to ?? "");
+          setAccount(f.connectionId ?? "");
+          setResult((f.result as "any" | "ok" | "failed") ?? "any");
+        }}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

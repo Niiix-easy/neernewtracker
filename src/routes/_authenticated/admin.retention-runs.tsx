@@ -4,6 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { RefreshCw, Download, FileJson, Activity, Bell } from "lucide-react";
 import { RetentionExportButtons } from "@/components/admin/RetentionExportButtons";
+import { FilterPresetsBar } from "@/components/admin/FilterPresetsBar";
+import { TraceExportButtons } from "@/components/admin/TraceExportButtons";
+import { RetentionExportCenter } from "@/components/admin/RetentionExportCenter";
+import type { PresetFilters } from "@/lib/filter-presets";
 
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -119,6 +123,25 @@ function Page() {
         </Button>
       </div>
 
+      <FilterPresetsBar
+        scope="retention-runs"
+        path="/admin/retention-runs"
+        currentFilters={{
+          from: from || undefined,
+          to: to || undefined,
+          source: source === "__all__" ? undefined : source,
+          status: status === "__all__" ? undefined : status,
+          correlationId: correlationId || undefined,
+        }}
+        onApply={(f: PresetFilters) => {
+          setFrom(f.from ?? "");
+          setTo(f.to ?? "");
+          setSource(f.source ?? "__all__");
+          setStatus(f.status ?? "__all__");
+          setCorrelationId(f.correlationId ?? "");
+        }}
+      />
+
       <RetentionExportButtons
         filters={{
           from: from || undefined,
@@ -128,6 +151,12 @@ function Page() {
           correlationId: correlationId || undefined,
         }}
       />
+
+      <TraceExportButtons runs={rows} />
+
+      <RetentionExportCenter />
+
+
 
 
 

@@ -1,0 +1,43 @@
+name: Security Invariants
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "src/**"
+      - "scripts/security-invariants.sh"
+      - ".github/workflows/security-invariants.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Validate RLS, views (security_invoker) e invariantes de posse
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          chmod +x scripts/security-invariants.sh
+          ./scripts/security-invariants.sh | tee invariants.log
+
+      - name: Resumo no step summary
+        if: always()
+        run: |
+          {
+            echo "## Invariantes de segurança"
+            echo ""
+            echo '```'
+            cat invariants.log 2>/dev/null || echo "sem saída"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

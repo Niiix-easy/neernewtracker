@@ -67,6 +67,7 @@ import { Route as AuthenticatedAdminWebhookReplaysRouteImport } from './routes/_
 import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './routes/_authenticated/admin.webhook-notifications'
 import { Route as AuthenticatedAdminWebhookEventsRouteImport } from './routes/_authenticated/admin.webhook-events'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
+import { Route as AuthenticatedAdminVisitorsRouteImport } from './routes/_authenticated/admin.visitors'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
@@ -98,6 +99,7 @@ import { Route as AuthenticatedAdminFeaturesReportRouteImport } from './routes/_
 import { Route as AuthenticatedAdminExportMonitorRouteImport } from './routes/_authenticated/admin.export-monitor'
 import { Route as AuthenticatedAdminExportMetricsRouteImport } from './routes/_authenticated/admin.export-metrics'
 import { Route as AuthenticatedAdminExportHistoryRouteImport } from './routes/_authenticated/admin.export-history'
+import { Route as AuthenticatedAdminEventEngineRouteImport } from './routes/_authenticated/admin.event-engine'
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
 import { Route as AuthenticatedAdminE2eRerunAuditRouteImport } from './routes/_authenticated/admin.e2e-rerun-audit'
@@ -454,6 +456,12 @@ const AuthenticatedAdminWebhookAlertsRoute =
     path: '/webhook-alerts',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminVisitorsRoute =
+  AuthenticatedAdminVisitorsRouteImport.update({
+    id: '/visitors',
+    path: '/visitors',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminUsuariosRoute =
   AuthenticatedAdminUsuariosRouteImport.update({
     id: '/usuarios',
@@ -638,6 +646,12 @@ const AuthenticatedAdminExportHistoryRoute =
   AuthenticatedAdminExportHistoryRouteImport.update({
     id: '/export-history',
     path: '/export-history',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminEventEngineRoute =
+  AuthenticatedAdminEventEngineRouteImport.update({
+    id: '/event-engine',
+    path: '/event-engine',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminE2eSeedsRoute =
@@ -952,6 +966,7 @@ export interface FileRoutesByFullPath {
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
@@ -983,6 +998,7 @@ export interface FileRoutesByFullPath {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -1085,6 +1101,7 @@ export interface FileRoutesByTo {
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
@@ -1116,6 +1133,7 @@ export interface FileRoutesByTo {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -1220,6 +1238,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
+  '/_authenticated/admin/event-engine': typeof AuthenticatedAdminEventEngineRoute
   '/_authenticated/admin/export-history': typeof AuthenticatedAdminExportHistoryRoute
   '/_authenticated/admin/export-metrics': typeof AuthenticatedAdminExportMetricsRoute
   '/_authenticated/admin/export-monitor': typeof AuthenticatedAdminExportMonitorRoute
@@ -1251,6 +1270,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/_authenticated/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
   '/_authenticated/admin/webhook-notifications': typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -1355,6 +1375,7 @@ export interface FileRouteTypes {
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
+    | '/admin/event-engine'
     | '/admin/export-history'
     | '/admin/export-metrics'
     | '/admin/export-monitor'
@@ -1386,6 +1407,7 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
     | '/admin/webhook-notifications'
@@ -1488,6 +1510,7 @@ export interface FileRouteTypes {
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
+    | '/admin/event-engine'
     | '/admin/export-history'
     | '/admin/export-metrics'
     | '/admin/export-monitor'
@@ -1519,6 +1542,7 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
     | '/admin/webhook-notifications'
@@ -1622,6 +1646,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/e2e-rerun-audit'
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
+    | '/_authenticated/admin/event-engine'
     | '/_authenticated/admin/export-history'
     | '/_authenticated/admin/export-metrics'
     | '/_authenticated/admin/export-monitor'
@@ -1653,6 +1678,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/visitors'
     | '/_authenticated/admin/webhook-alerts'
     | '/_authenticated/admin/webhook-events'
     | '/_authenticated/admin/webhook-notifications'
@@ -2149,6 +2175,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminWebhookAlertsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/visitors': {
+      id: '/_authenticated/admin/visitors'
+      path: '/visitors'
+      fullPath: '/admin/visitors'
+      preLoaderRoute: typeof AuthenticatedAdminVisitorsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/usuarios': {
       id: '/_authenticated/admin/usuarios'
       path: '/usuarios'
@@ -2364,6 +2397,13 @@ declare module '@tanstack/react-router' {
       path: '/export-history'
       fullPath: '/admin/export-history'
       preLoaderRoute: typeof AuthenticatedAdminExportHistoryRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/event-engine': {
+      id: '/_authenticated/admin/event-engine'
+      path: '/event-engine'
+      fullPath: '/admin/event-engine'
+      preLoaderRoute: typeof AuthenticatedAdminEventEngineRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/e2e-seeds': {
@@ -2720,6 +2760,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminE2eRerunAuditRoute: typeof AuthenticatedAdminE2eRerunAuditRoute
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
+  AuthenticatedAdminEventEngineRoute: typeof AuthenticatedAdminEventEngineRoute
   AuthenticatedAdminExportHistoryRoute: typeof AuthenticatedAdminExportHistoryRoute
   AuthenticatedAdminExportMetricsRoute: typeof AuthenticatedAdminExportMetricsRoute
   AuthenticatedAdminExportMonitorRoute: typeof AuthenticatedAdminExportMonitorRoute
@@ -2751,6 +2792,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminVisitorsRoute: typeof AuthenticatedAdminVisitorsRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
   AuthenticatedAdminWebhookEventsRoute: typeof AuthenticatedAdminWebhookEventsRoute
   AuthenticatedAdminWebhookNotificationsRoute: typeof AuthenticatedAdminWebhookNotificationsRoute
@@ -2787,6 +2829,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminE2eRerunAuditRoute: AuthenticatedAdminE2eRerunAuditRoute,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
+  AuthenticatedAdminEventEngineRoute: AuthenticatedAdminEventEngineRoute,
   AuthenticatedAdminExportHistoryRoute: AuthenticatedAdminExportHistoryRoute,
   AuthenticatedAdminExportMetricsRoute: AuthenticatedAdminExportMetricsRoute,
   AuthenticatedAdminExportMonitorRoute: AuthenticatedAdminExportMonitorRoute,
@@ -2834,6 +2877,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminTelemetryHealthRoute:
     AuthenticatedAdminTelemetryHealthRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminVisitorsRoute: AuthenticatedAdminVisitorsRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
   AuthenticatedAdminWebhookEventsRoute: AuthenticatedAdminWebhookEventsRoute,
   AuthenticatedAdminWebhookNotificationsRoute:

@@ -18,6 +18,10 @@ import { SecurityDiffSummaryCard } from "@/components/admin/SecurityDiffSummaryC
 import { SecurityFixReportCard } from "@/components/admin/SecurityFixReportCard";
 import { SecurityRescanCard } from "@/components/admin/SecurityRescanCard";
 import { SecurityAuditTrailCard } from "@/components/admin/SecurityAuditTrailCard";
+import { SecurityBulkActionsCard } from "@/components/admin/SecurityBulkActionsCard";
+import { SecurityScheduleCard } from "@/components/admin/SecurityScheduleCard";
+import { SecurityScanHistoryCard } from "@/components/admin/SecurityScanHistoryCard";
+import { SecurityPagedExportCard } from "@/components/admin/SecurityPagedExportCard";
 
 import {
   ackNewFindingAlert,
@@ -189,6 +193,14 @@ function Page() {
       />
 
       <SecurityRescanCard enabled={role.allowed} />
+
+      <SecurityBulkActionsCard enabled={role.allowed} />
+
+      <SecurityScheduleCard enabled={role.allowed} />
+
+      <SecurityScanHistoryCard enabled={role.allowed} />
+
+      <SecurityPagedExportCard enabled={role.allowed} />
 
       <SecurityAuditTrailCard enabled={role.allowed} />
 

@@ -37,6 +37,7 @@ const ACTIONS = [
   { value: "finding_unaccepted", label: "Revogação" },
   { value: "diff_exported", label: "Export diff" },
   { value: "scan_exported", label: "Export scan" },
+  { value: "schedule_updated", label: "Agendamento" },
   { value: "audit_exported", label: "Export trilha" },
 ];
 

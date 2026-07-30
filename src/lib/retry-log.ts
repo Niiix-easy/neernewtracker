@@ -181,3 +181,17 @@ export function retryLogToCsv(rows: RetryLogRow[]): string {
   );
   return [head.join(","), ...lines].join("\n");
 }
+
+/** Colunas usadas na exportação assíncrona (CSV/JSON) da trilha de retentativas. */
+export const retryExportColumns = [
+  { key: "created_at", label: "Quando", value: (r: RetryLogRow) => r.created_at },
+  { key: "job_kind", label: "Tipo de job", value: (r: RetryLogRow) => jobKindLabel(r.job_kind) },
+  { key: "job_ref", label: "Job", value: (r: RetryLogRow) => r.job_ref },
+  { key: "attempt_no", label: "Tentativa", value: (r: RetryLogRow) => r.attempt_no },
+  { key: "status", label: "Status", value: (r: RetryLogRow) => r.status },
+  { key: "outcome", label: "Resultado", value: (r: RetryLogRow) => r.outcome },
+  { key: "backoff_ms", label: "Backoff (ms)", value: (r: RetryLogRow) => r.backoff_ms },
+  { key: "duration_ms", label: "Duração (ms)", value: (r: RetryLogRow) => r.duration_ms },
+  { key: "next_attempt_at", label: "Próxima tentativa", value: (r: RetryLogRow) => r.next_attempt_at },
+  { key: "last_error", label: "Última falha", value: (r: RetryLogRow) => r.last_error ?? r.error },
+];

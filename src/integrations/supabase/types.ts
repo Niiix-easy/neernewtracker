@@ -3158,6 +3158,57 @@ export type Database = {
         }
         Relationships: []
       }
+      recon_fix_audit: {
+        Row: {
+          actor_email: string | null
+          actor_user_id: string
+          correlation_id: string
+          created_at: string
+          divergences_found: number
+          divergences_remaining: number | null
+          duration_ms: number | null
+          error: string | null
+          id: string
+          recompute_days: number | null
+          result: string
+          rows_upserted: number | null
+          steps: Json
+          window_days: number
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_user_id: string
+          correlation_id: string
+          created_at?: string
+          divergences_found?: number
+          divergences_remaining?: number | null
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          recompute_days?: number | null
+          result?: string
+          rows_upserted?: number | null
+          steps?: Json
+          window_days: number
+        }
+        Update: {
+          actor_email?: string | null
+          actor_user_id?: string
+          correlation_id?: string
+          created_at?: string
+          divergences_found?: number
+          divergences_remaining?: number | null
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          recompute_days?: number | null
+          result?: string
+          rows_upserted?: number | null
+          steps?: Json
+          window_days?: number
+        }
+        Relationships: []
+      }
       referral_codes: {
         Row: {
           code: string
@@ -3538,6 +3589,131 @@ export type Database = {
           next_attempt_at?: string | null
           outcome?: string | null
           status?: string
+        }
+        Relationships: []
+      }
+      rollup_sla_alerts: {
+        Row: {
+          acknowledged: boolean
+          acknowledged_at: string | null
+          acknowledged_by: string | null
+          condition: string
+          created_at: string
+          id: string
+          observed_delay_hours: number | null
+          observed_failure_rate_pct: number | null
+          profile_id: string | null
+          profile_name: string
+          rollup_kind: string
+          scope_campaign: string | null
+          scope_source: string | null
+          severity: string
+          threshold_delay_hours: number | null
+          threshold_failure_rate_pct: number | null
+          trigger: string
+          window_days: number | null
+        }
+        Insert: {
+          acknowledged?: boolean
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          condition: string
+          created_at?: string
+          id?: string
+          observed_delay_hours?: number | null
+          observed_failure_rate_pct?: number | null
+          profile_id?: string | null
+          profile_name: string
+          rollup_kind?: string
+          scope_campaign?: string | null
+          scope_source?: string | null
+          severity?: string
+          threshold_delay_hours?: number | null
+          threshold_failure_rate_pct?: number | null
+          trigger: string
+          window_days?: number | null
+        }
+        Update: {
+          acknowledged?: boolean
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          condition?: string
+          created_at?: string
+          id?: string
+          observed_delay_hours?: number | null
+          observed_failure_rate_pct?: number | null
+          profile_id?: string | null
+          profile_name?: string
+          rollup_kind?: string
+          scope_campaign?: string | null
+          scope_source?: string | null
+          severity?: string
+          threshold_delay_hours?: number | null
+          threshold_failure_rate_pct?: number | null
+          trigger?: string
+          window_days?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rollup_sla_alerts_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "rollup_sla_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rollup_sla_profiles: {
+        Row: {
+          active: boolean
+          alerts_enabled: boolean
+          cooldown_minutes: number
+          created_at: string
+          created_by: string | null
+          id: string
+          max_delay_hours: number
+          max_failure_rate_pct: number
+          name: string
+          rollup_kind: string
+          scope_campaign: string | null
+          scope_source: string | null
+          target_hour_utc: number
+          updated_at: string
+          window_days: number
+        }
+        Insert: {
+          active?: boolean
+          alerts_enabled?: boolean
+          cooldown_minutes?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          max_delay_hours?: number
+          max_failure_rate_pct?: number
+          name: string
+          rollup_kind?: string
+          scope_campaign?: string | null
+          scope_source?: string | null
+          target_hour_utc?: number
+          updated_at?: string
+          window_days?: number
+        }
+        Update: {
+          active?: boolean
+          alerts_enabled?: boolean
+          cooldown_minutes?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          max_delay_hours?: number
+          max_failure_rate_pct?: number
+          name?: string
+          rollup_kind?: string
+          scope_campaign?: string | null
+          scope_source?: string | null
+          target_hour_utc?: number
+          updated_at?: string
+          window_days?: number
         }
         Relationships: []
       }

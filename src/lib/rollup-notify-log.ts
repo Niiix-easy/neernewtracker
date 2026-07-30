@@ -134,3 +134,16 @@ export function notifySendsToCsv(rows: NotifySendRow[]): string {
   );
   return [head.join(","), ...lines].join("\n");
 }
+
+/** Colunas usadas na exportação assíncrona (CSV/JSON) do histórico de envios. */
+export const notifyExportColumns = [
+  { key: "created_at", label: "Quando", value: (r: NotifySendRow) => r.created_at },
+  { key: "channel", label: "Canal", value: (r: NotifySendRow) => channelLabel(r.channel) },
+  { key: "kind", label: "Tipo", value: (r: NotifySendRow) => r.kind },
+  { key: "status", label: "Status", value: (r: NotifySendRow) => r.status },
+  { key: "target", label: "Destino", value: (r: NotifySendRow) => r.target },
+  { key: "detail", label: "Detalhe", value: (r: NotifySendRow) => r.detail },
+  { key: "duration_ms", label: "Duração (ms)", value: (r: NotifySendRow) => r.duration_ms },
+  { key: "error", label: "Erro", value: (r: NotifySendRow) => r.error },
+  { key: "payload", label: "Conteúdo", value: (r: NotifySendRow) => r.payload },
+];

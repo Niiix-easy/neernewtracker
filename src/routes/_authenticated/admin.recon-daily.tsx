@@ -3,7 +3,7 @@
  * Resumo da execução automática (após o rollup) com dias/origens divergentes
  * e ações rápidas de correção.
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { PageHeader } from "@/components/page-parts";
@@ -34,6 +34,8 @@ import {
   type FixStep,
 } from "@/lib/recon-fix";
 import { fixReconDrift, listReconRuns, runReconNow } from "@/lib/recon-schedule.functions";
+import { deriveFixResult, serializeSteps } from "@/lib/recon-fix-audit";
+import { recordReconFixAudit } from "@/lib/recon-fix-audit.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/recon-daily")({
   head: () => ({
@@ -54,10 +56,12 @@ function ReconDailyPage() {
   const fetchRuns = useServerFn(listReconRuns);
   const runNow = useServerFn(runReconNow);
   const fix = useServerFn(fixReconDrift);
+  const recordAudit = useServerFn(recordReconFixAudit);
 
   const [runs, setRuns] = useState<ReconRunRow[]>([]);
   const [days, setDays] = useState(14);
   const [busy, setBusy] = useState(false);
+  const [lastCorrelationId, setLastCorrelationId] = useState<string | null>(null);
   const [fixSteps, setFixSteps] = useState<FixStep[]>(initialFixSteps);
 
   const load = useCallback(async () => {
@@ -90,11 +94,21 @@ function ReconDailyPage() {
       setFixSteps(steps);
     };
 
+    const correlationId = `fix-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const startedAt = Date.now();
+    let found = 0;
+    let remaining: number | null = null;
+    let recomputeDays: number | null = null;
+    let rowsUpserted: number | null = null;
+    let failure: string | null = null;
+
+    setLastCorrelationId(correlationId);
     setBusy(true);
     try {
       push("reconcile", "running");
       const first = await runNow({ data: { days } });
       if (first?.error) {
+        failure = first.error;
         push("reconcile", "error", first.error);
         return;
       }
@@ -104,40 +118,67 @@ function ReconDailyPage() {
       const runsRes = await fetchRuns({ data: { limit: 20 } });
       setRuns(runsRes.runs);
       const latest = runsRes.runs[0] ?? null;
-      const found: DivergentEntry[] = latest?.summary?.divergent ?? [];
-      const window = daysToRecompute(found);
-      push("analyze", "done", `${found.length} divergência(s) encontrada(s)`);
+      const divergences: DivergentEntry[] = latest?.summary?.divergent ?? [];
+      found = divergences.length;
+      const window = daysToRecompute(divergences);
+      push("analyze", "done", `${found} divergência(s) encontrada(s)`);
 
-      if (found.length === 0 || window === 0) {
+      if (found === 0 || window === 0) {
+        remaining = 0;
         push("recompute", "skipped", "nada a recalcular");
         push("revalidate", "skipped", "dados já consistentes");
         return;
       }
 
+      recomputeDays = window;
       push("recompute", "running", `recalculando ${window} dia(s)`);
       const fixRes = await fix({ data: { days: window } });
       if (fixRes.error) {
+        failure = fixRes.error;
         push("recompute", "error", fixRes.error);
         return;
       }
+      rowsUpserted = fixRes.rowsUpserted ?? null;
       push("recompute", "done", `${fixRes.rowsUpserted} linha(s) recalculada(s)`);
 
       push("revalidate", "running");
       const second = await runNow({ data: { days } });
       if (second?.error) {
+        failure = second.error;
         push("revalidate", "error", second.error);
         return;
       }
       const after = await fetchRuns({ data: { limit: 20 } });
       setRuns(after.runs);
-      const remaining: DivergentEntry[] = after.runs[0]?.summary?.divergent ?? [];
-      push("revalidate", "done", remaining.length === 0 ? "sem divergências restantes" : `${remaining.length} restante(s)`);
+      const left: DivergentEntry[] = after.runs[0]?.summary?.divergent ?? [];
+      remaining = left.length;
+      push("revalidate", "done", left.length === 0 ? "sem divergências restantes" : `${left.length} restante(s)`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha na correção");
+      failure = e instanceof Error ? e.message : "Falha na correção";
+      toast.error(failure);
     } finally {
       setBusy(false);
+      // Registra a auditoria da execução manual (usuário, parâmetros, etapas e resultado).
+      try {
+        await recordAudit({
+          data: {
+            correlationId,
+            windowDays: days,
+            recomputeDays,
+            divergencesFound: found,
+            divergencesRemaining: remaining,
+            rowsUpserted,
+            steps: serializeSteps(steps),
+            result: failure ? "error" : deriveFixResult(steps, remaining),
+            error: failure,
+            durationMs: Date.now() - startedAt,
+          },
+        });
+      } catch {
+        // A auditoria não deve interromper o fluxo de correção.
+      }
     }
-  }, [days, fetchRuns, fix, runNow]);
+  }, [days, fetchRuns, fix, runNow, recordAudit]);
 
   if (loading || !allowed) {
     return (
@@ -250,9 +291,18 @@ function ReconDailyPage() {
                   ))}
                 </ul>
                 <p className="text-xs font-medium">{fixResultSummary(fixSteps)}</p>
+                {lastCorrelationId && (
+                  <p className="text-xs text-muted-foreground">
+                    Correlation ID <span className="font-mono">{lastCorrelationId}</span> ·{" "}
+                    <Link to="/admin/recon-fix-audit" className="underline">
+                      ver auditoria das execuções manuais
+                    </Link>
+                  </p>
+                )}
               </div>
             )}
           </div>
+
 
 
           <div className="overflow-x-auto">

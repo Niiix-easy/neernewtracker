@@ -16,7 +16,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Loader2, RefreshCw, Timer } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
-import { formatDurationMs, slaStatusLabel, type SlaDay, type SlaSummary } from "@/lib/rollup-sla";
+import { formatDurationMs, slaExportColumns, slaStatusLabel, type SlaDay, type SlaSummary } from "@/lib/rollup-sla";
+import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
+import { Link } from "@tanstack/react-router";
+import { listSlaAlerts } from "@/lib/sla-alerts.functions";
+import { summarizeSlaAlerts, type SlaAlertRow } from "@/lib/sla-alerts";
 import { getRollupSla } from "@/lib/rollup-sla.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/rollup-sla")({
@@ -53,6 +57,8 @@ function RollupSlaPage() {
   const [summary, setSummary] = useState<SlaSummary | null>(null);
   const [rows, setRows] = useState<SlaDay[]>([]);
   const [busy, setBusy] = useState(false);
+  const [openAlerts, setOpenAlerts] = useState<SlaAlertRow[]>([]);
+  const fetchAlerts = useServerFn(listSlaAlerts);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -72,6 +78,12 @@ function RollupSlaPage() {
     if (allowed) void load();
   }, [allowed, load]);
 
+  // Destaque dos alertas de SLA em aberto no painel principal.
+  useEffect(() => {
+    if (!allowed) return;
+    void fetchAlerts({ data: { limit: 50, onlyOpen: true } }).then((res) => setOpenAlerts(res.rows ?? []));
+  }, [allowed, fetchAlerts]);
+
   if (loading || !allowed) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -88,6 +100,32 @@ function RollupSlaPage() {
         title="SLA do rollup diário"
         description="Atraso médio por dia, taxa de falhas e status geral consolidados em um resumo único."
       />
+
+      {openAlerts.length > 0 && (
+        <Card className="border-destructive bg-destructive/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              {openAlerts.length} alerta(s) de SLA em aberto
+              {summarizeSlaAlerts(openAlerts).critical > 0 &&
+                ` — ${summarizeSlaAlerts(openAlerts).critical} crítico(s)`}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <ul className="space-y-1 text-sm">
+              {openAlerts.slice(0, 3).map((a) => (
+                <li key={a.id}>
+                  <span className="font-medium">{a.profile_name}:</span> {a.condition}
+                </li>
+              ))}
+            </ul>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/admin/sla-alerts">Ver todos os alertas</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <OpsExportButtons rows={rows} name="sla-rollup" columns={slaExportColumns} />
 
       <Card>
         <CardHeader className="flex-row flex-wrap items-end justify-between gap-4">

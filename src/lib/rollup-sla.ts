@@ -192,3 +192,15 @@ export function formatDurationMs(ms: number | null): string {
   const rest = s % 60;
   return rest ? `${m}min ${rest}s` : `${m}min`;
 }
+
+/** Colunas usadas na exportação assíncrona (CSV/JSON) do painel de SLA. */
+export const slaExportColumns = [
+  { key: "day", label: "Dia", value: (d: SlaDay) => d.day },
+  { key: "runs", label: "Execuções", value: (d: SlaDay) => d.runs },
+  { key: "successes", label: "Sucessos", value: (d: SlaDay) => d.successes },
+  { key: "failures", label: "Falhas", value: (d: SlaDay) => d.failures },
+  { key: "delayHours", label: "Atraso (h)", value: (d: SlaDay) => d.delayHours },
+  { key: "avgDurationMs", label: "Duração média (ms)", value: (d: SlaDay) => d.avgDurationMs },
+  { key: "rowsUpserted", label: "Linhas recalculadas", value: (d: SlaDay) => d.rowsUpserted },
+  { key: "withinSla", label: "Dentro do SLA", value: (d: SlaDay) => (d.withinSla ? "sim" : "não") },
+];

@@ -68,6 +68,7 @@ import { Route as AuthenticatedAdminWebhookNotificationsRouteImport } from './ro
 import { Route as AuthenticatedAdminWebhookEventsRouteImport } from './routes/_authenticated/admin.webhook-events'
 import { Route as AuthenticatedAdminWebhookAlertsRouteImport } from './routes/_authenticated/admin.webhook-alerts'
 import { Route as AuthenticatedAdminVisitorsRouteImport } from './routes/_authenticated/admin.visitors'
+import { Route as AuthenticatedAdminVisitorScoresRouteImport } from './routes/_authenticated/admin.visitor-scores'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAdminTelemetryHealthRouteImport } from './routes/_authenticated/admin.telemetry-health'
 import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './routes/_authenticated/admin.subscription-events'
@@ -93,6 +94,7 @@ import { Route as AuthenticatedAdminMarketplaceMaintenanceRouteImport } from './
 import { Route as AuthenticatedAdminMarketplaceCredentialAuditRouteImport } from './routes/_authenticated/admin.marketplace-credential-audit'
 import { Route as AuthenticatedAdminMarketplaceAlertConfigsRouteImport } from './routes/_authenticated/admin.marketplace-alert-configs'
 import { Route as AuthenticatedAdminLgpdCleanupRouteImport } from './routes/_authenticated/admin.lgpd-cleanup'
+import { Route as AuthenticatedAdminFraudShieldRouteImport } from './routes/_authenticated/admin.fraud-shield'
 import { Route as AuthenticatedAdminFiscalSefazRouteImport } from './routes/_authenticated/admin.fiscal-sefaz'
 import { Route as AuthenticatedAdminFiscalDeeplinksRejectedRouteImport } from './routes/_authenticated/admin.fiscal-deeplinks-rejected'
 import { Route as AuthenticatedAdminFeaturesReportRouteImport } from './routes/_authenticated/admin.features-report'
@@ -462,6 +464,12 @@ const AuthenticatedAdminVisitorsRoute =
     path: '/visitors',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminVisitorScoresRoute =
+  AuthenticatedAdminVisitorScoresRouteImport.update({
+    id: '/visitor-scores',
+    path: '/visitor-scores',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminUsuariosRoute =
   AuthenticatedAdminUsuariosRouteImport.update({
     id: '/usuarios',
@@ -610,6 +618,12 @@ const AuthenticatedAdminLgpdCleanupRoute =
   AuthenticatedAdminLgpdCleanupRouteImport.update({
     id: '/lgpd-cleanup',
     path: '/lgpd-cleanup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminFraudShieldRoute =
+  AuthenticatedAdminFraudShieldRouteImport.update({
+    id: '/fraud-shield',
+    path: '/fraud-shield',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminFiscalSefazRoute =
@@ -973,6 +987,7 @@ export interface FileRoutesByFullPath {
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -998,6 +1013,7 @@ export interface FileRoutesByFullPath {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
   '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
@@ -1108,6 +1124,7 @@ export interface FileRoutesByTo {
   '/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1133,6 +1150,7 @@ export interface FileRoutesByTo {
   '/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
   '/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
@@ -1245,6 +1263,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/features-report': typeof AuthenticatedAdminFeaturesReportRoute
   '/_authenticated/admin/fiscal-deeplinks-rejected': typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   '/_authenticated/admin/fiscal-sefaz': typeof AuthenticatedAdminFiscalSefazRoute
+  '/_authenticated/admin/fraud-shield': typeof AuthenticatedAdminFraudShieldRoute
   '/_authenticated/admin/lgpd-cleanup': typeof AuthenticatedAdminLgpdCleanupRoute
   '/_authenticated/admin/marketplace-alert-configs': typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   '/_authenticated/admin/marketplace-credential-audit': typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -1270,6 +1289,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/subscription-events': typeof AuthenticatedAdminSubscriptionEventsRoute
   '/_authenticated/admin/telemetry-health': typeof AuthenticatedAdminTelemetryHealthRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/visitor-scores': typeof AuthenticatedAdminVisitorScoresRoute
   '/_authenticated/admin/visitors': typeof AuthenticatedAdminVisitorsRoute
   '/_authenticated/admin/webhook-alerts': typeof AuthenticatedAdminWebhookAlertsRoute
   '/_authenticated/admin/webhook-events': typeof AuthenticatedAdminWebhookEventsRoute
@@ -1382,6 +1402,7 @@ export interface FileRouteTypes {
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
+    | '/admin/fraud-shield'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1407,6 +1428,7 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitor-scores'
     | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
@@ -1517,6 +1539,7 @@ export interface FileRouteTypes {
     | '/admin/features-report'
     | '/admin/fiscal-deeplinks-rejected'
     | '/admin/fiscal-sefaz'
+    | '/admin/fraud-shield'
     | '/admin/lgpd-cleanup'
     | '/admin/marketplace-alert-configs'
     | '/admin/marketplace-credential-audit'
@@ -1542,6 +1565,7 @@ export interface FileRouteTypes {
     | '/admin/subscription-events'
     | '/admin/telemetry-health'
     | '/admin/usuarios'
+    | '/admin/visitor-scores'
     | '/admin/visitors'
     | '/admin/webhook-alerts'
     | '/admin/webhook-events'
@@ -1653,6 +1677,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/features-report'
     | '/_authenticated/admin/fiscal-deeplinks-rejected'
     | '/_authenticated/admin/fiscal-sefaz'
+    | '/_authenticated/admin/fraud-shield'
     | '/_authenticated/admin/lgpd-cleanup'
     | '/_authenticated/admin/marketplace-alert-configs'
     | '/_authenticated/admin/marketplace-credential-audit'
@@ -1678,6 +1703,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/subscription-events'
     | '/_authenticated/admin/telemetry-health'
     | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/visitor-scores'
     | '/_authenticated/admin/visitors'
     | '/_authenticated/admin/webhook-alerts'
     | '/_authenticated/admin/webhook-events'
@@ -2182,6 +2208,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminVisitorsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/visitor-scores': {
+      id: '/_authenticated/admin/visitor-scores'
+      path: '/visitor-scores'
+      fullPath: '/admin/visitor-scores'
+      preLoaderRoute: typeof AuthenticatedAdminVisitorScoresRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/usuarios': {
       id: '/_authenticated/admin/usuarios'
       path: '/usuarios'
@@ -2355,6 +2388,13 @@ declare module '@tanstack/react-router' {
       path: '/lgpd-cleanup'
       fullPath: '/admin/lgpd-cleanup'
       preLoaderRoute: typeof AuthenticatedAdminLgpdCleanupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/fraud-shield': {
+      id: '/_authenticated/admin/fraud-shield'
+      path: '/fraud-shield'
+      fullPath: '/admin/fraud-shield'
+      preLoaderRoute: typeof AuthenticatedAdminFraudShieldRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/fiscal-sefaz': {
@@ -2767,6 +2807,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminFeaturesReportRoute: typeof AuthenticatedAdminFeaturesReportRoute
   AuthenticatedAdminFiscalDeeplinksRejectedRoute: typeof AuthenticatedAdminFiscalDeeplinksRejectedRoute
   AuthenticatedAdminFiscalSefazRoute: typeof AuthenticatedAdminFiscalSefazRoute
+  AuthenticatedAdminFraudShieldRoute: typeof AuthenticatedAdminFraudShieldRoute
   AuthenticatedAdminLgpdCleanupRoute: typeof AuthenticatedAdminLgpdCleanupRoute
   AuthenticatedAdminMarketplaceAlertConfigsRoute: typeof AuthenticatedAdminMarketplaceAlertConfigsRoute
   AuthenticatedAdminMarketplaceCredentialAuditRoute: typeof AuthenticatedAdminMarketplaceCredentialAuditRoute
@@ -2792,6 +2833,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSubscriptionEventsRoute: typeof AuthenticatedAdminSubscriptionEventsRoute
   AuthenticatedAdminTelemetryHealthRoute: typeof AuthenticatedAdminTelemetryHealthRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminVisitorScoresRoute: typeof AuthenticatedAdminVisitorScoresRoute
   AuthenticatedAdminVisitorsRoute: typeof AuthenticatedAdminVisitorsRoute
   AuthenticatedAdminWebhookAlertsRoute: typeof AuthenticatedAdminWebhookAlertsRoute
   AuthenticatedAdminWebhookEventsRoute: typeof AuthenticatedAdminWebhookEventsRoute
@@ -2837,6 +2879,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminFiscalDeeplinksRejectedRoute:
     AuthenticatedAdminFiscalDeeplinksRejectedRoute,
   AuthenticatedAdminFiscalSefazRoute: AuthenticatedAdminFiscalSefazRoute,
+  AuthenticatedAdminFraudShieldRoute: AuthenticatedAdminFraudShieldRoute,
   AuthenticatedAdminLgpdCleanupRoute: AuthenticatedAdminLgpdCleanupRoute,
   AuthenticatedAdminMarketplaceAlertConfigsRoute:
     AuthenticatedAdminMarketplaceAlertConfigsRoute,
@@ -2877,6 +2920,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminTelemetryHealthRoute:
     AuthenticatedAdminTelemetryHealthRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminVisitorScoresRoute: AuthenticatedAdminVisitorScoresRoute,
   AuthenticatedAdminVisitorsRoute: AuthenticatedAdminVisitorsRoute,
   AuthenticatedAdminWebhookAlertsRoute: AuthenticatedAdminWebhookAlertsRoute,
   AuthenticatedAdminWebhookEventsRoute: AuthenticatedAdminWebhookEventsRoute,

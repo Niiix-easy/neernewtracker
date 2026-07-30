@@ -111,7 +111,10 @@ describe("destinos de notificação de SLA", () => {
     } as never);
     expect(msg.subject).toContain("Rollup diário");
     expect(slackPayload(msg).text).toContain("Rollup diário");
-    expect(summarizeDeliveries([{ channel: "slack", ok: true }, { channel: "email", ok: false }])).toEqual({
+    expect(summarizeDeliveries([
+      { channel: "slack", ok: true, detail: "HTTP 200" },
+      { channel: "email", ok: false, detail: "erro" },
+    ])).toEqual({
       sent: 1,
       failed: 1,
     });

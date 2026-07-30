@@ -3515,6 +3515,102 @@ export type Database = {
         }
         Relationships: []
       }
+      retention_alert_dispatches: {
+        Row: {
+          channel: string
+          correlation_id: string
+          created_at: string
+          error: string | null
+          error_summary: string | null
+          group_key: string
+          id: string
+          occurrences: number
+          ok: boolean
+          payload: Json
+          run_id: string | null
+          severity: string
+          suppressed_reason: string | null
+        }
+        Insert: {
+          channel: string
+          correlation_id: string
+          created_at?: string
+          error?: string | null
+          error_summary?: string | null
+          group_key: string
+          id?: string
+          occurrences?: number
+          ok?: boolean
+          payload?: Json
+          run_id?: string | null
+          severity: string
+          suppressed_reason?: string | null
+        }
+        Update: {
+          channel?: string
+          correlation_id?: string
+          created_at?: string
+          error?: string | null
+          error_summary?: string | null
+          group_key?: string
+          id?: string
+          occurrences?: number
+          ok?: boolean
+          payload?: Json
+          run_id?: string | null
+          severity?: string
+          suppressed_reason?: string | null
+        }
+        Relationships: []
+      }
+      retention_alert_settings: {
+        Row: {
+          admin_base_url: string | null
+          cooldown_minutes: number
+          created_at: string
+          email_to: string | null
+          enabled: boolean
+          failure_threshold: number
+          group_window_minutes: number
+          id: string
+          internal_enabled: boolean
+          min_severity: string
+          slack_webhook_url: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          admin_base_url?: string | null
+          cooldown_minutes?: number
+          created_at?: string
+          email_to?: string | null
+          enabled?: boolean
+          failure_threshold?: number
+          group_window_minutes?: number
+          id?: string
+          internal_enabled?: boolean
+          min_severity?: string
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          admin_base_url?: string | null
+          cooldown_minutes?: number
+          created_at?: string
+          email_to?: string | null
+          enabled?: boolean
+          failure_threshold?: number
+          group_window_minutes?: number
+          id?: string
+          internal_enabled?: boolean
+          min_severity?: string
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       retention_cleanup_runs: {
         Row: {
           actor_id: string | null
@@ -3526,6 +3622,7 @@ export type Database = {
           finished_at: string | null
           id: string
           metrics: Json
+          rerun_of: string | null
           source: string
           started_at: string
           status: string
@@ -3542,6 +3639,7 @@ export type Database = {
           finished_at?: string | null
           id?: string
           metrics?: Json
+          rerun_of?: string | null
           source?: string
           started_at?: string
           status?: string
@@ -3558,11 +3656,48 @@ export type Database = {
           finished_at?: string | null
           id?: string
           metrics?: Json
+          rerun_of?: string | null
           source?: string
           started_at?: string
           status?: string
           tables_failed?: number
           tables_ok?: number
+        }
+        Relationships: []
+      }
+      retention_rerun_claims: {
+        Row: {
+          claim_key: string
+          correlation_id: string | null
+          created_at: string
+          id: string
+          result: Json | null
+          run_id: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          claim_key: string
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          result?: Json | null
+          run_id: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          claim_key?: string
+          correlation_id?: string | null
+          created_at?: string
+          id?: string
+          result?: Json | null
+          run_id?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }

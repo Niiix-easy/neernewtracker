@@ -2,7 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, Download, FileJson, Activity } from "lucide-react";
+import { RefreshCw, Download, FileJson, Activity, Bell } from "lucide-react";
+import { RetentionExportButtons } from "@/components/admin/RetentionExportButtons";
+
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -108,6 +110,26 @@ function Page() {
       />
 
       <RetentionFailureAlertsCard rows={rows} />
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/retention-alerts">
+            <Bell className="mr-1 h-3.5 w-3.5" /> Configurar alertas
+          </Link>
+        </Button>
+      </div>
+
+      <RetentionExportButtons
+        filters={{
+          from: from || undefined,
+          to: to || undefined,
+          source: source === "__all__" ? undefined : source,
+          status: status === "__all__" ? undefined : status,
+          correlationId: correlationId || undefined,
+        }}
+      />
+
+
 
 
 

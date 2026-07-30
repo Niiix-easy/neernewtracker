@@ -90,6 +90,7 @@ import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetryLogRouteImport } from './routes/_authenticated/admin.retry-log'
 import { Route as AuthenticatedAdminRetentionRunsRouteImport } from './routes/_authenticated/admin.retention-runs'
+import { Route as AuthenticatedAdminRetentionAlertsRouteImport } from './routes/_authenticated/admin.retention-alerts'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminReconFixAuditRouteImport } from './routes/_authenticated/admin.recon-fix-audit'
 import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
@@ -619,6 +620,12 @@ const AuthenticatedAdminRetentionRunsRoute =
   AuthenticatedAdminRetentionRunsRouteImport.update({
     id: '/retention-runs',
     path: '/retention-runs',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRetentionAlertsRoute =
+  AuthenticatedAdminRetentionAlertsRouteImport.update({
+    id: '/retention-alerts',
+    path: '/retention-alerts',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRetentionRoute =
@@ -1188,6 +1195,7 @@ export interface FileRoutesByFullPath {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retention-alerts': typeof AuthenticatedAdminRetentionAlertsRoute
   '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1350,6 +1358,7 @@ export interface FileRoutesByTo {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retention-alerts': typeof AuthenticatedAdminRetentionAlertsRoute
   '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1514,6 +1523,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/retention-alerts': typeof AuthenticatedAdminRetentionAlertsRoute
   '/_authenticated/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   '/_authenticated/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1678,6 +1688,7 @@ export interface FileRouteTypes {
     | '/admin/recon-daily'
     | '/admin/recon-fix-audit'
     | '/admin/retention'
+    | '/admin/retention-alerts'
     | '/admin/retention-runs'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
@@ -1840,6 +1851,7 @@ export interface FileRouteTypes {
     | '/admin/recon-daily'
     | '/admin/recon-fix-audit'
     | '/admin/retention'
+    | '/admin/retention-alerts'
     | '/admin/retention-runs'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
@@ -2003,6 +2015,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/recon-daily'
     | '/_authenticated/admin/recon-fix-audit'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/retention-alerts'
     | '/_authenticated/admin/retention-runs'
     | '/_authenticated/admin/retry-log'
     | '/_authenticated/admin/rollup-alerts'
@@ -2690,6 +2703,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRetentionRunsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/retention-alerts': {
+      id: '/_authenticated/admin/retention-alerts'
+      path: '/retention-alerts'
+      fullPath: '/admin/retention-alerts'
+      preLoaderRoute: typeof AuthenticatedAdminRetentionAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/retention': {
       id: '/_authenticated/admin/retention'
       path: '/retention'
@@ -3351,6 +3371,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminReconFixAuditRoute: typeof AuthenticatedAdminReconFixAuditRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRetentionAlertsRoute: typeof AuthenticatedAdminRetentionAlertsRoute
   AuthenticatedAdminRetentionRunsRoute: typeof AuthenticatedAdminRetentionRunsRouteWithChildren
   AuthenticatedAdminRetryLogRoute: typeof AuthenticatedAdminRetryLogRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
@@ -3456,6 +3477,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminReconFixAuditRoute: AuthenticatedAdminReconFixAuditRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRetentionAlertsRoute:
+    AuthenticatedAdminRetentionAlertsRoute,
   AuthenticatedAdminRetentionRunsRoute:
     AuthenticatedAdminRetentionRunsRouteWithChildren,
   AuthenticatedAdminRetryLogRoute: AuthenticatedAdminRetryLogRoute,

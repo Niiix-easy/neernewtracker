@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Copy, Download, RefreshCw } from "lucide-react";
+import { ArrowLeft, Copy, Download, PlayCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,8 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { getRetentionRun } from "@/lib/retention-runs.functions";
+import { rerunRetentionCleanup } from "@/lib/retention-rerun.functions";
 import { retentionStatusLabel, toTableMetrics } from "@/lib/retention-metrics";
+import { readTraces, summarizeTraces } from "@/lib/retention-trace";
 import { summarizeRetentionError } from "@/lib/retention-alerts";
+
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs/$runId")({
   ssr: false,
@@ -47,12 +50,34 @@ function Page() {
     enabled: role.allowed,
   });
 
+  const rerunFn = useServerFn(rerunRetentionCleanup);
+  const rerun = useMutation({
+    mutationFn: () => rerunFn({ data: { runId } }),
+    onSuccess: (res) => {
+      if (res.blocked) {
+        toast.warning(res.reason ?? "Reexecução bloqueada por idempotência.");
+        return;
+      }
+      if (!res.ok) {
+        toast.error(res.reason ?? "Falha na reexecução.");
+        return;
+      }
+      toast.success(`Reexecução concluída (correlation id ${res.correlationId ?? "—"}).`);
+      void refetch();
+    },
+    onError: (e: unknown) =>
+      toast.error(e instanceof Error ? e.message : "Falha ao reexecutar o cleanup."),
+  });
+
   if (!role.allowed) return <AccessDeniedCard />;
 
   const run = data?.run ?? null;
   const tables = run ? toTableMetrics((run.metrics?.raw ?? {}) as Record<string, number>) : [];
+  const traces = run ? readTraces(run.metrics) : [];
+  const traceStats = summarizeTraces(traces);
   const structuredLog = run
     ? {
+
         evt: "retention_cleanup",
         correlation_id: run.correlation_id,
         source: run.source,
@@ -111,7 +136,16 @@ function Page() {
         <Button variant="outline" size="sm" onClick={downloadLog} disabled={!run}>
           <Download className="mr-1 h-3.5 w-3.5" /> Baixar JSON
         </Button>
+        <Button size="sm" onClick={() => rerun.mutate()} disabled={!run || rerun.isPending}>
+          <PlayCircle className="mr-1 h-3.5 w-3.5" />
+          {rerun.isPending ? "Reexecutando…" : "Reexecutar cleanup"}
+        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        A reexecução é protegida por idempotência (uma por execução/usuário a cada 5 minutos) e registrada
+        na auditoria sensível.
+      </p>
+
 
       {data?.error && (
         <Card className="border-destructive/50">
@@ -161,6 +195,56 @@ function Page() {
 
           <Card>
             <CardHeader>
+              <CardTitle className="text-base">Tracing por tabela (tempo, linhas, status)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {traceStats.bottlenecks.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Gargalos detectados: <span className="font-medium">{traceStats.bottlenecks.join(", ")}</span>
+                  {traceStats.slowest ? ` · mais lenta: ${traceStats.slowest.table} (${traceStats.slowest.durationMs} ms)` : ""}
+                </p>
+              )}
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tabela</TableHead>
+                      <TableHead className="text-right">Duração</TableHead>
+                      <TableHead className="text-right">Linhas</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Erro</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {traces.map((t) => (
+                      <TableRow key={`${t.table}-${t.startedAt ?? t.durationMs}`}>
+                        <TableCell className="font-mono text-xs">{t.table}</TableCell>
+                        <TableCell className="text-right text-xs">{t.durationMs} ms</TableCell>
+                        <TableCell className="text-right text-xs">{t.rows}</TableCell>
+                        <TableCell>
+                          <Badge variant={t.status === "ok" ? "default" : "destructive"}>{t.status}</Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[280px] truncate text-xs text-muted-foreground">
+                          {t.error ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {!traces.length && (
+                      <TableRow>
+                        <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
+                          Sem tracing registrado nesta execução (anterior à instrumentação).
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+
               <CardTitle className="text-base">Breakdown por tabela</CardTitle>
             </CardHeader>
             <CardContent>

@@ -108,7 +108,7 @@ function ReconDailyPage() {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const res = await runReconNow ? await runNow({ data: { days } }) : null;
+                  const res = await runNow({ data: { days } });
                   if (res?.error) toast.error(res.error);
                   else toast.success("Reconciliação executada");
                   void load();

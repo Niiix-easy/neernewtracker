@@ -42,6 +42,24 @@ check "visitors_admin_only_writes" \
    UNION ALL
    SELECT 'missing_policy' FROM (SELECT 1) x WHERE (SELECT COUNT(*) FROM pg_policies WHERE schemaname='public' AND tablename='visitors' AND cmd IN ('INSERT','UPDATE','DELETE') AND qual||COALESCE(with_check,'') LIKE '%has_role%') < 3;"
 
+check "campaign_metrics_no_anon_read" \
+  "campaign_metrics sem GRANT para anon e leitura restrita a admin" \
+  "SELECT 'anon_grant' FROM information_schema.role_table_grants WHERE table_schema='public' AND table_name='campaign_metrics' AND grantee='anon'
+   UNION ALL
+   SELECT 'permissive_policy' FROM pg_policies WHERE schemaname='public' AND tablename='campaign_metrics' AND cmd IN ('SELECT','ALL') AND COALESCE(qual,'') NOT LIKE '%has_role%';"
+
+check "promotional_windows_public_label_only" \
+  "anon lê apenas colunas comerciais de promotional_free_windows" \
+  "SELECT column_name FROM information_schema.column_privileges WHERE table_schema='public' AND table_name='promotional_free_windows' AND grantee='anon' AND privilege_type='SELECT' AND column_name NOT IN ('id','plan_slug','starts_at','ends_at','active','public_label')
+   UNION ALL
+   SELECT 'table_grant' FROM information_schema.role_table_grants WHERE table_schema='public' AND table_name='promotional_free_windows' AND grantee='anon' AND privilege_type='SELECT';"
+
+check "visitor_telemetry_no_anon_reads" \
+  "telemetria de visitantes sem acesso anon e sem policy permissiva" \
+  "SELECT table_name FROM information_schema.role_table_grants WHERE table_schema='public' AND grantee='anon' AND table_name IN ('visitors','visitor_sessions','visitor_devices','visitor_identities','visitor_scores','visitor_fraud_state','fraud_signals')
+   UNION ALL
+   SELECT tablename FROM pg_policies WHERE schemaname='public' AND tablename IN ('visitors','visitor_sessions','visitor_devices','visitor_identities','visitor_scores','visitor_fraud_state','fraud_signals') AND cmd IN ('SELECT','ALL') AND COALESCE(qual,'') NOT LIKE '%has_role%' AND COALESCE(qual,'') NOT LIKE '%auth.uid()%';"
+
 if [ "$fail" -ne 0 ]; then
   echo "✗ Regressão detectada nas policies endurecidas."
   exit 1

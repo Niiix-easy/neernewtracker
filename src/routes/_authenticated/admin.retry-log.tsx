@@ -18,6 +18,7 @@ import { ChevronDown, Download, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
 import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
+import { retryExportColumns } from "@/lib/retry-log";
 import {
   filterRetryLog,
   groupRetryLog,

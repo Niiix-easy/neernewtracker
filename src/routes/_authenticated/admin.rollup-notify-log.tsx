@@ -18,6 +18,7 @@ import { Download, Eye, Loader2, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
 import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
+import { notifyExportColumns } from "@/lib/rollup-notify-log";
 import {
   channelLabel,
   filterNotifySends,

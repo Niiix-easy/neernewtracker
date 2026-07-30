@@ -687,6 +687,57 @@ export type Database = {
         }
         Relationships: []
       }
+      campaign_export_jobs: {
+        Row: {
+          actor_email: string | null
+          bytes_count: number
+          content: string | null
+          created_at: string
+          error: string | null
+          expires_at: string
+          filters: Json
+          finished_at: string | null
+          format: string
+          id: string
+          rows_count: number
+          sha256: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          actor_email?: string | null
+          bytes_count?: number
+          content?: string | null
+          created_at?: string
+          error?: string | null
+          expires_at?: string
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          rows_count?: number
+          sha256?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          actor_email?: string | null
+          bytes_count?: number
+          content?: string | null
+          created_at?: string
+          error?: string | null
+          expires_at?: string
+          filters?: Json
+          finished_at?: string | null
+          format?: string
+          id?: string
+          rows_count?: number
+          sha256?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       campaign_metrics: {
         Row: {
           avg_duration_ms: number
@@ -744,6 +795,72 @@ export type Database = {
           sessions_count?: number
           source?: string
           visitors_count?: number
+        }
+        Relationships: []
+      }
+      campaign_rollup_alert_settings: {
+        Row: {
+          auto_requeue: boolean
+          id: string
+          max_delay_hours: number
+          requeue_window_days: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          auto_requeue?: boolean
+          id?: string
+          max_delay_hours?: number
+          requeue_window_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          auto_requeue?: boolean
+          id?: string
+          max_delay_hours?: number
+          requeue_window_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      campaign_rollup_alerts: {
+        Row: {
+          created_at: string
+          delay_hours: number | null
+          detail: string | null
+          id: string
+          kind: string
+          last_success_at: string | null
+          requeue_result: string | null
+          requeued: boolean
+          resolved_at: string | null
+          run_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          delay_hours?: number | null
+          detail?: string | null
+          id?: string
+          kind: string
+          last_success_at?: string | null
+          requeue_result?: string | null
+          requeued?: boolean
+          resolved_at?: string | null
+          run_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          delay_hours?: number | null
+          detail?: string | null
+          id?: string
+          kind?: string
+          last_success_at?: string | null
+          requeue_result?: string | null
+          requeued?: boolean
+          resolved_at?: string | null
+          run_id?: string | null
         }
         Relationships: []
       }
@@ -4640,6 +4757,19 @@ export type Database = {
           job_runs_archived: number
         }[]
       }
+      campaign_reconciliation: {
+        Args: { _days?: number }
+        Returns: {
+          day: string
+          events_agg: number
+          events_diff: number
+          events_raw: number
+          sessions_agg: number
+          sessions_diff: number
+          sessions_raw: number
+          source: string
+        }[]
+      }
       can_batch_export: { Args: { _user_id: string }; Returns: boolean }
       can_signed_export: { Args: { _user_id: string }; Returns: boolean }
       check_export_rate_limit: {
@@ -4734,6 +4864,14 @@ export type Database = {
         Returns: {
           rows_upserted: number
           window_days: number
+        }[]
+      }
+      rollup_campaign_metrics_range: {
+        Args: { _from: string; _to: string }
+        Returns: {
+          day_from: string
+          day_to: string
+          rows_upserted: number
         }[]
       }
       show_limit: { Args: never; Returns: number }

@@ -149,7 +149,7 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
     supa.from("subscription_plans").select("*").eq("active", true).order("sort_order", { ascending: true }),
     supa
       .from("promotional_free_windows")
-      .select("id, plan_slug, starts_at, ends_at, reason")
+      .select("id, plan_slug, starts_at, ends_at, public_label")
       .eq("active", true)
       .lte("starts_at", nowIso)
       .gte("ends_at", nowIso),

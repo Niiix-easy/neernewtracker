@@ -32,7 +32,13 @@ type Plan = {
   features: unknown;
   highlight: boolean;
   active: boolean;
-  __promo_window?: { id: string; plan_slug: string; starts_at: string; ends_at: string; reason: string } | null;
+  __promo_window?: {
+    id: string;
+    plan_slug: string;
+    starts_at: string;
+    ends_at: string;
+    public_label: string | null;
+  } | null;
 };
 
 function CountdownBadge({ endsAt }: { endsAt: string }) {
@@ -111,7 +117,9 @@ function PublicPlansPage() {
                   </div>
                   {promo && (
                     <div className="flex flex-col gap-1 pt-2">
-                      <p className="text-xs font-medium text-primary">🎁 {promo.reason}</p>
+                      <p className="text-xs font-medium text-primary">
+                        🎁 {promo.public_label ?? "Promoção ativa"}
+                      </p>
                       <CountdownBadge endsAt={promo.ends_at} />
                     </div>
                   )}

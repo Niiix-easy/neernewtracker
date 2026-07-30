@@ -30,7 +30,10 @@ const windowSchema = z.object({
   plan_slug: z.string().min(1).max(64),
   starts_at: z.string().datetime(),
   ends_at: z.string().datetime(),
+  /** Motivo interno — nunca exposto ao público. */
   reason: z.string().min(1).max(200),
+  /** Texto exibido na página pública de planos. Se vazio, usa o motivo. */
+  public_label: z.string().max(200).optional(),
   active: z.boolean().default(true),
 });
 
@@ -60,7 +63,7 @@ export const listActiveWindows = createServerFn({ method: "GET" }).handler(async
   const nowIso = new Date().toISOString();
   const { data, error } = await supa
     .from("promotional_free_windows")
-    .select("id, plan_slug, starts_at, ends_at, reason")
+    .select("id, plan_slug, starts_at, ends_at, public_label")
     .eq("active", true)
     .lte("starts_at", nowIso)
     .gte("ends_at", nowIso);
@@ -107,6 +110,7 @@ export const upsertWindow = createServerFn({ method: "POST" })
           starts_at: data.starts_at,
           ends_at: data.ends_at,
           reason: data.reason,
+          public_label: data.public_label?.trim() || data.reason,
           active: data.active,
         })
         .eq("id", data.id);
@@ -121,6 +125,7 @@ export const upsertWindow = createServerFn({ method: "POST" })
         starts_at: data.starts_at,
         ends_at: data.ends_at,
         reason: data.reason,
+        public_label: data.public_label?.trim() || data.reason,
         active: data.active,
         created_by: context.userId,
       })

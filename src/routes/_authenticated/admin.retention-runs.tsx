@@ -205,6 +205,8 @@ function Page() {
                   <TableHead>Tabelas</TableHead>
                   <TableHead>Correlation ID</TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead />
+
                 </TableRow>
               </TableHeader>
               <TableBody>

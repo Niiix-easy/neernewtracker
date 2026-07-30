@@ -44,3 +44,18 @@ export const listRetentionRuns = createServerFn({ method: "POST" })
     const list = (rows ?? []) as RetentionRunRow[];
     return { rows: list, stats: summarizeRetentionRuns(list), error: null as string | null };
   });
+
+/** Detalhe de uma execução (logs estruturados + breakdown por tabela). */
+export const getRetentionRun = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: row, error } = await (context.supabase as any)
+      .from("retention_cleanup_runs")
+      .select(COLUMNS)
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) return { run: null as RetentionRunRow | null, error: error.message };
+    return { run: (row ?? null) as RetentionRunRow | null, error: null as string | null };
+  });

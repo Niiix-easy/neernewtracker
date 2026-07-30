@@ -21,6 +21,9 @@ import {
   type TestHistoryFilters,
 } from "@/lib/amazon-test-history";
 import { toCsv, downloadCsv } from "@/lib/csv";
+import { AmazonHistoryCharts } from "@/components/marketplaces/AmazonHistoryCharts";
+import { AmazonHistoryExportJob } from "@/components/marketplaces/AmazonHistoryExportJob";
+
 
 export const Route = createFileRoute("/_authenticated/marketplaces/connection-tests")({
   ssr: false,
@@ -92,6 +95,11 @@ function Page() {
         <Metric label="Falhas" value={String(stats.failed)} />
         <Metric label="Duração média" value={formatDuration(stats.avgDurationMs)} />
       </div>
+
+      <AmazonHistoryCharts rows={rows} />
+
+      <AmazonHistoryExportJob filters={filters} />
+
 
       <Card>
         <CardHeader>

@@ -15,6 +15,9 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { listRetentionRuns } from "@/lib/retention-runs.functions";
 import { retentionStatusLabel, type RetentionRunRow } from "@/lib/retention-metrics";
 import { toCsv, downloadCsv } from "@/lib/csv";
+import { RetentionFailureAlertsCard } from "@/components/admin/RetentionFailureAlertsCard";
+import { Link } from "@tanstack/react-router";
+
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs")({
   ssr: false,
@@ -103,6 +106,10 @@ function Page() {
         title="Execuções do cleanup de retenção"
         description="Logs estruturados, métricas de sucesso/erro, duração e registros removidos por execução do cron."
       />
+
+      <RetentionFailureAlertsCard rows={rows} />
+
+
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Metric label="Execuções" value={String(stats?.total ?? 0)} />
@@ -198,6 +205,8 @@ function Page() {
                   <TableHead>Tabelas</TableHead>
                   <TableHead>Correlation ID</TableHead>
                   <TableHead>Erro</TableHead>
+                  <TableHead />
+
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -219,12 +228,20 @@ function Page() {
                     <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">
                       {r.error ?? "—"}
                     </TableCell>
+                    <TableCell>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to="/admin/retention-runs/$runId" params={{ runId: r.id }}>
+                          Detalhes
+                        </Link>
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!rows.length && (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={9} className="py-8 text-center text-sm text-muted-foreground">
                       Nenhuma execução registrada para os filtros atuais.
+
                     </TableCell>
                   </TableRow>
                 )}

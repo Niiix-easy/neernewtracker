@@ -100,6 +100,7 @@ import { Route as AuthenticatedAdminExportHistoryRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
 import { Route as AuthenticatedAdminE2eRerunAuditRouteImport } from './routes/_authenticated/admin.e2e-rerun-audit'
+import { Route as AuthenticatedAdminE2eCleanupRouteImport } from './routes/_authenticated/admin.e2e-cleanup'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
@@ -651,6 +652,12 @@ const AuthenticatedAdminE2eRerunAuditRoute =
     path: '/e2e-rerun-audit',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminE2eCleanupRoute =
+  AuthenticatedAdminE2eCleanupRouteImport.update({
+    id: '/e2e-cleanup',
+    path: '/e2e-cleanup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRoute =
   AuthenticatedAdminDuplicateMonitorRouteImport.update({
     id: '/duplicate-monitor',
@@ -935,6 +942,7 @@ export interface FileRoutesByFullPath {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1066,6 +1074,7 @@ export interface FileRoutesByTo {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1199,6 +1208,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/_authenticated/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/_authenticated/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1332,6 +1342,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-cleanup'
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
@@ -1463,6 +1474,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-cleanup'
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
@@ -1595,6 +1607,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
+    | '/_authenticated/admin/e2e-cleanup'
     | '/_authenticated/admin/e2e-rerun-audit'
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
@@ -2354,6 +2367,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminE2eRerunAuditRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/e2e-cleanup': {
+      id: '/_authenticated/admin/e2e-cleanup'
+      path: '/e2e-cleanup'
+      fullPath: '/admin/e2e-cleanup'
+      preLoaderRoute: typeof AuthenticatedAdminE2eCleanupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/duplicate-monitor': {
       id: '/_authenticated/admin/duplicate-monitor'
       path: '/duplicate-monitor'
@@ -2676,6 +2696,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  AuthenticatedAdminE2eCleanupRoute: typeof AuthenticatedAdminE2eCleanupRoute
   AuthenticatedAdminE2eRerunAuditRoute: typeof AuthenticatedAdminE2eRerunAuditRoute
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
@@ -2742,6 +2763,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
+  AuthenticatedAdminE2eCleanupRoute: AuthenticatedAdminE2eCleanupRoute,
   AuthenticatedAdminE2eRerunAuditRoute: AuthenticatedAdminE2eRerunAuditRoute,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,

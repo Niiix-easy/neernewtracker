@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, RefreshCw, Play, Wrench } from "lucide-react";
+import { CheckCircle2, Circle, Loader2, MinusCircle, Play, RefreshCw, Wrench, XCircle } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
 import {
@@ -23,6 +24,15 @@ import {
   type DivergentEntry,
   type ReconRunRow,
 } from "@/lib/recon-schedule";
+import {
+  fixOverallState,
+  fixProgressPct,
+  fixResultSummary,
+  fixStepDurationMs,
+  initialFixSteps,
+  updateFixStep,
+  type FixStep,
+} from "@/lib/recon-fix";
 import { fixReconDrift, listReconRuns, runReconNow } from "@/lib/recon-schedule.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/recon-daily")({
@@ -48,6 +58,7 @@ function ReconDailyPage() {
   const [runs, setRuns] = useState<ReconRunRow[]>([]);
   const [days, setDays] = useState(14);
   const [busy, setBusy] = useState(false);
+  const [fixSteps, setFixSteps] = useState<FixStep[]>(initialFixSteps);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -68,6 +79,65 @@ function ReconDailyPage() {
   const health = reconRunHealth(last);
   const divergent: DivergentEntry[] = useMemo(() => last?.summary?.divergent ?? [], [last]);
   const fixDays = useMemo(() => daysToRecompute(divergent), [divergent]);
+
+  const fixState = fixOverallState(fixSteps);
+
+  /** Executa a correção em etapas visíveis: reconciliar, analisar, recalcular e revalidar. */
+  const runFixNow = useCallback(async () => {
+    let steps = initialFixSteps();
+    const push = (id: Parameters<typeof updateFixStep>[1], state: FixStep["state"], detail?: string | null) => {
+      steps = updateFixStep(steps, id, { state, detail });
+      setFixSteps(steps);
+    };
+
+    setBusy(true);
+    try {
+      push("reconcile", "running");
+      const first = await runNow({ data: { days } });
+      if (first?.error) {
+        push("reconcile", "error", first.error);
+        return;
+      }
+      push("reconcile", "done", "reconciliação concluída");
+
+      push("analyze", "running");
+      const runsRes = await fetchRuns({ data: { limit: 20 } });
+      setRuns(runsRes.runs);
+      const latest = runsRes.runs[0] ?? null;
+      const found: DivergentEntry[] = latest?.summary?.divergent ?? [];
+      const window = daysToRecompute(found);
+      push("analyze", "done", `${found.length} divergência(s) encontrada(s)`);
+
+      if (found.length === 0 || window === 0) {
+        push("recompute", "skipped", "nada a recalcular");
+        push("revalidate", "skipped", "dados já consistentes");
+        return;
+      }
+
+      push("recompute", "running", `recalculando ${window} dia(s)`);
+      const fixRes = await fix({ data: { days: window } });
+      if (fixRes.error) {
+        push("recompute", "error", fixRes.error);
+        return;
+      }
+      push("recompute", "done", `${fixRes.rowsUpserted} linha(s) recalculada(s)`);
+
+      push("revalidate", "running");
+      const second = await runNow({ data: { days } });
+      if (second?.error) {
+        push("revalidate", "error", second.error);
+        return;
+      }
+      const after = await fetchRuns({ data: { limit: 20 } });
+      setRuns(after.runs);
+      const remaining: DivergentEntry[] = after.runs[0]?.summary?.divergent ?? [];
+      push("revalidate", "done", remaining.length === 0 ? "sem divergências restantes" : `${remaining.length} restante(s)`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na correção");
+    } finally {
+      setBusy(false);
+    }
+  }, [days, fetchRuns, fix, runNow]);
 
   if (loading || !allowed) {
     return (
@@ -141,31 +211,49 @@ function ReconDailyPage() {
             {last?.error && <span className="text-xs text-destructive">{last.error}</span>}
           </div>
 
-          {divergent.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+          <div className="space-y-3 rounded-md border p-3">
+            <div className="flex flex-wrap items-center gap-2">
               <Wrench className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm">
-                {divergent.length} divergência(s) — recalcular os últimos {fixDays} dia(s) corrige o período.
+                {divergent.length > 0
+                  ? `${divergent.length} divergência(s) — recalcular os últimos ${fixDays} dia(s) corrige o período.`
+                  : "Sem divergências conhecidas — a correção apenas revalida o período."}
               </span>
-              <Button
-                size="sm"
-                disabled={busy || fixDays === 0}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const res = await fix({ data: { days: fixDays } });
-                    if (res.error) toast.error(res.error);
-                    else toast.success(`Recalculado: ${res.rowsUpserted} linha(s)`);
-                    void load();
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
+              <Button size="sm" disabled={busy || fixState === "running"} onClick={() => void runFixNow()}>
                 Corrigir agora
               </Button>
             </div>
-          )}
+
+            {fixState !== "idle" && (
+              <div className="space-y-2">
+                <Progress value={fixProgressPct(fixSteps)} className="h-2" />
+                <ul className="space-y-1">
+                  {fixSteps.map((s) => (
+                    <li key={s.id} className="flex items-center gap-2 text-xs">
+                      {s.state === "running" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                      ) : s.state === "done" ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                      ) : s.state === "error" ? (
+                        <XCircle className="h-3.5 w-3.5 text-destructive" />
+                      ) : s.state === "skipped" ? (
+                        <MinusCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                      ) : (
+                        <Circle className="h-3.5 w-3.5 text-muted-foreground" />
+                      )}
+                      <span className={s.state === "pending" ? "text-muted-foreground" : ""}>{s.label}</span>
+                      {s.detail && <span className="text-muted-foreground">— {s.detail}</span>}
+                      {fixStepDurationMs(s) !== null && (
+                        <span className="text-muted-foreground">({fixStepDurationMs(s)}ms)</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs font-medium">{fixResultSummary(fixSteps)}</p>
+              </div>
+            )}
+          </div>
+
 
           <div className="overflow-x-auto">
             <Table>

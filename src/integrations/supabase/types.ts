@@ -3409,33 +3409,42 @@ export type Database = {
           channel: string
           created_at: string
           detail: string | null
+          duration_ms: number | null
           error: string | null
           id: string
           kind: string
+          payload: Json | null
           requeue_link: string | null
           status: string
+          target: string | null
         }
         Insert: {
           alert_id?: string | null
           channel: string
           created_at?: string
           detail?: string | null
+          duration_ms?: number | null
           error?: string | null
           id?: string
           kind: string
+          payload?: Json | null
           requeue_link?: string | null
           status?: string
+          target?: string | null
         }
         Update: {
           alert_id?: string | null
           channel?: string
           created_at?: string
           detail?: string | null
+          duration_ms?: number | null
           error?: string | null
           id?: string
           kind?: string
+          payload?: Json | null
           requeue_link?: string | null
           status?: string
+          target?: string | null
         }
         Relationships: []
       }
@@ -3488,10 +3497,12 @@ export type Database = {
           attempt_no: number
           backoff_ms: number
           created_at: string
+          duration_ms: number | null
           error: string | null
           id: string
           job_kind: string
           job_ref: string | null
+          last_error: string | null
           next_attempt_at: string | null
           outcome: string | null
           status: string
@@ -3502,10 +3513,12 @@ export type Database = {
           attempt_no?: number
           backoff_ms?: number
           created_at?: string
+          duration_ms?: number | null
           error?: string | null
           id?: string
           job_kind: string
           job_ref?: string | null
+          last_error?: string | null
           next_attempt_at?: string | null
           outcome?: string | null
           status?: string
@@ -3516,10 +3529,12 @@ export type Database = {
           attempt_no?: number
           backoff_ms?: number
           created_at?: string
+          duration_ms?: number | null
           error?: string | null
           id?: string
           job_kind?: string
           job_ref?: string | null
+          last_error?: string | null
           next_attempt_at?: string | null
           outcome?: string | null
           status?: string

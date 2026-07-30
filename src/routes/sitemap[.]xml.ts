@@ -13,6 +13,9 @@ interface SitemapEntry {
 // /_authenticated e /api são excluídas (também bloqueadas em robots.txt).
 const entries: SitemapEntry[] = [
   { path: "/", changefreq: "weekly", priority: "1.0" },
+  { path: "/planos", changefreq: "weekly", priority: "0.9" },
+  { path: "/planos/pix", changefreq: "monthly", priority: "0.6" },
+  { path: "/lgpd", changefreq: "yearly", priority: "0.4" },
 ];
 
 export const Route = createFileRoute("/sitemap.xml")({

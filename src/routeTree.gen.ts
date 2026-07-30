@@ -82,6 +82,7 @@ import { Route as AuthenticatedAdminRollupNotifyRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
+import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
 import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
@@ -557,6 +558,12 @@ const AuthenticatedAdminRetentionRoute =
   AuthenticatedAdminRetentionRouteImport.update({
     id: '/retention',
     path: '/retention',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminReconDailyRoute =
+  AuthenticatedAdminReconDailyRouteImport.update({
+    id: '/recon-daily',
+    path: '/recon-daily',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminPwaSettingsRoute =
@@ -1085,6 +1092,7 @@ export interface FileRoutesByFullPath {
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1233,6 +1241,7 @@ export interface FileRoutesByTo {
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1383,6 +1392,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1533,6 +1543,7 @@ export interface FileRouteTypes {
     | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
+    | '/admin/recon-daily'
     | '/admin/retention'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
@@ -1681,6 +1692,7 @@ export interface FileRouteTypes {
     | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
+    | '/admin/recon-daily'
     | '/admin/retention'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
@@ -1830,6 +1842,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/planos-promocionais'
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
+    | '/_authenticated/admin/recon-daily'
     | '/_authenticated/admin/retention'
     | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
@@ -2452,6 +2465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRetentionRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/recon-daily': {
+      id: '/_authenticated/admin/recon-daily'
+      path: '/recon-daily'
+      fullPath: '/admin/recon-daily'
+      preLoaderRoute: typeof AuthenticatedAdminReconDailyRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/pwa-settings': {
       id: '/_authenticated/admin/pwa-settings'
       path: '/pwa-settings'
@@ -3051,6 +3071,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
+  AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
@@ -3144,6 +3165,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminPlanosPromocionaisRoute,
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
+  AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,

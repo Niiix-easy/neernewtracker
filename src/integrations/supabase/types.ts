@@ -3594,7 +3594,13 @@ export type Database = {
       }
       rollup_sla_alerts: {
         Row: {
+          ack_actor_email: string | null
+          ack_ip: string | null
           ack_note: string | null
+          ack_source: string | null
+          ack_timezone: string | null
+          ack_tz_offset_minutes: number | null
+          ack_user_agent: string | null
           acknowledged: boolean
           acknowledged_at: string | null
           acknowledged_by: string | null
@@ -3606,6 +3612,12 @@ export type Database = {
           profile_id: string | null
           profile_name: string
           resolution_note: string | null
+          resolve_actor_email: string | null
+          resolve_ip: string | null
+          resolve_source: string | null
+          resolve_timezone: string | null
+          resolve_tz_offset_minutes: number | null
+          resolve_user_agent: string | null
           resolved: boolean
           resolved_at: string | null
           resolved_by: string | null
@@ -3619,7 +3631,13 @@ export type Database = {
           window_days: number | null
         }
         Insert: {
+          ack_actor_email?: string | null
+          ack_ip?: string | null
           ack_note?: string | null
+          ack_source?: string | null
+          ack_timezone?: string | null
+          ack_tz_offset_minutes?: number | null
+          ack_user_agent?: string | null
           acknowledged?: boolean
           acknowledged_at?: string | null
           acknowledged_by?: string | null
@@ -3631,6 +3649,12 @@ export type Database = {
           profile_id?: string | null
           profile_name: string
           resolution_note?: string | null
+          resolve_actor_email?: string | null
+          resolve_ip?: string | null
+          resolve_source?: string | null
+          resolve_timezone?: string | null
+          resolve_tz_offset_minutes?: number | null
+          resolve_user_agent?: string | null
           resolved?: boolean
           resolved_at?: string | null
           resolved_by?: string | null
@@ -3644,7 +3668,13 @@ export type Database = {
           window_days?: number | null
         }
         Update: {
+          ack_actor_email?: string | null
+          ack_ip?: string | null
           ack_note?: string | null
+          ack_source?: string | null
+          ack_timezone?: string | null
+          ack_tz_offset_minutes?: number | null
+          ack_user_agent?: string | null
           acknowledged?: boolean
           acknowledged_at?: string | null
           acknowledged_by?: string | null
@@ -3656,6 +3686,12 @@ export type Database = {
           profile_id?: string | null
           profile_name?: string
           resolution_note?: string | null
+          resolve_actor_email?: string | null
+          resolve_ip?: string | null
+          resolve_source?: string | null
+          resolve_timezone?: string | null
+          resolve_tz_offset_minutes?: number | null
+          resolve_user_agent?: string | null
           resolved?: boolean
           resolved_at?: string | null
           resolved_by?: string | null

@@ -65,10 +65,15 @@ const MODE_LABEL: Record<string, string> = {
 
 function Page() {
   const { allowed, loading } = useRequireRole("admin");
-  const [windowHours, setWindowHours] = useState(24);
-  const [channel, setChannel] = useState("all");
-  const [correlationId, setCorrelationId] = useState("");
-  const [reason, setReason] = useState("");
+  // Deep link vindo do card de alertas: correlação + motivo (e canal/janela).
+  const deep = parseTimelineDeepLink(
+    typeof window !== "undefined" ? window.location.search : "",
+  );
+  const [windowHours, setWindowHours] = useState(deep.windowHours);
+  const [channel, setChannel] = useState(deep.channel ?? "all");
+  const [correlationId, setCorrelationId] = useState(deep.correlationId ?? "");
+  const [reason, setReason] = useState(deep.reason ?? "");
+
   const [onlyRateLimited, setOnlyRateLimited] = useState(false);
   const [onlyReplays, setOnlyReplays] = useState(false);
   const [data, setData] = useState<Data | null>(null);

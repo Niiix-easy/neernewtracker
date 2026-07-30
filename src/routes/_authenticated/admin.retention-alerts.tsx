@@ -133,7 +133,7 @@ function Page() {
 
   const dispatchView = useMemo(
     () =>
-      applyTableView(rows as unknown as Array<Record<string, unknown>>, {
+      applyTableView(rows as unknown as Array<(typeof rows)[number] & Record<string, unknown>>, {
         search: dispatchSearch,
         searchFields: ["correlation_id", "channel", "severity", "error", "error_summary", "suppressed_reason"],
         sortKey: dispatchSort.key ?? undefined,

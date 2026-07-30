@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw, Download, FileJson, Activity, Bell } from "lucide-react";
+import { RefreshCw, Download, FileJson, Activity, Bell, Search } from "lucide-react";
 import { RetentionExportButtons } from "@/components/admin/RetentionExportButtons";
 import { FilterPresetsBar } from "@/components/admin/FilterPresetsBar";
 import { TraceExportButtons } from "@/components/admin/TraceExportButtons";
@@ -23,6 +23,8 @@ import { retentionStatusLabel, type RetentionRunRow } from "@/lib/retention-metr
 import { toCsv, downloadCsv } from "@/lib/csv";
 import { RetentionFailureAlertsCard } from "@/components/admin/RetentionFailureAlertsCard";
 import { Link } from "@tanstack/react-router";
+import { SortableHead, TablePager } from "@/components/admin/TablePager";
+import { applyTableView, nextSort, normalizePageSize, type SortDir } from "@/lib/table-view";
 
 
 export const Route = createFileRoute("/_authenticated/admin/retention-runs")({
@@ -75,6 +77,32 @@ function Page() {
 
   const rows: RetentionRunRow[] = data?.rows ?? [];
   const stats = data?.stats;
+
+  const [tableSearch, setTableSearch] = useState("");
+  const [sort, setSort] = useState<{ key: string | null; dir: SortDir }>({
+    key: "started_at",
+    dir: "desc",
+  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
+  const view = useMemo(
+    () =>
+      applyTableView(rows as unknown as Array<RetentionRunRow & Record<string, unknown>>, {
+        search: tableSearch,
+        searchFields: ["correlation_id", "source", "status", "error"],
+        sortKey: sort.key ?? undefined,
+        sortDir: sort.dir,
+        page,
+        pageSize,
+      }),
+    [rows, tableSearch, sort, page, pageSize],
+  );
+
+  const onSort = (key: string) => {
+    setSort((s) => nextSort(s, key));
+    setPage(1);
+  };
 
   const csvCols = useMemo(
     () => [
@@ -244,24 +272,38 @@ function Page() {
             </div>
           </div>
 
+          <div className="relative max-w-sm">
+            <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              aria-label="Buscar nas execuções carregadas"
+              placeholder="Buscar por correlation id, status ou erro…"
+              className="pl-7"
+              value={tableSearch}
+              onChange={(e) => {
+                setTableSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Início</TableHead>
-                  <TableHead>Origem</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Duração</TableHead>
-                  <TableHead className="text-right">Removidos</TableHead>
+                  <SortableHead label="Início" columnKey="started_at" sort={sort} onSort={onSort} />
+                  <SortableHead label="Origem" columnKey="source" sort={sort} onSort={onSort} />
+                  <SortableHead label="Status" columnKey="status" sort={sort} onSort={onSort} />
+                  <SortableHead label="Duração" columnKey="duration_ms" sort={sort} onSort={onSort} className="text-right" />
+                  <SortableHead label="Removidos" columnKey="deleted_total" sort={sort} onSort={onSort} className="text-right" />
                   <TableHead>Tabelas</TableHead>
-                  <TableHead>Correlation ID</TableHead>
+                  <SortableHead label="Correlation ID" columnKey="correlation_id" sort={sort} onSort={onSort} />
                   <TableHead>Erro</TableHead>
                   <TableHead />
 
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((r) => (
+                {view.rows.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="whitespace-nowrap text-xs">
                       {new Date(r.started_at).toLocaleString("pt-BR")}
@@ -288,7 +330,7 @@ function Page() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!rows.length && (
+                {!view.rows.length && (
                   <TableRow>
                     <TableCell colSpan={9} className="py-8 text-center text-sm text-muted-foreground">
                       Nenhuma execução registrada para os filtros atuais.
@@ -299,6 +341,15 @@ function Page() {
               </TableBody>
             </Table>
           </div>
+
+          <TablePager
+            view={view}
+            onPage={setPage}
+            onPageSize={(s) => {
+              setPageSize(normalizePageSize(s));
+              setPage(1);
+            }}
+          />
         </CardContent>
       </Card>
     </div>

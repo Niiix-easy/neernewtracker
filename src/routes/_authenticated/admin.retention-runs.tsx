@@ -216,7 +216,9 @@ function Page() {
             <span className="flex items-center gap-2">
               <Activity className="h-4 w-4" /> Histórico
             </span>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <RealtimeBadge status={liveStatus} />
+
               <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
                 <RefreshCw className={`mr-1 h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Atualizar
               </Button>

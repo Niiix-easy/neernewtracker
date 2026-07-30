@@ -274,6 +274,12 @@ function Page() {
         </CardContent>
       </Card>
 
+      <RetentionAlertSimulateCard />
+
+      <RetentionAlertRetryCard />
+
+
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Histórico de envios ({rows.length})</CardTitle>

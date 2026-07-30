@@ -14,7 +14,9 @@ import {
   type ReactNode,
 } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { highestRole, type AppRole } from "@/lib/admin-rbac";
 import { listAllUsers, setUserRole } from "@/lib/user-management.functions";
+
 
 export type MockUser = {
   id: string;

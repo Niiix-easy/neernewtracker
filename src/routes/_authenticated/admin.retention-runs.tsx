@@ -226,12 +226,20 @@ function Page() {
                     <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">
                       {r.error ?? "—"}
                     </TableCell>
+                    <TableCell>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to="/admin/retention-runs/$runId" params={{ runId: r.id }}>
+                          Detalhes
+                        </Link>
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!rows.length && (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={9} className="py-8 text-center text-sm text-muted-foreground">
                       Nenhuma execução registrada para os filtros atuais.
+
                     </TableCell>
                   </TableRow>
                 )}

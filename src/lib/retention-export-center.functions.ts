@@ -16,7 +16,7 @@ export type RetentionExportJobRow = {
   correlation_id: string;
   format: string;
   scope: string;
-  filters: Record<string, unknown>;
+  filters: Record<string, string | number | boolean | null>;
   status: string;
   rows_count: number;
   pages: number;

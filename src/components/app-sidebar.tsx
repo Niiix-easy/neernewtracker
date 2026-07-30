@@ -421,6 +421,35 @@ export function AppSidebar() {
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/rollup-sla")}>
+                    <Link to="/admin/rollup-sla" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>SLA do rollup</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/rollup-notify-log")}>
+                    <Link to="/admin/rollup-notify-log" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Histórico de envios</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/retry-log")}>
+                    <Link to="/admin/retry-log" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Trilha de retentativas</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/campaign-incremental")}>
                     <Link to="/admin/campaign-incremental" className="flex items-center gap-2">
                       <Activity className="h-4 w-4 shrink-0" />

@@ -77,10 +77,13 @@ import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
+import { Route as AuthenticatedAdminRollupSlaRouteImport } from './routes/_authenticated/admin.rollup-sla'
 import { Route as AuthenticatedAdminRollupRetriesRouteImport } from './routes/_authenticated/admin.rollup-retries'
+import { Route as AuthenticatedAdminRollupNotifyLogRouteImport } from './routes/_authenticated/admin.rollup-notify-log'
 import { Route as AuthenticatedAdminRollupNotifyRouteImport } from './routes/_authenticated/admin.rollup-notify'
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
+import { Route as AuthenticatedAdminRetryLogRouteImport } from './routes/_authenticated/admin.retry-log'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
@@ -530,10 +533,22 @@ const AuthenticatedAdminSecurityDiffRunRoute =
     path: '/security-diff-run',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminRollupSlaRoute =
+  AuthenticatedAdminRollupSlaRouteImport.update({
+    id: '/rollup-sla',
+    path: '/rollup-sla',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminRollupRetriesRoute =
   AuthenticatedAdminRollupRetriesRouteImport.update({
     id: '/rollup-retries',
     path: '/rollup-retries',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRollupNotifyLogRoute =
+  AuthenticatedAdminRollupNotifyLogRouteImport.update({
+    id: '/rollup-notify-log',
+    path: '/rollup-notify-log',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRollupNotifyRoute =
@@ -552,6 +567,12 @@ const AuthenticatedAdminRollupAlertsRoute =
   AuthenticatedAdminRollupAlertsRouteImport.update({
     id: '/rollup-alerts',
     path: '/rollup-alerts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRetryLogRoute =
+  AuthenticatedAdminRetryLogRouteImport.update({
+    id: '/retry-log',
+    path: '/retry-log',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRetentionRoute =
@@ -1094,10 +1115,13 @@ export interface FileRoutesByFullPath {
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/admin/rollup-notify-log': typeof AuthenticatedAdminRollupNotifyLogRoute
   '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
+  '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1243,10 +1267,13 @@ export interface FileRoutesByTo {
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/admin/rollup-notify-log': typeof AuthenticatedAdminRollupNotifyLogRoute
   '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
+  '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1394,10 +1421,13 @@ export interface FileRoutesById {
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/_authenticated/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/_authenticated/admin/rollup-notify-log': typeof AuthenticatedAdminRollupNotifyLogRoute
   '/_authenticated/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
+  '/_authenticated/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1545,10 +1575,13 @@ export interface FileRouteTypes {
     | '/admin/pwa-settings'
     | '/admin/recon-daily'
     | '/admin/retention'
+    | '/admin/retry-log'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
     | '/admin/rollup-notify'
+    | '/admin/rollup-notify-log'
     | '/admin/rollup-retries'
+    | '/admin/rollup-sla'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1694,10 +1727,13 @@ export interface FileRouteTypes {
     | '/admin/pwa-settings'
     | '/admin/recon-daily'
     | '/admin/retention'
+    | '/admin/retry-log'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
     | '/admin/rollup-notify'
+    | '/admin/rollup-notify-log'
     | '/admin/rollup-retries'
+    | '/admin/rollup-sla'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1844,10 +1880,13 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/recon-daily'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/retry-log'
     | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
     | '/_authenticated/admin/rollup-notify'
+    | '/_authenticated/admin/rollup-notify-log'
     | '/_authenticated/admin/rollup-retries'
+    | '/_authenticated/admin/rollup-sla'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
@@ -2430,11 +2469,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSecurityDiffRunRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/rollup-sla': {
+      id: '/_authenticated/admin/rollup-sla'
+      path: '/rollup-sla'
+      fullPath: '/admin/rollup-sla'
+      preLoaderRoute: typeof AuthenticatedAdminRollupSlaRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/rollup-retries': {
       id: '/_authenticated/admin/rollup-retries'
       path: '/rollup-retries'
       fullPath: '/admin/rollup-retries'
       preLoaderRoute: typeof AuthenticatedAdminRollupRetriesRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/rollup-notify-log': {
+      id: '/_authenticated/admin/rollup-notify-log'
+      path: '/rollup-notify-log'
+      fullPath: '/admin/rollup-notify-log'
+      preLoaderRoute: typeof AuthenticatedAdminRollupNotifyLogRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/rollup-notify': {
@@ -2456,6 +2509,13 @@ declare module '@tanstack/react-router' {
       path: '/rollup-alerts'
       fullPath: '/admin/rollup-alerts'
       preLoaderRoute: typeof AuthenticatedAdminRollupAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/retry-log': {
+      id: '/_authenticated/admin/retry-log'
+      path: '/retry-log'
+      fullPath: '/admin/retry-log'
+      preLoaderRoute: typeof AuthenticatedAdminRetryLogRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/retention': {
@@ -3073,10 +3133,13 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRetryLogRoute: typeof AuthenticatedAdminRetryLogRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
   AuthenticatedAdminRollupNotifyRoute: typeof AuthenticatedAdminRollupNotifyRoute
+  AuthenticatedAdminRollupNotifyLogRoute: typeof AuthenticatedAdminRollupNotifyLogRoute
   AuthenticatedAdminRollupRetriesRoute: typeof AuthenticatedAdminRollupRetriesRoute
+  AuthenticatedAdminRollupSlaRoute: typeof AuthenticatedAdminRollupSlaRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -3167,10 +3230,14 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRetryLogRoute: AuthenticatedAdminRetryLogRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
   AuthenticatedAdminRollupNotifyRoute: AuthenticatedAdminRollupNotifyRoute,
+  AuthenticatedAdminRollupNotifyLogRoute:
+    AuthenticatedAdminRollupNotifyLogRoute,
   AuthenticatedAdminRollupRetriesRoute: AuthenticatedAdminRollupRetriesRoute,
+  AuthenticatedAdminRollupSlaRoute: AuthenticatedAdminRollupSlaRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:

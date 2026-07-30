@@ -14,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { SecurityDiffExportButtons } from "@/components/admin/SecurityDiffExportButtons";
+import { SecurityDiffSummaryCard } from "@/components/admin/SecurityDiffSummaryCard";
+import { SecurityFixReportCard } from "@/components/admin/SecurityFixReportCard";
 
 import {
   ackNewFindingAlert,

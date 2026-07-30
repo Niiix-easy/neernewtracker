@@ -33,6 +33,7 @@ import {
   saveRetentionAlertSettings,
   sendRetentionAlertTest,
 } from "@/lib/retention-alerts.functions";
+import { recordRetentionAlertAudit } from "@/lib/retention-alert-audit.functions";
 import {
   DEFAULT_RETENTION_ALERT_SETTINGS,
   RETENTION_ALERT_SEVERITIES,
@@ -105,6 +106,14 @@ function Page() {
         },
       }),
     onSuccess: () => {
+      void recordRetentionAlertAudit({
+        data: {
+          action: "settings_saved",
+          channel: form.slack_webhook_url ? "slack" : form.internal_enabled ? "internal" : null,
+          details: `severidade mínima ${form.min_severity}, limiar ${form.failure_threshold}`,
+          payload: {},
+        },
+      });
       toast.success("Configuração de alertas salva.");
       void settingsQuery.refetch();
     },
@@ -114,6 +123,14 @@ function Page() {
   const test = useMutation({
     mutationFn: () => testFn({}),
     onSuccess: (res) => {
+      void recordRetentionAlertAudit({
+        data: {
+          action: "alert_test_send",
+          channel: res.channels.map((c) => c.channel).join(",") || null,
+          details: res.sent ? "teste entregue" : `teste sem entrega (${res.reason ?? "sem canal"})`,
+          payload: {},
+        },
+      });
       if (!res.sent) toast.warning(`Nenhum canal entregou o teste (${res.reason ?? "sem canal ativo"}).`);
       else toast.success(`Alerta de teste enviado (${res.channels.map((c) => c.channel).join(", ")}).`);
       void dispatchesQuery.refetch();
@@ -164,6 +181,11 @@ function Page() {
         <Button variant="outline" size="sm" asChild>
           <Link to="/admin/retention-runs">
             <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Histórico de execuções
+          </Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/security-notify-prefs">
+            <Bell className="mr-1 h-3.5 w-3.5" /> Minhas preferências de alerta
           </Link>
         </Button>
         <Button

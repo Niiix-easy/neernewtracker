@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -315,6 +315,14 @@ function Page() {
           </div>
         </CardContent>
       </Card>
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/security-notify-prefs">
+            <BellRing className="mr-1 h-3.5 w-3.5" /> Preferências de alerta do re-scan
+          </Link>
+        </Button>
+      </div>
 
       <Card>
         <CardHeader className="pb-3">

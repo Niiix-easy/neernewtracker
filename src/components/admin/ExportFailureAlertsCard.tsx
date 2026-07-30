@@ -194,17 +194,29 @@ export function ExportFailureAlertsCard() {
                     {new Date(a.created_at).toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {(a.details?.timelineLinks ?? []).slice(0, 4).map((l) => (
                     <a
                       key={l.href}
-                      href={l.href}
+                      href={buildTimelineDeepLink({
+                        correlationId: l.correlationId,
+                        reason: a.metric,
+                        channel: a.channel,
+                      })}
                       className="font-mono text-xs text-primary underline underline-offset-2"
-                      title="Abrir na linha do tempo de entrega"
+                      title="Abrir a timeline filtrada por esta correlação e motivo"
                     >
                       {l.correlationId ? l.correlationId.slice(0, 18) : "ver canal"}
                     </a>
                   ))}
+                  <a
+                    href={buildTimelineDeepLink({ reason: a.metric, channel: a.channel })}
+                    className="text-xs text-primary underline underline-offset-2"
+                    title="Abrir a timeline filtrada pelo motivo do evento"
+                  >
+                    timeline por motivo
+                  </a>
+
                   <Badge variant={a.delivered ? "secondary" : "destructive"}>
                     {a.delivered ? "entregue" : "não entregue"}
                   </Badge>

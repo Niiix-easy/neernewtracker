@@ -75,6 +75,7 @@ import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './rout
 import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
 import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
+import { Route as AuthenticatedAdminSlaHistoryRouteImport } from './routes/_authenticated/admin.sla-history'
 import { Route as AuthenticatedAdminSlaConfigRouteImport } from './routes/_authenticated/admin.sla-config'
 import { Route as AuthenticatedAdminSlaAlertsRouteImport } from './routes/_authenticated/admin.sla-alerts'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
@@ -524,6 +525,12 @@ const AuthenticatedAdminStripeBatchJobsRoute =
   AuthenticatedAdminStripeBatchJobsRouteImport.update({
     id: '/stripe-batch-jobs',
     path: '/stripe-batch-jobs',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminSlaHistoryRoute =
+  AuthenticatedAdminSlaHistoryRouteImport.update({
+    id: '/sla-history',
+    path: '/sla-history',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminSlaConfigRoute =
@@ -1164,6 +1171,7 @@ export interface FileRoutesByFullPath {
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
+  '/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1321,6 +1329,7 @@ export interface FileRoutesByTo {
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
+  '/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1480,6 +1489,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/_authenticated/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
+  '/_authenticated/admin/sla-history': typeof AuthenticatedAdminSlaHistoryRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1639,6 +1649,7 @@ export interface FileRouteTypes {
     | '/admin/security-findings'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
+    | '/admin/sla-history'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -1796,6 +1807,7 @@ export interface FileRouteTypes {
     | '/admin/security-findings'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
+    | '/admin/sla-history'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -1954,6 +1966,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/sla-alerts'
     | '/_authenticated/admin/sla-config'
+    | '/_authenticated/admin/sla-history'
     | '/_authenticated/admin/stripe-batch-jobs'
     | '/_authenticated/admin/stripe-deliveries'
     | '/_authenticated/admin/stripe-setup'
@@ -2518,6 +2531,13 @@ declare module '@tanstack/react-router' {
       path: '/stripe-batch-jobs'
       fullPath: '/admin/stripe-batch-jobs'
       preLoaderRoute: typeof AuthenticatedAdminStripeBatchJobsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/sla-history': {
+      id: '/_authenticated/admin/sla-history'
+      path: '/sla-history'
+      fullPath: '/admin/sla-history'
+      preLoaderRoute: typeof AuthenticatedAdminSlaHistoryRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/sla-config': {
@@ -3247,6 +3267,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminSlaAlertsRoute: typeof AuthenticatedAdminSlaAlertsRoute
   AuthenticatedAdminSlaConfigRoute: typeof AuthenticatedAdminSlaConfigRoute
+  AuthenticatedAdminSlaHistoryRoute: typeof AuthenticatedAdminSlaHistoryRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
   AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
   AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
@@ -3352,6 +3373,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminSecurityFindingsRoute,
   AuthenticatedAdminSlaAlertsRoute: AuthenticatedAdminSlaAlertsRoute,
   AuthenticatedAdminSlaConfigRoute: AuthenticatedAdminSlaConfigRoute,
+  AuthenticatedAdminSlaHistoryRoute: AuthenticatedAdminSlaHistoryRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
     AuthenticatedAdminStripeBatchJobsRoute,
   AuthenticatedAdminStripeDeliveriesRoute:

@@ -29,14 +29,15 @@ export const Route = createFileRoute("/_authenticated/admin/event-engine")({
 });
 
 const columns: CsvColumn<TrackingEventRow>[] = [
-  { key: "occurred_at", header: "Data" },
-  { key: "event_name", header: "Evento" },
-  { key: "event_category", header: "Categoria" },
-  { key: "source", header: "Origem" },
-  { key: "campaign", header: "Campanha" },
-  { key: "page_path", header: "Página" },
-  { key: "value", header: "Valor" },
+  { key: "occurred_at", header: "Data", value: (r) => r.occurred_at },
+  { key: "event_name", header: "Evento", value: (r) => r.event_name },
+  { key: "event_category", header: "Categoria", value: (r) => r.event_category },
+  { key: "source", header: "Origem", value: (r) => r.source },
+  { key: "campaign", header: "Campanha", value: (r) => r.campaign },
+  { key: "page_path", header: "Página", value: (r) => r.page_path },
+  { key: "value", header: "Valor", value: (r) => r.value },
 ];
+
 
 function EventEnginePage() {
   const { allowed, loading } = useRequireRole("admin");

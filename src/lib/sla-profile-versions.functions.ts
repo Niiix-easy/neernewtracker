@@ -4,7 +4,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { assertAdmin } from "@/lib/admin-check";
+import { assertPermission } from "@/lib/admin-check";
 import { z } from "zod";
 import { buildSnapshot, type SlaProfileVersion } from "@/lib/sla-profile-versions";
 import { normalizeProfile, validateProfile, type SlaProfileInput } from "@/lib/sla-profiles";
@@ -17,7 +17,7 @@ export const listSlaProfileVersions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ profileId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ rows: SlaProfileVersion[]; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "admin.view");
     const { data: rows, error } = await (context.supabase as any)
       .from("rollup_sla_profile_versions")
       .select(COLUMNS)
@@ -34,7 +34,7 @@ export const rollbackSlaProfile = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ versionId: z.string().uuid() }).parse(d))
   .handler(
     async ({ data, context }): Promise<{ ok: boolean; version: number | null; error: string | null }> => {
-      await assertAdmin(context.supabase as any, context.userId);
+      await assertPermission(context.supabase as any, context.userId, "sla.profile.rollback");
       const sb = context.supabase as any;
 
       const { data: target, error: vErr } = await sb

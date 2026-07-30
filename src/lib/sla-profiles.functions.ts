@@ -4,7 +4,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { assertAdmin } from "@/lib/admin-check";
+import { assertPermission } from "@/lib/admin-check";
 import { z } from "zod";
 import { normalizeProfile, validateProfile, type SlaProfile, type SlaProfileInput } from "@/lib/sla-profiles";
 import { buildSnapshot } from "@/lib/sla-profile-versions";
@@ -53,7 +53,7 @@ async function recordVersion(
 export const listSlaProfiles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<{ rows: SlaProfile[]; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "admin.view");
     const { data, error } = await (context.supabase as any)
       .from("rollup_sla_profiles")
       .select(COLUMNS)
@@ -74,7 +74,7 @@ export const saveSlaProfile = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<{ ok: boolean; id: string | null; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "sla.profile.write");
 
     const normalized = normalizeProfile(data.input as SlaProfileInput);
 
@@ -119,7 +119,7 @@ export const deleteSlaProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "sla.profile.write");
     const { error } = await (context.supabase as any).from("rollup_sla_profiles").delete().eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };
   });
@@ -128,7 +128,7 @@ export const toggleSlaProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "sla.profile.write");
     const { error } = await (context.supabase as any)
       .from("rollup_sla_profiles")
       .update({ active: data.active })

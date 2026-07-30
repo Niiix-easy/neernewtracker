@@ -26,6 +26,8 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { RetentionAlertSimulateCard } from "@/components/admin/RetentionAlertSimulateCard";
 import { RetentionAlertRetryCard } from "@/components/admin/RetentionAlertRetryCard";
 import { RetentionAlertAuditCard } from "@/components/admin/RetentionAlertAuditCard";
+import { RealtimeBadge } from "@/components/admin/RealtimeBadge";
+import { useRealtimeTable } from "@/hooks/use-realtime-table";
 
 import {
   getRetentionAlertSettings,

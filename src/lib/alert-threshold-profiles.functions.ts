@@ -72,6 +72,8 @@ export const testAlertThresholdProfile = createServerFn({ method: "POST" })
           subject: payload.subject,
           body: payload.body,
           correlationId: payload.correlationId,
+          deepLink: `/admin/alert-thresholds?profile=${data.profile}&channel=${data.channel}`,
+
           baseUrl: process.env.PUBLIC_BASE_URL ?? "https://nertracker.lovable.app",
         }),
     });

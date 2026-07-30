@@ -352,7 +352,10 @@ function Page() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Histórico de envios ({dispatchView.filtered})</CardTitle>
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+            <span>Histórico de envios ({dispatchView.filtered})</span>
+            <RealtimeBadge status={liveStatus} />
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="relative max-w-sm">

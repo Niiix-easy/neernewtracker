@@ -20,9 +20,10 @@ export type MockUser = {
   id: string;
   name: string;
   email: string;
-  role: "user" | "admin";
+  role: AppRole;
   createdAt: string;
 };
+
 
 type AuthState = {
   user: MockUser | null;

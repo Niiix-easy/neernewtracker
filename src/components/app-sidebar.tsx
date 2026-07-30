@@ -486,6 +486,26 @@ export function AppSidebar() {
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/sla-history")}>
+                    <Link to="/admin/sla-history" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Histórico de correções</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/sla-simulator")}>
+                    <Link to="/admin/sla-simulator" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Simulador de SLA</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/recon-fix-audit")}>
                     <Link to="/admin/recon-fix-audit" className="flex items-center gap-2">
                       <Activity className="h-4 w-4 shrink-0" />

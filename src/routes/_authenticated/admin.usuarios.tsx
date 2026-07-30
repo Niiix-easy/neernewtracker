@@ -241,6 +241,8 @@ function AdminUsersPage() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="user">user</SelectItem>
+                          <SelectItem value="viewer">viewer</SelectItem>
+                          <SelectItem value="operator">operator</SelectItem>
                           <SelectItem value="admin">admin</SelectItem>
                         </SelectContent>
                       </Select>

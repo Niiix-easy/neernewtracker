@@ -11,6 +11,7 @@ import { kiwifyAdapter } from "./kiwify";
 import { eduzzAdapter } from "./eduzz";
 import { mercadolivreAdapter } from "./mercadolivre";
 import { shopeeAdapter } from "./shopee";
+import { amazonAdapter } from "./amazon";
 
 const registry: Record<MarketplacePlatform, MarketplaceAdapter> = {
   woocommerce: woocommerceAdapter,
@@ -21,6 +22,7 @@ const registry: Record<MarketplacePlatform, MarketplaceAdapter> = {
   eduzz: eduzzAdapter,
   mercadolivre: mercadolivreAdapter,
   shopee: shopeeAdapter,
+  amazon: amazonAdapter,
 };
 
 export function getAdapter(platform: MarketplacePlatform): MarketplaceAdapter {

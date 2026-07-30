@@ -4,7 +4,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { assertAdmin } from "@/lib/admin-check";
+import { assertPermission } from "@/lib/admin-check";
 import { z } from "zod";
 import { buildSlaDays, summarizeSla, type SlaRunLike } from "@/lib/rollup-sla";
 import type { SlaProfile } from "@/lib/sla-profiles";
@@ -27,7 +27,7 @@ export const listSlaAlerts = createServerFn({ method: "GET" })
       .parse(d ?? {}),
   )
   .handler(async ({ data, context }): Promise<{ rows: SlaAlertRow[]; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "admin.view");
     let q = (context.supabase as any)
       .from("rollup_sla_alerts")
       .select(ALERT_COLUMNS)
@@ -46,7 +46,7 @@ export const acknowledgeSlaAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500).default("") }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "sla.ack");
     const invalid = validateAlertNote(data.note, "ack");
     if (invalid) return { ok: false, error: invalid };
     const { error } = await (context.supabase as any)
@@ -66,7 +66,7 @@ export const resolveSlaAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500) }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
-    await assertAdmin(context.supabase as any, context.userId);
+    await assertPermission(context.supabase as any, context.userId, "sla.resolve");
     const invalid = validateAlertNote(data.note, "resolve");
     if (invalid) return { ok: false, error: invalid };
     const now = new Date().toISOString();
@@ -101,7 +101,7 @@ export const evaluateSlaBreaches = createServerFn({ method: "POST" })
     async ({
       context,
     }): Promise<{ evaluated: number; created: number; skipped: number; alerts: SlaAlertRow[]; error: string | null }> => {
-      await assertAdmin(context.supabase as any, context.userId);
+      await assertPermission(context.supabase as any, context.userId, "ops.execute");
       const sb = context.supabase as any;
 
       const { data: profiles, error: pErr } = await sb

@@ -5336,7 +5336,7 @@ export type Database = {
     }
     Enums: {
       account_role: "owner" | "admin" | "member"
-      app_role: "admin" | "user"
+      app_role: "admin" | "user" | "viewer" | "operator"
       marketplace_platform:
         | "shopify"
         | "woocommerce"
@@ -5346,6 +5346,7 @@ export type Database = {
         | "eduzz"
         | "mercadolivre"
         | "shopee"
+        | "amazon"
       marketplace_status: "pending" | "connected" | "error" | "disabled"
     }
     CompositeTypes: {
@@ -5475,7 +5476,7 @@ export const Constants = {
   public: {
     Enums: {
       account_role: ["owner", "admin", "member"],
-      app_role: ["admin", "user"],
+      app_role: ["admin", "user", "viewer", "operator"],
       marketplace_platform: [
         "shopify",
         "woocommerce",
@@ -5485,6 +5486,7 @@ export const Constants = {
         "eduzz",
         "mercadolivre",
         "shopee",
+        "amazon",
       ],
       marketplace_status: ["pending", "connected", "error", "disabled"],
     },

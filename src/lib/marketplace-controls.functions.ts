@@ -33,7 +33,7 @@ export const setMarketplaceAutoSyncPaused = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data: conn, error: cErr } = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, platform, account_label, auto_sync_paused")
       .eq("id", data.connectionId)
       .maybeSingle();
@@ -57,7 +57,7 @@ export const setMarketplaceAutoSyncPaused = createServerFn({ method: "POST" })
     const { error } = await context.supabase
       .from("marketplace_connections")
       .update(patch)
-      .eq("id", conn.id);
+      .eq("id", conn.id as string);
     if (error) throw new Error(error.message);
 
     await context.supabase.from("admin_sensitive_audit").insert({
@@ -92,7 +92,7 @@ export const bulkSetAutoSyncPaused = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data: conns, error: cErr } = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, platform, account_label, auto_sync_paused")
       .in("id", data.connectionIds);
     if (cErr) throw new Error(cErr.message);
@@ -165,7 +165,7 @@ export const listMarketplaceIntegrationTimeline = createServerFn({ method: "POST
     await assertAdmin(context.supabase, context.userId);
 
     const { data: conn, error: cErr } = await context.supabase
-      .from("marketplace_connections")
+      .from("marketplace_connections_admin")
       .select("id, platform, account_label, status, last_sync_at, auto_sync_paused, auto_sync_paused_at, auto_sync_paused_reason")
       .eq("id", data.connectionId)
       .maybeSingle();
@@ -176,7 +176,7 @@ export const listMarketplaceIntegrationTimeline = createServerFn({ method: "POST
     let q = context.supabase
       .from("marketplace_sync_runs")
       .select("id, status, kind, attempt, max_attempts, started_at, finished_at, duration_ms, error_message, next_retry_at, parent_run_id, orders_new, orders_updated, products_new, products_updated")
-      .eq("connection_id", conn.id)
+      .eq("connection_id", conn.id as string)
       .gte("started_at", since)
       .order("started_at", { ascending: false })
       .limit(data.limit);
@@ -219,7 +219,7 @@ export const listMarketplaceIntegrationTimeline = createServerFn({ method: "POST
     const { data: winRows } = await context.supabase
       .from("marketplace_maintenance_windows")
       .select("id, starts_at, ends_at, reason, suppress_alerts, suppress_retries")
-      .eq("connection_id", conn.id)
+      .eq("connection_id", conn.id as string)
       .or(`and(starts_at.lte.${rangeEnd},ends_at.gte.${rangeStart})`);
     const windows = (winRows ?? []) as Array<{
       id: string;

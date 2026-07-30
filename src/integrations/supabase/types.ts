@@ -1868,6 +1868,73 @@ export type Database = {
             referencedRelation: "marketplace_connections"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "marketplace_channel_mappings_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketplace_connection_tests: {
+        Row: {
+          account_label: string | null
+          checks: Json
+          connection_id: string
+          created_at: string
+          duration_ms: number
+          finished_at: string
+          id: string
+          ok: boolean
+          platform: string
+          started_at: string
+          summary: string
+          user_id: string
+        }
+        Insert: {
+          account_label?: string | null
+          checks?: Json
+          connection_id: string
+          created_at?: string
+          duration_ms?: number
+          finished_at?: string
+          id?: string
+          ok?: boolean
+          platform: string
+          started_at?: string
+          summary?: string
+          user_id: string
+        }
+        Update: {
+          account_label?: string | null
+          checks?: Json
+          connection_id?: string
+          created_at?: string
+          duration_ms?: number
+          finished_at?: string
+          id?: string
+          ok?: boolean
+          platform?: string
+          started_at?: string
+          summary?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_connection_tests_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_connection_tests_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
         ]
       }
       marketplace_connections: {
@@ -1966,6 +2033,13 @@ export type Database = {
             referencedRelation: "marketplace_connections"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "marketplace_maintenance_windows_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
         ]
       }
       marketplace_orders: {
@@ -2040,6 +2114,13 @@ export type Database = {
             referencedRelation: "marketplace_connections"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "marketplace_orders_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
         ]
       }
       marketplace_products: {
@@ -2097,6 +2178,13 @@ export type Database = {
             columns: ["connection_id"]
             isOneToOne: false
             referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_products_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
             referencedColumns: ["id"]
           },
         ]
@@ -2232,6 +2320,13 @@ export type Database = {
             referencedRelation: "marketplace_connections"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "marketplace_sales_alert_rules_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
         ]
       }
       marketplace_sync_alert_configs: {
@@ -2346,6 +2441,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "marketplace_sync_runs_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "marketplace_sync_runs_parent_run_id_fkey"
             columns: ["parent_run_id"]
             isOneToOne: false
@@ -2406,6 +2508,13 @@ export type Database = {
             columns: ["connection_id"]
             isOneToOne: false
             referencedRelation: "marketplace_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_webhook_events_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_connections_admin"
             referencedColumns: ["id"]
           },
         ]
@@ -3872,6 +3981,45 @@ export type Database = {
         }
         Relationships: []
       }
+      sla_bulk_claims: {
+        Row: {
+          action: string
+          created_at: string
+          dedupe_key: string
+          finished_at: string | null
+          id: string
+          ids_count: number
+          result: Json | null
+          status: string
+          user_id: string
+          window_seconds: number
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          dedupe_key: string
+          finished_at?: string | null
+          id?: string
+          ids_count?: number
+          result?: Json | null
+          status?: string
+          user_id: string
+          window_seconds?: number
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          dedupe_key?: string
+          finished_at?: string | null
+          id?: string
+          ids_count?: number
+          result?: Json | null
+          status?: string
+          user_id?: string
+          window_seconds?: number
+        }
+        Relationships: []
+      }
       stripe_batch_reprocess_jobs: {
         Row: {
           actor_id: string
@@ -5216,7 +5364,54 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      marketplace_connections_admin: {
+        Row: {
+          account_label: string | null
+          auto_sync_paused: boolean | null
+          auto_sync_paused_at: string | null
+          auto_sync_paused_by: string | null
+          auto_sync_paused_reason: string | null
+          created_at: string | null
+          error_message: string | null
+          id: string | null
+          last_sync_at: string | null
+          platform: Database["public"]["Enums"]["marketplace_platform"] | null
+          status: Database["public"]["Enums"]["marketplace_status"] | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          account_label?: string | null
+          auto_sync_paused?: boolean | null
+          auto_sync_paused_at?: string | null
+          auto_sync_paused_by?: string | null
+          auto_sync_paused_reason?: string | null
+          created_at?: string | null
+          error_message?: string | null
+          id?: string | null
+          last_sync_at?: string | null
+          platform?: Database["public"]["Enums"]["marketplace_platform"] | null
+          status?: Database["public"]["Enums"]["marketplace_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          account_label?: string | null
+          auto_sync_paused?: boolean | null
+          auto_sync_paused_at?: string | null
+          auto_sync_paused_by?: string | null
+          auto_sync_paused_reason?: string | null
+          created_at?: string | null
+          error_message?: string | null
+          id?: string | null
+          last_sync_at?: string | null
+          platform?: Database["public"]["Enums"]["marketplace_platform"] | null
+          status?: Database["public"]["Enums"]["marketplace_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       admin_cron_health: {

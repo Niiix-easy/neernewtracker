@@ -190,8 +190,13 @@ export const testAmazonConnection = createServerFn({ method: "POST" })
     return report;
   });
 
-/** Atualiza o status da conexão e registra a auditoria (sem segredos). */
+/**
+ * Atualiza o status da conexão, grava o histórico do teste na conta
+ * (etapas, timestamps, erro traduzido e duração — sem credenciais nem
+ * fragmentos de token) e registra a auditoria administrativa.
+ */
 async function persistResult(sb: any, userId: string, conn: any, report: AmazonTestReport): Promise<void> {
+  const { buildTestHistoryRow } = await import("@/lib/marketplace-connection-tests");
   try {
     await sb
       .from("marketplace_connections")
@@ -201,6 +206,16 @@ async function persistResult(sb: any, userId: string, conn: any, report: AmazonT
       })
       .eq("id", conn.id)
       .eq("user_id", userId);
+
+    await sb.from("marketplace_connection_tests").insert(
+      buildTestHistoryRow({
+        connectionId: conn.id,
+        userId,
+        platform: conn.platform ?? "amazon",
+        accountLabel: conn.account_label ?? null,
+        report,
+      }),
+    );
 
     await sb.from("admin_sensitive_audit").insert({
       action: "amazon_connection_test",
@@ -217,6 +232,7 @@ async function persistResult(sb: any, userId: string, conn: any, report: AmazonT
       },
     });
   } catch {
-    // Auditoria nunca deve derrubar o teste de conexão.
+    // Auditoria/histórico nunca devem derrubar o teste de conexão.
   }
 }
+

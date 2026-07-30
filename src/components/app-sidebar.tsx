@@ -457,6 +457,17 @@ export function AppSidebar() {
                 </SidebarMenuItem>
 
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/jobs-health")}>
+                    <Link to="/admin/jobs-health" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Saúde dos jobs</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/sla-config")}>
                     <Link to="/admin/sla-config" className="flex items-center gap-2">
                       <Activity className="h-4 w-4 shrink-0" />

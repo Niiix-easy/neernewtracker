@@ -140,6 +140,13 @@ function Page() {
 
   const rows = dispatchesQuery.data?.rows ?? [];
 
+  const { status: liveStatus } = useRealtimeTable(
+    ["retention_alert_dispatches", "retention_alert_retry_queue"],
+    () => void dispatchesQuery.refetch(),
+  );
+
+
+
   const [dispatchSearch, setDispatchSearch] = useState("");
   const [dispatchSort, setDispatchSort] = useState<{ key: string | null; dir: SortDir }>({
     key: "created_at",

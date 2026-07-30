@@ -113,6 +113,7 @@ import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminCampaignReconciliationRouteImport } from './routes/_authenticated/admin.campaign-reconciliation'
 import { Route as AuthenticatedAdminCampaignMetricsRouteImport } from './routes/_authenticated/admin.campaign-metrics'
 import { Route as AuthenticatedAdminCampaignIncrementalRouteImport } from './routes/_authenticated/admin.campaign-incremental'
+import { Route as AuthenticatedAdminCampaignExportsRouteImport } from './routes/_authenticated/admin.campaign-exports'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
@@ -740,6 +741,12 @@ const AuthenticatedAdminCampaignIncrementalRoute =
     path: '/campaign-incremental',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminCampaignExportsRoute =
+  AuthenticatedAdminCampaignExportsRouteImport.update({
+    id: '/campaign-exports',
+    path: '/campaign-exports',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAuthzEventsRoute =
   AuthenticatedAdminAuthzEventsRouteImport.update({
     id: '/authz-events',
@@ -1015,6 +1022,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-exports': typeof AuthenticatedAdminCampaignExportsRoute
   '/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
@@ -1158,6 +1166,7 @@ export interface FileRoutesByTo {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-exports': typeof AuthenticatedAdminCampaignExportsRoute
   '/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
@@ -1303,6 +1312,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/_authenticated/admin/campaign-exports': typeof AuthenticatedAdminCampaignExportsRoute
   '/_authenticated/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/_authenticated/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/_authenticated/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
@@ -1448,6 +1458,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-exports'
     | '/admin/campaign-incremental'
     | '/admin/campaign-metrics'
     | '/admin/campaign-reconciliation'
@@ -1591,6 +1602,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-exports'
     | '/admin/campaign-incremental'
     | '/admin/campaign-metrics'
     | '/admin/campaign-reconciliation'
@@ -1735,6 +1747,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/authz-events'
+    | '/_authenticated/admin/campaign-exports'
     | '/_authenticated/admin/campaign-incremental'
     | '/_authenticated/admin/campaign-metrics'
     | '/_authenticated/admin/campaign-reconciliation'
@@ -2603,6 +2616,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminCampaignIncrementalRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/campaign-exports': {
+      id: '/_authenticated/admin/campaign-exports'
+      path: '/campaign-exports'
+      fullPath: '/admin/campaign-exports'
+      preLoaderRoute: typeof AuthenticatedAdminCampaignExportsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/authz-events': {
       id: '/_authenticated/admin/authz-events'
       path: '/authz-events'
@@ -2915,6 +2935,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
+  AuthenticatedAdminCampaignExportsRoute: typeof AuthenticatedAdminCampaignExportsRoute
   AuthenticatedAdminCampaignIncrementalRoute: typeof AuthenticatedAdminCampaignIncrementalRoute
   AuthenticatedAdminCampaignMetricsRoute: typeof AuthenticatedAdminCampaignMetricsRoute
   AuthenticatedAdminCampaignReconciliationRoute: typeof AuthenticatedAdminCampaignReconciliationRoute
@@ -2989,6 +3010,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
+  AuthenticatedAdminCampaignExportsRoute:
+    AuthenticatedAdminCampaignExportsRoute,
   AuthenticatedAdminCampaignIncrementalRoute:
     AuthenticatedAdminCampaignIncrementalRoute,
   AuthenticatedAdminCampaignMetricsRoute:

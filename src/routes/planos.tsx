@@ -32,7 +32,13 @@ type Plan = {
   features: unknown;
   highlight: boolean;
   active: boolean;
-  __promo_window?: { id: string; plan_slug: string; starts_at: string; ends_at: string; reason: string } | null;
+  __promo_window?: {
+    id: string;
+    plan_slug: string;
+    starts_at: string;
+    ends_at: string;
+    public_label: string | null;
+  } | null;
 };
 
 function CountdownBadge({ endsAt }: { endsAt: string }) {

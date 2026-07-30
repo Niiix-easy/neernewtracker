@@ -60,7 +60,7 @@ export const listActiveWindows = createServerFn({ method: "GET" }).handler(async
   const nowIso = new Date().toISOString();
   const { data, error } = await supa
     .from("promotional_free_windows")
-    .select("id, plan_slug, starts_at, ends_at, reason")
+    .select("id, plan_slug, starts_at, ends_at, public_label")
     .eq("active", true)
     .lte("starts_at", nowIso)
     .gte("ends_at", nowIso);

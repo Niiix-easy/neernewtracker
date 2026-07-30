@@ -30,7 +30,10 @@ const windowSchema = z.object({
   plan_slug: z.string().min(1).max(64),
   starts_at: z.string().datetime(),
   ends_at: z.string().datetime(),
+  /** Motivo interno — nunca exposto ao público. */
   reason: z.string().min(1).max(200),
+  /** Texto exibido na página pública de planos. Se vazio, usa o motivo. */
+  public_label: z.string().max(200).optional(),
   active: z.boolean().default(true),
 });
 

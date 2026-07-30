@@ -15,6 +15,8 @@ export type SecurityAuditAction =
   | "diff_exported"
   | "scan_exported"
   | "schedule_updated"
+  | "baseline_recorded"
+  | "notify_retried"
   | "audit_exported";
 
 export type SecurityAuditRawRow = {

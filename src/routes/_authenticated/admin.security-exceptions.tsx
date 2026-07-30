@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
+import { SecurityDiffExportButtons } from "@/components/admin/SecurityDiffExportButtons";
+
 import {
   ackNewFindingAlert,
   buildAllowlistDiffReport,
@@ -353,6 +355,13 @@ function Page() {
                   </Badge>
                 )}
               </div>
+              <SecurityDiffExportButtons
+                entries={diff.entries}
+                allowlist={diff.allowlist}
+                missing={diff.missing}
+                summary={diff.summary as unknown as Record<string, number>}
+              />
+
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>

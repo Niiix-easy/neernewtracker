@@ -12,7 +12,7 @@ export type ManagedUser = {
   id: string;
   name: string;
   email: string;
-  role: "user" | "admin";
+  role: "user" | "viewer" | "operator" | "admin";
   createdAt: string;
 };
 
@@ -41,10 +41,13 @@ export const listAllUsers = createServerFn({ method: "POST" })
       .in("user_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
     if (rolesErr) throw new Error(rolesErr.message);
 
-    const roleMap = new Map<string, "user" | "admin">();
+    const roleMap = new Map<string, "user" | "viewer" | "operator" | "admin">();
     for (const r of roleRows ?? []) {
-      if (r.role === "admin") roleMap.set(r.user_id as string, "admin");
-      else if (!roleMap.has(r.user_id as string)) roleMap.set(r.user_id as string, "user");
+      const rank = { user: 0, viewer: 1, operator: 2, admin: 3 } as const;
+      const next = (r.role as string) as keyof typeof rank;
+      if (!(next in rank)) continue;
+      const cur = roleMap.get(r.user_id as string) ?? "user";
+      if (rank[next] > rank[cur]) roleMap.set(r.user_id as string, next);
     }
 
     return usersData.users.map((u) => {
@@ -65,7 +68,7 @@ export const listAllUsers = createServerFn({ method: "POST" })
 
 const setRoleSchema = z.object({
   userId: z.string().uuid(),
-  role: z.enum(["user", "admin"]),
+  role: z.enum(["user", "viewer", "operator", "admin"]),
 });
 
 export const setUserRole = createServerFn({ method: "POST" })

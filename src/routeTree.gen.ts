@@ -109,6 +109,7 @@ import { Route as AuthenticatedAdminE2eCleanupRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
+import { Route as AuthenticatedAdminCampaignMetricsRouteImport } from './routes/_authenticated/admin.campaign-metrics'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
@@ -710,6 +711,12 @@ const AuthenticatedAdminCronHealthRoute =
     path: '/cron-health',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminCampaignMetricsRoute =
+  AuthenticatedAdminCampaignMetricsRouteImport.update({
+    id: '/campaign-metrics',
+    path: '/campaign-metrics',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAuthzEventsRoute =
   AuthenticatedAdminAuthzEventsRouteImport.update({
     id: '/authz-events',
@@ -973,6 +980,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1110,6 +1118,7 @@ export interface FileRoutesByTo {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1249,6 +1258,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/_authenticated/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1388,6 +1398,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-metrics'
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
@@ -1525,6 +1536,7 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-metrics'
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
@@ -1663,6 +1675,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/authz-events'
+    | '/_authenticated/admin/campaign-metrics'
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
@@ -2495,6 +2508,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminCronHealthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/campaign-metrics': {
+      id: '/_authenticated/admin/campaign-metrics'
+      path: '/campaign-metrics'
+      fullPath: '/admin/campaign-metrics'
+      preLoaderRoute: typeof AuthenticatedAdminCampaignMetricsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/authz-events': {
       id: '/_authenticated/admin/authz-events'
       path: '/authz-events'
@@ -2793,6 +2813,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
+  AuthenticatedAdminCampaignMetricsRoute: typeof AuthenticatedAdminCampaignMetricsRoute
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -2863,6 +2884,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
+  AuthenticatedAdminCampaignMetricsRoute:
+    AuthenticatedAdminCampaignMetricsRoute,
   AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:

@@ -46,7 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2 } from "lucide-react";
+import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2, Activity } from "lucide-react";
 
 const adminSearchSchema = z.object({
   alertsQ: fallback(z.string(), "").default(""),
@@ -323,6 +323,13 @@ function AdminPage() {
           title="Retenção e limpeza"
           desc="Períodos automáticos de expiração por tabela."
         />
+        <AdminNavCard
+          to="/admin/retention-runs"
+          icon={<Activity className="h-5 w-5" />}
+          title="Execuções do cleanup"
+          desc="Logs estruturados e métricas de sucesso/erro do cron de retenção."
+        />
+
         <AdminNavCard
           to="/admin/module-health"
           icon={<AlertTriangle className="h-5 w-5" />}

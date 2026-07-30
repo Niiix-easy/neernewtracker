@@ -190,6 +190,14 @@ function Page() {
 
       <SecurityRescanCard enabled={role.allowed} />
 
+      <SecurityBulkActionsCard enabled={role.allowed} />
+
+      <SecurityScheduleCard enabled={role.allowed} />
+
+      <SecurityScanHistoryCard enabled={role.allowed} />
+
+      <SecurityPagedExportCard enabled={role.allowed} />
+
       <SecurityAuditTrailCard enabled={role.allowed} />
 
       <Card>

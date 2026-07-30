@@ -447,6 +447,42 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
 
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/ops-status")}>
+                    <Link to="/admin/ops-status" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Status da operação</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/sla-config")}>
+                    <Link to="/admin/sla-config" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Configurações de SLA</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/sla-alerts")}>
+                    <Link to="/admin/sla-alerts" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Alertas de SLA</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/recon-fix-audit")}>
+                    <Link to="/admin/recon-fix-audit" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Auditoria “Corrigir agora”</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
 
 
                 <SidebarMenuItem>

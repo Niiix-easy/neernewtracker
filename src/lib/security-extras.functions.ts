@@ -201,7 +201,7 @@ export const retryNotifyDelivery = createServerFn({ method: "POST" })
       .maybeSingle();
 
     await audit(context.supabase, {
-      action: "rescan_triggered",
+      action: "notify_retried",
       correlationId: original.correlation_id,
       internalIds: (original.internal_ids ?? []) as string[],
       details: `Reenvio manual da notificação (${original.channel}) — tentativa ${attempt}: ${result.ok ? "enviada" : `falha (${result.error})`}.`,

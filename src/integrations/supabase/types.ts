@@ -798,6 +798,57 @@ export type Database = {
         }
         Relationships: []
       }
+      campaign_reconciliation_runs: {
+        Row: {
+          created_at: string
+          critical_count: number
+          days: number
+          error: string | null
+          finished_at: string | null
+          id: string
+          ok_count: number
+          rows_total: number
+          source: string
+          started_at: string
+          status: string
+          summary: Json
+          warn_count: number
+          worst_drift_pct: number
+        }
+        Insert: {
+          created_at?: string
+          critical_count?: number
+          days?: number
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          ok_count?: number
+          rows_total?: number
+          source?: string
+          started_at?: string
+          status?: string
+          summary?: Json
+          warn_count?: number
+          worst_drift_pct?: number
+        }
+        Update: {
+          created_at?: string
+          critical_count?: number
+          days?: number
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          ok_count?: number
+          rows_total?: number
+          source?: string
+          started_at?: string
+          status?: string
+          summary?: Json
+          warn_count?: number
+          worst_drift_pct?: number
+        }
+        Relationships: []
+      }
       campaign_rollup_alert_settings: {
         Row: {
           auto_requeue: boolean
@@ -827,40 +878,61 @@ export type Database = {
       }
       campaign_rollup_alerts: {
         Row: {
+          ack_note: string | null
+          acknowledged_at: string | null
+          acknowledged_by: string | null
           created_at: string
           delay_hours: number | null
           detail: string | null
           id: string
           kind: string
           last_success_at: string | null
+          notified_at: string | null
           requeue_result: string | null
           requeued: boolean
           resolved_at: string | null
+          retry_count: number
           run_id: string | null
+          scope_campaign: string | null
+          scope_source: string | null
         }
         Insert: {
+          ack_note?: string | null
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
           created_at?: string
           delay_hours?: number | null
           detail?: string | null
           id?: string
           kind: string
           last_success_at?: string | null
+          notified_at?: string | null
           requeue_result?: string | null
           requeued?: boolean
           resolved_at?: string | null
+          retry_count?: number
           run_id?: string | null
+          scope_campaign?: string | null
+          scope_source?: string | null
         }
         Update: {
+          ack_note?: string | null
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
           created_at?: string
           delay_hours?: number | null
           detail?: string | null
           id?: string
           kind?: string
           last_success_at?: string | null
+          notified_at?: string | null
           requeue_result?: string | null
           requeued?: boolean
           resolved_at?: string | null
+          retry_count?: number
           run_id?: string | null
+          scope_campaign?: string | null
+          scope_source?: string | null
         }
         Relationships: []
       }
@@ -3328,6 +3400,129 @@ export type Database = {
           notification_job_runs_days?: number
           updated_at?: string
           updated_by?: string | null
+        }
+        Relationships: []
+      }
+      rollup_notifications: {
+        Row: {
+          alert_id: string | null
+          channel: string
+          created_at: string
+          detail: string | null
+          error: string | null
+          id: string
+          kind: string
+          requeue_link: string | null
+          status: string
+        }
+        Insert: {
+          alert_id?: string | null
+          channel: string
+          created_at?: string
+          detail?: string | null
+          error?: string | null
+          id?: string
+          kind: string
+          requeue_link?: string | null
+          status?: string
+        }
+        Update: {
+          alert_id?: string | null
+          channel?: string
+          created_at?: string
+          detail?: string | null
+          error?: string | null
+          id?: string
+          kind?: string
+          requeue_link?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      rollup_notify_settings: {
+        Row: {
+          admin_base_url: string | null
+          base_backoff_seconds: number
+          cooldown_minutes: number
+          enabled: boolean
+          id: string
+          internal_enabled: boolean
+          max_retries: number
+          slack_webhook_url: string | null
+          updated_at: string
+          updated_by: string | null
+          webhook_url: string | null
+        }
+        Insert: {
+          admin_base_url?: string | null
+          base_backoff_seconds?: number
+          cooldown_minutes?: number
+          enabled?: boolean
+          id?: string
+          internal_enabled?: boolean
+          max_retries?: number
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          webhook_url?: string | null
+        }
+        Update: {
+          admin_base_url?: string | null
+          base_backoff_seconds?: number
+          cooldown_minutes?: number
+          enabled?: boolean
+          id?: string
+          internal_enabled?: boolean
+          max_retries?: number
+          slack_webhook_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          webhook_url?: string | null
+        }
+        Relationships: []
+      }
+      rollup_retry_attempts: {
+        Row: {
+          actor_user_id: string | null
+          alert_id: string | null
+          attempt_no: number
+          backoff_ms: number
+          created_at: string
+          error: string | null
+          id: string
+          job_kind: string
+          job_ref: string | null
+          next_attempt_at: string | null
+          outcome: string | null
+          status: string
+        }
+        Insert: {
+          actor_user_id?: string | null
+          alert_id?: string | null
+          attempt_no?: number
+          backoff_ms?: number
+          created_at?: string
+          error?: string | null
+          id?: string
+          job_kind: string
+          job_ref?: string | null
+          next_attempt_at?: string | null
+          outcome?: string | null
+          status?: string
+        }
+        Update: {
+          actor_user_id?: string | null
+          alert_id?: string | null
+          attempt_no?: number
+          backoff_ms?: number
+          created_at?: string
+          error?: string | null
+          id?: string
+          job_kind?: string
+          job_ref?: string | null
+          next_attempt_at?: string | null
+          outcome?: string | null
+          status?: string
         }
         Relationships: []
       }

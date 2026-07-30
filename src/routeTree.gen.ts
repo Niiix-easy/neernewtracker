@@ -77,8 +77,12 @@ import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
+import { Route as AuthenticatedAdminRollupRetriesRouteImport } from './routes/_authenticated/admin.rollup-retries'
+import { Route as AuthenticatedAdminRollupNotifyRouteImport } from './routes/_authenticated/admin.rollup-notify'
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
+import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
+import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
 import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './routes/_authenticated/admin.planos-promocionais'
@@ -141,6 +145,7 @@ import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/publi
 import { Route as ApiPublicHooksExportFailureAlertsRouteImport } from './routes/api/public/hooks/export-failure-alerts'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as ApiPublicHooksCampaignRollupRouteImport } from './routes/api/public/hooks/campaign-rollup'
+import { Route as ApiPublicHooksCampaignReconciliationRouteImport } from './routes/api/public/hooks/campaign-reconciliation'
 import { Route as ApiPublicHooksArchiveNotificationHistoryRouteImport } from './routes/api/public/hooks/archive-notification-history'
 import { Route as ApiAdminNotificationTrailCorrelationIdRouteImport } from './routes/api/admin/notification-trail.$correlationId'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
@@ -525,16 +530,40 @@ const AuthenticatedAdminSecurityDiffRunRoute =
     path: '/security-diff-run',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminRollupRetriesRoute =
+  AuthenticatedAdminRollupRetriesRouteImport.update({
+    id: '/rollup-retries',
+    path: '/rollup-retries',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRollupNotifyRoute =
+  AuthenticatedAdminRollupNotifyRouteImport.update({
+    id: '/rollup-notify',
+    path: '/rollup-notify',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminRollupHealthRoute =
   AuthenticatedAdminRollupHealthRouteImport.update({
     id: '/rollup-health',
     path: '/rollup-health',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminRollupAlertsRoute =
+  AuthenticatedAdminRollupAlertsRouteImport.update({
+    id: '/rollup-alerts',
+    path: '/rollup-alerts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminRetentionRoute =
   AuthenticatedAdminRetentionRouteImport.update({
     id: '/retention',
     path: '/retention',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminReconDailyRoute =
+  AuthenticatedAdminReconDailyRouteImport.update({
+    id: '/recon-daily',
+    path: '/recon-daily',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminPwaSettingsRoute =
@@ -907,6 +936,12 @@ const ApiPublicHooksCampaignRollupRoute =
     path: '/api/public/hooks/campaign-rollup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksCampaignReconciliationRoute =
+  ApiPublicHooksCampaignReconciliationRouteImport.update({
+    id: '/api/public/hooks/campaign-reconciliation',
+    path: '/api/public/hooks/campaign-reconciliation',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksArchiveNotificationHistoryRoute =
   ApiPublicHooksArchiveNotificationHistoryRouteImport.update({
     id: '/api/public/hooks/archive-notification-history',
@@ -1057,8 +1092,12 @@ export interface FileRoutesByFullPath {
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1099,6 +1138,7 @@ export interface FileRoutesByFullPath {
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1201,8 +1241,12 @@ export interface FileRoutesByTo {
   '/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1243,6 +1287,7 @@ export interface FileRoutesByTo {
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1347,8 +1392,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/planos-promocionais': typeof AuthenticatedAdminPlanosPromocionaisRoute
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
+  '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
+  '/_authenticated/admin/rollup-notify': typeof AuthenticatedAdminRollupNotifyRoute
+  '/_authenticated/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1389,6 +1438,7 @@ export interface FileRoutesById {
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1493,8 +1543,12 @@ export interface FileRouteTypes {
     | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
+    | '/admin/recon-daily'
     | '/admin/retention'
+    | '/admin/rollup-alerts'
     | '/admin/rollup-health'
+    | '/admin/rollup-notify'
+    | '/admin/rollup-retries'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1535,6 +1589,7 @@ export interface FileRouteTypes {
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1637,8 +1692,12 @@ export interface FileRouteTypes {
     | '/admin/planos-promocionais'
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
+    | '/admin/recon-daily'
     | '/admin/retention'
+    | '/admin/rollup-alerts'
     | '/admin/rollup-health'
+    | '/admin/rollup-notify'
+    | '/admin/rollup-retries'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1679,6 +1738,7 @@ export interface FileRouteTypes {
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1782,8 +1842,12 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/planos-promocionais'
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
+    | '/_authenticated/admin/recon-daily'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
+    | '/_authenticated/admin/rollup-notify'
+    | '/_authenticated/admin/rollup-retries'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
@@ -1824,6 +1888,7 @@ export interface FileRouteTypes {
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1866,6 +1931,7 @@ export interface RootRouteChildren {
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiAdminNotificationTrailCorrelationIdRoute: typeof ApiAdminNotificationTrailCorrelationIdRoute
   ApiPublicHooksArchiveNotificationHistoryRoute: typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  ApiPublicHooksCampaignReconciliationRoute: typeof ApiPublicHooksCampaignReconciliationRoute
   ApiPublicHooksCampaignRollupRoute: typeof ApiPublicHooksCampaignRollupRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksExportFailureAlertsRoute: typeof ApiPublicHooksExportFailureAlertsRoute
@@ -2364,6 +2430,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSecurityDiffRunRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/rollup-retries': {
+      id: '/_authenticated/admin/rollup-retries'
+      path: '/rollup-retries'
+      fullPath: '/admin/rollup-retries'
+      preLoaderRoute: typeof AuthenticatedAdminRollupRetriesRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/rollup-notify': {
+      id: '/_authenticated/admin/rollup-notify'
+      path: '/rollup-notify'
+      fullPath: '/admin/rollup-notify'
+      preLoaderRoute: typeof AuthenticatedAdminRollupNotifyRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/rollup-health': {
       id: '/_authenticated/admin/rollup-health'
       path: '/rollup-health'
@@ -2371,11 +2451,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRollupHealthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/rollup-alerts': {
+      id: '/_authenticated/admin/rollup-alerts'
+      path: '/rollup-alerts'
+      fullPath: '/admin/rollup-alerts'
+      preLoaderRoute: typeof AuthenticatedAdminRollupAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/retention': {
       id: '/_authenticated/admin/retention'
       path: '/retention'
       fullPath: '/admin/retention'
       preLoaderRoute: typeof AuthenticatedAdminRetentionRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/recon-daily': {
+      id: '/_authenticated/admin/recon-daily'
+      path: '/recon-daily'
+      fullPath: '/admin/recon-daily'
+      preLoaderRoute: typeof AuthenticatedAdminReconDailyRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/pwa-settings': {
@@ -2812,6 +2906,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksCampaignRollupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/campaign-reconciliation': {
+      id: '/api/public/hooks/campaign-reconciliation'
+      path: '/api/public/hooks/campaign-reconciliation'
+      fullPath: '/api/public/hooks/campaign-reconciliation'
+      preLoaderRoute: typeof ApiPublicHooksCampaignReconciliationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/archive-notification-history': {
       id: '/api/public/hooks/archive-notification-history'
       path: '/api/public/hooks/archive-notification-history'
@@ -2970,8 +3071,12 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPlanosPromocionaisRoute: typeof AuthenticatedAdminPlanosPromocionaisRoute
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
+  AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
+  AuthenticatedAdminRollupNotifyRoute: typeof AuthenticatedAdminRollupNotifyRoute
+  AuthenticatedAdminRollupRetriesRoute: typeof AuthenticatedAdminRollupRetriesRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -3060,8 +3165,12 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminPlanosPromocionaisRoute,
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
+  AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
+  AuthenticatedAdminRollupNotifyRoute: AuthenticatedAdminRollupNotifyRoute,
+  AuthenticatedAdminRollupRetriesRoute: AuthenticatedAdminRollupRetriesRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:
@@ -3268,6 +3377,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiAdminNotificationTrailCorrelationIdRoute,
   ApiPublicHooksArchiveNotificationHistoryRoute:
     ApiPublicHooksArchiveNotificationHistoryRoute,
+  ApiPublicHooksCampaignReconciliationRoute:
+    ApiPublicHooksCampaignReconciliationRoute,
   ApiPublicHooksCampaignRollupRoute: ApiPublicHooksCampaignRollupRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
     ApiPublicHooksEvaluateSalesAlertsRoute,

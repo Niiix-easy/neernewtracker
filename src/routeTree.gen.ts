@@ -110,7 +110,9 @@ import { Route as AuthenticatedAdminE2eCleanupRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
+import { Route as AuthenticatedAdminCampaignReconciliationRouteImport } from './routes/_authenticated/admin.campaign-reconciliation'
 import { Route as AuthenticatedAdminCampaignMetricsRouteImport } from './routes/_authenticated/admin.campaign-metrics'
+import { Route as AuthenticatedAdminCampaignIncrementalRouteImport } from './routes/_authenticated/admin.campaign-incremental'
 import { Route as AuthenticatedAdminAuthzEventsRouteImport } from './routes/_authenticated/admin.authz-events'
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAuditSensitiveRouteImport } from './routes/_authenticated/admin.audit-sensitive'
@@ -720,10 +722,22 @@ const AuthenticatedAdminCronHealthRoute =
     path: '/cron-health',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminCampaignReconciliationRoute =
+  AuthenticatedAdminCampaignReconciliationRouteImport.update({
+    id: '/campaign-reconciliation',
+    path: '/campaign-reconciliation',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminCampaignMetricsRoute =
   AuthenticatedAdminCampaignMetricsRouteImport.update({
     id: '/campaign-metrics',
     path: '/campaign-metrics',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminCampaignIncrementalRoute =
+  AuthenticatedAdminCampaignIncrementalRouteImport.update({
+    id: '/campaign-incremental',
+    path: '/campaign-incremental',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminAuthzEventsRoute =
@@ -1001,7 +1015,9 @@ export interface FileRoutesByFullPath {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
+  '/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1142,7 +1158,9 @@ export interface FileRoutesByTo {
   '/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
+  '/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1285,7 +1303,9 @@ export interface FileRoutesById {
   '/_authenticated/admin/audit-sensitive': typeof AuthenticatedAdminAuditSensitiveRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/authz-events': typeof AuthenticatedAdminAuthzEventsRoute
+  '/_authenticated/admin/campaign-incremental': typeof AuthenticatedAdminCampaignIncrementalRoute
   '/_authenticated/admin/campaign-metrics': typeof AuthenticatedAdminCampaignMetricsRoute
+  '/_authenticated/admin/campaign-reconciliation': typeof AuthenticatedAdminCampaignReconciliationRoute
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -1428,7 +1448,9 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-incremental'
     | '/admin/campaign-metrics'
+    | '/admin/campaign-reconciliation'
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
@@ -1569,7 +1591,9 @@ export interface FileRouteTypes {
     | '/admin/audit-sensitive'
     | '/admin/auditoria'
     | '/admin/authz-events'
+    | '/admin/campaign-incremental'
     | '/admin/campaign-metrics'
+    | '/admin/campaign-reconciliation'
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
@@ -1711,7 +1735,9 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/audit-sensitive'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/authz-events'
+    | '/_authenticated/admin/campaign-incremental'
     | '/_authenticated/admin/campaign-metrics'
+    | '/_authenticated/admin/campaign-reconciliation'
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
@@ -2556,11 +2582,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminCronHealthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/campaign-reconciliation': {
+      id: '/_authenticated/admin/campaign-reconciliation'
+      path: '/campaign-reconciliation'
+      fullPath: '/admin/campaign-reconciliation'
+      preLoaderRoute: typeof AuthenticatedAdminCampaignReconciliationRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/campaign-metrics': {
       id: '/_authenticated/admin/campaign-metrics'
       path: '/campaign-metrics'
       fullPath: '/admin/campaign-metrics'
       preLoaderRoute: typeof AuthenticatedAdminCampaignMetricsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/campaign-incremental': {
+      id: '/_authenticated/admin/campaign-incremental'
+      path: '/campaign-incremental'
+      fullPath: '/admin/campaign-incremental'
+      preLoaderRoute: typeof AuthenticatedAdminCampaignIncrementalRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/authz-events': {
@@ -2875,7 +2915,9 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminAuditSensitiveRoute: typeof AuthenticatedAdminAuditSensitiveRoute
   AuthenticatedAdminAuditoriaRoute: typeof AuthenticatedAdminAuditoriaRoute
   AuthenticatedAdminAuthzEventsRoute: typeof AuthenticatedAdminAuthzEventsRoute
+  AuthenticatedAdminCampaignIncrementalRoute: typeof AuthenticatedAdminCampaignIncrementalRoute
   AuthenticatedAdminCampaignMetricsRoute: typeof AuthenticatedAdminCampaignMetricsRoute
+  AuthenticatedAdminCampaignReconciliationRoute: typeof AuthenticatedAdminCampaignReconciliationRoute
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
@@ -2947,8 +2989,12 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminAuditSensitiveRoute: AuthenticatedAdminAuditSensitiveRoute,
   AuthenticatedAdminAuditoriaRoute: AuthenticatedAdminAuditoriaRoute,
   AuthenticatedAdminAuthzEventsRoute: AuthenticatedAdminAuthzEventsRoute,
+  AuthenticatedAdminCampaignIncrementalRoute:
+    AuthenticatedAdminCampaignIncrementalRoute,
   AuthenticatedAdminCampaignMetricsRoute:
     AuthenticatedAdminCampaignMetricsRoute,
+  AuthenticatedAdminCampaignReconciliationRoute:
+    AuthenticatedAdminCampaignReconciliationRoute,
   AuthenticatedAdminCronHealthRoute: AuthenticatedAdminCronHealthRoute,
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:

@@ -5,6 +5,24 @@
  * tipo de rollup e escopo (origem/campanha). Sem banco, rede ou React.
  */
 
+export const NOTIFY_CHANNELS = ["internal", "email", "slack", "webhook"] as const;
+export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
+
+export function notifyChannelLabel(c: string): string {
+  switch (c) {
+    case "internal":
+      return "Notificação interna";
+    case "email":
+      return "E-mail";
+    case "slack":
+      return "Slack";
+    case "webhook":
+      return "Webhook";
+    default:
+      return c;
+  }
+}
+
 export const ROLLUP_KINDS = ["daily", "incremental", "reconciliation", "export"] as const;
 export type RollupKind = (typeof ROLLUP_KINDS)[number];
 
@@ -21,6 +39,11 @@ export type SlaProfile = {
   alerts_enabled: boolean;
   cooldown_minutes: number;
   active: boolean;
+  version: number;
+  notify_channels: string[];
+  notify_email: string | null;
+  notify_slack_webhook: string | null;
+  notify_webhook_url: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -37,6 +60,10 @@ export type SlaProfileInput = {
   alerts_enabled: boolean;
   cooldown_minutes: number;
   active: boolean;
+  notify_channels: string[];
+  notify_email: string | null;
+  notify_slack_webhook: string | null;
+  notify_webhook_url: string | null;
 };
 
 export function rollupKindLabel(kind: string): string {
@@ -67,6 +94,10 @@ export function emptyProfileInput(): SlaProfileInput {
     alerts_enabled: true,
     cooldown_minutes: 60,
     active: true,
+    notify_channels: ["internal"],
+    notify_email: null,
+    notify_slack_webhook: null,
+    notify_webhook_url: null,
   };
 }
 
@@ -99,6 +130,21 @@ export function validateProfile(input: SlaProfileInput, existingNames: string[] 
   if (!Number.isInteger(input.cooldown_minutes) || input.cooldown_minutes < 0 || input.cooldown_minutes > 1440)
     errors.cooldown_minutes = "O intervalo entre avisos deve ser um inteiro entre 0 e 1440 minutos.";
 
+  const channels = input.notify_channels ?? [];
+  if (channels.length === 0) errors.notify_channels = "Escolha ao menos um destino de aviso.";
+  else if (channels.some((c) => !NOTIFY_CHANNELS.includes(c as NotifyChannel)))
+    errors.notify_channels = "Destino de aviso inválido.";
+
+  if (channels.includes("email")) {
+    const email = (input.notify_email ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+      errors.notify_email = "Informe um e-mail válido para o destino de e-mail.";
+  }
+  if (channels.includes("slack") && !/^https:\/\/hooks\.slack\.com\//.test((input.notify_slack_webhook ?? "").trim()))
+    errors.notify_slack_webhook = "Informe uma URL de webhook do Slack (https://hooks.slack.com/...).";
+  if (channels.includes("webhook") && !/^https:\/\//.test((input.notify_webhook_url ?? "").trim()))
+    errors.notify_webhook_url = "Informe uma URL https para o webhook.";
+
   if (input.scope_campaign && !input.scope_source)
     errors.scope_source = "Informe a origem quando restringir o perfil a uma campanha.";
 
@@ -121,6 +167,10 @@ export function normalizeProfile(input: SlaProfileInput): SlaProfileInput {
     max_delay_hours: Math.round(input.max_delay_hours * 100) / 100,
     max_failure_rate_pct: Math.round(input.max_failure_rate_pct * 100) / 100,
     cooldown_minutes: Math.round(input.cooldown_minutes),
+    notify_channels: [...new Set(input.notify_channels ?? ["internal"])],
+    notify_email: clean(input.notify_email),
+    notify_slack_webhook: clean(input.notify_slack_webhook),
+    notify_webhook_url: clean(input.notify_webhook_url),
   };
 }
 

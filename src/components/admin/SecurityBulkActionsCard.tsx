@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +17,7 @@ import {
   type BulkItemInput,
 } from "@/lib/security-bulk-actions";
 import { bulkUpdateFindings } from "@/lib/security-scan-ops.functions";
+import { listScanFindings } from "@/lib/security-rescan.functions";
 
 export type BulkCandidate = {
   scanner_name: string;
@@ -25,14 +27,22 @@ export type BulkCandidate = {
   accepted: boolean;
 };
 
-export function SecurityBulkActionsCard({
-  findings,
-  onDone,
-}: {
-  findings: BulkCandidate[];
-  onDone?: () => void;
-}) {
+export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
   const run = useServerFn(bulkUpdateFindings);
+  const listFn = useServerFn(listScanFindings);
+  const query = useQuery({
+    queryKey: ["admin", "security-scan-findings"],
+    queryFn: () => listFn(),
+    enabled,
+  });
+  const findings = ((query.data?.findings ?? []) as any[]).map((f) => ({
+    scanner_name: f.scanner_name,
+    internal_id: f.internal_id,
+    finding_name: f.finding_name,
+    severity: f.severity,
+    accepted: !!f.accepted,
+  })) as BulkCandidate[];
+  const onDone = () => void query.refetch();
   const [mode, setMode] = useState<"accept" | "revoke">("accept");
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [shared, setShared] = useState("");

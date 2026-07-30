@@ -16,6 +16,8 @@ import { useRequireRole, AccessDeniedCard } from "@/lib/require-role";
 import { SecurityDiffExportButtons } from "@/components/admin/SecurityDiffExportButtons";
 import { SecurityDiffSummaryCard } from "@/components/admin/SecurityDiffSummaryCard";
 import { SecurityFixReportCard } from "@/components/admin/SecurityFixReportCard";
+import { SecurityRescanCard } from "@/components/admin/SecurityRescanCard";
+import { SecurityAuditTrailCard } from "@/components/admin/SecurityAuditTrailCard";
 
 import {
   ackNewFindingAlert,
@@ -185,6 +187,10 @@ function Page() {
         title="Exceções de segurança"
         description="Achados tratados como não aplicáveis, com justificativa e link da migração — mais linha de base e avisos de achados novos."
       />
+
+      <SecurityRescanCard enabled={role.allowed} />
+
+      <SecurityAuditTrailCard enabled={role.allowed} />
 
       <Card>
         <CardHeader className="pb-3">

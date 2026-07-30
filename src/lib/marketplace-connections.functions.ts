@@ -19,6 +19,11 @@ export const MARKETPLACE_PLATFORMS = [
   { id: "eduzz", label: "Eduzz", fields: ["publisher_id", "api_key"] },
   { id: "mercadolivre", label: "Mercado Livre", fields: ["seller_id", "access_token", "refresh_token"] },
   { id: "shopee", label: "Shopee", fields: ["shop_id", "partner_id", "partner_key"] },
+  {
+    id: "amazon",
+    label: "Amazon (SP-API)",
+    fields: ["seller_id", "marketplace_id", "refresh_token", "client_id", "client_secret", "region"],
+  },
 ] as const;
 
 export type MarketplacePlatform = (typeof MARKETPLACE_PLATFORMS)[number]["id"];
@@ -32,6 +37,7 @@ const PlatformEnum = z.enum([
   "eduzz",
   "mercadolivre",
   "shopee",
+  "amazon",
 ]);
 
 const UpsertInput = z.object({

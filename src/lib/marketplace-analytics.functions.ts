@@ -19,7 +19,7 @@ const DaysInput = z
   .default({ days: 30 });
 
 const PlatformKpiInput = z.object({
-  platform: z.enum(["shopify", "woocommerce", "nuvemshop", "hotmart", "kiwify", "eduzz", "mercadolivre", "shopee"]),
+  platform: z.enum(["shopify", "woocommerce", "nuvemshop", "hotmart", "kiwify", "eduzz", "mercadolivre", "shopee", "amazon"]),
   days: z.number().int().min(1).max(365).default(30),
 });
 
@@ -32,6 +32,7 @@ const PLATFORM_KPI_META: Record<string, { title: string; focus: string; metricLa
   eduzz: { title: "Eduzz", focus: "Infoprodutos", metricLabels: ["Reembolsos", "Receita digital", "Conversão líquida"] },
   mercadolivre: { title: "Mercado Livre", focus: "Marketplace", metricLabels: ["Taxas", "Frete", "Ticket médio"] },
   shopee: { title: "Shopee", focus: "Marketplace", metricLabels: ["Taxas", "Frete", "Ticket médio"] },
+  amazon: { title: "Amazon", focus: "Marketplace", metricLabels: ["Taxas", "FBA/Frete", "Ticket médio"] },
 };
 
 export const getMarketplacePlatformKpis = createServerFn({ method: "POST" })

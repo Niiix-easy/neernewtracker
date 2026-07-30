@@ -15,7 +15,8 @@ export type MarketplacePlatform =
   | "kiwify"
   | "eduzz"
   | "mercadolivre"
-  | "shopee";
+  | "shopee"
+  | "amazon";
 
 export interface NormalizedOrder {
   external_id: string;

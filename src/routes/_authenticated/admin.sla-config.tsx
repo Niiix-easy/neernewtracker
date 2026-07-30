@@ -28,6 +28,7 @@ import {
   type SlaProfile,
   type SlaProfileInput,
 } from "@/lib/sla-profiles";
+import { buildSnapshot } from "@/lib/sla-profile-versions";
 import { deleteSlaProfile, listSlaProfiles, saveSlaProfile, toggleSlaProfile } from "@/lib/sla-profiles.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/sla-config")({
@@ -97,19 +98,7 @@ function SlaConfigPage() {
 
   const startEdit = (p: SlaProfile) => {
     setEditingId(p.id);
-    setForm({
-      name: p.name,
-      rollup_kind: p.rollup_kind,
-      scope_source: p.scope_source,
-      scope_campaign: p.scope_campaign,
-      window_days: p.window_days,
-      target_hour_utc: p.target_hour_utc,
-      max_delay_hours: Number(p.max_delay_hours),
-      max_failure_rate_pct: Number(p.max_failure_rate_pct),
-      alerts_enabled: p.alerts_enabled,
-      cooldown_minutes: p.cooldown_minutes,
-      active: p.active,
-    });
+    setForm(buildSnapshot(p));
   };
 
   const cancelEdit = () => {

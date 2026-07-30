@@ -11,7 +11,7 @@ import { normalizeProfile, validateProfile, type SlaProfile, type SlaProfileInpu
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const COLUMNS =
-  "id,name,rollup_kind,scope_source,scope_campaign,window_days,target_hour_utc,max_delay_hours,max_failure_rate_pct,alerts_enabled,cooldown_minutes,active,created_at,updated_at";
+  "id,name,rollup_kind,scope_source,scope_campaign,window_days,target_hour_utc,max_delay_hours,max_failure_rate_pct,alerts_enabled,cooldown_minutes,active,version,notify_channels,notify_email,notify_slack_webhook,notify_webhook_url,created_at,updated_at";
 
 const inputSchema = z.object({
   name: z.string().min(3).max(80),
@@ -25,6 +25,10 @@ const inputSchema = z.object({
   alerts_enabled: z.boolean().default(true),
   cooldown_minutes: z.number().int().min(0).max(1440).default(60),
   active: z.boolean().default(true),
+  notify_channels: z.array(z.enum(["internal", "email", "slack", "webhook"])).min(1).default(["internal"]),
+  notify_email: z.string().max(200).nullable().default(null),
+  notify_slack_webhook: z.string().max(500).nullable().default(null),
+  notify_webhook_url: z.string().max(500).nullable().default(null),
 });
 
 export const listSlaProfiles = createServerFn({ method: "GET" })

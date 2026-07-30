@@ -260,3 +260,19 @@ export function groupRetentionFailures(
     })
     .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
 }
+
+/** Rótulo em pt-BR para exibição da severidade no Admin. */
+export function severityLabel(severity: string): string {
+  switch (severity) {
+    case "info":
+      return "Informativo";
+    case "warning":
+      return "Atenção";
+    case "error":
+      return "Erro";
+    case "critical":
+      return "Crítico";
+    default:
+      return severity;
+  }
+}

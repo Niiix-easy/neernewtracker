@@ -31,7 +31,7 @@ import {
   RETENTION_ALERT_SEVERITIES,
   severityLabel,
   type RetentionAlertSettings,
-  type RetentionAlertSeverity,
+  type RetentionSeverity,
 } from "@/lib/retention-alert-policy";
 
 export const Route = createFileRoute("/_authenticated/admin/retention-alerts")({
@@ -190,7 +190,7 @@ function Page() {
               <Select
                 value={form.min_severity}
                 onValueChange={(v) =>
-                  setForm((f) => ({ ...f, min_severity: v as RetentionAlertSeverity }))
+                  setForm((f) => ({ ...f, min_severity: v as RetentionSeverity }))
                 }
               >
                 <SelectTrigger>
@@ -300,7 +300,7 @@ function Page() {
                     </TableCell>
                     <TableCell>
                       <Badge variant={d.severity === "critical" ? "destructive" : "secondary"}>
-                        {severityLabel(d.severity as RetentionAlertSeverity)}
+                        {severityLabel(d.severity as RetentionSeverity)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-xs">{d.channel}</TableCell>

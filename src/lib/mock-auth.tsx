@@ -42,14 +42,15 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-async function resolveRole(userId: string): Promise<"user" | "admin"> {
+async function resolveRole(userId: string): Promise<AppRole> {
   const { data, error } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", userId);
   if (error || !data) return "user";
-  return data.some((r) => (r.role as string) === "admin") ? "admin" : "user";
+  return highestRole(data.map((r) => r.role as string));
 }
+
 
 function metaName(meta: Record<string, unknown> | null | undefined, email: string) {
   if (!meta) return email.split("@")[0] || "Usuário";

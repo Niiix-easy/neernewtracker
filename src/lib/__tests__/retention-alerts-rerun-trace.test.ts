@@ -89,7 +89,7 @@ describe("política de alertas", () => {
       cooldown_minutes: 30,
       group_window_minutes: 60,
     });
-    expect(severityLabel(severityForRun(run(), settings))).toBeTruthy();
+    expect(severityLabel(severityForRun(run(), 1, settings))).toBeTruthy();
 
     const below = decideRetentionDispatch({ row: run(), settings, occurrences: 1, lastSentAt: null });
     expect(below.send).toBe(false);

@@ -51,6 +51,7 @@ import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/publi
 import { Route as ApiPublicPixelRouteImport } from './routes/api/public/pixel'
 import { Route as ApiPublicModuleHealthStreamRouteImport } from './routes/api/public/module-health-stream'
 import { Route as ApiPublicMarketplaceStatusStreamRouteImport } from './routes/api/public/marketplace-status-stream'
+import { Route as ApiPublicEventsRouteImport } from './routes/api/public/events'
 import { Route as ApiPublicAuditStreamRouteImport } from './routes/api/public/audit-stream'
 import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/apis-stream'
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
@@ -362,6 +363,11 @@ const ApiPublicMarketplaceStatusStreamRoute =
     path: '/api/public/marketplace-status-stream',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicEventsRoute = ApiPublicEventsRouteImport.update({
+  id: '/api/public/events',
+  path: '/api/public/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAuditStreamRoute = ApiPublicAuditStreamRouteImport.update({
   id: '/api/public/audit-stream',
   path: '/api/public/audit-stream',
@@ -992,6 +998,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1124,6 +1131,7 @@ export interface FileRoutesByTo {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1258,6 +1266,7 @@ export interface FileRoutesById {
   '/api/admin/users': typeof ApiAdminUsersRoute
   '/api/public/apis-stream': typeof ApiPublicApisStreamRoute
   '/api/public/audit-stream': typeof ApiPublicAuditStreamRoute
+  '/api/public/events': typeof ApiPublicEventsRoute
   '/api/public/marketplace-status-stream': typeof ApiPublicMarketplaceStatusStreamRoute
   '/api/public/module-health-stream': typeof ApiPublicModuleHealthStreamRoute
   '/api/public/pixel': typeof ApiPublicPixelRoute
@@ -1392,6 +1401,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1524,6 +1534,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1657,6 +1668,7 @@ export interface FileRouteTypes {
     | '/api/admin/users'
     | '/api/public/apis-stream'
     | '/api/public/audit-stream'
+    | '/api/public/events'
     | '/api/public/marketplace-status-stream'
     | '/api/public/module-health-stream'
     | '/api/public/pixel'
@@ -1702,6 +1714,7 @@ export interface RootRouteChildren {
   ApiAdminUsersRoute: typeof ApiAdminUsersRoute
   ApiPublicApisStreamRoute: typeof ApiPublicApisStreamRoute
   ApiPublicAuditStreamRoute: typeof ApiPublicAuditStreamRoute
+  ApiPublicEventsRoute: typeof ApiPublicEventsRoute
   ApiPublicMarketplaceStatusStreamRoute: typeof ApiPublicMarketplaceStatusStreamRoute
   ApiPublicModuleHealthStreamRoute: typeof ApiPublicModuleHealthStreamRoute
   ApiPublicPixelRoute: typeof ApiPublicPixelRoute
@@ -2022,6 +2035,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/marketplace-status-stream'
       fullPath: '/api/public/marketplace-status-stream'
       preLoaderRoute: typeof ApiPublicMarketplaceStatusStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/events': {
+      id: '/api/public/events'
+      path: '/api/public/events'
+      fullPath: '/api/public/events'
+      preLoaderRoute: typeof ApiPublicEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/audit-stream': {
@@ -2993,6 +3013,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUsersRoute: ApiAdminUsersRoute,
   ApiPublicApisStreamRoute: ApiPublicApisStreamRoute,
   ApiPublicAuditStreamRoute: ApiPublicAuditStreamRoute,
+  ApiPublicEventsRoute: ApiPublicEventsRoute,
   ApiPublicMarketplaceStatusStreamRoute: ApiPublicMarketplaceStatusStreamRoute,
   ApiPublicModuleHealthStreamRoute: ApiPublicModuleHealthStreamRoute,
   ApiPublicPixelRoute: ApiPublicPixelRoute,

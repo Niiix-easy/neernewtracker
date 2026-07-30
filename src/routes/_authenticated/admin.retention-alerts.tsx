@@ -290,24 +290,48 @@ function Page() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Histórico de envios ({rows.length})</CardTitle>
+          <CardTitle className="text-base">Histórico de envios ({dispatchView.filtered})</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              aria-label="Buscar no histórico de envios"
+              placeholder="Buscar por correlation id, canal, erro…"
+              className="pl-7"
+              value={dispatchSearch}
+              onChange={(e) => {
+                setDispatchSearch(e.target.value);
+                setDispatchPage(1);
+              }}
+            />
+          </div>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quando</TableHead>
-                  <TableHead>Severidade</TableHead>
-                  <TableHead>Canal</TableHead>
-                  <TableHead className="text-right">Ocorrências</TableHead>
-                  <TableHead>Correlation ID</TableHead>
-                  <TableHead>Resultado</TableHead>
+                  <SortableHead label="Quando" columnKey="created_at" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead label="Severidade" columnKey="severity" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead label="Canal" columnKey="channel" sort={dispatchSort} onSort={onDispatchSort} />
+                  <SortableHead
+                    label="Ocorrências"
+                    columnKey="occurrences"
+                    sort={dispatchSort}
+                    onSort={onDispatchSort}
+                    className="text-right"
+                  />
+                  <SortableHead
+                    label="Correlation ID"
+                    columnKey="correlation_id"
+                    sort={dispatchSort}
+                    onSort={onDispatchSort}
+                  />
+                  <SortableHead label="Resultado" columnKey="ok" sort={dispatchSort} onSort={onDispatchSort} />
                   <TableHead>Erro resumido</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((d) => (
+                {dispatchView.rows.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="text-xs">
                       {new Date(d.created_at).toLocaleString("pt-BR")}
@@ -332,7 +356,7 @@ function Page() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!rows.length && (
+                {!dispatchView.rows.length && (
                   <TableRow>
                     <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
                       Nenhum alerta registrado ainda.
@@ -342,8 +366,17 @@ function Page() {
               </TableBody>
             </Table>
           </div>
+          <TablePager
+            view={dispatchView}
+            onPage={setDispatchPage}
+            onPageSize={(s) => {
+              setDispatchPageSize(normalizePageSize(s));
+              setDispatchPage(1);
+            }}
+          />
         </CardContent>
       </Card>
+
     </div>
   );
 }

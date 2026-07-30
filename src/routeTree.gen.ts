@@ -100,6 +100,7 @@ import { Route as AuthenticatedAdminExportHistoryRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminE2eSeedsRouteImport } from './routes/_authenticated/admin.e2e-seeds'
 import { Route as AuthenticatedAdminE2eRunsRouteImport } from './routes/_authenticated/admin.e2e-runs'
 import { Route as AuthenticatedAdminE2eRerunAuditRouteImport } from './routes/_authenticated/admin.e2e-rerun-audit'
+import { Route as AuthenticatedAdminE2eCleanupRouteImport } from './routes/_authenticated/admin.e2e-cleanup'
 import { Route as AuthenticatedAdminDuplicateMonitorRouteImport } from './routes/_authenticated/admin.duplicate-monitor'
 import { Route as AuthenticatedAdminDeepLinksRouteImport } from './routes/_authenticated/admin.deep-links'
 import { Route as AuthenticatedAdminCronHealthRouteImport } from './routes/_authenticated/admin.cron-health'
@@ -110,9 +111,11 @@ import { Route as AuthenticatedAdminAuditActionsRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_authenticated/admin.assinaturas'
 import { Route as AuthenticatedAdminApisRouteImport } from './routes/_authenticated/admin.apis'
 import { Route as AuthenticatedAdminApiCatalogRouteImport } from './routes/_authenticated/admin.api-catalog'
+import { Route as AuthenticatedAdminAlertThresholdsRouteImport } from './routes/_authenticated/admin.alert-thresholds'
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertDeliveryTimelineRouteImport } from './routes/_authenticated/admin.alert-delivery-timeline'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
+import { Route as AuthenticatedAdminAcoesAuditoriaRouteImport } from './routes/_authenticated/admin.acoes-auditoria'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
@@ -649,6 +652,12 @@ const AuthenticatedAdminE2eRerunAuditRoute =
     path: '/e2e-rerun-audit',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminE2eCleanupRoute =
+  AuthenticatedAdminE2eCleanupRouteImport.update({
+    id: '/e2e-cleanup',
+    path: '/e2e-cleanup',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminDuplicateMonitorRoute =
   AuthenticatedAdminDuplicateMonitorRouteImport.update({
     id: '/duplicate-monitor',
@@ -708,6 +717,12 @@ const AuthenticatedAdminApiCatalogRoute =
     path: '/api-catalog',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAlertThresholdsRoute =
+  AuthenticatedAdminAlertThresholdsRouteImport.update({
+    id: '/alert-thresholds',
+    path: '/alert-thresholds',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminAlertDestinationsRoute =
   AuthenticatedAdminAlertDestinationsRouteImport.update({
     id: '/alert-destinations',
@@ -724,6 +739,12 @@ const AuthenticatedAdminAlertAuditRoute =
   AuthenticatedAdminAlertAuditRouteImport.update({
     id: '/alert-audit',
     path: '/alert-audit',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminAcoesAuditoriaRoute =
+  AuthenticatedAdminAcoesAuditoriaRouteImport.update({
+    id: '/acoes-auditoria',
+    path: '/acoes-auditoria',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const ApiPublicWebhooksProviderRoute =
@@ -906,9 +927,11 @@ export interface FileRoutesByFullPath {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -919,6 +942,7 @@ export interface FileRoutesByFullPath {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1035,9 +1059,11 @@ export interface FileRoutesByTo {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/admin/apis': typeof AuthenticatedAdminApisRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -1048,6 +1074,7 @@ export interface FileRoutesByTo {
   '/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1166,9 +1193,11 @@ export interface FileRoutesById {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/_authenticated/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
+  '/_authenticated/admin/alert-thresholds': typeof AuthenticatedAdminAlertThresholdsRoute
   '/_authenticated/admin/api-catalog': typeof AuthenticatedAdminApiCatalogRoute
   '/_authenticated/admin/apis': typeof AuthenticatedAdminApisRoute
   '/_authenticated/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
@@ -1179,6 +1208,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cron-health': typeof AuthenticatedAdminCronHealthRoute
   '/_authenticated/admin/deep-links': typeof AuthenticatedAdminDeepLinksRoute
   '/_authenticated/admin/duplicate-monitor': typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  '/_authenticated/admin/e2e-cleanup': typeof AuthenticatedAdminE2eCleanupRoute
   '/_authenticated/admin/e2e-rerun-audit': typeof AuthenticatedAdminE2eRerunAuditRoute
   '/_authenticated/admin/e2e-runs': typeof AuthenticatedAdminE2eRunsRoute
   '/_authenticated/admin/e2e-seeds': typeof AuthenticatedAdminE2eSeedsRoute
@@ -1297,9 +1327,11 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/admin/acoes-auditoria'
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
+    | '/admin/alert-thresholds'
     | '/admin/api-catalog'
     | '/admin/apis'
     | '/admin/assinaturas'
@@ -1310,6 +1342,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-cleanup'
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
@@ -1426,9 +1459,11 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/admin/acoes-auditoria'
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
+    | '/admin/alert-thresholds'
     | '/admin/api-catalog'
     | '/admin/apis'
     | '/admin/assinaturas'
@@ -1439,6 +1474,7 @@ export interface FileRouteTypes {
     | '/admin/cron-health'
     | '/admin/deep-links'
     | '/admin/duplicate-monitor'
+    | '/admin/e2e-cleanup'
     | '/admin/e2e-rerun-audit'
     | '/admin/e2e-runs'
     | '/admin/e2e-seeds'
@@ -1556,9 +1592,11 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/_authenticated/admin/acoes-auditoria'
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-delivery-timeline'
     | '/_authenticated/admin/alert-destinations'
+    | '/_authenticated/admin/alert-thresholds'
     | '/_authenticated/admin/api-catalog'
     | '/_authenticated/admin/apis'
     | '/_authenticated/admin/assinaturas'
@@ -1569,6 +1607,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cron-health'
     | '/_authenticated/admin/deep-links'
     | '/_authenticated/admin/duplicate-monitor'
+    | '/_authenticated/admin/e2e-cleanup'
     | '/_authenticated/admin/e2e-rerun-audit'
     | '/_authenticated/admin/e2e-runs'
     | '/_authenticated/admin/e2e-seeds'
@@ -2328,6 +2367,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminE2eRerunAuditRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/e2e-cleanup': {
+      id: '/_authenticated/admin/e2e-cleanup'
+      path: '/e2e-cleanup'
+      fullPath: '/admin/e2e-cleanup'
+      preLoaderRoute: typeof AuthenticatedAdminE2eCleanupRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/duplicate-monitor': {
       id: '/_authenticated/admin/duplicate-monitor'
       path: '/duplicate-monitor'
@@ -2398,6 +2444,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminApiCatalogRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/alert-thresholds': {
+      id: '/_authenticated/admin/alert-thresholds'
+      path: '/alert-thresholds'
+      fullPath: '/admin/alert-thresholds'
+      preLoaderRoute: typeof AuthenticatedAdminAlertThresholdsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/alert-destinations': {
       id: '/_authenticated/admin/alert-destinations'
       path: '/alert-destinations'
@@ -2417,6 +2470,13 @@ declare module '@tanstack/react-router' {
       path: '/alert-audit'
       fullPath: '/admin/alert-audit'
       preLoaderRoute: typeof AuthenticatedAdminAlertAuditRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/acoes-auditoria': {
+      id: '/_authenticated/admin/acoes-auditoria'
+      path: '/acoes-auditoria'
+      fullPath: '/admin/acoes-auditoria'
+      preLoaderRoute: typeof AuthenticatedAdminAcoesAuditoriaRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/api/public/webhooks/$provider': {
@@ -2621,9 +2681,11 @@ const AuthenticatedAdminPlanosRouteWithChildren =
   )
 
 interface AuthenticatedAdminRouteChildren {
+  AuthenticatedAdminAcoesAuditoriaRoute: typeof AuthenticatedAdminAcoesAuditoriaRoute
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAlertDeliveryTimelineRoute: typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
+  AuthenticatedAdminAlertThresholdsRoute: typeof AuthenticatedAdminAlertThresholdsRoute
   AuthenticatedAdminApiCatalogRoute: typeof AuthenticatedAdminApiCatalogRoute
   AuthenticatedAdminApisRoute: typeof AuthenticatedAdminApisRoute
   AuthenticatedAdminAssinaturasRoute: typeof AuthenticatedAdminAssinaturasRoute
@@ -2634,6 +2696,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCronHealthRoute: typeof AuthenticatedAdminCronHealthRoute
   AuthenticatedAdminDeepLinksRoute: typeof AuthenticatedAdminDeepLinksRoute
   AuthenticatedAdminDuplicateMonitorRoute: typeof AuthenticatedAdminDuplicateMonitorRouteWithChildren
+  AuthenticatedAdminE2eCleanupRoute: typeof AuthenticatedAdminE2eCleanupRoute
   AuthenticatedAdminE2eRerunAuditRoute: typeof AuthenticatedAdminE2eRerunAuditRoute
   AuthenticatedAdminE2eRunsRoute: typeof AuthenticatedAdminE2eRunsRoute
   AuthenticatedAdminE2eSeedsRoute: typeof AuthenticatedAdminE2eSeedsRoute
@@ -2681,11 +2744,14 @@ interface AuthenticatedAdminRouteChildren {
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
+  AuthenticatedAdminAcoesAuditoriaRoute: AuthenticatedAdminAcoesAuditoriaRoute,
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
   AuthenticatedAdminAlertDeliveryTimelineRoute:
     AuthenticatedAdminAlertDeliveryTimelineRoute,
   AuthenticatedAdminAlertDestinationsRoute:
     AuthenticatedAdminAlertDestinationsRoute,
+  AuthenticatedAdminAlertThresholdsRoute:
+    AuthenticatedAdminAlertThresholdsRoute,
   AuthenticatedAdminApiCatalogRoute: AuthenticatedAdminApiCatalogRoute,
   AuthenticatedAdminApisRoute: AuthenticatedAdminApisRoute,
   AuthenticatedAdminAssinaturasRoute: AuthenticatedAdminAssinaturasRoute,
@@ -2697,6 +2763,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminDeepLinksRoute: AuthenticatedAdminDeepLinksRoute,
   AuthenticatedAdminDuplicateMonitorRoute:
     AuthenticatedAdminDuplicateMonitorRouteWithChildren,
+  AuthenticatedAdminE2eCleanupRoute: AuthenticatedAdminE2eCleanupRoute,
   AuthenticatedAdminE2eRerunAuditRoute: AuthenticatedAdminE2eRerunAuditRoute,
   AuthenticatedAdminE2eRunsRoute: AuthenticatedAdminE2eRunsRoute,
   AuthenticatedAdminE2eSeedsRoute: AuthenticatedAdminE2eSeedsRoute,
@@ -2960,13 +3027,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

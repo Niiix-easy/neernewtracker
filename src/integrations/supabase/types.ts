@@ -378,6 +378,51 @@ export type Database = {
         }
         Relationships: []
       }
+      alert_threshold_profiles: {
+        Row: {
+          channel: string
+          created_at: string
+          enabled: boolean
+          id: string
+          min_volume: number
+          profile: string
+          rate_limited_pct: number
+          streaming_failures: number
+          truncated_pct: number
+          updated_at: string
+          updated_by: string | null
+          window_minutes: number
+        }
+        Insert: {
+          channel: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          min_volume?: number
+          profile: string
+          rate_limited_pct?: number
+          streaming_failures?: number
+          truncated_pct?: number
+          updated_at?: string
+          updated_by?: string | null
+          window_minutes?: number
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          min_volume?: number
+          profile?: string
+          rate_limited_pct?: number
+          streaming_failures?: number
+          truncated_pct?: number
+          updated_at?: string
+          updated_by?: string | null
+          window_minutes?: number
+        }
+        Relationships: []
+      }
       api_catalog_test_runs: {
         Row: {
           attempts: number
@@ -4129,6 +4174,14 @@ export type Database = {
       is_account_member: {
         Args: { _account_id: string; _user_id: string }
         Returns: boolean
+      }
+      purge_e2e_seed_data: {
+        Args: never
+        Returns: {
+          attempts_removed: number
+          checkpoints_removed: number
+          status: string
+        }[]
       }
       purge_export_audit: {
         Args: { _older_than_days?: number; _statuses?: string[] }

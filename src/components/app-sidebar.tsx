@@ -325,6 +325,31 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/alert-thresholds")}>
+                    <Link to="/admin/alert-thresholds" className="flex items-center gap-2">
+                      <Sliders className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Limites de alerta</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/acoes-auditoria")}>
+                    <Link to="/admin/acoes-auditoria" className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Auditoria de ações</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/e2e-cleanup")}>
+                    <Link to="/admin/e2e-cleanup" className="flex items-center gap-2">
+                      <Sliders className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>Limpeza E2E</span>}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+
+                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={isActive("/admin/pwa-settings")}>
                     <Link to="/admin/pwa-settings" className="flex items-center gap-2">
                       <Sliders className="h-4 w-4 shrink-0" />

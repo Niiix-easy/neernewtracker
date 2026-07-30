@@ -56,6 +56,15 @@ export function RetentionExportCenter() {
       a.download = res.filename;
       a.click();
       URL.revokeObjectURL(url);
+      void recordRetentionAlertAudit({
+        data: {
+          action: "export_download",
+          correlationId: rows.find((j) => j.id === id)?.correlation_id ?? null,
+          targetIds: [id],
+          details: `arquivo ${res.filename}`,
+          payload: {},
+        },
+      });
       toast.success("Download reenviado.");
       await reload();
     } catch (e) {

@@ -62,6 +62,15 @@ export function RetentionAlertRetryCard() {
     try {
       if (kind === "now") await retryRetentionAlertNow({ data: { ids: [id] } });
       else await cancelRetentionAlertRetry({ data: { ids: [id] } });
+      void recordRetentionAlertAudit({
+        data: {
+          action: kind === "now" ? "retry_now" : "retry_cancel",
+          correlationId: rows.find((r) => r.id === id)?.correlation_id ?? null,
+          targetIds: [id],
+          details: kind === "now" ? "reenvio imediato solicitado" : "retentativa cancelada",
+          payload: {},
+        },
+      });
       await reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Ação falhou.");

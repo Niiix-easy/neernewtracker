@@ -28,6 +28,8 @@ import {
   type SlaProfile,
   type SlaProfileInput,
 } from "@/lib/sla-profiles";
+import { buildSnapshot } from "@/lib/sla-profile-versions";
+import { SlaProfileVersionsDialog } from "@/components/admin/SlaProfileVersionsDialog";
 import { deleteSlaProfile, listSlaProfiles, saveSlaProfile, toggleSlaProfile } from "@/lib/sla-profiles.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/sla-config")({
@@ -56,6 +58,7 @@ function SlaConfigPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SlaProfileInput>(emptyProfileInput());
   const [live, setLive] = useState(false);
+  const [versionsFor, setVersionsFor] = useState<SlaProfile | null>(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -97,19 +100,7 @@ function SlaConfigPage() {
 
   const startEdit = (p: SlaProfile) => {
     setEditingId(p.id);
-    setForm({
-      name: p.name,
-      rollup_kind: p.rollup_kind,
-      scope_source: p.scope_source,
-      scope_campaign: p.scope_campaign,
-      window_days: p.window_days,
-      target_hour_utc: p.target_hour_utc,
-      max_delay_hours: Number(p.max_delay_hours),
-      max_failure_rate_pct: Number(p.max_failure_rate_pct),
-      alerts_enabled: p.alerts_enabled,
-      cooldown_minutes: p.cooldown_minutes,
-      active: p.active,
-    });
+    setForm(buildSnapshot(p));
   };
 
   const cancelEdit = () => {
@@ -265,6 +256,62 @@ function SlaConfigPage() {
             </div>
           </div>
 
+          <div className="space-y-3 rounded-md border p-3">
+            <p className="text-sm font-medium">Destinos das notificações deste perfil</p>
+            <div className="flex flex-wrap gap-4">
+              {(["internal", "email", "slack", "webhook"] as const).map((ch) => (
+                <label key={ch} className="flex items-center gap-2 text-sm">
+                  <Switch
+                    id={`sla-ch-${ch}`}
+                    checked={form.notify_channels.includes(ch)}
+                    onCheckedChange={(v) =>
+                      set(
+                        "notify_channels",
+                        v ? [...form.notify_channels, ch] : form.notify_channels.filter((c) => c !== ch),
+                      )
+                    }
+                  />
+                  {ch === "internal" ? "Interno" : ch === "email" ? "E-mail" : ch === "slack" ? "Slack" : "Webhook"}
+                </label>
+              ))}
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="sla-email">E-mail de destino</Label>
+                <Input
+                  id="sla-email"
+                  type="email"
+                  value={form.notify_email ?? ""}
+                  onChange={(e) => set("notify_email", e.target.value || null)}
+                  placeholder="ops@empresa.com"
+                />
+                {err("notify_email") && <p className="text-xs text-destructive">{err("notify_email")}</p>}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="sla-slack">Webhook do Slack</Label>
+                <Input
+                  id="sla-slack"
+                  value={form.notify_slack_webhook ?? ""}
+                  onChange={(e) => set("notify_slack_webhook", e.target.value || null)}
+                  placeholder="https://hooks.slack.com/services/..."
+                />
+                {err("notify_slack_webhook") && (
+                  <p className="text-xs text-destructive">{err("notify_slack_webhook")}</p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="sla-webhook">Webhook genérico</Label>
+                <Input
+                  id="sla-webhook"
+                  value={form.notify_webhook_url ?? ""}
+                  onChange={(e) => set("notify_webhook_url", e.target.value || null)}
+                  placeholder="https://exemplo.com/alertas"
+                />
+                {err("notify_webhook_url") && <p className="text-xs text-destructive">{err("notify_webhook_url")}</p>}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-6">
             <div className="flex items-center gap-2">
               <Switch id="sla-alerts" checked={form.alerts_enabled} onCheckedChange={(v) => set("alerts_enabled", v)} />
@@ -339,6 +386,14 @@ function SlaConfigPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        data-testid="open-versions"
+                        onClick={() => setVersionsFor(p)}
+                      >
+                        Versões (v{p.version ?? 1})
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={async () => {
                           const res = await toggle({ data: { id: p.id, active: !p.active } });
                           if (!res.ok) toast.error(res.error ?? "Falha ao alterar situação.");
@@ -367,6 +422,12 @@ function SlaConfigPage() {
           </Table>
         </CardContent>
       </Card>
+
+      <SlaProfileVersionsDialog
+        profile={versionsFor}
+        onClose={() => setVersionsFor(null)}
+        onRestored={load}
+      />
     </div>
   );
 }

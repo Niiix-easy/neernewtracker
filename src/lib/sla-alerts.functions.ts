@@ -8,17 +8,23 @@ import { assertAdmin } from "@/lib/admin-check";
 import { z } from "zod";
 import { buildSlaDays, summarizeSla, type SlaRunLike } from "@/lib/rollup-sla";
 import type { SlaProfile } from "@/lib/sla-profiles";
-import { evaluateSlaAlert, isWithinCooldown, type SlaAlertRow } from "@/lib/sla-alerts";
+import { evaluateSlaAlert, isWithinCooldown, validateAlertNote, type SlaAlertRow } from "@/lib/sla-alerts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const ALERT_COLUMNS =
-  "id,profile_id,profile_name,rollup_kind,trigger,condition,severity,observed_delay_hours,observed_failure_rate_pct,threshold_delay_hours,threshold_failure_rate_pct,window_days,scope_source,scope_campaign,acknowledged,acknowledged_at,created_at";
+  "id,profile_id,profile_name,rollup_kind,trigger,condition,severity,observed_delay_hours,observed_failure_rate_pct,threshold_delay_hours,threshold_failure_rate_pct,window_days,scope_source,scope_campaign,acknowledged,acknowledged_at,acknowledged_by,ack_note,resolved,resolved_at,resolved_by,resolution_note,created_at";
 
 export const listSlaAlerts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ limit: z.number().int().min(1).max(500).default(100), onlyOpen: z.boolean().default(false) }).parse(d ?? {}),
+    z
+      .object({
+        limit: z.number().int().min(1).max(500).default(100),
+        onlyOpen: z.boolean().default(false),
+        state: z.enum(["all", "open", "acknowledged", "resolved"]).default("all"),
+      })
+      .parse(d ?? {}),
   )
   .handler(async ({ data, context }): Promise<{ rows: SlaAlertRow[]; error: string | null }> => {
     await assertAdmin(context.supabase as any, context.userId);
@@ -27,7 +33,10 @@ export const listSlaAlerts = createServerFn({ method: "GET" })
       .select(ALERT_COLUMNS)
       .order("created_at", { ascending: false })
       .limit(data.limit);
-    if (data.onlyOpen) q = q.eq("acknowledged", false);
+    if (data.onlyOpen) q = q.eq("acknowledged", false).eq("resolved", false);
+    if (data.state === "open") q = q.eq("acknowledged", false).eq("resolved", false);
+    if (data.state === "acknowledged") q = q.eq("acknowledged", true).eq("resolved", false);
+    if (data.state === "resolved") q = q.eq("resolved", true);
     const { data: rows, error } = await q;
     if (error) return { rows: [], error: error.message };
     return { rows: (rows ?? []) as SlaAlertRow[], error: null };
@@ -35,12 +44,49 @@ export const listSlaAlerts = createServerFn({ method: "GET" })
 
 export const acknowledgeSlaAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500).default("") }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
     await assertAdmin(context.supabase as any, context.userId);
+    const invalid = validateAlertNote(data.note, "ack");
+    if (invalid) return { ok: false, error: invalid };
     const { error } = await (context.supabase as any)
       .from("rollup_sla_alerts")
-      .update({ acknowledged: true, acknowledged_by: context.userId, acknowledged_at: new Date().toISOString() })
+      .update({
+        acknowledged: true,
+        acknowledged_by: context.userId,
+        acknowledged_at: new Date().toISOString(),
+        ack_note: data.note.trim() || null,
+      })
+      .eq("id", data.id);
+    return { ok: !error, error: error?.message ?? null };
+  });
+
+/** Marca o alerta como resolvido, exigindo a observação do motivo da correção. */
+export const resolveSlaAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), note: z.string().max(500) }).parse(d))
+  .handler(async ({ data, context }): Promise<{ ok: boolean; error: string | null }> => {
+    await assertAdmin(context.supabase as any, context.userId);
+    const invalid = validateAlertNote(data.note, "resolve");
+    if (invalid) return { ok: false, error: invalid };
+    const now = new Date().toISOString();
+    const { data: current } = await (context.supabase as any)
+      .from("rollup_sla_alerts")
+      .select("acknowledged")
+      .eq("id", data.id)
+      .single();
+    const { error } = await (context.supabase as any)
+      .from("rollup_sla_alerts")
+      .update({
+        resolved: true,
+        resolved_by: context.userId,
+        resolved_at: now,
+        resolution_note: data.note.trim(),
+        // Resolver implica reconhecer, quando ainda não estava.
+        acknowledged: true,
+        acknowledged_by: current?.acknowledged ? undefined : context.userId,
+        acknowledged_at: current?.acknowledged ? undefined : now,
+      })
       .eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };
   });

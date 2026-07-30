@@ -16,9 +16,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AlertTriangle, CheckCircle2, Loader2, PlayCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
-import { summarizeSlaAlerts, triggerLabel, type SlaAlertRow } from "@/lib/sla-alerts";
+import { alertLifecycle, lifecycleLabel, summarizeSlaAlerts, triggerLabel, type SlaAlertRow } from "@/lib/sla-alerts";
+import { SlaAlertActionDialog } from "@/components/admin/SlaAlertActionDialog";
+import { dispatchSlaAlertNotifications } from "@/lib/sla-notify.functions";
 import { rollupKindLabel } from "@/lib/sla-profiles";
-import { acknowledgeSlaAlert, evaluateSlaBreaches, listSlaAlerts } from "@/lib/sla-alerts.functions";
+import { evaluateSlaBreaches, listSlaAlerts } from "@/lib/sla-alerts.functions";
 import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
 
 export const Route = createFileRoute("/_authenticated/admin/sla-alerts")({
@@ -38,13 +40,14 @@ export const Route = createFileRoute("/_authenticated/admin/sla-alerts")({
 function SlaAlertsPage() {
   const { allowed, loading } = useRequireRole("admin");
   const fetchAlerts = useServerFn(listSlaAlerts);
-  const ack = useServerFn(acknowledgeSlaAlert);
+  const notify = useServerFn(dispatchSlaAlertNotifications);
   const evaluate = useServerFn(evaluateSlaBreaches);
 
   const [rows, setRows] = useState<SlaAlertRow[]>([]);
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
+  const [dialog, setDialog] = useState<{ alert: SlaAlertRow; action: "ack" | "resolve" } | null>(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -75,7 +78,10 @@ function SlaAlertsPage() {
       { key: "threshold_delay_hours", label: "Limite de atraso (h)", value: (r: SlaAlertRow) => r.threshold_delay_hours },
       { key: "observed_failure_rate_pct", label: "Falhas observadas (%)", value: (r: SlaAlertRow) => r.observed_failure_rate_pct },
       { key: "threshold_failure_rate_pct", label: "Limite de falhas (%)", value: (r: SlaAlertRow) => r.threshold_failure_rate_pct },
-      { key: "acknowledged", label: "Reconhecido", value: (r: SlaAlertRow) => (r.acknowledged ? "sim" : "não") },
+      { key: "state", label: "Situação", value: (r: SlaAlertRow) => lifecycleLabel(alertLifecycle(r)) },
+      { key: "ack_note", label: "Observação do reconhecimento", value: (r: SlaAlertRow) => r.ack_note },
+      { key: "resolved_at", label: "Resolvido em", value: (r: SlaAlertRow) => r.resolved_at },
+      { key: "resolution_note", label: "Motivo da correção", value: (r: SlaAlertRow) => r.resolution_note },
     ],
     [],
   );
@@ -200,24 +206,55 @@ function SlaAlertsPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    {r.acknowledged ? (
-                      <span className="inline-flex items-center text-xs text-muted-foreground">
-                        <CheckCircle2 className="mr-1 h-3 w-3" /> Reconhecido
-                      </span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={async () => {
-                          const res = await ack({ data: { id: r.id } });
-                          if (!res.ok) toast.error(res.error ?? "Falha ao reconhecer.");
-                          else toast.success("Alerta reconhecido.");
-                          await load();
-                        }}
-                      >
-                        Reconhecer
-                      </Button>
-                    )}
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge variant={r.resolved ? "default" : r.acknowledged ? "secondary" : "outline"}>
+                        {r.resolved && <CheckCircle2 className="mr-1 h-3 w-3" />}
+                        {lifecycleLabel(alertLifecycle(r))}
+                      </Badge>
+                      {(r.ack_note || r.resolution_note) && (
+                        <p className="max-w-[16rem] text-right text-xs text-muted-foreground">
+                          {r.resolution_note ?? r.ack_note}
+                        </p>
+                      )}
+                      {r.resolved_at && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {new Date(r.resolved_at).toLocaleString("pt-BR")}
+                        </p>
+                      )}
+                      <div className="flex gap-1">
+                        {!r.acknowledged && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-testid="ack-alert"
+                            onClick={() => setDialog({ alert: r, action: "ack" })}
+                          >
+                            Reconhecer
+                          </Button>
+                        )}
+                        {!r.resolved && (
+                          <Button
+                            size="sm"
+                            data-testid="resolve-alert"
+                            onClick={() => setDialog({ alert: r, action: "resolve" })}
+                          >
+                            Resolver
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Enviar aos destinos configurados no perfil"
+                          onClick={async () => {
+                            const res = await notify({ data: { alertId: r.id } });
+                            if (res.error) toast.error(res.error);
+                            else toast.success(`${res.sent} envio(s) concluído(s), ${res.failed} falha(s).`);
+                          }}
+                        >
+                          Notificar
+                        </Button>
+                      </div>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -225,6 +262,12 @@ function SlaAlertsPage() {
           </Table>
         </CardContent>
       </Card>
+      <SlaAlertActionDialog
+        alert={dialog?.alert ?? null}
+        action={dialog?.action ?? "ack"}
+        onClose={() => setDialog(null)}
+        onDone={load}
+      />
     </div>
   );
 }

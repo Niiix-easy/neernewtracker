@@ -136,7 +136,16 @@ function Page() {
         <Button variant="outline" size="sm" onClick={downloadLog} disabled={!run}>
           <Download className="mr-1 h-3.5 w-3.5" /> Baixar JSON
         </Button>
+        <Button size="sm" onClick={() => rerun.mutate()} disabled={!run || rerun.isPending}>
+          <PlayCircle className="mr-1 h-3.5 w-3.5" />
+          {rerun.isPending ? "Reexecutando…" : "Reexecutar cleanup"}
+        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        A reexecução é protegida por idempotência (uma por execução/usuário a cada 5 minutos) e registrada
+        na auditoria sensível.
+      </p>
+
 
       {data?.error && (
         <Card className="border-destructive/50">

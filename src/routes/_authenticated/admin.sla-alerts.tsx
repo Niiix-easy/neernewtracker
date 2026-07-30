@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertTriangle, CheckCircle2, Loader2, PlayCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { useRequireRole } from "@/lib/require-role";
+import { useRequirePermission } from "@/lib/require-role";
 import { alertLifecycle, lifecycleLabel, summarizeSlaAlerts, triggerLabel, type SlaAlertRow } from "@/lib/sla-alerts";
 import { SlaAlertActionDialog } from "@/components/admin/SlaAlertActionDialog";
 import { dispatchSlaAlertNotifications } from "@/lib/sla-notify.functions";
@@ -38,7 +38,7 @@ export const Route = createFileRoute("/_authenticated/admin/sla-alerts")({
 });
 
 function SlaAlertsPage() {
-  const { allowed, loading } = useRequireRole("admin");
+  const { allowed, loading, can } = useRequirePermission("admin.view", { mode: "redirect" });
   const fetchAlerts = useServerFn(listSlaAlerts);
   const notify = useServerFn(dispatchSlaAlertNotifications);
   const evaluate = useServerFn(evaluateSlaBreaches);
@@ -103,7 +103,7 @@ function SlaAlertsPage() {
         </Button>
         <Button
           size="sm"
-          disabled={evaluating}
+          disabled={evaluating || !can("ops.execute")}
           onClick={async () => {
             setEvaluating(true);
             try {
@@ -222,7 +222,7 @@ function SlaAlertsPage() {
                         </p>
                       )}
                       <div className="flex gap-1">
-                        {!r.acknowledged && (
+                        {!r.acknowledged && can("sla.ack") && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -232,7 +232,7 @@ function SlaAlertsPage() {
                             Reconhecer
                           </Button>
                         )}
-                        {!r.resolved && (
+                        {!r.resolved && can("sla.resolve") && (
                           <Button
                             size="sm"
                             data-testid="resolve-alert"

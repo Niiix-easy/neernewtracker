@@ -60,7 +60,6 @@ TRG=$(q "
   WHERE n.nspname='public' AND c.relname='accounts'
     AND NOT t.tgisinternal
     AND tgname = 'trg_accounts_owner_membership';")
-[ -z "$TRG" ] AND_MISSING=1
 if [ -z "$TRG" ]; then
   err "Gatilho 'trg_accounts_owner_membership' ausente em public.accounts."
 fi

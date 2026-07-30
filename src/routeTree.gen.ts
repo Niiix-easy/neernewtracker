@@ -81,6 +81,7 @@ import { Route as AuthenticatedAdminSlaHistoryRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminSlaConfigRouteImport } from './routes/_authenticated/admin.sla-config'
 import { Route as AuthenticatedAdminSlaAlertsRouteImport } from './routes/_authenticated/admin.sla-alerts'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
+import { Route as AuthenticatedAdminSecurityExceptionsRouteImport } from './routes/_authenticated/admin.security-exceptions'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
 import { Route as AuthenticatedAdminRollupSlaRouteImport } from './routes/_authenticated/admin.rollup-sla'
 import { Route as AuthenticatedAdminRollupRetriesRouteImport } from './routes/_authenticated/admin.rollup-retries'
@@ -566,6 +567,12 @@ const AuthenticatedAdminSecurityFindingsRoute =
   AuthenticatedAdminSecurityFindingsRouteImport.update({
     id: '/security-findings',
     path: '/security-findings',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminSecurityExceptionsRoute =
+  AuthenticatedAdminSecurityExceptionsRouteImport.update({
+    id: '/security-exceptions',
+    path: '/security-exceptions',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminSecurityDiffRunRoute =
@@ -1205,6 +1212,7 @@ export interface FileRoutesByFullPath {
   '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
+  '/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
@@ -1368,6 +1376,7 @@ export interface FileRoutesByTo {
   '/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
+  '/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
@@ -1533,6 +1542,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/rollup-retries': typeof AuthenticatedAdminRollupRetriesRoute
   '/_authenticated/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
+  '/_authenticated/admin/security-exceptions': typeof AuthenticatedAdminSecurityExceptionsRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
   '/_authenticated/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
@@ -1698,6 +1708,7 @@ export interface FileRouteTypes {
     | '/admin/rollup-retries'
     | '/admin/rollup-sla'
     | '/admin/security-diff-run'
+    | '/admin/security-exceptions'
     | '/admin/security-findings'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
@@ -1861,6 +1872,7 @@ export interface FileRouteTypes {
     | '/admin/rollup-retries'
     | '/admin/rollup-sla'
     | '/admin/security-diff-run'
+    | '/admin/security-exceptions'
     | '/admin/security-findings'
     | '/admin/sla-alerts'
     | '/admin/sla-config'
@@ -2025,6 +2037,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/rollup-retries'
     | '/_authenticated/admin/rollup-sla'
     | '/_authenticated/admin/security-diff-run'
+    | '/_authenticated/admin/security-exceptions'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/sla-alerts'
     | '/_authenticated/admin/sla-config'
@@ -2638,6 +2651,13 @@ declare module '@tanstack/react-router' {
       path: '/security-findings'
       fullPath: '/admin/security-findings'
       preLoaderRoute: typeof AuthenticatedAdminSecurityFindingsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/security-exceptions': {
+      id: '/_authenticated/admin/security-exceptions'
+      path: '/security-exceptions'
+      fullPath: '/admin/security-exceptions'
+      preLoaderRoute: typeof AuthenticatedAdminSecurityExceptionsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/security-diff-run': {
@@ -3381,6 +3401,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminRollupRetriesRoute: typeof AuthenticatedAdminRollupRetriesRoute
   AuthenticatedAdminRollupSlaRoute: typeof AuthenticatedAdminRollupSlaRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
+  AuthenticatedAdminSecurityExceptionsRoute: typeof AuthenticatedAdminSecurityExceptionsRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminSlaAlertsRoute: typeof AuthenticatedAdminSlaAlertsRoute
   AuthenticatedAdminSlaConfigRoute: typeof AuthenticatedAdminSlaConfigRoute
@@ -3491,6 +3512,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminRollupSlaRoute: AuthenticatedAdminRollupSlaRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,
+  AuthenticatedAdminSecurityExceptionsRoute:
+    AuthenticatedAdminSecurityExceptionsRoute,
   AuthenticatedAdminSecurityFindingsRoute:
     AuthenticatedAdminSecurityFindingsRoute,
   AuthenticatedAdminSlaAlertsRoute: AuthenticatedAdminSlaAlertsRoute,

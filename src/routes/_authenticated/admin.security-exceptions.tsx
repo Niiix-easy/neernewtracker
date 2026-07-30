@@ -74,17 +74,17 @@ function Page() {
 
   const exQuery = useQuery({
     queryKey: ["admin", "security-exceptions"],
-    queryFn: () => listEx({ data: {} }),
+    queryFn: () => listEx(),
     enabled: role.allowed,
   });
   const baseQuery = useQuery({
     queryKey: ["admin", "security-baseline"],
-    queryFn: () => listBase({ data: {} }),
+    queryFn: () => listBase(),
     enabled: role.allowed,
   });
   const alertQuery = useQuery({
     queryKey: ["admin", "security-new-finding-alerts"],
-    queryFn: () => listAlerts({ data: {} }),
+    queryFn: () => listAlerts(),
     enabled: role.allowed,
   });
 

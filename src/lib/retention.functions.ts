@@ -53,9 +53,39 @@ export const saveRetentionSettings = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export async function runRetentionCleanup(supabase: any): Promise<Record<string, number>> {
+export async function runRetentionCleanup(
+  supabase: any,
+  opts: { source?: "cron" | "manual"; correlationId?: string; actorId?: string | null } = {},
+): Promise<Record<string, number>> {
+  const { buildRetentionRunRow, retentionLogLine, newRetentionCorrelationId } = await import(
+    "@/lib/retention-metrics"
+  );
+  const source = opts.source ?? "cron";
+  const correlationId = opts.correlationId ?? newRetentionCorrelationId(source);
+  const startedAt = new Date().toISOString();
+  const t0 = Date.now();
+
+  /** Log estruturado + métrica persistida (nunca derruba o cleanup). */
+  const finish = async (summary: Record<string, number>, error?: string | null) => {
+    const ctx = {
+      source,
+      correlationId,
+      startedAt,
+      durationMs: Date.now() - t0,
+      actorId: opts.actorId ?? null,
+      error: error ?? null,
+    } as const;
+    try {
+      console.info(retentionLogLine(summary, ctx));
+    } catch { /* ignore */ }
+    try {
+      await supabase.from("retention_cleanup_runs").insert(buildRetentionRunRow(summary, ctx));
+    } catch { /* métrica nunca derruba a rotina */ }
+    return { ...summary, correlation_id: correlationId } as any;
+  };
+
   const { data: s } = await supabase.from("retention_settings").select("*").eq("id", "default").maybeSingle();
-  if (!s || !s.enabled) return { skipped: 1 };
+  if (!s || !s.enabled) return await finish({ skipped: 1 });
   const now = Date.now();
   const cut = (days: number) => new Date(now - days * 86_400_000).toISOString();
   const summary: Record<string, number> = {};
@@ -68,31 +98,37 @@ export async function runRetentionCleanup(supabase: any): Promise<Record<string,
     return count ?? 0;
   };
 
-  summary.delivery_attempts = await del(
-    "notification_delivery_attempts",
-    s.delivery_attempts_days,
-    (q) => q.in("status", ["ok", "failed", "canceled"]),
-  );
-  summary.audit = await del("admin_sensitive_audit", s.audit_days);
-  summary.export_jobs = await del(
-    "notification_export_jobs",
-    s.export_jobs_days,
-    (q) => q.in("status", ["done", "error", "canceled"]),
-  );
-  summary.fiscal_documents = await del("fiscal_documents", s.fiscal_documents_days);
+  try {
+    summary.delivery_attempts = await del(
+      "notification_delivery_attempts",
+      s.delivery_attempts_days,
+      (q) => q.in("status", ["ok", "failed", "canceled"]),
+    );
+    summary.audit = await del("admin_sensitive_audit", s.audit_days);
+    summary.export_jobs = await del(
+      "notification_export_jobs",
+      s.export_jobs_days,
+      (q) => q.in("status", ["done", "error", "canceled"]),
+    );
+    summary.fiscal_documents = await del("fiscal_documents", s.fiscal_documents_days);
 
-  await supabase.from("retention_settings").update({
-    last_run_at: new Date().toISOString(),
-    last_run_summary: summary,
-  }).eq("id", "default");
-  return summary;
+    await supabase.from("retention_settings").update({
+      last_run_at: new Date().toISOString(),
+      last_run_summary: summary,
+    }).eq("id", "default");
+  } catch (e) {
+    await finish(summary, e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+  return await finish(summary);
 }
+
 
 export const runRetentionNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const summary = await runRetentionCleanup(context.supabase);
+    const summary = await runRetentionCleanup(context.supabase, { source: "manual", actorId: context.userId });
     try {
       await context.supabase.from("admin_sensitive_audit").insert({
         actor_id: context.userId,

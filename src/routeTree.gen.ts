@@ -57,6 +57,7 @@ import { Route as ApiPublicApisStreamRouteImport } from './routes/api/public/api
 import { Route as ApiAdminUsersRouteImport } from './routes/api/admin/users'
 import { Route as ApiAdminAuditRouteImport } from './routes/api/admin/audit'
 import { Route as AuthenticatedMarketplacesCredentialsRouteImport } from './routes/_authenticated/marketplaces.credentials'
+import { Route as AuthenticatedMarketplacesConnectionTestsRouteImport } from './routes/_authenticated/marketplaces.connection-tests'
 import { Route as AuthenticatedMarketplacesPlatformRouteImport } from './routes/_authenticated/marketplaces.$platform'
 import { Route as AuthenticatedAssinaturaTimelineRouteImport } from './routes/_authenticated/assinatura.timeline'
 import { Route as AuthenticatedAlertasVendasHistoricoRouteImport } from './routes/_authenticated/alertas-vendas.historico'
@@ -88,6 +89,7 @@ import { Route as AuthenticatedAdminRollupNotifyRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetryLogRouteImport } from './routes/_authenticated/admin.retry-log'
+import { Route as AuthenticatedAdminRetentionRunsRouteImport } from './routes/_authenticated/admin.retention-runs'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminReconFixAuditRouteImport } from './routes/_authenticated/admin.recon-fix-audit'
 import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
@@ -420,6 +422,12 @@ const AuthenticatedMarketplacesCredentialsRoute =
     path: '/credentials',
     getParentRoute: () => AuthenticatedMarketplacesRoute,
   } as any)
+const AuthenticatedMarketplacesConnectionTestsRoute =
+  AuthenticatedMarketplacesConnectionTestsRouteImport.update({
+    id: '/connection-tests',
+    path: '/connection-tests',
+    getParentRoute: () => AuthenticatedMarketplacesRoute,
+  } as any)
 const AuthenticatedMarketplacesPlatformRoute =
   AuthenticatedMarketplacesPlatformRouteImport.update({
     id: '/$platform',
@@ -604,6 +612,12 @@ const AuthenticatedAdminRetryLogRoute =
   AuthenticatedAdminRetryLogRouteImport.update({
     id: '/retry-log',
     path: '/retry-log',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRetentionRunsRoute =
+  AuthenticatedAdminRetentionRunsRouteImport.update({
+    id: '/retention-runs',
+    path: '/retention-runs',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRetentionRoute =
@@ -1167,6 +1181,7 @@ export interface FileRoutesByFullPath {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1198,6 +1213,7 @@ export interface FileRoutesByFullPath {
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/marketplaces/connection-tests': typeof AuthenticatedMarketplacesConnectionTestsRoute
   '/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -1326,6 +1342,7 @@ export interface FileRoutesByTo {
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1357,6 +1374,7 @@ export interface FileRoutesByTo {
   '/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/marketplaces/connection-tests': typeof AuthenticatedMarketplacesConnectionTestsRoute
   '/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -1487,6 +1505,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
   '/_authenticated/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/retention-runs': typeof AuthenticatedAdminRetentionRunsRoute
   '/_authenticated/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
@@ -1518,6 +1537,7 @@ export interface FileRoutesById {
   '/_authenticated/alertas-vendas/historico': typeof AuthenticatedAlertasVendasHistoricoRoute
   '/_authenticated/assinatura/timeline': typeof AuthenticatedAssinaturaTimelineRoute
   '/_authenticated/marketplaces/$platform': typeof AuthenticatedMarketplacesPlatformRoute
+  '/_authenticated/marketplaces/connection-tests': typeof AuthenticatedMarketplacesConnectionTestsRoute
   '/_authenticated/marketplaces/credentials': typeof AuthenticatedMarketplacesCredentialsRoute
   '/api/admin/audit': typeof ApiAdminAuditRoute
   '/api/admin/users': typeof ApiAdminUsersRoute
@@ -1648,6 +1668,7 @@ export interface FileRouteTypes {
     | '/admin/recon-daily'
     | '/admin/recon-fix-audit'
     | '/admin/retention'
+    | '/admin/retention-runs'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
@@ -1679,6 +1700,7 @@ export interface FileRouteTypes {
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/marketplaces/$platform'
+    | '/marketplaces/connection-tests'
     | '/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -1807,6 +1829,7 @@ export interface FileRouteTypes {
     | '/admin/recon-daily'
     | '/admin/recon-fix-audit'
     | '/admin/retention'
+    | '/admin/retention-runs'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
     | '/admin/rollup-health'
@@ -1838,6 +1861,7 @@ export interface FileRouteTypes {
     | '/alertas-vendas/historico'
     | '/assinatura/timeline'
     | '/marketplaces/$platform'
+    | '/marketplaces/connection-tests'
     | '/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -1967,6 +1991,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/recon-daily'
     | '/_authenticated/admin/recon-fix-audit'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/retention-runs'
     | '/_authenticated/admin/retry-log'
     | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
@@ -1998,6 +2023,7 @@ export interface FileRouteTypes {
     | '/_authenticated/alertas-vendas/historico'
     | '/_authenticated/assinatura/timeline'
     | '/_authenticated/marketplaces/$platform'
+    | '/_authenticated/marketplaces/connection-tests'
     | '/_authenticated/marketplaces/credentials'
     | '/api/admin/audit'
     | '/api/admin/users'
@@ -2420,6 +2446,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMarketplacesCredentialsRouteImport
       parentRoute: typeof AuthenticatedMarketplacesRoute
     }
+    '/_authenticated/marketplaces/connection-tests': {
+      id: '/_authenticated/marketplaces/connection-tests'
+      path: '/connection-tests'
+      fullPath: '/marketplaces/connection-tests'
+      preLoaderRoute: typeof AuthenticatedMarketplacesConnectionTestsRouteImport
+      parentRoute: typeof AuthenticatedMarketplacesRoute
+    }
     '/_authenticated/marketplaces/$platform': {
       id: '/_authenticated/marketplaces/$platform'
       path: '/$platform'
@@ -2635,6 +2668,13 @@ declare module '@tanstack/react-router' {
       path: '/retry-log'
       fullPath: '/admin/retry-log'
       preLoaderRoute: typeof AuthenticatedAdminRetryLogRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/retention-runs': {
+      id: '/_authenticated/admin/retention-runs'
+      path: '/retention-runs'
+      fullPath: '/admin/retention-runs'
+      preLoaderRoute: typeof AuthenticatedAdminRetentionRunsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/retention': {
@@ -3276,6 +3316,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
   AuthenticatedAdminReconFixAuditRoute: typeof AuthenticatedAdminReconFixAuditRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRetentionRunsRoute: typeof AuthenticatedAdminRetentionRunsRoute
   AuthenticatedAdminRetryLogRoute: typeof AuthenticatedAdminRetryLogRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
@@ -3380,6 +3421,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
   AuthenticatedAdminReconFixAuditRoute: AuthenticatedAdminReconFixAuditRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRetentionRunsRoute: AuthenticatedAdminRetentionRunsRoute,
   AuthenticatedAdminRetryLogRoute: AuthenticatedAdminRetryLogRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
@@ -3459,6 +3501,7 @@ const AuthenticatedAssinaturaRouteWithChildren =
 
 interface AuthenticatedMarketplacesRouteChildren {
   AuthenticatedMarketplacesPlatformRoute: typeof AuthenticatedMarketplacesPlatformRoute
+  AuthenticatedMarketplacesConnectionTestsRoute: typeof AuthenticatedMarketplacesConnectionTestsRoute
   AuthenticatedMarketplacesCredentialsRoute: typeof AuthenticatedMarketplacesCredentialsRoute
 }
 
@@ -3466,6 +3509,8 @@ const AuthenticatedMarketplacesRouteChildren: AuthenticatedMarketplacesRouteChil
   {
     AuthenticatedMarketplacesPlatformRoute:
       AuthenticatedMarketplacesPlatformRoute,
+    AuthenticatedMarketplacesConnectionTestsRoute:
+      AuthenticatedMarketplacesConnectionTestsRoute,
     AuthenticatedMarketplacesCredentialsRoute:
       AuthenticatedMarketplacesCredentialsRoute,
   }
@@ -3626,13 +3671,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -3515,6 +3515,57 @@ export type Database = {
         }
         Relationships: []
       }
+      retention_cleanup_runs: {
+        Row: {
+          actor_id: string | null
+          correlation_id: string
+          created_at: string
+          deleted_total: number
+          duration_ms: number
+          error: string | null
+          finished_at: string | null
+          id: string
+          metrics: Json
+          source: string
+          started_at: string
+          status: string
+          tables_failed: number
+          tables_ok: number
+        }
+        Insert: {
+          actor_id?: string | null
+          correlation_id: string
+          created_at?: string
+          deleted_total?: number
+          duration_ms?: number
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          metrics?: Json
+          source?: string
+          started_at?: string
+          status?: string
+          tables_failed?: number
+          tables_ok?: number
+        }
+        Update: {
+          actor_id?: string | null
+          correlation_id?: string
+          created_at?: string
+          deleted_total?: number
+          duration_ms?: number
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          metrics?: Json
+          source?: string
+          started_at?: string
+          status?: string
+          tables_failed?: number
+          tables_ok?: number
+        }
+        Relationships: []
+      }
       retention_settings: {
         Row: {
           audit_days: number

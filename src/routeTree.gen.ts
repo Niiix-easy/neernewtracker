@@ -78,6 +78,7 @@ import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
 import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
+import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
@@ -530,6 +531,12 @@ const AuthenticatedAdminRollupHealthRoute =
   AuthenticatedAdminRollupHealthRouteImport.update({
     id: '/rollup-health',
     path: '/rollup-health',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRollupAlertsRoute =
+  AuthenticatedAdminRollupAlertsRouteImport.update({
+    id: '/rollup-alerts',
+    path: '/rollup-alerts',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRetentionRoute =
@@ -1065,6 +1072,7 @@ export interface FileRoutesByFullPath {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
@@ -1210,6 +1218,7 @@ export interface FileRoutesByTo {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
@@ -1357,6 +1366,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
   '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
@@ -1504,6 +1514,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/rollup-alerts'
     | '/admin/rollup-health'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
@@ -1649,6 +1660,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/rollup-alerts'
     | '/admin/rollup-health'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
@@ -1795,6 +1807,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/rollup-alerts'
     | '/_authenticated/admin/rollup-health'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
@@ -2383,6 +2396,13 @@ declare module '@tanstack/react-router' {
       path: '/rollup-health'
       fullPath: '/admin/rollup-health'
       preLoaderRoute: typeof AuthenticatedAdminRollupHealthRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/rollup-alerts': {
+      id: '/_authenticated/admin/rollup-alerts'
+      path: '/rollup-alerts'
+      fullPath: '/admin/rollup-alerts'
+      preLoaderRoute: typeof AuthenticatedAdminRollupAlertsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/retention': {
@@ -2992,6 +3012,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
   AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
@@ -3082,6 +3103,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
   AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,

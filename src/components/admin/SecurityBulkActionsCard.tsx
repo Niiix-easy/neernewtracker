@@ -30,19 +30,19 @@ export type BulkCandidate = {
 export function SecurityBulkActionsCard({ enabled }: { enabled: boolean }) {
   const run = useServerFn(bulkUpdateFindings);
   const listFn = useServerFn(listScanFindings);
-  const query = useQuery({
+  const findingsQuery = useQuery({
     queryKey: ["admin", "security-scan-findings"],
     queryFn: () => listFn(),
     enabled,
   });
-  const findings = ((query.data?.findings ?? []) as any[]).map((f) => ({
+  const findings = ((findingsQuery.data?.findings ?? []) as any[]).map((f) => ({
     scanner_name: f.scanner_name,
     internal_id: f.internal_id,
     finding_name: f.finding_name,
     severity: f.severity,
     accepted: !!f.accepted,
   })) as BulkCandidate[];
-  const onDone = () => void query.refetch();
+  const onDone = () => void findingsQuery.refetch();
   const [mode, setMode] = useState<"accept" | "revoke">("accept");
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [shared, setShared] = useState("");

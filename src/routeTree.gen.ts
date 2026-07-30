@@ -141,6 +141,7 @@ import { Route as ApiPublicHooksFiscalSyncRouteImport } from './routes/api/publi
 import { Route as ApiPublicHooksExportFailureAlertsRouteImport } from './routes/api/public/hooks/export-failure-alerts'
 import { Route as ApiPublicHooksEvaluateSalesAlertsRouteImport } from './routes/api/public/hooks/evaluate-sales-alerts'
 import { Route as ApiPublicHooksCampaignRollupRouteImport } from './routes/api/public/hooks/campaign-rollup'
+import { Route as ApiPublicHooksCampaignReconciliationRouteImport } from './routes/api/public/hooks/campaign-reconciliation'
 import { Route as ApiPublicHooksArchiveNotificationHistoryRouteImport } from './routes/api/public/hooks/archive-notification-history'
 import { Route as ApiAdminNotificationTrailCorrelationIdRouteImport } from './routes/api/admin/notification-trail.$correlationId'
 import { Route as AuthenticatedNotificacoesExportJobIdRouteImport } from './routes/_authenticated/notificacoes.export.$jobId'
@@ -907,6 +908,12 @@ const ApiPublicHooksCampaignRollupRoute =
     path: '/api/public/hooks/campaign-rollup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksCampaignReconciliationRoute =
+  ApiPublicHooksCampaignReconciliationRouteImport.update({
+    id: '/api/public/hooks/campaign-reconciliation',
+    path: '/api/public/hooks/campaign-reconciliation',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksArchiveNotificationHistoryRoute =
   ApiPublicHooksArchiveNotificationHistoryRouteImport.update({
     id: '/api/public/hooks/archive-notification-history',
@@ -1099,6 +1106,7 @@ export interface FileRoutesByFullPath {
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1243,6 +1251,7 @@ export interface FileRoutesByTo {
   '/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1389,6 +1398,7 @@ export interface FileRoutesById {
   '/_authenticated/notificacoes/export/$jobId': typeof AuthenticatedNotificacoesExportJobIdRoute
   '/api/admin/notification-trail/$correlationId': typeof ApiAdminNotificationTrailCorrelationIdRoute
   '/api/public/hooks/archive-notification-history': typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  '/api/public/hooks/campaign-reconciliation': typeof ApiPublicHooksCampaignReconciliationRoute
   '/api/public/hooks/campaign-rollup': typeof ApiPublicHooksCampaignRollupRoute
   '/api/public/hooks/evaluate-sales-alerts': typeof ApiPublicHooksEvaluateSalesAlertsRoute
   '/api/public/hooks/export-failure-alerts': typeof ApiPublicHooksExportFailureAlertsRoute
@@ -1535,6 +1545,7 @@ export interface FileRouteTypes {
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1679,6 +1690,7 @@ export interface FileRouteTypes {
     | '/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1824,6 +1836,7 @@ export interface FileRouteTypes {
     | '/_authenticated/notificacoes/export/$jobId'
     | '/api/admin/notification-trail/$correlationId'
     | '/api/public/hooks/archive-notification-history'
+    | '/api/public/hooks/campaign-reconciliation'
     | '/api/public/hooks/campaign-rollup'
     | '/api/public/hooks/evaluate-sales-alerts'
     | '/api/public/hooks/export-failure-alerts'
@@ -1866,6 +1879,7 @@ export interface RootRouteChildren {
   ApiAdminIndexRoute: typeof ApiAdminIndexRoute
   ApiAdminNotificationTrailCorrelationIdRoute: typeof ApiAdminNotificationTrailCorrelationIdRoute
   ApiPublicHooksArchiveNotificationHistoryRoute: typeof ApiPublicHooksArchiveNotificationHistoryRoute
+  ApiPublicHooksCampaignReconciliationRoute: typeof ApiPublicHooksCampaignReconciliationRoute
   ApiPublicHooksCampaignRollupRoute: typeof ApiPublicHooksCampaignRollupRoute
   ApiPublicHooksEvaluateSalesAlertsRoute: typeof ApiPublicHooksEvaluateSalesAlertsRoute
   ApiPublicHooksExportFailureAlertsRoute: typeof ApiPublicHooksExportFailureAlertsRoute
@@ -2812,6 +2826,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksCampaignRollupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/campaign-reconciliation': {
+      id: '/api/public/hooks/campaign-reconciliation'
+      path: '/api/public/hooks/campaign-reconciliation'
+      fullPath: '/api/public/hooks/campaign-reconciliation'
+      preLoaderRoute: typeof ApiPublicHooksCampaignReconciliationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/archive-notification-history': {
       id: '/api/public/hooks/archive-notification-history'
       path: '/api/public/hooks/archive-notification-history'
@@ -3268,6 +3289,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiAdminNotificationTrailCorrelationIdRoute,
   ApiPublicHooksArchiveNotificationHistoryRoute:
     ApiPublicHooksArchiveNotificationHistoryRoute,
+  ApiPublicHooksCampaignReconciliationRoute:
+    ApiPublicHooksCampaignReconciliationRoute,
   ApiPublicHooksCampaignRollupRoute: ApiPublicHooksCampaignRollupRoute,
   ApiPublicHooksEvaluateSalesAlertsRoute:
     ApiPublicHooksEvaluateSalesAlertsRoute,

@@ -77,6 +77,7 @@ import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
+import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_authenticated/admin.rollup-health'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
@@ -147,6 +148,7 @@ import { Route as AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRouteImpo
 import { Route as AuthenticatedAdminDuplicateMonitorRunIdRouteImport } from './routes/_authenticated/admin.duplicate-monitor.$runId'
 import { Route as ApiPublicWebhooksMarketplacePlatformRouteImport } from './routes/api/public/webhooks/marketplace.$platform'
 import { Route as ApiPublicExportsTrailTokenRouteImport } from './routes/api/public/exports/trail.$token'
+import { Route as ApiPublicExportsCampaignTokenRouteImport } from './routes/api/public/exports/campaign.$token'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -518,6 +520,12 @@ const AuthenticatedAdminSecurityDiffRunRoute =
   AuthenticatedAdminSecurityDiffRunRouteImport.update({
     id: '/security-diff-run',
     path: '/security-diff-run',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminRollupHealthRoute =
+  AuthenticatedAdminRollupHealthRouteImport.update({
+    id: '/rollup-health',
+    path: '/rollup-health',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminRetentionRoute =
@@ -938,6 +946,12 @@ const ApiPublicExportsTrailTokenRoute =
     path: '/api/public/exports/trail/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicExportsCampaignTokenRoute =
+  ApiPublicExportsCampaignTokenRouteImport.update({
+    id: '/api/public/exports/campaign/$token',
+    path: '/api/public/exports/campaign/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -1020,6 +1034,7 @@ export interface FileRoutesByFullPath {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1075,6 +1090,7 @@ export interface FileRoutesByFullPath {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/campaign/$token': typeof ApiPublicExportsCampaignTokenRoute
   '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
@@ -1159,6 +1175,7 @@ export interface FileRoutesByTo {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1214,6 +1231,7 @@ export interface FileRoutesByTo {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/campaign/$token': typeof ApiPublicExportsCampaignTokenRoute
   '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
@@ -1300,6 +1318,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
+  '/_authenticated/admin/rollup-health': typeof AuthenticatedAdminRollupHealthRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -1355,6 +1374,7 @@ export interface FileRoutesById {
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
+  '/api/public/exports/campaign/$token': typeof ApiPublicExportsCampaignTokenRoute
   '/api/public/exports/trail/$token': typeof ApiPublicExportsTrailTokenRoute
   '/api/public/webhooks/marketplace/$platform': typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
@@ -1441,6 +1461,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/rollup-health'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1496,6 +1517,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/campaign/$token'
     | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   fileRoutesByTo: FileRoutesByTo
@@ -1580,6 +1602,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/retention'
+    | '/admin/rollup-health'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
     | '/admin/stripe-batch-jobs'
@@ -1635,6 +1658,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/campaign/$token'
     | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   id:
@@ -1720,6 +1744,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/retention'
+    | '/_authenticated/admin/rollup-health'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
     | '/_authenticated/admin/stripe-batch-jobs'
@@ -1775,6 +1800,7 @@ export interface FileRouteTypes {
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
+    | '/api/public/exports/campaign/$token'
     | '/api/public/exports/trail/$token'
     | '/api/public/webhooks/marketplace/$platform'
   fileRoutesById: FileRoutesById
@@ -1816,6 +1842,7 @@ export interface RootRouteChildren {
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
+  ApiPublicExportsCampaignTokenRoute: typeof ApiPublicExportsCampaignTokenRoute
   ApiPublicExportsTrailTokenRoute: typeof ApiPublicExportsTrailTokenRoute
   ApiPublicWebhooksMarketplacePlatformRoute: typeof ApiPublicWebhooksMarketplacePlatformRoute
 }
@@ -2296,6 +2323,13 @@ declare module '@tanstack/react-router' {
       path: '/security-diff-run'
       fullPath: '/admin/security-diff-run'
       preLoaderRoute: typeof AuthenticatedAdminSecurityDiffRunRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/rollup-health': {
+      id: '/_authenticated/admin/rollup-health'
+      path: '/rollup-health'
+      fullPath: '/admin/rollup-health'
+      preLoaderRoute: typeof AuthenticatedAdminRollupHealthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/retention': {
@@ -2788,6 +2822,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicExportsTrailTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/exports/campaign/$token': {
+      id: '/api/public/exports/campaign/$token'
+      path: '/api/public/exports/campaign/$token'
+      fullPath: '/api/public/exports/campaign/$token'
+      preLoaderRoute: typeof ApiPublicExportsCampaignTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -2867,6 +2908,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
+  AuthenticatedAdminRollupHealthRoute: typeof AuthenticatedAdminRollupHealthRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
@@ -2950,6 +2992,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
+  AuthenticatedAdminRollupHealthRoute: AuthenticatedAdminRollupHealthRoute,
   AuthenticatedAdminSecurityDiffRunRoute:
     AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:
@@ -3174,6 +3217,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,
+  ApiPublicExportsCampaignTokenRoute: ApiPublicExportsCampaignTokenRoute,
   ApiPublicExportsTrailTokenRoute: ApiPublicExportsTrailTokenRoute,
   ApiPublicWebhooksMarketplacePlatformRoute:
     ApiPublicWebhooksMarketplacePlatformRoute,

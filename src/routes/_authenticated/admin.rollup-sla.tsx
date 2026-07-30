@@ -16,7 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Loader2, RefreshCw, Timer } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
-import { formatDurationMs, slaStatusLabel, type SlaDay, type SlaSummary } from "@/lib/rollup-sla";
+import { formatDurationMs, slaExportColumns, slaStatusLabel, type SlaDay, type SlaSummary } from "@/lib/rollup-sla";
+import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
 import { getRollupSla } from "@/lib/rollup-sla.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/rollup-sla")({
@@ -88,6 +89,8 @@ function RollupSlaPage() {
         title="SLA do rollup diário"
         description="Atraso médio por dia, taxa de falhas e status geral consolidados em um resumo único."
       />
+
+      <OpsExportButtons rows={rows} name="sla-rollup" columns={slaExportColumns} />
 
       <Card>
         <CardHeader className="flex-row flex-wrap items-end justify-between gap-4">

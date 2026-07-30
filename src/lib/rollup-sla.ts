@@ -196,16 +196,11 @@ export function formatDurationMs(ms: number | null): string {
 /** Colunas usadas na exportação assíncrona (CSV/JSON) do painel de SLA. */
 export const slaExportColumns = [
   { key: "day", label: "Dia", value: (d: SlaDay) => d.day },
-  { key: "runs", label: "Execuções", value: (d: SlaDay) => (d as unknown as Record<string, unknown>).runs ?? null },
-  { key: "failures", label: "Falhas", value: (d: SlaDay) => (d as unknown as Record<string, unknown>).failures ?? null },
-  {
-    key: "delayHours",
-    label: "Atraso (h)",
-    value: (d: SlaDay) => (d as unknown as Record<string, unknown>).delayHours ?? null,
-  },
-  {
-    key: "withinSla",
-    label: "Dentro do SLA",
-    value: (d: SlaDay) => ((d as unknown as Record<string, unknown>).withinSla ? "sim" : "não"),
-  },
+  { key: "runs", label: "Execuções", value: (d: SlaDay) => d.runs },
+  { key: "successes", label: "Sucessos", value: (d: SlaDay) => d.successes },
+  { key: "failures", label: "Falhas", value: (d: SlaDay) => d.failures },
+  { key: "delayHours", label: "Atraso (h)", value: (d: SlaDay) => d.delayHours },
+  { key: "avgDurationMs", label: "Duração média (ms)", value: (d: SlaDay) => d.avgDurationMs },
+  { key: "rowsUpserted", label: "Linhas recalculadas", value: (d: SlaDay) => d.rowsUpserted },
+  { key: "withinSla", label: "Dentro do SLA", value: (d: SlaDay) => (d.withinSla ? "sim" : "não") },
 ];

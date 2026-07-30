@@ -75,6 +75,8 @@ import { Route as AuthenticatedAdminSubscriptionEventsRouteImport } from './rout
 import { Route as AuthenticatedAdminStripeSetupRouteImport } from './routes/_authenticated/admin.stripe-setup'
 import { Route as AuthenticatedAdminStripeDeliveriesRouteImport } from './routes/_authenticated/admin.stripe-deliveries'
 import { Route as AuthenticatedAdminStripeBatchJobsRouteImport } from './routes/_authenticated/admin.stripe-batch-jobs'
+import { Route as AuthenticatedAdminSlaConfigRouteImport } from './routes/_authenticated/admin.sla-config'
+import { Route as AuthenticatedAdminSlaAlertsRouteImport } from './routes/_authenticated/admin.sla-alerts'
 import { Route as AuthenticatedAdminSecurityFindingsRouteImport } from './routes/_authenticated/admin.security-findings'
 import { Route as AuthenticatedAdminSecurityDiffRunRouteImport } from './routes/_authenticated/admin.security-diff-run'
 import { Route as AuthenticatedAdminRollupSlaRouteImport } from './routes/_authenticated/admin.rollup-sla'
@@ -85,6 +87,7 @@ import { Route as AuthenticatedAdminRollupHealthRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminRollupAlertsRouteImport } from './routes/_authenticated/admin.rollup-alerts'
 import { Route as AuthenticatedAdminRetryLogRouteImport } from './routes/_authenticated/admin.retry-log'
 import { Route as AuthenticatedAdminRetentionRouteImport } from './routes/_authenticated/admin.retention'
+import { Route as AuthenticatedAdminReconFixAuditRouteImport } from './routes/_authenticated/admin.recon-fix-audit'
 import { Route as AuthenticatedAdminReconDailyRouteImport } from './routes/_authenticated/admin.recon-daily'
 import { Route as AuthenticatedAdminPwaSettingsRouteImport } from './routes/_authenticated/admin.pwa-settings'
 import { Route as AuthenticatedAdminPwaDiagnosticsRouteImport } from './routes/_authenticated/admin.pwa-diagnostics'
@@ -92,6 +95,7 @@ import { Route as AuthenticatedAdminPlanosPromocionaisRouteImport } from './rout
 import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAdminPixelEventsRouteImport } from './routes/_authenticated/admin.pixel-events'
 import { Route as AuthenticatedAdminPagamentosPixRouteImport } from './routes/_authenticated/admin.pagamentos-pix'
+import { Route as AuthenticatedAdminOpsStatusRouteImport } from './routes/_authenticated/admin.ops-status'
 import { Route as AuthenticatedAdminOfflineDownloadsRouteImport } from './routes/_authenticated/admin.offline-downloads'
 import { Route as AuthenticatedAdminOfflineCacheMetricsRouteImport } from './routes/_authenticated/admin.offline-cache-metrics'
 import { Route as AuthenticatedAdminNotificationQueueRouteImport } from './routes/_authenticated/admin.notification-queue'
@@ -521,6 +525,18 @@ const AuthenticatedAdminStripeBatchJobsRoute =
     path: '/stripe-batch-jobs',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminSlaConfigRoute =
+  AuthenticatedAdminSlaConfigRouteImport.update({
+    id: '/sla-config',
+    path: '/sla-config',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminSlaAlertsRoute =
+  AuthenticatedAdminSlaAlertsRouteImport.update({
+    id: '/sla-alerts',
+    path: '/sla-alerts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminSecurityFindingsRoute =
   AuthenticatedAdminSecurityFindingsRouteImport.update({
     id: '/security-findings',
@@ -581,6 +597,12 @@ const AuthenticatedAdminRetentionRoute =
     path: '/retention',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminReconFixAuditRoute =
+  AuthenticatedAdminReconFixAuditRouteImport.update({
+    id: '/recon-fix-audit',
+    path: '/recon-fix-audit',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminReconDailyRoute =
   AuthenticatedAdminReconDailyRouteImport.update({
     id: '/recon-daily',
@@ -621,6 +643,12 @@ const AuthenticatedAdminPagamentosPixRoute =
   AuthenticatedAdminPagamentosPixRouteImport.update({
     id: '/pagamentos-pix',
     path: '/pagamentos-pix',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminOpsStatusRoute =
+  AuthenticatedAdminOpsStatusRouteImport.update({
+    id: '/ops-status',
+    path: '/ops-status',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminOfflineDownloadsRoute =
@@ -1107,6 +1135,7 @@ export interface FileRoutesByFullPath {
   '/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/ops-status': typeof AuthenticatedAdminOpsStatusRoute
   '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
@@ -1114,6 +1143,7 @@ export interface FileRoutesByFullPath {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
+  '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1124,6 +1154,8 @@ export interface FileRoutesByFullPath {
   '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
+  '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1259,6 +1291,7 @@ export interface FileRoutesByTo {
   '/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/admin/ops-status': typeof AuthenticatedAdminOpsStatusRoute
   '/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
@@ -1266,6 +1299,7 @@ export interface FileRoutesByTo {
   '/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
+  '/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1276,6 +1310,8 @@ export interface FileRoutesByTo {
   '/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
+  '/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1413,6 +1449,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/notification-queue': typeof AuthenticatedAdminNotificationQueueRoute
   '/_authenticated/admin/offline-cache-metrics': typeof AuthenticatedAdminOfflineCacheMetricsRoute
   '/_authenticated/admin/offline-downloads': typeof AuthenticatedAdminOfflineDownloadsRoute
+  '/_authenticated/admin/ops-status': typeof AuthenticatedAdminOpsStatusRoute
   '/_authenticated/admin/pagamentos-pix': typeof AuthenticatedAdminPagamentosPixRoute
   '/_authenticated/admin/pixel-events': typeof AuthenticatedAdminPixelEventsRoute
   '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRouteWithChildren
@@ -1420,6 +1457,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/pwa-diagnostics': typeof AuthenticatedAdminPwaDiagnosticsRoute
   '/_authenticated/admin/pwa-settings': typeof AuthenticatedAdminPwaSettingsRoute
   '/_authenticated/admin/recon-daily': typeof AuthenticatedAdminReconDailyRoute
+  '/_authenticated/admin/recon-fix-audit': typeof AuthenticatedAdminReconFixAuditRoute
   '/_authenticated/admin/retention': typeof AuthenticatedAdminRetentionRoute
   '/_authenticated/admin/retry-log': typeof AuthenticatedAdminRetryLogRoute
   '/_authenticated/admin/rollup-alerts': typeof AuthenticatedAdminRollupAlertsRoute
@@ -1430,6 +1468,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/rollup-sla': typeof AuthenticatedAdminRollupSlaRoute
   '/_authenticated/admin/security-diff-run': typeof AuthenticatedAdminSecurityDiffRunRoute
   '/_authenticated/admin/security-findings': typeof AuthenticatedAdminSecurityFindingsRoute
+  '/_authenticated/admin/sla-alerts': typeof AuthenticatedAdminSlaAlertsRoute
+  '/_authenticated/admin/sla-config': typeof AuthenticatedAdminSlaConfigRoute
   '/_authenticated/admin/stripe-batch-jobs': typeof AuthenticatedAdminStripeBatchJobsRoute
   '/_authenticated/admin/stripe-deliveries': typeof AuthenticatedAdminStripeDeliveriesRoute
   '/_authenticated/admin/stripe-setup': typeof AuthenticatedAdminStripeSetupRoute
@@ -1567,6 +1607,7 @@ export interface FileRouteTypes {
     | '/admin/notification-queue'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/ops-status'
     | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
@@ -1574,6 +1615,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/recon-daily'
+    | '/admin/recon-fix-audit'
     | '/admin/retention'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
@@ -1584,6 +1626,8 @@ export interface FileRouteTypes {
     | '/admin/rollup-sla'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
+    | '/admin/sla-alerts'
+    | '/admin/sla-config'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -1719,6 +1763,7 @@ export interface FileRouteTypes {
     | '/admin/notification-queue'
     | '/admin/offline-cache-metrics'
     | '/admin/offline-downloads'
+    | '/admin/ops-status'
     | '/admin/pagamentos-pix'
     | '/admin/pixel-events'
     | '/admin/planos'
@@ -1726,6 +1771,7 @@ export interface FileRouteTypes {
     | '/admin/pwa-diagnostics'
     | '/admin/pwa-settings'
     | '/admin/recon-daily'
+    | '/admin/recon-fix-audit'
     | '/admin/retention'
     | '/admin/retry-log'
     | '/admin/rollup-alerts'
@@ -1736,6 +1782,8 @@ export interface FileRouteTypes {
     | '/admin/rollup-sla'
     | '/admin/security-diff-run'
     | '/admin/security-findings'
+    | '/admin/sla-alerts'
+    | '/admin/sla-config'
     | '/admin/stripe-batch-jobs'
     | '/admin/stripe-deliveries'
     | '/admin/stripe-setup'
@@ -1872,6 +1920,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/notification-queue'
     | '/_authenticated/admin/offline-cache-metrics'
     | '/_authenticated/admin/offline-downloads'
+    | '/_authenticated/admin/ops-status'
     | '/_authenticated/admin/pagamentos-pix'
     | '/_authenticated/admin/pixel-events'
     | '/_authenticated/admin/planos'
@@ -1879,6 +1928,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pwa-diagnostics'
     | '/_authenticated/admin/pwa-settings'
     | '/_authenticated/admin/recon-daily'
+    | '/_authenticated/admin/recon-fix-audit'
     | '/_authenticated/admin/retention'
     | '/_authenticated/admin/retry-log'
     | '/_authenticated/admin/rollup-alerts'
@@ -1889,6 +1939,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/rollup-sla'
     | '/_authenticated/admin/security-diff-run'
     | '/_authenticated/admin/security-findings'
+    | '/_authenticated/admin/sla-alerts'
+    | '/_authenticated/admin/sla-config'
     | '/_authenticated/admin/stripe-batch-jobs'
     | '/_authenticated/admin/stripe-deliveries'
     | '/_authenticated/admin/stripe-setup'
@@ -2455,6 +2507,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminStripeBatchJobsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/sla-config': {
+      id: '/_authenticated/admin/sla-config'
+      path: '/sla-config'
+      fullPath: '/admin/sla-config'
+      preLoaderRoute: typeof AuthenticatedAdminSlaConfigRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/sla-alerts': {
+      id: '/_authenticated/admin/sla-alerts'
+      path: '/sla-alerts'
+      fullPath: '/admin/sla-alerts'
+      preLoaderRoute: typeof AuthenticatedAdminSlaAlertsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/security-findings': {
       id: '/_authenticated/admin/security-findings'
       path: '/security-findings'
@@ -2525,6 +2591,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRetentionRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/recon-fix-audit': {
+      id: '/_authenticated/admin/recon-fix-audit'
+      path: '/recon-fix-audit'
+      fullPath: '/admin/recon-fix-audit'
+      preLoaderRoute: typeof AuthenticatedAdminReconFixAuditRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/recon-daily': {
       id: '/_authenticated/admin/recon-daily'
       path: '/recon-daily'
@@ -2572,6 +2645,13 @@ declare module '@tanstack/react-router' {
       path: '/pagamentos-pix'
       fullPath: '/admin/pagamentos-pix'
       preLoaderRoute: typeof AuthenticatedAdminPagamentosPixRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/ops-status': {
+      id: '/_authenticated/admin/ops-status'
+      path: '/ops-status'
+      fullPath: '/admin/ops-status'
+      preLoaderRoute: typeof AuthenticatedAdminOpsStatusRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/offline-downloads': {
@@ -3125,6 +3205,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminNotificationQueueRoute: typeof AuthenticatedAdminNotificationQueueRoute
   AuthenticatedAdminOfflineCacheMetricsRoute: typeof AuthenticatedAdminOfflineCacheMetricsRoute
   AuthenticatedAdminOfflineDownloadsRoute: typeof AuthenticatedAdminOfflineDownloadsRoute
+  AuthenticatedAdminOpsStatusRoute: typeof AuthenticatedAdminOpsStatusRoute
   AuthenticatedAdminPagamentosPixRoute: typeof AuthenticatedAdminPagamentosPixRoute
   AuthenticatedAdminPixelEventsRoute: typeof AuthenticatedAdminPixelEventsRoute
   AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRouteWithChildren
@@ -3132,6 +3213,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPwaDiagnosticsRoute: typeof AuthenticatedAdminPwaDiagnosticsRoute
   AuthenticatedAdminPwaSettingsRoute: typeof AuthenticatedAdminPwaSettingsRoute
   AuthenticatedAdminReconDailyRoute: typeof AuthenticatedAdminReconDailyRoute
+  AuthenticatedAdminReconFixAuditRoute: typeof AuthenticatedAdminReconFixAuditRoute
   AuthenticatedAdminRetentionRoute: typeof AuthenticatedAdminRetentionRoute
   AuthenticatedAdminRetryLogRoute: typeof AuthenticatedAdminRetryLogRoute
   AuthenticatedAdminRollupAlertsRoute: typeof AuthenticatedAdminRollupAlertsRoute
@@ -3142,6 +3224,8 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminRollupSlaRoute: typeof AuthenticatedAdminRollupSlaRoute
   AuthenticatedAdminSecurityDiffRunRoute: typeof AuthenticatedAdminSecurityDiffRunRoute
   AuthenticatedAdminSecurityFindingsRoute: typeof AuthenticatedAdminSecurityFindingsRoute
+  AuthenticatedAdminSlaAlertsRoute: typeof AuthenticatedAdminSlaAlertsRoute
+  AuthenticatedAdminSlaConfigRoute: typeof AuthenticatedAdminSlaConfigRoute
   AuthenticatedAdminStripeBatchJobsRoute: typeof AuthenticatedAdminStripeBatchJobsRoute
   AuthenticatedAdminStripeDeliveriesRoute: typeof AuthenticatedAdminStripeDeliveriesRoute
   AuthenticatedAdminStripeSetupRoute: typeof AuthenticatedAdminStripeSetupRoute
@@ -3221,6 +3305,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminOfflineCacheMetricsRoute,
   AuthenticatedAdminOfflineDownloadsRoute:
     AuthenticatedAdminOfflineDownloadsRoute,
+  AuthenticatedAdminOpsStatusRoute: AuthenticatedAdminOpsStatusRoute,
   AuthenticatedAdminPagamentosPixRoute: AuthenticatedAdminPagamentosPixRoute,
   AuthenticatedAdminPixelEventsRoute: AuthenticatedAdminPixelEventsRoute,
   AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRouteWithChildren,
@@ -3229,6 +3314,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPwaDiagnosticsRoute: AuthenticatedAdminPwaDiagnosticsRoute,
   AuthenticatedAdminPwaSettingsRoute: AuthenticatedAdminPwaSettingsRoute,
   AuthenticatedAdminReconDailyRoute: AuthenticatedAdminReconDailyRoute,
+  AuthenticatedAdminReconFixAuditRoute: AuthenticatedAdminReconFixAuditRoute,
   AuthenticatedAdminRetentionRoute: AuthenticatedAdminRetentionRoute,
   AuthenticatedAdminRetryLogRoute: AuthenticatedAdminRetryLogRoute,
   AuthenticatedAdminRollupAlertsRoute: AuthenticatedAdminRollupAlertsRoute,
@@ -3242,6 +3328,8 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminSecurityDiffRunRoute,
   AuthenticatedAdminSecurityFindingsRoute:
     AuthenticatedAdminSecurityFindingsRoute,
+  AuthenticatedAdminSlaAlertsRoute: AuthenticatedAdminSlaAlertsRoute,
+  AuthenticatedAdminSlaConfigRoute: AuthenticatedAdminSlaConfigRoute,
   AuthenticatedAdminStripeBatchJobsRoute:
     AuthenticatedAdminStripeBatchJobsRoute,
   AuthenticatedAdminStripeDeliveriesRoute:

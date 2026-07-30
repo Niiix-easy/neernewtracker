@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Download, Eye, Loader2, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useRequireRole } from "@/lib/require-role";
+import { OpsExportButtons } from "@/components/admin/OpsExportButtons";
 import {
   channelLabel,
   filterNotifySends,
@@ -106,8 +107,9 @@ function NotifyLogPage() {
           <CardTitle className="text-base">Filtros</CardTitle>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
-              <Download className="mr-2 h-4 w-4" /> CSV
+              <Download className="mr-2 h-4 w-4" /> CSV rápido
             </Button>
+            <OpsExportButtons rows={filtered} name="envios-rollup" columns={notifyExportColumns} />
             <Button size="sm" variant="outline" onClick={() => void load()} disabled={busy}>
               <RefreshCw className={`mr-2 h-4 w-4 ${busy ? "animate-spin" : ""}`} /> Atualizar
             </Button>

@@ -114,6 +114,7 @@ import { Route as AuthenticatedAdminAlertThresholdsRouteImport } from './routes/
 import { Route as AuthenticatedAdminAlertDestinationsRouteImport } from './routes/_authenticated/admin.alert-destinations'
 import { Route as AuthenticatedAdminAlertDeliveryTimelineRouteImport } from './routes/_authenticated/admin.alert-delivery-timeline'
 import { Route as AuthenticatedAdminAlertAuditRouteImport } from './routes/_authenticated/admin.alert-audit'
+import { Route as AuthenticatedAdminAcoesAuditoriaRouteImport } from './routes/_authenticated/admin.acoes-auditoria'
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
@@ -733,6 +734,12 @@ const AuthenticatedAdminAlertAuditRoute =
     path: '/alert-audit',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminAcoesAuditoriaRoute =
+  AuthenticatedAdminAcoesAuditoriaRouteImport.update({
+    id: '/acoes-auditoria',
+    path: '/acoes-auditoria',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const ApiPublicWebhooksProviderRoute =
   ApiPublicWebhooksProviderRouteImport.update({
     id: '/api/public/webhooks/$provider',
@@ -913,6 +920,7 @@ export interface FileRoutesByFullPath {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1043,6 +1051,7 @@ export interface FileRoutesByTo {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1175,6 +1184,7 @@ export interface FileRoutesById {
   '/auth/reset': typeof AuthResetRoute
   '/dev/bg-exports': typeof DevBgExportsRoute
   '/planos/pix': typeof PlanosPixRoute
+  '/_authenticated/admin/acoes-auditoria': typeof AuthenticatedAdminAcoesAuditoriaRoute
   '/_authenticated/admin/alert-audit': typeof AuthenticatedAdminAlertAuditRoute
   '/_authenticated/admin/alert-delivery-timeline': typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   '/_authenticated/admin/alert-destinations': typeof AuthenticatedAdminAlertDestinationsRoute
@@ -1307,6 +1317,7 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/admin/acoes-auditoria'
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
@@ -1437,6 +1448,7 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/admin/acoes-auditoria'
     | '/admin/alert-audit'
     | '/admin/alert-delivery-timeline'
     | '/admin/alert-destinations'
@@ -1568,6 +1580,7 @@ export interface FileRouteTypes {
     | '/auth/reset'
     | '/dev/bg-exports'
     | '/planos/pix'
+    | '/_authenticated/admin/acoes-auditoria'
     | '/_authenticated/admin/alert-audit'
     | '/_authenticated/admin/alert-delivery-timeline'
     | '/_authenticated/admin/alert-destinations'
@@ -2439,6 +2452,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAlertAuditRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/acoes-auditoria': {
+      id: '/_authenticated/admin/acoes-auditoria'
+      path: '/acoes-auditoria'
+      fullPath: '/admin/acoes-auditoria'
+      preLoaderRoute: typeof AuthenticatedAdminAcoesAuditoriaRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/api/public/webhooks/$provider': {
       id: '/api/public/webhooks/$provider'
       path: '/api/public/webhooks/$provider'
@@ -2641,6 +2661,7 @@ const AuthenticatedAdminPlanosRouteWithChildren =
   )
 
 interface AuthenticatedAdminRouteChildren {
+  AuthenticatedAdminAcoesAuditoriaRoute: typeof AuthenticatedAdminAcoesAuditoriaRoute
   AuthenticatedAdminAlertAuditRoute: typeof AuthenticatedAdminAlertAuditRoute
   AuthenticatedAdminAlertDeliveryTimelineRoute: typeof AuthenticatedAdminAlertDeliveryTimelineRoute
   AuthenticatedAdminAlertDestinationsRoute: typeof AuthenticatedAdminAlertDestinationsRoute
@@ -2702,6 +2723,7 @@ interface AuthenticatedAdminRouteChildren {
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
+  AuthenticatedAdminAcoesAuditoriaRoute: AuthenticatedAdminAcoesAuditoriaRoute,
   AuthenticatedAdminAlertAuditRoute: AuthenticatedAdminAlertAuditRoute,
   AuthenticatedAdminAlertDeliveryTimelineRoute:
     AuthenticatedAdminAlertDeliveryTimelineRoute,

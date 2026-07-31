@@ -25,6 +25,8 @@ import { SecurityPagedExportCard } from "@/components/admin/SecurityPagedExportC
 import { SecurityBaselineRefCard } from "@/components/admin/SecurityBaselineRefCard";
 import { SecurityNotifyDeliveriesCard } from "@/components/admin/SecurityNotifyDeliveriesCard";
 import { SecurityConsolidatedExportCard } from "@/components/admin/SecurityConsolidatedExportCard";
+import { SecurityDeadLettersCard } from "@/components/admin/SecurityDeadLettersCard";
+import { SecurityRetentionCard } from "@/components/admin/SecurityRetentionCard";
 
 import {
   ackNewFindingAlert,
@@ -206,6 +208,10 @@ function Page() {
       <SecurityBaselineRefCard enabled={role.allowed} />
 
       <SecurityNotifyDeliveriesCard enabled={role.allowed} />
+
+      <SecurityDeadLettersCard enabled={role.allowed} />
+
+      <SecurityRetentionCard enabled={role.allowed} />
 
       <SecurityPagedExportCard enabled={role.allowed} />
 

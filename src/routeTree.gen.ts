@@ -148,6 +148,7 @@ import { Route as AuthenticatedAdminAcoesAuditoriaRouteImport } from './routes/_
 import { Route as ApiPublicWebhooksProviderRouteImport } from './routes/api/public/webhooks/$provider'
 import { Route as ApiPublicPaymentsWebhookMockRouteImport } from './routes/api/public/payments/webhook-mock'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
+import { Route as ApiPublicMonitorsSecurityHealthRouteImport } from './routes/api/public/monitors/security-health'
 import { Route as ApiPublicMonitorsDuplicateRateRouteImport } from './routes/api/public/monitors/duplicate-rate'
 import { Route as ApiPublicHooksSecurityRescanRouteImport } from './routes/api/public/hooks/security-rescan'
 import { Route as ApiPublicHooksRetryNotificationsRouteImport } from './routes/api/public/hooks/retry-notifications'
@@ -971,6 +972,12 @@ const ApiPublicPaymentsWebhookRoute =
     path: '/api/public/payments/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicMonitorsSecurityHealthRoute =
+  ApiPublicMonitorsSecurityHealthRouteImport.update({
+    id: '/api/public/monitors/security-health',
+    path: '/api/public/monitors/security-health',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicMonitorsDuplicateRateRoute =
   ApiPublicMonitorsDuplicateRateRouteImport.update({
     id: '/api/public/monitors/duplicate-rate',
@@ -1279,6 +1286,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
+  '/api/public/monitors/security-health': typeof ApiPublicMonitorsSecurityHealthRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -1444,6 +1452,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
+  '/api/public/monitors/security-health': typeof ApiPublicMonitorsSecurityHealthRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -1611,6 +1620,7 @@ export interface FileRoutesById {
   '/api/public/hooks/retry-notifications': typeof ApiPublicHooksRetryNotificationsRoute
   '/api/public/hooks/security-rescan': typeof ApiPublicHooksSecurityRescanRoute
   '/api/public/monitors/duplicate-rate': typeof ApiPublicMonitorsDuplicateRateRoute
+  '/api/public/monitors/security-health': typeof ApiPublicMonitorsSecurityHealthRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/payments/webhook-mock': typeof ApiPublicPaymentsWebhookMockRoute
   '/api/public/webhooks/$provider': typeof ApiPublicWebhooksProviderRoute
@@ -1778,6 +1788,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
+    | '/api/public/monitors/security-health'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -1943,6 +1954,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
+    | '/api/public/monitors/security-health'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -2109,6 +2121,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/retry-notifications'
     | '/api/public/hooks/security-rescan'
     | '/api/public/monitors/duplicate-rate'
+    | '/api/public/monitors/security-health'
     | '/api/public/payments/webhook'
     | '/api/public/payments/webhook-mock'
     | '/api/public/webhooks/$provider'
@@ -2152,6 +2165,7 @@ export interface RootRouteChildren {
   ApiPublicHooksRetryNotificationsRoute: typeof ApiPublicHooksRetryNotificationsRoute
   ApiPublicHooksSecurityRescanRoute: typeof ApiPublicHooksSecurityRescanRoute
   ApiPublicMonitorsDuplicateRateRoute: typeof ApiPublicMonitorsDuplicateRateRoute
+  ApiPublicMonitorsSecurityHealthRoute: typeof ApiPublicMonitorsSecurityHealthRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicPaymentsWebhookMockRoute: typeof ApiPublicPaymentsWebhookMockRoute
   ApiPublicWebhooksProviderRoute: typeof ApiPublicWebhooksProviderRoute
@@ -3135,6 +3149,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPaymentsWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/monitors/security-health': {
+      id: '/api/public/monitors/security-health'
+      path: '/api/public/monitors/security-health'
+      fullPath: '/api/public/monitors/security-health'
+      preLoaderRoute: typeof ApiPublicMonitorsSecurityHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/monitors/duplicate-rate': {
       id: '/api/public/monitors/duplicate-rate'
       path: '/api/public/monitors/duplicate-rate'
@@ -3765,6 +3786,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksRetryNotificationsRoute: ApiPublicHooksRetryNotificationsRoute,
   ApiPublicHooksSecurityRescanRoute: ApiPublicHooksSecurityRescanRoute,
   ApiPublicMonitorsDuplicateRateRoute: ApiPublicMonitorsDuplicateRateRoute,
+  ApiPublicMonitorsSecurityHealthRoute: ApiPublicMonitorsSecurityHealthRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicPaymentsWebhookMockRoute: ApiPublicPaymentsWebhookMockRoute,
   ApiPublicWebhooksProviderRoute: ApiPublicWebhooksProviderRoute,

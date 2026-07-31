@@ -5,6 +5,34 @@
  */
 import type { DiffRow } from "./security-scan-history";
 
+/**
+ * Versão do schema do export consolidado. Incrementar sempre que colunas
+ * forem adicionadas/removidas/renomeadas para rastrear compatibilidade.
+ * v1: colunas base (diff + decisão + rationale + nota)
+ * v2: coluna `schema_version` em cada linha + metadados no JSON
+ */
+export const CONSOLIDATED_SCHEMA_VERSION = 2;
+
+export type ConsolidatedSchemaInfo = {
+  schema_version: number;
+  columns: string[];
+  compatible_with: number[];
+};
+
+export function consolidatedSchemaInfo(): ConsolidatedSchemaInfo {
+  return {
+    schema_version: CONSOLIDATED_SCHEMA_VERSION,
+    columns: CONSOLIDATED_HEADERS.map(String),
+    compatible_with: [1, 2],
+  };
+}
+
+/** true quando um arquivo antigo ainda pode ser lido pelo leitor atual. */
+export function isSchemaCompatible(version: number | null | undefined): boolean {
+  return consolidatedSchemaInfo().compatible_with.includes(Number(version ?? 1));
+}
+
+
 export type DecisionRef = {
   internal_id: string;
   scanner_name?: string | null;

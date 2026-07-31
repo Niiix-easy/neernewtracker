@@ -30,13 +30,20 @@ const FIELDS: Array<{ key: keyof Omit<SecurityRetentionConfig, "enabled">; label
   { key: "scanRunsDays", label: "Histórico de scans (dias)" },
 ];
 
+type PreviewState = {
+  summary: string;
+  counts: { audit: number; deliveries: number; exports: number; scanRuns: number };
+  cuts: Record<string, string>;
+  at: string;
+};
+
 export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
   const getFn = useServerFn(getSecurityRetention);
   const saveFn = useServerFn(saveSecurityRetention);
   const purgeFn = useServerFn(purgeSecurityRetention);
   const [cfg, setCfg] = useState<SecurityRetentionConfig>(DEFAULT_SECURITY_RETENTION);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const q = useQuery({
     queryKey: ["admin", "security-retention"],
@@ -53,6 +60,7 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
     try {
       const res = await saveFn({ data: cfg });
       setCfg(res.config as SecurityRetentionConfig);
+      setPreview(null);
       toast.success("Política de retenção salva.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao salvar.");
@@ -65,14 +73,29 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
     setBusy(true);
     try {
       const res = await purgeFn({ data: { dryRun } });
-      setPreview(res.summary);
-      toast[dryRun ? "info" : "success"](dryRun ? `Prévia: ${res.summary}` : res.summary);
+      if (dryRun) {
+        setPreview({
+          summary: res.summary,
+          counts: res.result as PreviewState["counts"],
+          cuts: res.cuts as Record<string, string>,
+          at: new Date().toISOString(),
+        });
+        toast.info("Prévia calculada — confirme para expurgar.");
+      } else {
+        setPreview(null);
+        toast.success(res.summary);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha no expurgo.");
     } finally {
       setBusy(false);
     }
   }
+
+  const totalToPurge = preview
+    ? preview.counts.audit + preview.counts.deliveries + preview.counts.exports + preview.counts.scanRuns
+    : 0;
+
 
   return (
     <Card data-testid="security-retention-card">
@@ -111,23 +134,56 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
           ))}
         </div>
 
-        {preview && <p className="rounded-md bg-muted/40 p-2 text-xs text-muted-foreground">{preview}</p>}
+        {preview && (
+          <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="security-retention-preview">
+            <p className="text-xs font-medium">
+              Prévia do expurgo — {totalToPurge} registro(s) serão expirados. Nada foi apagado ainda.
+            </p>
+            <div className="grid gap-2 text-xs sm:grid-cols-2">
+              <div>
+                Auditoria: <strong>{preview.counts.audit}</strong> (antes de{" "}
+                {new Date(preview.cuts.audit).toLocaleDateString("pt-BR")})
+              </div>
+              <div>
+                Entregas: <strong>{preview.counts.deliveries}</strong> (antes de{" "}
+                {new Date(preview.cuts.deliveries).toLocaleDateString("pt-BR")})
+              </div>
+              <div>
+                Exports: <strong>{preview.counts.exports}</strong> (antes de{" "}
+                {new Date(preview.cuts.exports).toLocaleDateString("pt-BR")})
+              </div>
+              <div>
+                Scans: <strong>{preview.counts.scanRuns}</strong> (antes de{" "}
+                {new Date(preview.cuts.scanRuns).toLocaleDateString("pt-BR")})
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">{preview.summary}</p>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={!enabled || busy} onClick={() => void save()}>
             Salvar política
           </Button>
-          <Button size="sm" variant="outline" disabled={!enabled || busy} onClick={() => void purge(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!enabled || busy}
+            onClick={() => void purge(true)}
+            data-testid="security-retention-preview-btn"
+          >
             Simular expurgo
           </Button>
           <Button
             size="sm"
             variant="destructive"
-            disabled={!enabled || busy}
+            disabled={!enabled || busy || !preview}
             onClick={() => void purge(false)}
             data-testid="security-retention-purge"
+            title={preview ? "Confirmar expurgo" : "Rode a simulação antes de confirmar"}
           >
-            <Trash2 className="mr-1 h-4 w-4" /> Expurgar agora
+            <Trash2 className="mr-1 h-4 w-4" />
+            {preview ? `Confirmar expurgo (${totalToPurge})` : "Expurgar agora"}
           </Button>
         </div>
       </CardContent>

@@ -27,6 +27,7 @@ import { SecurityNotifyDeliveriesCard } from "@/components/admin/SecurityNotifyD
 import { SecurityConsolidatedExportCard } from "@/components/admin/SecurityConsolidatedExportCard";
 import { SecurityDeadLettersCard } from "@/components/admin/SecurityDeadLettersCard";
 import { SecurityRetentionCard } from "@/components/admin/SecurityRetentionCard";
+import { SecurityHealthAckCard } from "@/components/admin/SecurityHealthAckCard";
 
 import {
   ackNewFindingAlert,
@@ -210,6 +211,8 @@ function Page() {
       <SecurityNotifyDeliveriesCard enabled={role.allowed} />
 
       <SecurityDeadLettersCard enabled={role.allowed} />
+
+      <SecurityHealthAckCard enabled={role.allowed} />
 
       <SecurityRetentionCard enabled={role.allowed} />
 

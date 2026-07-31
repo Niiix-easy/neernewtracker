@@ -43,12 +43,28 @@ async function post(url: string, body: unknown) {
   }
 }
 
-/** Dispara o alerta respeitando o throttle e registrando as entregas. */
+/** Dispara o alerta respeitando ack manual, throttle e registro de entregas. */
 export async function dispatchHealthDownAlert(
   supabase: any,
   payload: any,
   correlationId: string,
 ): Promise<HealthAlertResult> {
+  // 1) Ack manual por janela de tempo — silencia enquanto a condição não mudar.
+  try {
+    const { data: ackRow } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "security_health_ack")
+      .maybeSingle();
+    const decision = shouldSilence(
+      (ackRow?.value ?? null) as HealthAck | null,
+      healthSignature(payload?.modules ?? []),
+    );
+    if (decision.silenced) return { dispatched: false, throttled: true, acked: true, channels: [] };
+  } catch {
+    /* ack indisponível nunca bloqueia o alerta */
+  }
+
   const since = new Date(Date.now() - THROTTLE_MINUTES * 60_000).toISOString();
   const { data: recent } = await supabase
     .from("security_notify_deliveries")
@@ -56,7 +72,8 @@ export async function dispatchHealthDownAlert(
     .eq("kind", "health_down")
     .gte("created_at", since)
     .limit(1);
-  if ((recent ?? []).length > 0) return { dispatched: false, throttled: true, channels: [] };
+  if ((recent ?? []).length > 0) return { dispatched: false, throttled: true, acked: false, channels: [] };
+
 
   const message = buildMessage(payload, correlationId);
   const channels: HealthAlertResult["channels"] = [];

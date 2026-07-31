@@ -186,8 +186,6 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
             {preview ? `Confirmar expurgo (${totalToPurge})` : "Expurgar agora"}
           </Button>
         </div>
-
-        </div>
       </CardContent>
     </Card>
   );

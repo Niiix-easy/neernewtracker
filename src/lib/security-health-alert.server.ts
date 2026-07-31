@@ -9,14 +9,18 @@
  * consulta o endpoint a cada poucos minutos.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { healthSignature, shouldSilence, type HealthAck } from "@/lib/security-health-ack";
 
 const THROTTLE_MINUTES = 15;
 
 export type HealthAlertResult = {
   dispatched: boolean;
   throttled: boolean;
+  /** true quando o silêncio veio de um ack manual (não do throttle). */
+  acked?: boolean;
   channels: Array<{ channel: string; ok: boolean; error?: string | null }>;
 };
+
 
 function buildMessage(payload: any, correlationId: string) {
   const down = (payload?.modules ?? [])

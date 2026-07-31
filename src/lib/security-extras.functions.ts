@@ -651,7 +651,10 @@ export const listDeadLetterDeliveries = createServerFn({ method: "POST" })
     if (data.correlationId) q = q.eq("correlation_id", data.correlationId);
     const { data: rows, error } = await q;
     if (error) return { groups: [], summary: { total: 0, open: 0, recovered: 0, channels: [] }, error: error.message };
-    const groups = groupDeadLetters((rows ?? []) as DeadLetterRow[]);
+    const groups = groupDeadLetters((rows ?? []) as DeadLetterRow[]).map((g) => ({
+      ...g,
+      rows: g.rows.map(({ payload: _payload, ...rest }) => rest),
+    }));
     return { groups, summary: summarizeDeadLetters(groups), error: null as string | null };
   });
 
@@ -739,6 +742,7 @@ const RETENTION_KEY = "security_retention_config";
 
 export const getSecurityRetention = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({}).parse(d ?? {}))
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { data } = await (context.supabase as any)

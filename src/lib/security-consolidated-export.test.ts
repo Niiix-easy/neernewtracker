@@ -5,6 +5,9 @@ import {
   buildConsolidatedCsv,
   buildConsolidatedJson,
   consolidatedFileName,
+  consolidatedSchemaInfo,
+  isSchemaCompatible,
+  CONSOLIDATED_SCHEMA_VERSION,
   inPeriod,
   CONSOLIDATED_HEADERS,
   type DecisionRef,
@@ -97,5 +100,18 @@ describe("security-consolidated-export", () => {
     expect(consolidatedFileName({ from: "2026-07-01", to: "2026-07-31" }, "csv")).toBe(
       "security-consolidado_2026-07-01_a_2026-07-31.csv",
     );
+  });
+
+  it("versiona o schema no CSV, no JSON e nas linhas", () => {
+    const rows = buildConsolidated({ diff, decisions });
+    expect(rows[0].schema_version).toBe(CONSOLIDATED_SCHEMA_VERSION);
+    const page = paginateConsolidated(rows, 1, 10);
+    expect(buildConsolidatedCsv(page).split("\n")[0].startsWith("schema_version")).toBe(true);
+    const json = buildConsolidatedJson(page, { correlationId: "sec-1" });
+    expect(json.schema_version).toBe(CONSOLIDATED_SCHEMA_VERSION);
+    expect(json.schema.columns).toContain("rationale");
+    expect(isSchemaCompatible(1)).toBe(true);
+    expect(isSchemaCompatible(99)).toBe(false);
+    expect(consolidatedSchemaInfo().schema_version).toBe(CONSOLIDATED_SCHEMA_VERSION);
   });
 });

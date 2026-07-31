@@ -52,6 +52,8 @@ export const Route = createFileRoute("/_authenticated/assinatura/timeline")({
     eventType: typeof s.eventType === "string" ? s.eventType : undefined,
     from: typeof s.from === "string" ? s.from : undefined,
     to: typeof s.to === "string" ? s.to : undefined,
+    userId: typeof s.userId === "string" ? s.userId : undefined,
+
   }),
   component: TimelinePage,
 });

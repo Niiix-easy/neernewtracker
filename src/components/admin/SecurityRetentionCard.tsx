@@ -30,13 +30,20 @@ const FIELDS: Array<{ key: keyof Omit<SecurityRetentionConfig, "enabled">; label
   { key: "scanRunsDays", label: "Histórico de scans (dias)" },
 ];
 
+type PreviewState = {
+  summary: string;
+  counts: { audit: number; deliveries: number; exports: number; scanRuns: number };
+  cuts: Record<string, string>;
+  at: string;
+};
+
 export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
   const getFn = useServerFn(getSecurityRetention);
   const saveFn = useServerFn(saveSecurityRetention);
   const purgeFn = useServerFn(purgeSecurityRetention);
   const [cfg, setCfg] = useState<SecurityRetentionConfig>(DEFAULT_SECURITY_RETENTION);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const q = useQuery({
     queryKey: ["admin", "security-retention"],
@@ -53,6 +60,7 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
     try {
       const res = await saveFn({ data: cfg });
       setCfg(res.config as SecurityRetentionConfig);
+      setPreview(null);
       toast.success("Política de retenção salva.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao salvar.");
@@ -65,14 +73,29 @@ export function SecurityRetentionCard({ enabled }: { enabled: boolean }) {
     setBusy(true);
     try {
       const res = await purgeFn({ data: { dryRun } });
-      setPreview(res.summary);
-      toast[dryRun ? "info" : "success"](dryRun ? `Prévia: ${res.summary}` : res.summary);
+      if (dryRun) {
+        setPreview({
+          summary: res.summary,
+          counts: res.result as PreviewState["counts"],
+          cuts: res.cuts as Record<string, string>,
+          at: new Date().toISOString(),
+        });
+        toast.info("Prévia calculada — confirme para expurgar.");
+      } else {
+        setPreview(null);
+        toast.success(res.summary);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha no expurgo.");
     } finally {
       setBusy(false);
     }
   }
+
+  const totalToPurge = preview
+    ? preview.counts.audit + preview.counts.deliveries + preview.counts.exports + preview.counts.scanRuns
+    : 0;
+
 
   return (
     <Card data-testid="security-retention-card">

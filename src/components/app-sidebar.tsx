@@ -49,6 +49,36 @@ import {
 } from "@/components/ui/sidebar";
 import { Timer, Languages } from "lucide-react";
 import { useAuth } from "@/lib/mock-auth";
+import { useI18n } from "@/lib/i18n";
+
+/** Rota → chave de tradução do rótulo (i18n do menu). */
+const NAV_KEYS: Record<string, string> = {
+  "/resumo": "nav.resumo",
+  "/onboarding": "nav.tutorial",
+  "/contas": "nav.contas",
+  "/vendas": "nav.vendas",
+  "/vendas-mp": "nav.vendasMp",
+  "/campanhas": "nav.campanhas",
+  "/utm-builder": "nav.utm",
+  "/eventos": "nav.eventos",
+  "/alertas-vendas": "nav.alertas",
+  "/convidar": "nav.convidar",
+  "/afiliados": "nav.afiliado",
+  "/afiliados-ciclos": "nav.ciclos",
+  "/despesas": "nav.despesas",
+  "/taxas": "nav.taxas",
+  "/relatorios-financeiros": "nav.relatorios",
+  "/assinatura": "nav.assinatura",
+  "/integracoes": "nav.integracoes",
+  "/marketplaces": "nav.marketplaces",
+  "/notificacoes": "nav.notificacoes",
+  "/notificacoes-historico": "nav.historico",
+  "/tradutor": "nav.tradutor",
+  "/webhooks": "nav.webhooks",
+  "/assistente": "nav.assistente",
+  "/configuracoes": "nav.configuracoes",
+  "/privacidade": "nav.privacidade",
+};
 
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
@@ -121,6 +151,7 @@ export function AppSidebar() {
   const collapsed = state === "collapsed";
   const currentPath = useRouterState({ select: (r) => r.location.pathname });
   const { user, signOut } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
 
   const isActive = (p: string) => currentPath === p;
@@ -135,7 +166,7 @@ export function AppSidebar() {
               <SidebarMenuButton asChild isActive={isActive(item.url)}>
                 <Link to={item.url} className="flex items-center gap-2">
                   <item.icon className="h-4 w-4 shrink-0" />
-                  {!collapsed && <span>{item.title}</span>}
+                  {!collapsed && <span>{NAV_KEYS[item.url] ? t(NAV_KEYS[item.url]) : item.title}</span>}
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

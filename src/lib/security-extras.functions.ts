@@ -860,3 +860,247 @@ export const purgeSecurityRetention = createServerFn({ method: "POST" })
 
     return { config, cuts, result, dryRun: data.dryRun, summary: summarizePurge(result, config), correlationId };
   });
+
+/* ------------------------------------------------------------------ */
+/* 8) Export paginado dos dead-letters (CSV/JSON) + replay em lote      */
+/* ------------------------------------------------------------------ */
+
+const deadLetterFilterSchema = z.object({
+  correlationId: z.string().max(160).optional().nullable(),
+  internalId: z.string().max(160).optional().nullable(),
+  from: z.string().max(40).optional().nullable(),
+  to: z.string().max(40).optional().nullable(),
+  status: z.enum(["all", "open", "recovered"]).default("all"),
+});
+
+async function loadDeadLetterGroups(sb: any, limit = 2000) {
+  const { data: rows, error } = await sb
+    .from("security_notify_deliveries")
+    .select("id,correlation_id,kind,channel,status,attempt,http_status,error,target,internal_ids,replay_of,created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return groupDeadLetters((rows ?? []) as DeadLetterRow[]);
+}
+
+/** Export paginado dos dead-letters filtrados, em CSV ou JSON. */
+export const exportDeadLettersPage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        filter: deadLetterFilterSchema.default({ status: "all" }),
+        format: z.enum(["csv", "json"]).default("csv"),
+        page: z.number().int().min(1).default(1),
+        pageSize: z.number().int().min(1).max(5000).default(500),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+    const filter = data.filter as DeadLetterFilter;
+    const groups = filterDeadLetterGroups(await loadDeadLetterGroups(sb), filter);
+    const page = paginateDeadLetters(buildDeadLetterRows(groups), data.page, data.pageSize);
+    const content =
+      data.format === "json"
+        ? deadLettersToJson(page, filter)
+        : deadLettersToCsv(page.rows, page.page === 1);
+
+    const correlationId = buildSecurityCorrelationId("dlexport");
+    await audit(sb, {
+      action: "export_generated",
+      correlationId,
+      internalIds: [],
+      details: `Export de dead-letters (${data.format.toUpperCase()}) página ${page.page}/${page.totalPages} — ${page.rows.length} linha(s).`,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { filter, page: page.page, pageSize: page.pageSize, total: page.total },
+    });
+
+    return {
+      content,
+      format: data.format,
+      fileName: `dead-letters-p${page.page}-${new Date().toISOString().slice(0, 10)}.${data.format}`,
+      page: page.page,
+      pageSize: page.pageSize,
+      total: page.total,
+      totalPages: page.totalPages,
+      hasMore: page.hasMore,
+      rows: page.rows.length,
+      correlationId,
+    };
+  });
+
+/** Prévia da seleção de replay em lote (sem enviar nada). */
+export const previewBulkReplay = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ filter: deadLetterFilterSchema.default({ status: "open" }), max: z.number().int().min(1).max(100).default(25) }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const groups = await loadDeadLetterGroups(context.supabase as any);
+    const sel = selectDeadLettersForReplay(groups, { ...(data.filter as DeadLetterFilter), max: data.max });
+    return { correlationIds: sel.correlationIds, totalRows: sel.totalRows, summary: sel.summary };
+  });
+
+/** Reprocessa dead-letters em lote por faixa de timestamps e/ou status. */
+export const replayDeadLettersBulk = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        filter: deadLetterFilterSchema.default({ status: "open" }),
+        max: z.number().int().min(1).max(100).default(25),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+    const all = await loadDeadLetterGroups(sb);
+    const sel = selectDeadLettersForReplay(all, { ...(data.filter as DeadLetterFilter), max: data.max });
+    if (sel.correlationIds.length === 0) {
+      return { ok: true, sent: 0, failed: 0, processed: 0, summary: sel.summary, results: [], correlationId: null as string | null };
+    }
+
+    const { data: rawRows } = await sb
+      .from("security_notify_deliveries")
+      .select("*")
+      .in("correlation_id", sel.correlationIds)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    const byId = new Map<string, any>(((rawRows ?? []) as any[]).map((r) => [r.id as string, r]));
+
+    const results: Array<{ correlationId: string; channel: string; ok: boolean; error?: string | null }> = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const group of sel.groups) {
+      const seen = new Set<string>();
+      for (const dl of group.rows) {
+        if (seen.has(dl.channel)) continue;
+        seen.add(dl.channel);
+        const original = byId.get(dl.id);
+        const payload = original?.payload ?? {};
+        const result = await sendToChannel(sb, dl.channel, payload);
+        await sb.from("security_notify_deliveries").insert({
+          correlation_id: group.correlation_id,
+          kind: dl.kind,
+          channel: dl.channel,
+          status: result.ok ? "sent" : "failed",
+          attempt: (Number(dl.attempt) || 1) + 1,
+          http_status: result.httpStatus ?? null,
+          error: result.error ?? null,
+          target: result.target ?? original?.target ?? null,
+          internal_ids: original?.internal_ids ?? [],
+          payload,
+          replay_of: dl.id,
+          actor_id: context.userId,
+        });
+        if (result.ok) sent += 1;
+        else failed += 1;
+        results.push({ correlationId: group.correlation_id, channel: dl.channel, ok: result.ok, error: result.error ?? null });
+      }
+    }
+
+    const correlationId = buildSecurityCorrelationId("dlbulk");
+    const summary = `Replay em lote: ${sel.correlationIds.length} correlation id(s), ${sent} enviada(s), ${failed} falha(s).`;
+    await audit(sb, {
+      action: "notify_retried",
+      correlationId,
+      internalIds: [],
+      details: summary,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { source: "dead_letter_bulk", filter: data.filter, results },
+    });
+
+    return { ok: failed === 0, sent, failed, processed: sel.correlationIds.length, summary, results, correlationId };
+  });
+
+/* ------------------------------------------------------------------ */
+/* 9) Ack dos alertas operacionais de health 503                        */
+/* ------------------------------------------------------------------ */
+
+const HEALTH_ACK_KEY = "security_health_ack";
+
+export const getHealthAck = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({}).parse(d ?? {}))
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data } = await (context.supabase as any)
+      .from("app_settings")
+      .select("value,updated_at")
+      .eq("key", HEALTH_ACK_KEY)
+      .maybeSingle();
+    const ack = (data?.value ?? null) as HealthAck | null;
+    return { ack, description: describeAck(ack), updatedAt: (data?.updated_at as string | null) ?? null };
+  });
+
+/** Reconhece o alerta de health 503 por uma janela de tempo em minutos. */
+export const ackHealthAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        minutes: z.number().int().min(5).max(1440).default(60),
+        note: z.string().max(500).optional(),
+        signature: z.string().max(400).optional(),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+
+    let signature = data.signature ?? "";
+    if (!signature) {
+      const { data: last } = await sb
+        .from("security_notify_deliveries")
+        .select("payload,created_at")
+        .eq("kind", "health_down")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      signature = healthSignature((last?.payload as any)?.payload?.modules ?? []);
+    }
+
+    const ack = buildAck({
+      minutes: clampAckMinutes(data.minutes),
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      note: data.note ?? null,
+      signature,
+    });
+
+    const { error } = await sb
+      .from("app_settings")
+      .upsert({ key: HEALTH_ACK_KEY, value: ack, updated_by: context.userId, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+
+    const correlationId = buildSecurityCorrelationId("healthack");
+    await audit(sb, {
+      action: "notify_retried",
+      correlationId,
+      internalIds: [],
+      details: `Alerta de health 503 reconhecido por ${clampAckMinutes(data.minutes)} min (condição: ${signature}).`,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { ack },
+    });
+
+    return { ack, description: describeAck(ack), correlationId };
+  });
+
+/** Remove o ack, voltando a receber alertas imediatamente. */
+export const clearHealthAck = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({}).parse(d ?? {}))
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    await (context.supabase as any).from("app_settings").delete().eq("key", HEALTH_ACK_KEY);
+    return { ack: null as HealthAck | null, description: describeAck(null) };
+  });

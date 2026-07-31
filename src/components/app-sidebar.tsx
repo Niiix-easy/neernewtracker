@@ -606,6 +606,8 @@ export function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         )}
+
+        {user?.role === "admin" && renderGroup("Admin · Segurança & Ops", adminExtraItems)}
       </SidebarContent>
 
       <SidebarFooter>

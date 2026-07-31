@@ -95,7 +95,20 @@ export const Route = createFileRoute("/api/public/monitors/security-health")({
           ];
 
           const payload = buildHealthPayload(modules, correlationId);
-          return Response.json(payload, { status: httpStatusFor(overallStatus(modules)) });
+          const status = overallStatus(modules);
+          const httpStatus = httpStatusFor(status);
+
+          // Alerta operacional automático quando o health responde 503.
+          if (httpStatus === 503) {
+            try {
+              const { dispatchHealthDownAlert } = await import("@/lib/security-health-alert.server");
+              await dispatchHealthDownAlert(sb, payload, correlationId);
+            } catch (err) {
+              console.error(`[security-health][${correlationId}] alert dispatch failed`, err);
+            }
+          }
+
+          return Response.json(payload, { status: httpStatus });
         } catch (e) {
           console.error(`[security-health][${correlationId}]`, e);
           return Response.json(

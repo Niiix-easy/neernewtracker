@@ -17,6 +17,9 @@ export type SecurityAuditAction =
   | "schedule_updated"
   | "baseline_recorded"
   | "notify_retried"
+  | "retention_saved"
+  | "retention_purged"
+  | "health_down_alert"
   | "audit_exported";
 
 export type SecurityAuditRawRow = {

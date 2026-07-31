@@ -909,7 +909,7 @@ export const exportDeadLettersPage = createServerFn({ method: "POST" })
 
     const correlationId = buildSecurityCorrelationId("dlexport");
     await audit(sb, {
-      action: "export_generated",
+      action: "audit_exported",
       correlationId,
       internalIds: [],
       details: `Export de dead-letters (${data.format.toUpperCase()}) página ${page.page}/${page.totalPages} — ${page.rows.length} linha(s).`,
@@ -1083,7 +1083,7 @@ export const ackHealthAlert = createServerFn({ method: "POST" })
 
     const correlationId = buildSecurityCorrelationId("healthack");
     await audit(sb, {
-      action: "notify_retried",
+      action: "health_down_alert",
       correlationId,
       internalIds: [],
       details: `Alerta de health 503 reconhecido por ${clampAckMinutes(data.minutes)} min (condição: ${signature}).`,

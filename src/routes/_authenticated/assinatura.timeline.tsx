@@ -35,7 +35,10 @@ type Search = {
   eventType?: string;
   from?: string;
   to?: string;
+  /** Permite abrir a timeline de um usuário específico a partir do admin. */
+  userId?: string;
 };
+
 
 export const Route = createFileRoute("/_authenticated/assinatura/timeline")({
   head: () => ({

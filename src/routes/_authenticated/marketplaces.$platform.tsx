@@ -10,7 +10,17 @@ import { Badge } from "@/components/ui/badge";
 import { getMarketplacePlatformKpis } from "@/lib/marketplace-analytics.functions";
 import { MARKETPLACE_PLATFORMS } from "@/lib/marketplace-connections.functions";
 
-const platformSchema = z.enum(["shopify", "woocommerce", "nuvemshop", "hotmart", "kiwify", "eduzz", "mercadolivre", "shopee"]);
+const platformSchema = z.enum([
+  "shopify",
+  "woocommerce",
+  "nuvemshop",
+  "hotmart",
+  "kiwify",
+  "eduzz",
+  "mercadolivre",
+  "shopee",
+  "amazon",
+]);
 
 export const Route = createFileRoute("/_authenticated/marketplaces/$platform")({
   params: {

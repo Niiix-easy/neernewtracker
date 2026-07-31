@@ -88,10 +88,20 @@ export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) 
               {s === "all" ? "Todas" : STATUS_LABEL[s]}
             </Button>
           ))}
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="security-auto-retry"
+            disabled={!enabled || busy === "auto"}
+            onClick={() => void runAutoRetries()}
+          >
+            {busy === "auto" ? "Processando…" : "Reenvio automático"}
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => void q.refetch()}>
             <RefreshCw className="mr-1 h-4 w-4" /> Atualizar
           </Button>
         </div>
+
 
         <ScrollArea className="h-80 rounded-md border">
           <div className="divide-y">

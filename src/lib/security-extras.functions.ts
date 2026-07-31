@@ -611,3 +611,219 @@ export const processAutoRetries = createServerFn({ method: "POST" })
 
     return { sent, failed, deadLettered, results, summary: summarizeRetryPlan(plan), correlationId };
   });
+
+/* ------------------------------------------------------------------ */
+/* 6) Dead-letter: revisão e reprocessamento manual por correlation id  */
+/* ------------------------------------------------------------------ */
+
+/** Lista as mensagens em dead-letter agrupadas por correlation id. */
+export const listDeadLetterDeliveries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        limit: z.number().int().min(1).max(500).default(300),
+        correlationId: z.string().max(160).optional(),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = (context.supabase as any)
+      .from("security_notify_deliveries")
+      .select(
+        "id,correlation_id,kind,channel,status,attempt,http_status,error,target,internal_ids,replay_of,created_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.correlationId) q = q.eq("correlation_id", data.correlationId);
+    const { data: rows, error } = await q;
+    if (error) return { groups: [], summary: { total: 0, open: 0, recovered: 0, channels: [] }, error: error.message };
+    const groups = groupDeadLetters((rows ?? []) as DeadLetterRow[]);
+    return { groups, summary: summarizeDeadLetters(groups), error: null as string | null };
+  });
+
+/**
+ * Reprocessa manualmente todas as mensagens em dead-letter de um correlation
+ * id, ignorando o limite de tentativas (decisão explícita do admin).
+ */
+export const replayDeadLetterDeliveries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        correlationId: z.string().min(1).max(160),
+        channels: z.array(z.string().max(40)).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+
+    const { data: rows, error } = await sb
+      .from("security_notify_deliveries")
+      .select("*")
+      .eq("correlation_id", data.correlationId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+
+    const groups = groupDeadLetters((rows ?? []) as DeadLetterRow[]);
+    const group = groups.find((g) => g.correlation_id === data.correlationId);
+    if (!group) return { ok: false, sent: 0, failed: 0, results: [], error: "nenhuma mensagem em dead-letter" };
+
+    const byId = new Map((rows ?? []).map((r: any) => [r.id, r]));
+    const seen = new Set<string>();
+    const results: Array<{ channel: string; ok: boolean; error?: string | null }> = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const dl of group.rows) {
+      if (data.channels?.length && !data.channels.includes(dl.channel)) continue;
+      if (seen.has(dl.channel)) continue;
+      seen.add(dl.channel);
+
+      const original = byId.get(dl.id);
+      const payload = original?.payload ?? {};
+      const result = await sendToChannel(sb, dl.channel, payload);
+      await sb.from("security_notify_deliveries").insert({
+        correlation_id: data.correlationId,
+        kind: dl.kind,
+        channel: dl.channel,
+        status: result.ok ? "sent" : "failed",
+        attempt: (Number(dl.attempt) || 1) + 1,
+        http_status: result.httpStatus ?? null,
+        error: result.error ?? null,
+        target: result.target ?? original?.target ?? null,
+        internal_ids: original?.internal_ids ?? [],
+        payload,
+        replay_of: dl.id,
+        actor_id: context.userId,
+      });
+      if (result.ok) sent += 1;
+      else failed += 1;
+      results.push({ channel: dl.channel, ok: result.ok, error: result.error ?? null });
+    }
+
+    await audit(sb, {
+      action: "notify_retried",
+      correlationId: data.correlationId,
+      internalIds: [],
+      details: `Reprocessamento manual de dead-letter: ${sent} enviada(s), ${failed} falha(s).`,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { source: "dead_letter_manual", results },
+    });
+
+    return { ok: failed === 0, sent, failed, results, error: null as string | null };
+  });
+
+/* ------------------------------------------------------------------ */
+/* 7) Retenção e expiração da trilha de auditoria e dos exports         */
+/* ------------------------------------------------------------------ */
+
+const RETENTION_KEY = "security_retention_config";
+
+export const getSecurityRetention = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data } = await (context.supabase as any)
+      .from("app_settings")
+      .select("value,updated_at")
+      .eq("key", RETENTION_KEY)
+      .maybeSingle();
+    return {
+      config: normalizeRetention((data?.value ?? null) as any),
+      updatedAt: (data?.updated_at as string | null) ?? null,
+    };
+  });
+
+export const saveSecurityRetention = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        enabled: z.boolean().default(true),
+        auditDays: z.number().int().default(DEFAULT_SECURITY_RETENTION.auditDays),
+        deliveriesDays: z.number().int().default(DEFAULT_SECURITY_RETENTION.deliveriesDays),
+        exportsDays: z.number().int().default(DEFAULT_SECURITY_RETENTION.exportsDays),
+        scanRunsDays: z.number().int().default(DEFAULT_SECURITY_RETENTION.scanRunsDays),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const config = normalizeRetention(data);
+    const { error } = await (context.supabase as any)
+      .from("app_settings")
+      .upsert({ key: RETENTION_KEY, value: config, updated_by: context.userId, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+
+    const correlationId = buildSecurityCorrelationId("secret");
+    await audit(context.supabase, {
+      action: "retention_saved",
+      correlationId,
+      internalIds: [],
+      details: `Retenção de segurança atualizada (auditoria ${config.auditDays}d, entregas ${config.deliveriesDays}d, exports ${config.exportsDays}d).`,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { config },
+    });
+    return { config, correlationId };
+  });
+
+/** Executa o expurgo conforme a configuração salva. */
+export const purgeSecurityRetention = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ dryRun: z.boolean().default(false) }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+    const { data: row } = await sb.from("app_settings").select("value").eq("key", RETENTION_KEY).maybeSingle();
+    const config = normalizeRetention((row?.value ?? null) as any);
+    const cuts = retentionCutoffs(config);
+    const result: PurgeResult = { audit: 0, deliveries: 0, exports: 0, scanRuns: 0 };
+
+    if (!config.enabled) {
+      return { config, cuts, result, dryRun: data.dryRun, summary: summarizePurge(result, config) };
+    }
+
+    const count = async (table: string, column: string, cutoff: string) => {
+      const { count: c } = await sb
+        .from(table)
+        .select("id", { count: "exact", head: true })
+        .lt(column, cutoff);
+      return c ?? 0;
+    };
+
+    result.audit = await count("admin_sensitive_audit", "created_at", cuts.audit);
+    result.deliveries = await count("security_notify_deliveries", "created_at", cuts.deliveries);
+    result.exports = await count("export_audit_log", "started_at", cuts.exports);
+    result.scanRuns = await count("security_scan_runs", "started_at", cuts.scanRuns);
+
+    if (!data.dryRun) {
+      await sb.from("security_notify_deliveries").delete().lt("created_at", cuts.deliveries);
+      await sb.from("security_scan_runs").delete().lt("started_at", cuts.scanRuns);
+      await sb.from("admin_sensitive_audit").delete().lt("created_at", cuts.audit);
+      try {
+        await sb.rpc("purge_export_audit", { _older_than_days: config.exportsDays });
+      } catch {
+        /* RPC opcional */
+      }
+    }
+
+    const correlationId = buildSecurityCorrelationId("secpurge");
+    await audit(sb, {
+      action: "retention_purged",
+      correlationId,
+      internalIds: [],
+      details: summarizePurge(result, config),
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { config, cuts, dryRun: data.dryRun },
+    });
+
+    return { config, cuts, result, dryRun: data.dryRun, summary: summarizePurge(result, config), correlationId };
+  });

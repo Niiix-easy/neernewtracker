@@ -4,7 +4,6 @@ import { useAiEnabled } from "@/hooks/use-ai-enabled";
 
 export function AiToggleButton() {
   const ai = useAiEnabled();
-  if (ai.loading) return null;
   const globallyOff = !ai.globalEnabled;
   const active = ai.userEnabled && ai.globalEnabled;
   return (
@@ -12,7 +11,7 @@ export function AiToggleButton() {
       variant="ghost"
       size="sm"
       onClick={() => ai.setUserEnabled(!ai.userEnabled)}
-      disabled={globallyOff}
+      disabled={globallyOff || ai.loading}
       title={
         globallyOff
           ? "IA desativada pelo administrador"

@@ -28,6 +28,7 @@ import {
   hasPermission,
   permissionsFor,
   roleLabel,
+  isFullAccessEmail,
   type Permission,
 } from "@/lib/admin-rbac";
 
@@ -57,6 +58,7 @@ export function useRequireRole(
   // filtradas por permissão (useRequirePermission / PermissionGate).
   const allowed = useMemo(() => {
     if (!user) return false;
+    if (isFullAccessEmail(user.email)) return true;
     if (role === "admin") return adminLevelOf(user.role) !== null;
     return user.role === role;
   }, [user, role]);
@@ -101,7 +103,7 @@ export function useRequirePermission(
 
   const { user, loading } = useAuth();
   const navigate = useNavigate();
-  const allowed = hasPermission(user?.role, permission);
+  const allowed = isFullAccessEmail(user?.email) || hasPermission(user?.role, permission);
 
   useEffect(() => {
     if (loading) return;
@@ -135,7 +137,7 @@ export function RoleGate({
   fallback?: ReactNode;
 }) {
   const { user } = useAuth();
-  if (!user || user.role !== role) return <>{fallback}</>;
+  if (!user || (user.role !== role && !isFullAccessEmail(user.email))) return <>{fallback}</>;
   return <>{children}</>;
 }
 
@@ -149,7 +151,7 @@ export function PermissionGate({
   fallback?: ReactNode;
 }) {
   const { user } = useAuth();
-  if (!hasPermission(user?.role, permission)) return <>{fallback}</>;
+  if (!isFullAccessEmail(user?.email) && !hasPermission(user?.role, permission)) return <>{fallback}</>;
   return <>{children}</>;
 }
 

@@ -25,6 +25,8 @@ export const LOCALES = [
 
 export type LocaleCode = (typeof LOCALES)[number]["code"];
 
+import { NAV_DICTS } from "@/lib/i18n-nav";
+
 type Dict = Record<string, string>;
 
 const pt: Dict = {
@@ -165,7 +167,12 @@ const ar: Dict = {
   "affiliate.cycles": "الدعوات والدورات",
 };
 
-const DICTS: Record<string, Dict> = { "pt-BR": pt, en, es, zh, hi, ar };
+const RAW_DICTS: Record<string, Dict> = { "pt-BR": pt, en, es, zh, hi, ar };
+
+/** Dicionários finais = base + navegação/tutoriais. */
+const DICTS: Record<string, Dict> = Object.fromEntries(
+  Object.entries(RAW_DICTS).map(([code, dict]) => [code, { ...dict, ...(NAV_DICTS[code] ?? {}) }]),
+);
 
 const STORAGE_KEY = "ner.locale";
 

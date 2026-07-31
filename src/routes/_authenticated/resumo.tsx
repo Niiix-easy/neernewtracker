@@ -1,3 +1,4 @@
+import { useCurrency } from "@/lib/currency";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
@@ -40,9 +41,6 @@ const PERIODS = [
   { value: "90", label: "90 dias" },
 ];
 
-function fmtBRL(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-}
 
 function delta(cur: number, prev: number): { text: string; positive: boolean } {
   if (prev === 0) return { text: cur > 0 ? "+100%" : "0%", positive: cur >= 0 };
@@ -52,6 +50,7 @@ function delta(cur: number, prev: number): { text: string; positive: boolean } {
 }
 
 function ResumoPage() {
+  const { formatBRL } = useCurrency();
   const { period } = Route.useSearch();
   const navigate = useNavigate({ from: "/resumo" });
   const days = Math.max(1, Math.min(365, Number(period) || 14));
@@ -131,13 +130,13 @@ function ResumoPage() {
       <div className="grid gap-4 md:grid-cols-4">
         <MetricCard
           label="Receita"
-          value={fmtBRL(cur.revenue)}
+          value={formatBRL(cur.revenue)}
           delta={delta(cur.revenue, prev.revenue).text}
           positive={delta(cur.revenue, prev.revenue).positive}
         />
         <MetricCard
           label="Gasto em ads"
-          value={fmtBRL(cur.spend)}
+          value={formatBRL(cur.spend)}
           delta={delta(cur.spend, prev.spend).text}
           positive={!delta(cur.spend, prev.spend).positive}
         />
@@ -149,7 +148,7 @@ function ResumoPage() {
         />
         <MetricCard
           label="Ticket médio"
-          value={fmtBRL(ticket)}
+          value={formatBRL(ticket)}
           delta={delta(ticket, ticketPrev).text}
           positive={delta(ticket, ticketPrev).positive}
         />
@@ -207,11 +206,11 @@ function ResumoPage() {
             <CardContent className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <div className="text-xs text-muted-foreground">Receita</div>
-                <div className="font-medium">{fmtBRL(c.revenue)}</div>
+                <div className="font-medium">{formatBRL(c.revenue)}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Gasto</div>
-                <div className="font-medium">{fmtBRL(c.spend)}</div>
+                <div className="font-medium">{formatBRL(c.spend)}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Pedidos</div>
@@ -219,11 +218,11 @@ function ResumoPage() {
               </div>
               <div>
                 <div className="text-xs text-muted-foreground">Ticket</div>
-                <div className="font-medium">{fmtBRL(c.ticket)}</div>
+                <div className="font-medium">{formatBRL(c.ticket)}</div>
               </div>
               <div className="col-span-2">
                 <div className="text-xs text-muted-foreground">CPA</div>
-                <div className="font-medium">{c.cpa > 0 ? fmtBRL(c.cpa) : "—"}</div>
+                <div className="font-medium">{c.cpa > 0 ? formatBRL(c.cpa) : "—"}</div>
               </div>
             </CardContent>
           </Card>

@@ -9,6 +9,7 @@ import { PwaInstallButton } from "@/components/pwa-install-button";
 import { LocaleCurrencySwitcher } from "@/components/locale-currency-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AiToggleButton } from "@/components/ai-toggle-button";
+import { ModuleTutorial } from "@/components/module-tutorial";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -65,6 +66,7 @@ function AuthenticatedLayout() {
           </header>
           <main className="flex-1 p-6">
             <ReadOnlyBanner />
+            <ModuleTutorial />
             <Outlet />
           </main>
         </div>

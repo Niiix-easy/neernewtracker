@@ -39,6 +39,17 @@ const MATRIX: Record<AdminLevel, Permission[]> = {
   admin: [...PERMISSIONS],
 };
 
+/**
+ * Contas com acesso liberado a todos os módulos (owner do produto).
+ * Serve apenas para a UX client-side; o servidor continua validando papéis.
+ */
+export const FULL_ACCESS_EMAILS = ["neersoftwarebr@gmail.com"] as const;
+
+export function isFullAccessEmail(email: string | null | undefined): boolean {
+  const e = (email ?? "").trim().toLowerCase();
+  return FULL_ACCESS_EMAILS.some((allowed) => allowed === e);
+}
+
 const RANK: Record<AppRole, number> = { user: 0, viewer: 1, operator: 2, admin: 3 };
 
 export function roleLabel(role: string): string {

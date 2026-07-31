@@ -14,7 +14,7 @@ import {
   type DeliveryGroup,
   type DeliveryStatus,
 } from "@/lib/security-notify-deliveries";
-import { listNotifyDeliveries, retryNotifyDelivery } from "@/lib/security-extras.functions";
+import { listNotifyDeliveries, processAutoRetries, retryNotifyDelivery } from "@/lib/security-extras.functions";
 
 const STATUS_LABEL: Record<DeliveryStatus, string> = {
   sent: "Entregue",
@@ -30,6 +30,7 @@ function statusVariant(s: DeliveryStatus) {
 export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) {
   const listFn = useServerFn(listNotifyDeliveries);
   const retryFn = useServerFn(retryNotifyDelivery);
+  const autoRetryFn = useServerFn(processAutoRetries);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<DeliveryStatus | "all">("all");
   const [busy, setBusy] = useState<string | null>(null);

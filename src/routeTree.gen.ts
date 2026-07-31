@@ -46,6 +46,7 @@ import { Route as AuthenticatedAfiliadosCiclosRouteImport } from './routes/_auth
 import { Route as AuthenticatedAfiliadosRouteImport } from './routes/_authenticated/afiliados'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as ApiAdminIndexRouteImport } from './routes/api/admin/index'
+import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as ApiPublicPwaManifestRouteImport } from './routes/api/public/pwa-manifest'
 import { Route as ApiPublicPlansSyncStreamRouteImport } from './routes/api/public/plans-sync-stream'
 import { Route as ApiPublicPixelRouteImport } from './routes/api/public/pixel'
@@ -367,6 +368,11 @@ const ApiAdminIndexRoute = ApiAdminIndexRouteImport.update({
   id: '/api/admin/',
   path: '/api/admin/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
 const ApiPublicPwaManifestRoute = ApiPublicPwaManifestRouteImport.update({
   id: '/api/public/pwa-manifest',
@@ -1263,6 +1269,7 @@ export interface FileRoutesByFullPath {
   '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
+  '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/admin/marketplace-audit-history/$connectionId': typeof AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute
@@ -1301,7 +1308,6 @@ export interface FileRoutesByTo {
   '/planos': typeof PlanosRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/afiliados': typeof AuthenticatedAfiliadosRoute
   '/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
@@ -1429,6 +1435,7 @@ export interface FileRoutesByTo {
   '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
+  '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/admin': typeof ApiAdminIndexRoute
   '/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/admin/marketplace-audit-history/$connectionId': typeof AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute
@@ -1597,6 +1604,7 @@ export interface FileRoutesById {
   '/api/public/pixel': typeof ApiPublicPixelRoute
   '/api/public/plans-sync-stream': typeof ApiPublicPlansSyncStreamRoute
   '/api/public/pwa-manifest': typeof ApiPublicPwaManifestRoute
+  '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/': typeof ApiAdminIndexRoute
   '/_authenticated/admin/duplicate-monitor/$runId': typeof AuthenticatedAdminDuplicateMonitorRunIdRoute
   '/_authenticated/admin/marketplace-audit-history/$connectionId': typeof AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute
@@ -1765,6 +1773,7 @@ export interface FileRouteTypes {
     | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
+    | '/admin/'
     | '/api/admin/'
     | '/admin/duplicate-monitor/$runId'
     | '/admin/marketplace-audit-history/$connectionId'
@@ -1803,7 +1812,6 @@ export interface FileRouteTypes {
     | '/planos'
     | '/reset-password'
     | '/sitemap.xml'
-    | '/admin'
     | '/afiliados'
     | '/afiliados-ciclos'
     | '/alertas-vendas'
@@ -1931,6 +1939,7 @@ export interface FileRouteTypes {
     | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
+    | '/admin'
     | '/api/admin'
     | '/admin/duplicate-monitor/$runId'
     | '/admin/marketplace-audit-history/$connectionId'
@@ -2098,6 +2107,7 @@ export interface FileRouteTypes {
     | '/api/public/pixel'
     | '/api/public/plans-sync-stream'
     | '/api/public/pwa-manifest'
+    | '/_authenticated/admin/'
     | '/api/admin/'
     | '/_authenticated/admin/duplicate-monitor/$runId'
     | '/_authenticated/admin/marketplace-audit-history/$connectionId'
@@ -2434,6 +2444,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/admin/'
       preLoaderRoute: typeof ApiAdminIndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin/': {
+      id: '/_authenticated/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
     }
     '/api/public/pwa-manifest': {
       id: '/api/public/pwa-manifest'
@@ -3464,6 +3481,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminWebhookSettingsRoute: typeof AuthenticatedAdminWebhookSettingsRoute
   AuthenticatedAdminWebhookStorageRoute: typeof AuthenticatedAdminWebhookStorageRoute
   AuthenticatedAdminWebhookTrendsRoute: typeof AuthenticatedAdminWebhookTrendsRoute
+  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
   AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute: typeof AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute
   AuthenticatedAdminMarketplaceSyncRunRunIdRoute: typeof AuthenticatedAdminMarketplaceSyncRunRunIdRoute
   AuthenticatedAdminMarketplaceTimelineConnectionIdRoute: typeof AuthenticatedAdminMarketplaceTimelineConnectionIdRoute
@@ -3585,6 +3603,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
     AuthenticatedAdminWebhookSettingsRoute,
   AuthenticatedAdminWebhookStorageRoute: AuthenticatedAdminWebhookStorageRoute,
   AuthenticatedAdminWebhookTrendsRoute: AuthenticatedAdminWebhookTrendsRoute,
+  AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute:
     AuthenticatedAdminMarketplaceAuditHistoryConnectionIdRoute,
   AuthenticatedAdminMarketplaceSyncRunRunIdRoute:

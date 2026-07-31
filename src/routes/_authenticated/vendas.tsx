@@ -1,3 +1,4 @@
+import { useCurrency } from "@/lib/currency";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
@@ -38,11 +39,9 @@ const STATUS_STYLES: Record<OrderStatus, string> = {
   recusado: "bg-destructive/15 text-destructive",
 };
 
-function fmtBRL(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
 
 function VendasPage() {
+  const { formatBRL } = useCurrency();
   const { period, q, status } = Route.useSearch();
   const navigate = useNavigate({ from: "/vendas" });
   const days = Math.max(1, Math.min(365, Number(period) || 30));
@@ -132,8 +131,8 @@ function VendasPage() {
           </div>
           <div className="ml-auto text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{filtered.length}</span> pedidos ·{" "}
-            bruto <span className="font-medium text-foreground">{fmtBRL(totalBruto)}</span> ·{" "}
-            líquido <span className="font-medium text-foreground">{fmtBRL(totalLiquido)}</span>
+            bruto <span className="font-medium text-foreground">{formatBRL(totalBruto)}</span> ·{" "}
+            líquido <span className="font-medium text-foreground">{formatBRL(totalLiquido)}</span>
           </div>
         </CardContent>
       </Card>
@@ -168,8 +167,8 @@ function VendasPage() {
                   <TableCell>
                     <Badge className={STATUS_STYLES[o.status]}>{o.status}</Badge>
                   </TableCell>
-                  <TableCell className="text-right">{fmtBRL(o.amount)}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">{fmtBRL(o.net)}</TableCell>
+                  <TableCell className="text-right">{formatBRL(o.amount)}</TableCell>
+                  <TableCell className="text-right text-muted-foreground">{formatBRL(o.net)}</TableCell>
                   <TableCell className="text-right text-xs text-muted-foreground">
                     {new Date(o.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                   </TableCell>

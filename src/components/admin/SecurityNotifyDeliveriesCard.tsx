@@ -61,6 +61,22 @@ export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) 
     }
   }
 
+  async function runAutoRetries() {
+    setBusy("auto");
+    try {
+      const res = await autoRetryFn({ data: { limit: 200, maxSends: 10 } });
+      toast.success(
+        `Reenvio automático: ${res.sent} enviada(s), ${res.failed} falha(s), ${res.deadLettered} em dead-letter.`,
+      );
+      await q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha no reenvio automático.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+
   return (
     <Card>
       <CardHeader>

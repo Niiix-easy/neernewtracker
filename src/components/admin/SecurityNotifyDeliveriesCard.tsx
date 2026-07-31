@@ -14,7 +14,7 @@ import {
   type DeliveryGroup,
   type DeliveryStatus,
 } from "@/lib/security-notify-deliveries";
-import { listNotifyDeliveries, retryNotifyDelivery } from "@/lib/security-extras.functions";
+import { listNotifyDeliveries, processAutoRetries, retryNotifyDelivery } from "@/lib/security-extras.functions";
 
 const STATUS_LABEL: Record<DeliveryStatus, string> = {
   sent: "Entregue",
@@ -30,6 +30,7 @@ function statusVariant(s: DeliveryStatus) {
 export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) {
   const listFn = useServerFn(listNotifyDeliveries);
   const retryFn = useServerFn(retryNotifyDelivery);
+  const autoRetryFn = useServerFn(processAutoRetries);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<DeliveryStatus | "all">("all");
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,6 +62,22 @@ export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) 
     }
   }
 
+  async function runAutoRetries() {
+    setBusy("auto");
+    try {
+      const res = await autoRetryFn({ data: { limit: 200, maxSends: 10 } });
+      toast.success(
+        `Reenvio automático: ${res.sent} enviada(s), ${res.failed} falha(s), ${res.deadLettered} em dead-letter.`,
+      );
+      await q.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha no reenvio automático.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+
   return (
     <Card>
       <CardHeader>
@@ -88,10 +105,20 @@ export function SecurityNotifyDeliveriesCard({ enabled }: { enabled: boolean }) 
               {s === "all" ? "Todas" : STATUS_LABEL[s]}
             </Button>
           ))}
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="security-auto-retry"
+            disabled={!enabled || busy === "auto"}
+            onClick={() => void runAutoRetries()}
+          >
+            {busy === "auto" ? "Processando…" : "Reenvio automático"}
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => void q.refetch()}>
             <RefreshCw className="mr-1 h-4 w-4" /> Atualizar
           </Button>
         </div>
+
 
         <ScrollArea className="h-80 rounded-md border">
           <div className="divide-y">

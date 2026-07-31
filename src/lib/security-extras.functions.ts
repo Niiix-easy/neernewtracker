@@ -40,6 +40,7 @@ import {
   type DecisionRef,
 } from "@/lib/security-consolidated-export";
 import { sanitizeNote, validateNote } from "@/lib/security-decision-notes";
+import { NOTIFY_RETRY, planAutoRetries, summarizeRetryPlan } from "@/lib/security-notify-retry";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -487,4 +488,126 @@ export const exportConsolidatedPage = createServerFn({ method: "POST" })
       baseline: before?.correlation_id ?? null,
       after: after?.correlation_id ?? null,
     };
+  });
+
+/* ------------------------------------------------------------------ */
+/* 5) Reenvio automático com backoff exponencial                       */
+/* ------------------------------------------------------------------ */
+
+/** Prévia do plano de reenvio automático (sem enviar nada). */
+export const previewAutoRetries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ limit: z.number().int().min(1).max(500).default(200) }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: rows } = await (context.supabase as any)
+      .from("security_notify_deliveries")
+      .select("id,correlation_id,kind,channel,status,attempt,http_status,error,target,internal_ids,replay_of,created_at")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    const plan = planAutoRetries((rows ?? []) as DeliveryRow[]);
+    return { plan, summary: summarizeRetryPlan(plan) };
+  });
+
+/**
+ * Processa as entregas elegíveis: reenvia as que já venceram o backoff e
+ * marca como dead-letter as que atingiram o limite de tentativas.
+ */
+export const processAutoRetries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        limit: z.number().int().min(1).max(500).default(200),
+        maxSends: z.number().int().min(1).max(50).default(10),
+        correlationId: z.string().max(160).optional(),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const sb = context.supabase as any;
+
+    let q = sb
+      .from("security_notify_deliveries")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.correlationId) q = q.eq("correlation_id", data.correlationId);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+
+    const all = (rows ?? []) as any[];
+    const plan = planAutoRetries(all as DeliveryRow[]);
+    const byId = new Map(all.map((r) => [r.id, r]));
+
+    let sent = 0;
+    let failed = 0;
+    let deadLettered = 0;
+    const results: Array<{ id: string; channel: string; attempt: number; outcome: string; error?: string | null }> = [];
+
+    for (const candidate of plan) {
+      const original = byId.get(candidate.id);
+      if (!original) continue;
+
+      if (candidate.exhausted) {
+        await sb.from("security_notify_deliveries").insert({
+          correlation_id: original.correlation_id,
+          kind: original.kind,
+          channel: original.channel,
+          status: "dead_letter",
+          attempt: candidate.attempt,
+          error: `limite de ${NOTIFY_RETRY.maxAttempts} tentativas atingido`,
+          target: original.target ?? null,
+          internal_ids: original.internal_ids ?? [],
+          payload: original.payload ?? {},
+          replay_of: original.id,
+          actor_id: context.userId,
+        });
+        deadLettered += 1;
+        results.push({ id: original.id, channel: original.channel, attempt: candidate.attempt, outcome: "dead_letter" });
+        continue;
+      }
+
+      if (!candidate.due) continue;
+      if (sent + failed >= data.maxSends) break;
+
+      const result = await sendToChannel(sb, original.channel, original.payload);
+      await sb.from("security_notify_deliveries").insert({
+        correlation_id: original.correlation_id,
+        kind: original.kind,
+        channel: original.channel,
+        status: result.ok ? "sent" : "failed",
+        attempt: candidate.nextAttempt,
+        http_status: result.httpStatus ?? null,
+        error: result.error ?? null,
+        target: result.target ?? original.target ?? null,
+        internal_ids: original.internal_ids ?? [],
+        payload: original.payload ?? {},
+        replay_of: original.id,
+        actor_id: context.userId,
+      });
+      if (result.ok) sent += 1;
+      else failed += 1;
+      results.push({
+        id: original.id,
+        channel: original.channel,
+        attempt: candidate.nextAttempt,
+        outcome: result.ok ? "sent" : "failed",
+        error: result.error ?? null,
+      });
+    }
+
+    const correlationId = buildSecurityCorrelationId("secretry");
+    await audit(context.supabase, {
+      action: "notify_retried",
+      correlationId,
+      internalIds: [],
+      details: `Reenvio automático: ${sent} enviada(s), ${failed} falha(s), ${deadLettered} em dead-letter.`,
+      actorId: context.userId,
+      actorEmail: (context.claims as any)?.email ?? null,
+      extra: { summary: summarizeRetryPlan(plan), results },
+    });
+
+    return { sent, failed, deadLettered, results, summary: summarizeRetryPlan(plan), correlationId };
   });

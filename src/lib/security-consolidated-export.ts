@@ -44,6 +44,7 @@ export type DecisionRef = {
 };
 
 export type ConsolidatedRow = {
+  schema_version: number;
   internal_id: string;
   scanner_name: string;
   finding_name: string;
@@ -97,6 +98,7 @@ export function buildConsolidated(input: {
     if (!input.includeUnchanged && d?.change === "unchanged" && !dec) continue;
     if (!d && !dec) continue;
     rows.push({
+      schema_version: CONSOLIDATED_SCHEMA_VERSION,
       internal_id: id,
       scanner_name: dec?.scanner_name ?? "agent_security",
       finding_name: d?.finding_name ?? id,
@@ -117,6 +119,7 @@ export function buildConsolidated(input: {
 }
 
 export const CONSOLIDATED_HEADERS: Array<keyof ConsolidatedRow> = [
+  "schema_version",
   "internal_id",
   "scanner_name",
   "finding_name",
@@ -174,6 +177,8 @@ export function buildConsolidatedJson(
   meta: { period?: Period; correlationId: string; baseline?: string | null },
 ) {
   return {
+    schema_version: CONSOLIDATED_SCHEMA_VERSION,
+    schema: consolidatedSchemaInfo(),
     generated_at: new Date().toISOString(),
     correlation_id: meta.correlationId,
     baseline: meta.baseline ?? null,

@@ -8,7 +8,7 @@
  */
 import type { DeliveryRow } from "./security-notify-deliveries";
 
-export type DeadLetterRow = DeliveryRow & { payload?: unknown };
+export type DeadLetterRow = DeliveryRow & { payload?: Record<string, unknown> | null };
 
 export type DeadLetterGroup = {
   correlation_id: string;

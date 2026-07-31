@@ -685,7 +685,7 @@ export const replayDeadLetterDeliveries = createServerFn({ method: "POST" })
     const group = groups.find((g) => g.correlation_id === data.correlationId);
     if (!group) return { ok: false, sent: 0, failed: 0, results: [], error: "nenhuma mensagem em dead-letter" };
 
-    const byId = new Map((rows ?? []).map((r: any) => [r.id, r]));
+    const byId = new Map<string, any>((rows ?? []).map((r: any) => [r.id as string, r]));
     const seen = new Set<string>();
     const results: Array<{ channel: string; ok: boolean; error?: string | null }> = [];
     let sent = 0;

@@ -293,7 +293,7 @@ function Hero() {
               </Button>
             )}
             <Button asChild size="lg" variant="outline" className="h-12 px-6 border-primary/30">
-              <Link to="/auth">Já tenho conta</Link>
+              <Link to="/auth" search={{ tab: "signin" } as any}>Já tenho conta</Link>
             </Button>
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">

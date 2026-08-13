@@ -140,8 +140,10 @@ function SignInForm() {
   const onSubmit = form.handleSubmit(async (values) => {
     setLoading(true);
     const { error } = await signIn(values.email, values.password);
-    setLoading(false);
-    if (error) return toast.error(error);
+    if (error) {
+      setLoading(false);
+      return toast.error(error);
+    }
     toast.success("Bem-vindo de volta!");
     navigate({ to: "/resumo", replace: true });
   });

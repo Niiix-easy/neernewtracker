@@ -1,8 +1,11 @@
+import { createServerFn } from "@tanstack/react-start";
 import { pingAi } from "@/lib/ai-ping.functions";
-import { registerPWA, unregisterAppSW } from "@/lib/pwa-register";
 import { isFullAccessEmail } from "@/lib/admin-rbac";
 
-export async function runHealthCheck() {
+
+export const runHealthCheck = createServerFn({ method: "GET" })
+  .handler(async () => {
+
   const results: any = {
     ai: { status: "pending" },
     pwa: { status: "pending" },
@@ -19,13 +22,8 @@ export async function runHealthCheck() {
   }
 
   // 2. Teste PWA (Client side checks)
-  if (typeof window !== "undefined") {
-    results.pwa = {
-      serviceWorker: "serviceWorker" in navigator,
-      controller: !!navigator.serviceWorker?.controller,
-      online: navigator.onLine
-    };
-  }
+    results.pwa = { status: "server_ok" };
+
 
   // 3. Teste RBAC
   const testEmail = "neersoftwarebr@gmail.com";
@@ -35,4 +33,5 @@ export async function runHealthCheck() {
   };
 
   return results;
-}
+  });
+

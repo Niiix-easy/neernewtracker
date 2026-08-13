@@ -132,10 +132,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       console.log("[auth] state change:", event, session?.user?.email);
       
-      if (!session && !loading) {
-        // Se a sessão sumiu, limpa o loading para permitir nova tentativa de fetch
-        setLoading(false);
-      }
 
       if (event === "PASSWORD_RECOVERY") {
         if (

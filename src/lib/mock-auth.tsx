@@ -113,8 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+      
+      console.log("[auth] state change:", event, session?.user?.email);
+
       if (event === "PASSWORD_RECOVERY") {
-        // Nunca deixe o app tratar recovery como login normal.
         if (
           typeof window !== "undefined" &&
           window.location.pathname !== "/reset-password" &&
@@ -123,15 +125,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.replace("/reset-password");
           return;
         }
-        // Já está na tela certa — não populamos `user` para não disparar
-        // redirects de páginas autenticadas.
         return;
       }
+
       if (event === "SIGNED_OUT" || !session?.user) {
         setUser(null);
+        setLoading(false);
         return;
       }
-      // Se estamos na tela de recovery, não hidratamos user (evita redirect).
+
       if (
         typeof window !== "undefined" &&
         (window.location.pathname === "/reset-password" ||
@@ -139,17 +141,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
-      // Evita bloquear a UI: resolve papel em background.
-      setUser({
+
+      const newUser = {
         id: session.user.id,
         email: session.user.email ?? "",
         name: metaName(session.user.user_metadata ?? null, session.user.email ?? ""),
-        role: "user",
+        role: "user" as const,
         createdAt: session.user.created_at ?? new Date().toISOString(),
-      });
+      };
+
+      setUser(newUser);
+      setLoading(false);
+
       resolveRole(session.user.id).then((role) => {
         if (!mounted) return;
-        setUser((prev) => (prev ? { ...prev, role } : prev));
+        setUser((prev) => (prev && prev.id === session.user.id ? { ...prev, role } : prev));
       });
     });
 

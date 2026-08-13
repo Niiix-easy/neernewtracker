@@ -32,6 +32,36 @@ function ModuleHealthPage() {
     }
   };
 
+  const forceClear = async () => {
+    setCleaning(true);
+    try {
+      if (typeof window !== "undefined") {
+        // 1. Unregister all SWs
+        if ("serviceWorker" in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.unregister()));
+        }
+        // 2. Clear all caches
+        if ("caches" in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        // 3. Clear auth storage
+        Object.keys(localStorage)
+          .filter(k => k.startsWith('sb-'))
+          .forEach(k => localStorage.removeItem(k));
+          
+        toast.success("Cache e sessões limpos.");
+        // Reload hard
+        window.location.href = "/auth";
+      }
+    } catch (e: any) {
+      toast.error("Falha ao limpar", { description: e.message });
+      setCleaning(false);
+    }
+  };
+
+
   return (
     <div className="space-y-6">
       <div>
@@ -72,11 +102,14 @@ function ModuleHealthPage() {
             <Button 
               variant="outline" 
               size="sm" 
-              className="mt-4 w-full"
-              onClick={() => window.location.reload()}
+              className="mt-4 w-full gap-2"
+              onClick={forceClear}
+              disabled={cleaning}
             >
-              Forçar Refresh
+              <RefreshCw className={`h-3 w-3 ${cleaning ? 'animate-spin' : ''}`} />
+              Limpar Tudo & Logout
             </Button>
+
           </CardContent>
         </Card>
 

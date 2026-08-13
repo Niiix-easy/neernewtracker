@@ -47,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2, Activity } from "lucide-react";
+import { AccessDeniedCard } from "@/lib/require-role";
 
 const adminSearchSchema = z.object({
   alertsQ: fallback(z.string(), "").default(""),

@@ -30,7 +30,10 @@ function AuthenticatedLayout() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!loading && !user) navigate({ to: "/auth", replace: true });
+    if (!loading && !user) {
+      console.log("[auth] No user in layout, redirecting to /auth");
+      navigate({ to: "/auth", replace: true });
+    }
   }, [loading, user, navigate]);
 
   if (loading || !user) {

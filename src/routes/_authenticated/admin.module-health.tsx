@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useAuth } from "@/lib/mock-auth";
 import { isFullAccessEmail } from "@/lib/admin-rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,8 +14,11 @@ export const Route = createFileRoute("/_authenticated/admin/module-health")({
 
 function ModuleHealthPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const isAdmin = user?.role === "admin" || (user && isFullAccessEmail(user.email));
   const [pinging, setPinging] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+
 
   const testAi = async () => {
     setPinging(true);

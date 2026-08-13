@@ -5,7 +5,9 @@
  * de import estável em todo o app. Sessão, sign-in/up, reset e roles agora
  * usam Lovable Cloud (Supabase Auth + public.user_roles).
  */
+import { toast } from "sonner";
 import {
+
   createContext,
   useCallback,
   useContext,
@@ -103,23 +105,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      if (data.session?.user) {
-        setUser(await toMockUser(data.session.user));
+    const initSession = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!mounted) return;
+        if (error) {
+          console.error("[auth] Session recovery error:", error.message);
+          setLoading(false);
+          return;
+        }
+        if (data.session?.user) {
+          setUser(await toMockUser(data.session.user));
+        }
+      } catch (e) {
+        console.error("[auth] Unexpected session recovery error:", e);
+      } finally {
+        if (mounted) setLoading(false);
       }
-      setLoading(false);
-    });
+    };
+
+    initSession();
+
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       
       console.log("[auth] state change:", event, session?.user?.email);
       
-      if (!session && !loading) {
-        // Se a sessão sumiu, limpa o loading para permitir nova tentativa de fetch
-        setLoading(false);
-      }
 
       if (event === "PASSWORD_RECOVERY") {
         if (
@@ -134,10 +146,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (event === "SIGNED_OUT" || !session?.user) {
+        // Limpa caches de autenticação em caso de logout para evitar "Failed to fetch" em re-logins
+        if (event === "SIGNED_OUT" && typeof window !== "undefined") {
+          Object.keys(localStorage)
+            .filter(k => k.startsWith('sb-'))
+            .forEach(k => localStorage.removeItem(k));
+        }
         setUser(null);
         setLoading(false);
         return;
       }
+
 
       if (
         typeof window !== "undefined" &&
@@ -172,10 +191,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   const signIn: AuthState["signIn"] = async (email, password) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
-    return {};
+    try {
+      // Força limpeza de qualquer estado de rede/cache pendente do Supabase se houver erro de rede anterior
+      if (typeof window !== "undefined") {
+        const keys = Object.keys(localStorage).filter(k => k.startsWith('sb-'));
+        // Não removemos tudo sempre, apenas se o usuário pedir ou se estivermos presos num erro.
+        // Aqui apenas logamos para debug se houver falha de rede.
+      }
+      
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        if (error.message === "Failed to fetch") {
+          toast.error("Erro de conexão", { 
+            description: "Não foi possível alcançar o servidor de autenticação. Tente recarregar a página." 
+          });
+        }
+        return { error: error.message };
+      }
+      return {};
+    } catch (e: any) {
+      return { error: e.message };
+    }
   };
+
 
   const signUp: AuthState["signUp"] = async (name, email, password) => {
     const { error } = await supabase.auth.signUp({

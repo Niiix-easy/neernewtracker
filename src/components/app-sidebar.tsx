@@ -116,36 +116,25 @@ const configItems = [
   { title: "Privacidade & LGPD", url: "/privacidade", icon: Settings },
 ];
 
-// Módulos administrativos recentes que ainda não apareciam no menu.
-const adminExtraItems = [
-  { title: "Security findings", url: "/admin/security-findings", icon: ShieldAlert },
-  { title: "Exceções de segurança", url: "/admin/security-exceptions", icon: ShieldAlert },
-  { title: "Preferências de aviso", url: "/admin/security-notify-prefs", icon: BellRing },
-  { title: "Diff de segurança", url: "/admin/security-diff-run", icon: History },
-  { title: "Retenção e limpeza", url: "/admin/retention", icon: Trash },
-  { title: "Execuções do cleanup", url: "/admin/retention-runs", icon: ActivityIcon },
-  { title: "Alertas de retenção", url: "/admin/retention-alerts", icon: BellRing },
-  { title: "Fila de notificações", url: "/admin/notification-queue", icon: Send },
-  { title: "Saúde dos módulos", url: "/admin/module-health", icon: ActivityIcon },
-  { title: "Catálogo de APIs", url: "/admin/api-catalog", icon: Cable },
-  { title: "Assinaturas", url: "/admin/assinaturas", icon: CreditCard },
-  { title: "Pagamentos PIX", url: "/admin/pagamentos-pix", icon: Receipt },
-  { title: "Planos promocionais", url: "/admin/planos-promocionais", icon: Gift },
-  { title: "Downloads offline", url: "/admin/offline-downloads", icon: Database },
-  { title: "Cache offline", url: "/admin/offline-cache-metrics", icon: Database },
-  { title: "Execuções E2E", url: "/admin/e2e-runs", icon: PlayCircle },
-  { title: "Seeds E2E", url: "/admin/e2e-seeds", icon: ClipboardList },
-  { title: "Monitor de exports", url: "/admin/export-monitor", icon: ActivityIcon },
-  { title: "Histórico de exports", url: "/admin/export-history", icon: History },
-  { title: "Diagnóstico PWA", url: "/admin/pwa-diagnostics", icon: Sliders },
-  { title: "Fiscal / SEFAZ", url: "/admin/fiscal-sefaz", icon: Receipt },
-  { title: "Monitor de duplicatas", url: "/admin/duplicate-monitor", icon: ShieldAlert },
-  { title: "Stripe LIVE", url: "/admin/stripe-setup", icon: CreditCard },
-  { title: "Deep links", url: "/admin/deep-links", icon: Link2 },
-  { title: "Eventos do Pixel", url: "/admin/pixel-events", icon: Activity },
-  { title: "Status marketplaces", url: "/admin/marketplace-status", icon: Store },
-  { title: "Manutenção marketplaces", url: "/admin/marketplace-maintenance", icon: Store },
+// Módulos administrativos e de usuário recentes que devem estar visíveis.
+const extraItems = [
+  { title: "Dashboard Admin", url: "/admin", icon: ShieldCheck, adminOnly: true },
+  { title: "Saúde dos Módulos", url: "/admin/module-health", icon: ActivityIcon, adminOnly: true },
+  { title: "Security findings", url: "/admin/security-findings", icon: ShieldAlert, adminOnly: true },
+  { title: "Exceções de segurança", url: "/admin/security-exceptions", icon: ShieldAlert, adminOnly: true },
+  { title: "Retenção e limpeza", url: "/admin/retention", icon: Trash, adminOnly: true },
+  { title: "Fila de notificações", url: "/admin/notification-queue", icon: Send, adminOnly: true },
+  { title: "Assinaturas", url: "/admin/assinaturas", icon: CreditCard, adminOnly: true },
+  { title: "Pagamentos PIX", url: "/admin/pagamentos-pix", icon: Receipt, adminOnly: true },
+  { title: "Monitor de exports", url: "/admin/export-monitor", icon: ActivityIcon, adminOnly: true },
+  { title: "Stripe LIVE", url: "/admin/stripe-setup", icon: CreditCard, adminOnly: true },
+  { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },
+  { title: "Afiliado", url: "/afiliados", icon: Gift },
+  { title: "Convites e ciclos", url: "/afiliados-ciclos", icon: Timer },
+  { title: "Tradutor AI", url: "/tradutor", icon: Languages },
+  { title: "Assistente IA", url: "/assistente", icon: Bot },
 ];
+
 
 export function AppSidebar() {
   const { state } = useSidebar();
@@ -199,6 +188,7 @@ export function AppSidebar() {
         {renderGroup("Configuração", configItems)}
 
         {(user?.role === "admin" || (user && isFullAccessEmail(user.email))) && (
+
           <SidebarGroup>
             {!collapsed && <SidebarGroupLabel>Admin</SidebarGroupLabel>}
             <SidebarGroupContent>
@@ -639,7 +629,7 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {user?.role === "admin" && renderGroup("Admin · Segurança & Ops", adminExtraItems)}
+        {(user?.role === "admin" || (user && isFullAccessEmail(user.email))) && renderGroup("Recentes", extraItems.filter(i => i.adminOnly))}
       </SidebarContent>
 
       <SidebarFooter>

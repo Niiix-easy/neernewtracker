@@ -34,10 +34,9 @@ function createSupabaseClient() {
   const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    // Em desenvolvimento local/preview, se as chaves sumirem do env, tenta um fallback amigável
-    // para não quebrar o fetch de login imediatamente.
     console.warn("[Supabase] Environment variables missing. Re-authentication might be required.");
   }
+
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {

@@ -51,6 +51,20 @@ const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
 };
 
 function AssistentePage() {
+  const [prompt, setPrompt] = useState("");
+  const [chatResult, setChatResult] = useState<{ content: string; model: string } | null>(null);
+  const chatFn = useServerFn(pingAi);
+
+  const chatMut = useMutation({
+    mutationFn: () => chatFn({ data: { prompt, model: "google/gemini-3-flash-preview" } }),
+    onSuccess: (r) => {
+      setChatResult(r);
+      toast.success("Resposta recebida");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+
   return (
     <div>
       <PageHeader title="Assistente de IA" description="Converse com seus dados e configure provedores." />
@@ -70,11 +84,30 @@ function AssistentePage() {
                   <div className="text-xs text-muted-foreground">Assistente</div>
                   Olá! Posso analisar suas campanhas, sugerir otimizações ou explicar métricas. O que quer saber?
                 </div>
+                {chatResult && (
+                  <div className="rounded-lg bg-primary/10 border border-primary/20 p-3 text-sm">
+                    <div className="text-xs text-primary/70 mb-1">{chatResult.model}</div>
+                    {chatResult.content}
+                  </div>
+                )}
               </div>
+
               <div className="flex gap-2">
-                <Textarea placeholder="Ex: qual campanha teve o melhor ROAS na última semana?" rows={2} />
-                <Button><Send className="h-4 w-4" /></Button>
+                <Textarea 
+                  placeholder="Ex: qual campanha teve o melhor ROAS na última semana?" 
+                  rows={2} 
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), chatMut.mutate())}
+                />
+                <Button 
+                  onClick={() => chatMut.mutate()} 
+                  disabled={chatMut.isPending || !prompt.trim()}
+                >
+                  <Send className={chatMut.isPending ? "h-4 w-4 animate-pulse" : "h-4 w-4"} />
+                </Button>
               </div>
+
             </CardContent>
           </Card>
         </TabsContent>

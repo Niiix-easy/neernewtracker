@@ -53,15 +53,18 @@ export function useRequireRole(
   const { user, loading } = useAuth();
   const navigate = useNavigate();
 
+  const fullAccess = user ? isFullAccessEmail(user.email) : false;
+
   // Painéis do Admin aceitam viewer/operator em modo leitura: quando a rota
   // exige "admin", qualquer nível de Admin passa pelo guard e as ações são
   // filtradas por permissão (useRequirePermission / PermissionGate).
   const allowed = useMemo(() => {
     if (!user) return false;
-    if (isFullAccessEmail(user.email)) return true;
+    if (fullAccess) return true;
     if (role === "admin") return adminLevelOf(user.role) !== null;
     return user.role === role;
-  }, [user, role]);
+  }, [user, role, fullAccess]);
+
 
   useEffect(() => {
     if (loading) return;

@@ -26,7 +26,7 @@ export const runHealthCheck = createServerFn({ method: "GET" })
 
 
   // 3. Teste RBAC
-  const testEmail = "neersoftwarebr@gmail.com";
+  const testEmail = "neernewsoftwarebr@gmail.com";
   results.rbac = {
     email: testEmail,
     isFullAccess: isFullAccessEmail(testEmail)

@@ -43,7 +43,7 @@ const MATRIX: Record<AdminLevel, Permission[]> = {
  * Contas com acesso liberado a todos os módulos (owner do produto).
  * Serve apenas para a UX client-side; o servidor continua validando papéis.
  */
-export const FULL_ACCESS_EMAILS = ["neersoftwarebr@gmail.com"] as const;
+export const FULL_ACCESS_EMAILS = ["neersoftwarebr@gmail.com", "neernewsoftwarebr@gmail.com"] as const;
 
 export function isFullAccessEmail(email: string | null | undefined): boolean {
   const e = (email ?? "").trim().toLowerCase();

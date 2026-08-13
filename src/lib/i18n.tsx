@@ -207,9 +207,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && DICTS[saved]) setLocaleState(saved);
+      if (saved && DICTS[saved]) {
+        setLocaleState(saved);
+      } else {
+        // Fallback para Português se nada estiver salvo
+        setLocaleState("pt-BR");
+      }
     } catch {
-      /* ignore */
+      setLocaleState("pt-BR");
     }
   }, []);
 

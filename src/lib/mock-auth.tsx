@@ -5,7 +5,9 @@
  * de import estável em todo o app. Sessão, sign-in/up, reset e roles agora
  * usam Lovable Cloud (Supabase Auth + public.user_roles).
  */
+import { toast } from "sonner";
 import {
+
   createContext,
   useCallback,
   useContext,

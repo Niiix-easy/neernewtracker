@@ -22,7 +22,9 @@ import {
   isDuplicate,
 } from "@/lib/webhook-store";
 
-const SECRET = "dev-mock-secret"; // resolveSecret devolve isso em dev
+const SECRET = "test-webhook-secret";
+// resolveSecret é fail-closed: exige segredo configurado no ambiente.
+process.env.WEBHOOK_SECRET = SECRET;
 const PROVIDER = "stripe";
 const IP = "203.0.113.9";
 

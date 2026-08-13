@@ -6,6 +6,7 @@
  * divergentes. Autenticado por `apikey` (pg_cron).
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 import { buildReconRunStats } from "@/lib/recon-schedule";
 import type { ReconRow } from "@/lib/campaign-reconciliation";
 
@@ -13,10 +14,8 @@ export const Route = createFileRoute("/api/public/hooks/campaign-reconciliation"
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         let days = 14;
         try {

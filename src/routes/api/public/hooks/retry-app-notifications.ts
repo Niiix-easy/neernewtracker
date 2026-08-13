@@ -7,9 +7,10 @@
  * backoff exponencial; itens exauridos permanecem em `failed` e geram uma
  * notificação interna (in-app) com o correlation_id e o detalhe do erro.
  * Cada execução é registrada em `notification_job_runs`.
- * Autenticado via header `apikey` = SUPABASE_PUBLISHABLE_KEY (pg_cron).
+ * Autenticado via header `x-cron-secret` = CRON_SHARED_SECRET (pg_cron).
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 import { nextAttemptDelayMs, NOTIFICATION_SENDER } from "@/lib/notification-queue";
 import {
   buildExhaustedCorrelationId,
@@ -31,10 +32,8 @@ export const Route = createFileRoute("/api/public/hooks/retry-app-notifications"
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const startedAt = new Date().toISOString();

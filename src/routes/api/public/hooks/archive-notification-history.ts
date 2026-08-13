@@ -3,19 +3,18 @@
  * arquivando `notification_attempt_log` e `notification_job_runs` antigos
  * nas tabelas `*_archive` via `archive_notification_history`.
  *
- * Autenticado via header `apikey` = SUPABASE_PUBLISHABLE_KEY (pg_cron).
+ * Autenticado via header `x-cron-secret` = CRON_SHARED_SECRET (pg_cron).
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 import { resolveRetentionPlan, summarizeArchiveRun } from "@/lib/notification-retention";
 
 export const Route = createFileRoute("/api/public/hooks/archive-notification-history")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 

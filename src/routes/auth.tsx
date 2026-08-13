@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -14,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/mock-auth";
 import { normalizeInviteToken, normalizeReferralCode } from "@/lib/referrals";
 import { validateInviteCode, attachReferral } from "@/lib/referrals.functions";
-import { Loader2 } from "lucide-react";
+import { Loader2, LogOut } from "lucide-react";
+import { forceSignOut } from "@/lib/auth-cleanup";
 
 type Search = { tab?: "signin" | "signup" | "forgot"; ref?: string; inv?: string };
 
@@ -66,7 +67,10 @@ function AuthPage() {
   const { tab } = Route.useSearch();
 
   useEffect(() => {
-    if (!loading && user) navigate({ to: "/resumo", replace: true });
+    if (!loading && user) {
+      console.log("[auth] User detected on auth page, redirecting to /resumo");
+      navigate({ to: "/resumo", replace: true });
+    }
   }, [loading, user, navigate]);
 
   return (
@@ -110,8 +114,24 @@ function AuthPage() {
             <TabsContent value="signup"><SignUpForm /></TabsContent>
             <TabsContent value="forgot"><ForgotForm /></TabsContent>
           </Tabs>
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            Autenticação via Lovable Cloud. Novos usuários recebem confirmação por e-mail.
+          
+          <div className="mt-8 pt-6 border-t border-border/40 text-center">
+            <p className="text-xs text-muted-foreground mb-4">
+              Problemas para entrar? Tente limpar os dados de acesso.
+            </p>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => forceSignOut()}
+              className="text-xs h-8 border-destructive/20 hover:bg-destructive/10 hover:text-destructive"
+            >
+              <LogOut className="mr-2 h-3.5 w-3.5" />
+              Limpar sessão e tentar novamente
+            </Button>
+          </div>
+
+          <p className="mt-8 text-center text-[10px] text-muted-foreground uppercase tracking-widest opacity-60">
+            Autenticação Segura via Lovable Cloud
           </p>
         </div>
       </div>
@@ -132,16 +152,25 @@ function useHydrated() {
 
 function SignInForm() {
   const hydrated = useHydrated();
-  const { signIn } = useAuth();
+  const { signIn, user } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const form = useForm({ resolver: zodResolver(signInSchema), defaultValues: { email: "", password: "" } });
 
+  // Se já está logado mas caiu no form de signin (ex: por causa de cache)
+  useEffect(() => {
+    if (user) {
+      navigate({ to: "/resumo", replace: true });
+    }
+  }, [user, navigate]);
+
   const onSubmit = form.handleSubmit(async (values) => {
     setLoading(true);
     const { error } = await signIn(values.email, values.password);
-    setLoading(false);
-    if (error) return toast.error(error);
+    if (error) {
+      setLoading(false);
+      return toast.error(error);
+    }
     toast.success("Bem-vindo de volta!");
     navigate({ to: "/resumo", replace: true });
   });

@@ -228,7 +228,7 @@ function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <Button asChild variant="ghost" size="sm">
-            <Link to="/auth">Entrar</Link>
+            <Link to="/auth" search={{ tab: "signin" } as any}>Entrar</Link>
           </Button>
           <PwaInstallButton />
           <ThemeToggle />
@@ -293,7 +293,7 @@ function Hero() {
               </Button>
             )}
             <Button asChild size="lg" variant="outline" className="h-12 px-6 border-primary/30">
-              <Link to="/auth">Já tenho conta</Link>
+              <Link to="/auth" search={{ tab: "signin" } as any}>Já tenho conta</Link>
             </Button>
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
@@ -834,7 +834,7 @@ function FinalCta() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-12 px-8 border-primary/30">
-              <Link to="/auth">Entrar</Link>
+              <Link to="/auth" search={{ tab: "signin" } as any}>Entrar</Link>
             </Button>
           </div>
           <div className="mt-6 flex flex-wrap justify-center gap-6 text-xs text-muted-foreground">
@@ -869,7 +869,7 @@ function SiteFooter() {
           <a href="#pricing" className="hover:text-foreground">Planos</a>
           <a href="#faq" className="hover:text-foreground">FAQ</a>
           <Link to="/lgpd" className="hover:text-foreground">Privacidade / LGPD</Link>
-          <Link to="/auth" className="hover:text-foreground">Entrar</Link>
+          <Link to="/auth" search={{ tab: "signin" } as any} className="hover:text-foreground">Entrar</Link>
         </div>
       </div>
     </footer>

@@ -103,13 +103,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      if (data.session?.user) {
-        setUser(await toMockUser(data.session.user));
+    const initSession = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!mounted) return;
+        if (error) {
+          console.error("[auth] Session recovery error:", error.message);
+          setLoading(false);
+          return;
+        }
+        if (data.session?.user) {
+          setUser(await toMockUser(data.session.user));
+        }
+      } catch (e) {
+        console.error("[auth] Unexpected session recovery error:", e);
+      } finally {
+        if (mounted) setLoading(false);
       }
-      setLoading(false);
-    });
+    };
+
+    initSession();
+
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;

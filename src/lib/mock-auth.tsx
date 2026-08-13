@@ -150,10 +150,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (event === "SIGNED_OUT" || !session?.user) {
+        // Limpa caches de autenticação em caso de logout para evitar "Failed to fetch" em re-logins
+        if (event === "SIGNED_OUT" && typeof window !== "undefined") {
+          Object.keys(localStorage)
+            .filter(k => k.startsWith('sb-'))
+            .forEach(k => localStorage.removeItem(k));
+        }
         setUser(null);
         setLoading(false);
         return;
       }
+
 
       if (
         typeof window !== "undefined" &&

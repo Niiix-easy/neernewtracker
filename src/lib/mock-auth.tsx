@@ -115,7 +115,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (data.session?.user) {
-          setUser(await toMockUser(data.session.user));
+          const authUser = data.session.user;
+          const email = authUser.email ?? "";
+          const mockUser = {
+            id: authUser.id,
+            name: metaName(authUser.user_metadata ?? null, email),
+            email,
+            role: "user" as const, // Papel inicial enquanto resolve
+            createdAt: authUser.created_at ?? new Date().toISOString(),
+          };
+          setUser(mockUser);
+          
+          // Agora resolve o papel real
+          resolveRole(authUser.id).then((role) => {
+            if (mounted) {
+              setUser(prev => prev && prev.id === authUser.id ? { ...prev, role } : prev);
+            }
+          });
         }
       } catch (e) {
         console.error("[auth] Unexpected session recovery error:", e);
@@ -166,20 +182,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const authUser = session.user;
+      const email = authUser.email ?? "";
       const newUser = {
-        id: session.user.id,
-        email: session.user.email ?? "",
-        name: metaName(session.user.user_metadata ?? null, session.user.email ?? ""),
+        id: authUser.id,
+        email,
+        name: metaName(authUser.user_metadata ?? null, email),
         role: "user" as const,
-        createdAt: session.user.created_at ?? new Date().toISOString(),
+        createdAt: authUser.created_at ?? new Date().toISOString(),
       };
 
       setUser(newUser);
       setLoading(false);
 
-      resolveRole(session.user.id).then((role) => {
+      resolveRole(authUser.id).then((role) => {
         if (!mounted) return;
-        setUser((prev) => (prev && prev.id === session.user.id ? { ...prev, role } : prev));
+        setUser((prev) => (prev && prev.id === authUser.id ? { ...prev, role } : prev));
       });
     });
 

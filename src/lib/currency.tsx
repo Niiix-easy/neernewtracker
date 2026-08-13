@@ -79,9 +79,13 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY) as CurrencyCode | null;
-      if (saved && CURRENCIES.some((c) => c.code === saved)) setCurrencyState(saved);
+      if (saved && CURRENCIES.some((c) => c.code === saved)) {
+        setCurrencyState(saved);
+      } else {
+        setCurrencyState("BRL");
+      }
     } catch {
-      /* ignore */
+      setCurrencyState("BRL");
     }
   }, []);
 

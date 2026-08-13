@@ -47,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Users, ClipboardList, Webhook, ArrowRight, Trash2, Eye, Download, AlertTriangle, Bell, Save, Search, Link2, Activity } from "lucide-react";
+import { AccessDeniedCard } from "@/lib/require-role";
 
 const adminSearchSchema = z.object({
   alertsQ: fallback(z.string(), "").default(""),
@@ -173,40 +174,9 @@ function AdminPage() {
   }
 
   if (!allowed) {
-    const debugInfo = `role: ${currentRole ?? "nenhuma"} | required: ${requiredRole} | redirect: ${redirectTo} | url: ${typeof window !== "undefined" ? window.location.pathname : ""}`;
-    const copyDebug = async () => {
-      try {
-        await navigator.clipboard.writeText(debugInfo);
-        toast.success("Info copiada", { description: debugInfo });
-      } catch {
-        toast.error("Falha ao copiar");
-      }
-    };
     return (
       <div className="flex min-h-[40vh] items-center justify-center p-6">
-        <div
-          role="alert"
-          data-testid="admin-access-denied"
-          className="max-w-md rounded-lg border border-destructive/40 bg-destructive/5 p-6 text-center"
-        >
-          <div className="mb-2 text-2xl font-semibold text-destructive">🔒 Acesso negado</div>
-          <p className="text-sm text-muted-foreground">
-            Role detectada: <strong>{currentRole ?? "nenhuma (não autenticado)"}</strong>.
-            <br />
-            Necessário: <strong>{requiredRole}</strong>.
-            <br />
-            Redirecionando para <code>{redirectTo}</code>…
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-4"
-            data-testid="admin-access-denied-copy"
-            onClick={copyDebug}
-          >
-            Copiar role e rota (debug)
-          </Button>
-        </div>
+        <AccessDeniedCard />
       </div>
     );
   }

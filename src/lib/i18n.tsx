@@ -30,6 +30,9 @@ import { NAV_DICTS } from "@/lib/i18n-nav";
 type Dict = Record<string, string>;
 
 const pt: Dict = {
+  "tutorial.title": "Guia do Módulo",
+  "tutorial.show": "Mostrar",
+  "tutorial.hide": "Ocultar",
   "nav.summary": "Resumo",
   "nav.sales": "Vendas",
   "nav.campaigns": "Campanhas",
@@ -53,6 +56,9 @@ const pt: Dict = {
 };
 
 const en: Dict = {
+  "tutorial.title": "Module Guide",
+  "tutorial.show": "Show",
+  "tutorial.hide": "Hide",
   "nav.summary": "Overview",
   "nav.sales": "Sales",
   "nav.campaigns": "Campaigns",
@@ -76,6 +82,9 @@ const en: Dict = {
 };
 
 const es: Dict = {
+  "tutorial.title": "Guía del Módulo",
+  "tutorial.show": "Mostrar",
+  "tutorial.hide": "Ocultar",
   "nav.summary": "Resumen",
   "nav.sales": "Ventas",
   "nav.campaigns": "Campañas",
@@ -192,6 +201,9 @@ const I18nContext = createContext<I18nValue | null>(null);
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<string>("pt-BR");
 
+  // Força atualização reativa quando o estado muda (útil para componentes fora do fluxo React principal se houver)
+  const [, forceUpdate] = useState({});
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -202,9 +214,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setLocale = useCallback((code: string) => {
-    setLocaleState(DICTS[code] ? code : "pt-BR");
+    if (!DICTS[code]) return;
+    setLocaleState(code);
     try {
       localStorage.setItem(STORAGE_KEY, code);
+      // Dispara evento para sincronizar outras abas/componentes
+      window.dispatchEvent(new Event('storage'));
     } catch {
       /* ignore */
     }

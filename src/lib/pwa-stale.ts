@@ -87,7 +87,8 @@ export function evaluateStale(input: StaleInput): StaleVerdict {
 
 /** Nomes de cache que pertencem ao precache/runtime da app. */
 export function selectAppCacheKeys(keys: string[]): string[] {
-  return keys.filter((k) => /workbox|precache|runtime|-cache|nertracker/i.test(k));
+  // Protege tokens do Supabase de serem limpos no preview
+  return keys.filter((k) => /workbox|precache|runtime|-cache|nertracker/i.test(k) && !k.includes('auth-token'));
 }
 
 export function describeVerdict(v: StaleVerdict): string {

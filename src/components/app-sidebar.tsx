@@ -50,6 +50,7 @@ import {
 import { Timer, Languages } from "lucide-react";
 import { useAuth } from "@/lib/mock-auth";
 import { useI18n } from "@/lib/i18n";
+import { isFullAccessEmail } from "@/lib/admin-rbac";
 
 /** Rota → chave de tradução do rótulo (i18n do menu). */
 const NAV_KEYS: Record<string, string> = {
@@ -197,7 +198,7 @@ export function AppSidebar() {
         {renderGroup("Financeiro", financeItems)}
         {renderGroup("Configuração", configItems)}
 
-        {user?.role === "admin" && (
+        {(user?.role === "admin" || (user && isFullAccessEmail(user.email))) && (
           <SidebarGroup>
             {!collapsed && <SidebarGroupLabel>Admin</SidebarGroupLabel>}
             <SidebarGroupContent>

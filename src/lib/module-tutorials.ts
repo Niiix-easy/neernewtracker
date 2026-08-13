@@ -31,6 +31,28 @@ export const MODULE_TUTORIALS: ModuleTutorial[] = [
     tip: "Se os cartões estiverem zerados, conecte uma integração em Integrações ou lance vendas manualmente.",
   },
   {
+    path: "/admin",
+    title: "Painel administrativo",
+    goal: "Gerenciar a plataforma, usuários e saúde do sistema.",
+    steps: [
+      "Confira as métricas globais de usuários e MRR.",
+      "Use os atalhos para gerenciar usuários, auditoria ou webhooks.",
+      "Acompanhe os painéis de saúde dos jobs e notificações abaixo.",
+    ],
+    tip: "Seu e-mail tem bypass total de RBAC — você vê tudo independente da role.",
+  },
+  {
+    path: "/admin/security-exceptions",
+    title: "Exceções de segurança",
+    goal: "Gerenciar achados de segurança aceitos ou revogados.",
+    steps: [
+      "Analise a lista de achados por internal_id.",
+      "Marque como 'Aceito' achados intencionais, fornecendo uma justificativa.",
+      "Use as ações em lote para processar múltiplos achados de uma vez.",
+    ],
+    tip: "Defina um baseline para focar apenas em novos achados de segurança.",
+  },
+  {
     path: "/contas",
     title: "Minhas contas",
     goal: "Cadastrar as empresas/lojas que você acompanha no app.",

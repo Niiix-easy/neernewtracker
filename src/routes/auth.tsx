@@ -166,13 +166,24 @@ function SignInForm() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     setLoading(true);
-    const { error } = await signIn(values.email, values.password);
-    if (error) {
+    try {
+      const { error } = await signIn(values.email, values.password);
+      if (error) {
+        setLoading(false);
+        // Se o erro for de rede, dá uma dica ao usuário
+        if (error.toLowerCase().includes("fetch")) {
+          return toast.error("Erro de conexão (Failed to fetch)", {
+            description: "Verifique sua internet ou tente limpar a sessão abaixo."
+          });
+        }
+        return toast.error(error);
+      }
+      toast.success("Bem-vindo de volta!");
+      navigate({ to: "/resumo", replace: true });
+    } catch (e) {
       setLoading(false);
-      return toast.error(error);
+      toast.error("Erro inesperado ao entrar. Tente novamente.");
     }
-    toast.success("Bem-vindo de volta!");
-    navigate({ to: "/resumo", replace: true });
   });
 
   return (

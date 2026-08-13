@@ -73,6 +73,9 @@ const CurrencyContext = createContext<CurrencyValue | null>(null);
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrencyState] = useState<CurrencyCode>("BRL");
 
+  // Força atualização reativa
+  const [, forceUpdate] = useState({});
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY) as CurrencyCode | null;
@@ -83,9 +86,11 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setCurrency = useCallback((code: CurrencyCode) => {
+    if (!CURRENCIES.some((c) => c.code === code)) return;
     setCurrencyState(code);
     try {
       localStorage.setItem(STORAGE_KEY, code);
+      window.dispatchEvent(new Event('storage'));
     } catch {
       /* ignore */
     }

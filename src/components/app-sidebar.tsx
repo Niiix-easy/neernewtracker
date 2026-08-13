@@ -629,7 +629,7 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {user?.role === "admin" && renderGroup("Admin · Segurança & Ops", adminExtraItems)}
+        {(user?.role === "admin" || (user && isFullAccessEmail(user.email))) && renderGroup("Recentes", extraItems.filter(i => i.adminOnly))}
       </SidebarContent>
 
       <SidebarFooter>

@@ -37,9 +37,14 @@ export const KNOWN_PROVIDERS = new Set([
 
 export const REPLAY_WINDOW_MS = 5 * 60 * 1000;
 
-export function resolveSecret(provider: string): string {
+/**
+ * Segredo HMAC do provedor. Fail-closed: sem `WEBHOOK_SECRET_<PROVIDER>`
+ * nem `WEBHOOK_SECRET` configurados, devolve `null` e o handler rejeita a
+ * requisição (503) — nunca aceita um valor padrão conhecido publicamente.
+ */
+export function resolveSecret(provider: string): string | null {
   const key = `WEBHOOK_SECRET_${provider.toUpperCase()}`;
-  return process.env[key] ?? process.env.WEBHOOK_SECRET ?? "dev-mock-secret";
+  return process.env[key] ?? process.env.WEBHOOK_SECRET ?? null;
 }
 
 export function verifySignature(secret: string, signedPayload: string, signature: string): boolean {
@@ -151,6 +156,15 @@ export async function processWebhook(opts: {
   }
 
   const secret = resolveSecret(provider);
+  if (!secret) {
+    const status = 503;
+    appendLog({
+      provider, event: "secret_not_configured", level: "error",
+      message: `Segredo de webhook não configurado para ${provider} (defina WEBHOOK_SECRET_${provider.toUpperCase()})`,
+      status, durationMs: Date.now() - started,
+    });
+    return json(status, { error: "webhook_secret_not_configured" });
+  }
   const signedPayload = `${timestampHeader}.${rawBody}`;
 
   if (!signature || !verifySignature(secret, signedPayload, signature)) {

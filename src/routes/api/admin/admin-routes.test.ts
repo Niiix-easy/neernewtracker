@@ -24,6 +24,7 @@ const ORIGINAL_ENV = { ...process.env };
 beforeEach(() => {
   process.env.ADMIN_SIGNING_SECRET = "test-signing-secret";
   process.env.WEBHOOKS_ADMIN_TOKEN = "test-shared-token";
+  process.env.WEBHOOK_SECRET = "dev-mock-secret";
   __resetStoreForTests();
 });
 

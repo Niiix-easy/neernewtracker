@@ -8,6 +8,7 @@
  * limite configurado.
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 import { getAdapter, type MarketplacePlatform } from "@/lib/marketplaces";
 
 const BACKOFF_MINUTES = [2, 8, 32, 128];
@@ -339,10 +340,8 @@ export const Route = createFileRoute("/api/public/hooks/marketplace-sync")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const results: Array<{ id: string; ok: boolean; error?: string; attempt: number; skipped?: string }> = [];

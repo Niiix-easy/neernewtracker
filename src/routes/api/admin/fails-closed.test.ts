@@ -18,6 +18,7 @@ beforeEach(() => {
   // Remove QUALQUER credencial admin — cenário "prod sem env configurada".
   delete process.env.ADMIN_SIGNING_SECRET;
   delete process.env.WEBHOOKS_ADMIN_TOKEN;
+  process.env.WEBHOOK_SECRET = "dev-mock-secret";
   __resetStoreForTests();
 });
 

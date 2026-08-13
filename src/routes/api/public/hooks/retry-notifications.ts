@@ -3,18 +3,17 @@
  * `failed`/`pending` cujo `next_retry_at` já venceu, respeitando `max_attempts`.
  * Backoff exponencial (min: 5, 15, 45, 120 min…). Cada tentativa é
  * registrada incrementando `attempt` e atualizando `last_error`.
- * Autenticado via `apikey` = SUPABASE_PUBLISHABLE_KEY (pg_cron).
+ * Autenticado via header `x-cron-secret` = CRON_SHARED_SECRET (pg_cron).
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 
 export const Route = createFileRoute("/api/public/hooks/retry-notifications")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const nowIso = new Date().toISOString();
 

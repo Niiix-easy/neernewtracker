@@ -5,18 +5,17 @@
  * execução em `public.campaign_rollup_runs` (origem `cron`) para que o Admin
  * consiga exibir o último horário/status de execução.
  *
- * Autenticado via header `apikey` = SUPABASE_PUBLISHABLE_KEY (pg_cron).
+ * Autenticado via header `x-cron-secret` = CRON_SHARED_SECRET (pg_cron).
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 
 export const Route = createFileRoute("/api/public/hooks/campaign-rollup")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey");
-        if (!apikey || apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
-          return new Response("unauthorized", { status: 401 });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         let days = 7;
         try {

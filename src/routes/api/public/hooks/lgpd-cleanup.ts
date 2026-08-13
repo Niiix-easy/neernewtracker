@@ -6,11 +6,11 @@
  * - Marca a solicitação como `expired`.
  * - Registra uma linha em `lgpd_cleanup_runs` para auditoria.
  *
- * Autenticado via `apikey` = Supabase anon/publishable key.
+ * Autenticado via header `x-cron-secret` = CRON_SHARED_SECRET.
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireCronAuth } from "@/lib/cron-auth.server";
 
-const ANON = process.env.SUPABASE_PUBLISHABLE_KEY;
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -23,10 +23,8 @@ export const Route = createFileRoute("/api/public/hooks/lgpd-cleanup")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const apikey = request.headers.get("apikey") ?? request.headers.get("x-apikey");
-        if (!ANON || !apikey || apikey !== ANON) {
-          return json(401, { ok: false, error: "unauthorized" });
-        }
+        const unauthorized = requireCronAuth(request);
+        if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const nowIso = new Date().toISOString();

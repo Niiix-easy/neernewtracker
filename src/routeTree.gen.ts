@@ -41,6 +41,7 @@ import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authen
 import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authenticated/campanhas'
 import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authenticated/assistente'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
+import { Route as AuthenticatedAnalistaCampanhaRouteImport } from './routes/_authenticated/analista-campanha'
 import { Route as AuthenticatedAlertasVendasRouteImport } from './routes/_authenticated/alertas-vendas'
 import { Route as AuthenticatedAfiliadosCiclosRouteImport } from './routes/_authenticated/afiliados-ciclos'
 import { Route as AuthenticatedAfiliadosRouteImport } from './routes/_authenticated/afiliados'
@@ -342,6 +343,12 @@ const AuthenticatedAssinaturaRoute = AuthenticatedAssinaturaRouteImport.update({
   path: '/assinatura',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAnalistaCampanhaRoute =
+  AuthenticatedAnalistaCampanhaRouteImport.update({
+    id: '/analista-campanha',
+    path: '/analista-campanha',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAlertasVendasRoute =
   AuthenticatedAlertasVendasRouteImport.update({
     id: '/alertas-vendas',
@@ -1145,6 +1152,7 @@ export interface FileRoutesByFullPath {
   '/afiliados': typeof AuthenticatedAfiliadosRoute
   '/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
+  '/analista-campanha': typeof AuthenticatedAnalistaCampanhaRoute
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -1311,6 +1319,7 @@ export interface FileRoutesByTo {
   '/afiliados': typeof AuthenticatedAfiliadosRoute
   '/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
+  '/analista-campanha': typeof AuthenticatedAnalistaCampanhaRoute
   '/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/assistente': typeof AuthenticatedAssistenteRoute
   '/campanhas': typeof AuthenticatedCampanhasRoute
@@ -1480,6 +1489,7 @@ export interface FileRoutesById {
   '/_authenticated/afiliados': typeof AuthenticatedAfiliadosRoute
   '/_authenticated/afiliados-ciclos': typeof AuthenticatedAfiliadosCiclosRoute
   '/_authenticated/alertas-vendas': typeof AuthenticatedAlertasVendasRouteWithChildren
+  '/_authenticated/analista-campanha': typeof AuthenticatedAnalistaCampanhaRoute
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRouteWithChildren
   '/_authenticated/assistente': typeof AuthenticatedAssistenteRoute
   '/_authenticated/campanhas': typeof AuthenticatedCampanhasRoute
@@ -1649,6 +1659,7 @@ export interface FileRouteTypes {
     | '/afiliados'
     | '/afiliados-ciclos'
     | '/alertas-vendas'
+    | '/analista-campanha'
     | '/assinatura'
     | '/assistente'
     | '/campanhas'
@@ -1815,6 +1826,7 @@ export interface FileRouteTypes {
     | '/afiliados'
     | '/afiliados-ciclos'
     | '/alertas-vendas'
+    | '/analista-campanha'
     | '/assinatura'
     | '/assistente'
     | '/campanhas'
@@ -1983,6 +1995,7 @@ export interface FileRouteTypes {
     | '/_authenticated/afiliados'
     | '/_authenticated/afiliados-ciclos'
     | '/_authenticated/alertas-vendas'
+    | '/_authenticated/analista-campanha'
     | '/_authenticated/assinatura'
     | '/_authenticated/assistente'
     | '/_authenticated/campanhas'
@@ -2408,6 +2421,13 @@ declare module '@tanstack/react-router' {
       path: '/assinatura'
       fullPath: '/assinatura'
       preLoaderRoute: typeof AuthenticatedAssinaturaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/analista-campanha': {
+      id: '/_authenticated/analista-campanha'
+      path: '/analista-campanha'
+      fullPath: '/analista-campanha'
+      preLoaderRoute: typeof AuthenticatedAnalistaCampanhaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/alertas-vendas': {
@@ -3685,6 +3705,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAfiliadosRoute: typeof AuthenticatedAfiliadosRoute
   AuthenticatedAfiliadosCiclosRoute: typeof AuthenticatedAfiliadosCiclosRoute
   AuthenticatedAlertasVendasRoute: typeof AuthenticatedAlertasVendasRouteWithChildren
+  AuthenticatedAnalistaCampanhaRoute: typeof AuthenticatedAnalistaCampanhaRoute
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRouteWithChildren
   AuthenticatedAssistenteRoute: typeof AuthenticatedAssistenteRoute
   AuthenticatedCampanhasRoute: typeof AuthenticatedCampanhasRoute
@@ -3714,6 +3735,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAfiliadosRoute: AuthenticatedAfiliadosRoute,
   AuthenticatedAfiliadosCiclosRoute: AuthenticatedAfiliadosCiclosRoute,
   AuthenticatedAlertasVendasRoute: AuthenticatedAlertasVendasRouteWithChildren,
+  AuthenticatedAnalistaCampanhaRoute: AuthenticatedAnalistaCampanhaRoute,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRouteWithChildren,
   AuthenticatedAssistenteRoute: AuthenticatedAssistenteRoute,
   AuthenticatedCampanhasRoute: AuthenticatedCampanhasRoute,

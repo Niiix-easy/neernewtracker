@@ -314,6 +314,18 @@ export const MODULE_TUTORIALS: ModuleTutorial[] = [
       "Exporte o histórico quando precisar abrir suporte.",
     ],
   },
+  {
+    path: "/analista-campanha",
+    title: "Analista de Campanha",
+    goal: "Obter um diagnóstico profundo de ROAS, qualidade de tráfego e fraude por IA.",
+    steps: [
+      "Confira o ROAS Global e o Score de Campanha no topo.",
+      "Analise o laudo de IA (Achados da IA) para identificar gargalos e oportunidades.",
+      "Verifique o Risco de Fraude para garantir que não está pagando por cliques de bot.",
+      "Use o botão Consultar Gemini para recomendações avançadas de escala.",
+    ],
+    tip: "O Score Ner cruza dados de atribuição com sinais de fraude do Fraud Shield.",
+  },
 ];
 
 const BY_PATH = new Map(MODULE_TUTORIALS.map((t) => [t.path, t]));

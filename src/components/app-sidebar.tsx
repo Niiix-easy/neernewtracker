@@ -79,6 +79,7 @@ const NAV_KEYS: Record<string, string> = {
   "/assistente": "nav.assistente",
   "/configuracoes": "nav.configuracoes",
   "/privacidade": "nav.privacidade",
+  "/analista-campanha": "nav.analistaCampanha",
 };
 
 const mainItems = [

@@ -31,6 +31,7 @@ import { Route as AuthenticatedPrivacidadeRouteImport } from './routes/_authenti
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedNotificacoesHistoricoRouteImport } from './routes/_authenticated/notificacoes-historico'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
+import { Route as AuthenticatedModuloIaRouteImport } from './routes/_authenticated/modulo-ia'
 import { Route as AuthenticatedMarketplacesRouteImport } from './routes/_authenticated/marketplaces'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
 import { Route as AuthenticatedEventosRouteImport } from './routes/_authenticated/eventos'
@@ -290,6 +291,11 @@ const AuthenticatedNotificacoesRoute =
     path: '/notificacoes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedModuloIaRoute = AuthenticatedModuloIaRouteImport.update({
+  id: '/modulo-ia',
+  path: '/modulo-ia',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMarketplacesRoute =
   AuthenticatedMarketplacesRouteImport.update({
     id: '/marketplaces',
@@ -1163,6 +1169,7 @@ export interface FileRoutesByFullPath {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
+  '/modulo-ia': typeof AuthenticatedModuloIaRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
@@ -1330,6 +1337,7 @@ export interface FileRoutesByTo {
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
+  '/modulo-ia': typeof AuthenticatedModuloIaRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
@@ -1500,6 +1508,7 @@ export interface FileRoutesById {
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
   '/_authenticated/marketplaces': typeof AuthenticatedMarketplacesRouteWithChildren
+  '/_authenticated/modulo-ia': typeof AuthenticatedModuloIaRoute
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRouteWithChildren
   '/_authenticated/notificacoes-historico': typeof AuthenticatedNotificacoesHistoricoRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
@@ -1670,6 +1679,7 @@ export interface FileRouteTypes {
     | '/eventos'
     | '/integracoes'
     | '/marketplaces'
+    | '/modulo-ia'
     | '/notificacoes'
     | '/notificacoes-historico'
     | '/onboarding'
@@ -1837,6 +1847,7 @@ export interface FileRouteTypes {
     | '/eventos'
     | '/integracoes'
     | '/marketplaces'
+    | '/modulo-ia'
     | '/notificacoes'
     | '/notificacoes-historico'
     | '/onboarding'
@@ -2006,6 +2017,7 @@ export interface FileRouteTypes {
     | '/_authenticated/eventos'
     | '/_authenticated/integracoes'
     | '/_authenticated/marketplaces'
+    | '/_authenticated/modulo-ia'
     | '/_authenticated/notificacoes'
     | '/_authenticated/notificacoes-historico'
     | '/_authenticated/onboarding'
@@ -2351,6 +2363,13 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/notificacoes'
       preLoaderRoute: typeof AuthenticatedNotificacoesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/modulo-ia': {
+      id: '/_authenticated/modulo-ia'
+      path: '/modulo-ia'
+      fullPath: '/modulo-ia'
+      preLoaderRoute: typeof AuthenticatedModuloIaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/marketplaces': {
@@ -3716,6 +3735,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
   AuthenticatedMarketplacesRoute: typeof AuthenticatedMarketplacesRouteWithChildren
+  AuthenticatedModuloIaRoute: typeof AuthenticatedModuloIaRoute
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRouteWithChildren
   AuthenticatedNotificacoesHistoricoRoute: typeof AuthenticatedNotificacoesHistoricoRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
@@ -3746,6 +3766,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
   AuthenticatedMarketplacesRoute: AuthenticatedMarketplacesRouteWithChildren,
+  AuthenticatedModuloIaRoute: AuthenticatedModuloIaRoute,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRouteWithChildren,
   AuthenticatedNotificacoesHistoricoRoute:
     AuthenticatedNotificacoesHistoricoRoute,

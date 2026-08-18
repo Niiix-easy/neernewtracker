@@ -10,6 +10,7 @@ import {
   Bell,
   Webhook,
   Bot,
+  Brain,
   CreditCard,
   Settings,
   ShieldCheck,
@@ -80,12 +81,14 @@ const NAV_KEYS: Record<string, string> = {
   "/configuracoes": "nav.configuracoes",
   "/privacidade": "nav.privacidade",
   "/analista-campanha": "nav.analistaCampanha",
+  "/modulo-ia": "nav.moduloIa",
 };
 
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
   { title: "Tutorial", url: "/onboarding", icon: ClipboardList },
   { title: "Analista de Campanha", url: "/analista-campanha", icon: Target },
+  { title: "Módulo IA", url: "/modulo-ia", icon: Brain },
   { title: "Minhas contas", url: "/contas", icon: Store },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },

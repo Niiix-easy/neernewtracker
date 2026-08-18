@@ -46,7 +46,17 @@ function IAHubPage() {
     setLoading(true);
 
     try {
-      const res = await callAiProvider({ data: { prompt, model: activeModel.id as any } });
+      // Buscar chaves do localStorage para independência de API externa
+      const savedKeys = JSON.parse(localStorage.getItem("neertracker.ai.providers") || "[]");
+      const providerId = activeModel.id.includes("claude") ? "anthropic" : 
+                         activeModel.id.includes("gpt") ? "openai" : 
+                         activeModel.id.includes("gemini") ? "google" : 
+                         activeModel.id.includes("deepseek") ? "mistral" : ""; // Mapeamento simplificado
+      
+      const keyEntry = savedKeys.find((k: any) => k.id === providerId || activeModel.id.startsWith(k.id));
+      const apiKey = keyEntry?.apiKey;
+
+      const res = await callAiProvider({ data: { prompt, model: activeModel.id as any, apiKey } });
       const aiMsg: Message = { 
         id: (Date.now() + 1).toString(), 
         role: "ai", 

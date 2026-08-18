@@ -63,7 +63,12 @@ function AssistentePage() {
       if (!isPro) {
         throw new Error("Acesso exclusivo para assinantes do Plano Pro. Faça o upgrade para usar o assistente.");
       }
-      return chatFn({ data: { prompt, model: "google/gemini-3-flash-preview" } });
+      
+      // Buscar chave salva
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      const googleKey = saved.find((p: any) => p.id === "google")?.apiKey;
+
+      return chatFn({ data: { prompt, model: "google/gemini-3-flash-preview", apiKey: googleKey } });
     },
     onSuccess: (r) => {
       setChatResult(r);

@@ -11,9 +11,9 @@ export const Route = createFileRoute("/planos")({
   head: () => ({
     meta: [
       { title: "Planos — NerTracker" },
-      { name: "description", content: "Compare os planos pagos e aproveite ofertas de datas comemorativas." },
+      { name: "description", content: "Escolha o plano ideal para suas campanhas e comece a rastrear seu ROAS real." },
       { property: "og:title", content: "Planos — NerTracker" },
-      { property: "og:description", content: "Planos pagos com upgrades sazonais em datas comemorativas." },
+      { property: "og:description", content: "Assine o NerTracker para acesso total a métricas de ROAS e IA." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

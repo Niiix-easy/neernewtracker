@@ -29,16 +29,9 @@ type Plan = {
   price_cents: number;
   currency: string;
   interval: string;
-  features: unknown;
+  features: string[];
   highlight: boolean;
   active: boolean;
-  __promo_window?: {
-    id: string;
-    plan_slug: string;
-    starts_at: string;
-    ends_at: string;
-    public_label: string | null;
-  } | null;
 };
 
 function CountdownBadge({ endsAt }: { endsAt: string }) {
@@ -69,20 +62,14 @@ function PublicPlansPage() {
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(cents / 100);
 
   const plans = data ?? [];
-  const hasPromo = plans.some((p) => p.__promo_window);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-16">
       <header className="mb-10 text-center">
         <h1 className="text-4xl font-bold tracking-tight">Planos</h1>
         <p className="mt-3 text-muted-foreground">
-          Escolha o plano que se adapta ao seu volume de vendas.
+          Escolha o plano que se adapta ao seu volume de vendas. O cadastro é gratuito, mas o uso exige assinatura ativa.
         </p>
-        {hasPromo && (
-          <p className="mt-3 text-sm text-primary">
-            🎉 Oferta especial ativa em data comemorativa — plano gratuito disponível por tempo limitado.
-          </p>
-        )}
       </header>
 
       {isLoading ? (
@@ -94,66 +81,49 @@ function PublicPlansPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
           {plans.map((p) => {
-            const promo = p.__promo_window;
             return (
               <Card
                 key={p.id}
                 className={
-                  promo
+                  p.highlight
                     ? "border-primary shadow-lg ring-2 ring-primary/40"
-                    : p.highlight
-                      ? "border-primary shadow-lg"
-                      : ""
+                    : ""
                 }
               >
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle>{p.name}</CardTitle>
-                    {promo ? (
-                      <Badge className="bg-primary">Grátis por tempo limitado</Badge>
-                    ) : p.highlight ? (
-                      <Badge>Mais popular</Badge>
-                    ) : null}
+                    {p.highlight && (
+                      <Badge>Mais recomendado</Badge>
+                    )}
                   </div>
-                  {promo && (
-                    <div className="flex flex-col gap-1 pt-2">
-                      <p className="text-xs font-medium text-primary">
-                        🎁 {promo.public_label ?? "Promoção ativa"}
-                      </p>
-                      <CountdownBadge endsAt={promo.ends_at} />
-                    </div>
-                  )}
-                  {p.description && !promo && (
+                  {p.description && (
                     <p className="text-sm text-muted-foreground">{p.description}</p>
                   )}
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div>
                     <span className="text-4xl font-bold">
-                      {promo ? "Grátis" : fmt(p.price_cents, p.currency)}
+                      {fmt(p.price_cents, p.currency)}
                     </span>
-                    {!promo && (
-                      <span className="text-muted-foreground">
-                        /{p.interval === "year" ? "ano" : "mês"}
-                      </span>
-                    )}
+                    <span className="text-muted-foreground">
+                      /{p.interval === "year" ? "ano" : "mês"}
+                    </span>
                   </div>
                   <ul className="space-y-2 text-sm">
-                    {(Array.isArray(p.features) ? (p.features as string[]) : []).map((f, i) => (
+                    {p.features.map((f, i) => (
                       <li key={i} className="flex items-start gap-2">
                         <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                         <span>{f}</span>
                       </li>
                     ))}
                   </ul>
-                  <Button asChild className="w-full" variant={promo || p.highlight ? "default" : "outline"}>
-                    <Link to="/auth">{promo ? "Ativar agora" : "Começar"}</Link>
+                  <Button asChild className="w-full" variant={p.highlight ? "default" : "outline"}>
+                    <Link to="/auth" search={{ tab: "signup" }}>Assinar agora</Link>
                   </Button>
-                  {!promo && (
-                    <Button asChild className="w-full" variant="secondary">
-                      <Link to="/planos/pix" search={{ plan: p.slug }}>Pagar por PIX</Link>
-                    </Button>
-                  )}
+                  <Button asChild className="w-full" variant="secondary">
+                    <Link to="/planos/pix" search={{ plan: p.slug }}>Pagar por PIX</Link>
+                  </Button>
                 </CardContent>
               </Card>
             );

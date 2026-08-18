@@ -53,11 +53,7 @@ const signUpSchema = z.object({
   name: z.string().min(2, "Nome muito curto"),
   email: z.string().email("E-mail inválido"),
   password: z.string().min(8, "Mínimo 8 caracteres"),
-  invite: z
-    .string()
-    .trim()
-    .min(4, "Informe o código de convite")
-    .max(24, "Código de convite inválido"),
+  invite: z.string().trim().optional(),
 });
 const forgotSchema = z.object({ email: z.string().email("E-mail inválido") });
 
@@ -233,43 +229,26 @@ function SignUpForm() {
   }, [ref, form]);
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const code = normalizeReferralCode(values.invite);
-    if (!code) {
-      return form.setError("invite", { message: "Código de convite inválido" });
-    }
     setLoading(true);
-    // Cadastro é somente por convite: valida o código antes de criar a conta.
-    try {
-      const check = await validateInviteCode({ data: { code, token: inv } });
-      if (!check.valid) {
-        setLoading(false);
-        return form.setError("invite", {
-          message:
-            check.reason === "convite_expirado"
-              ? "Este convite expirou — links de convite valem 24 horas"
-              : check.reason === "convite_ja_utilizado"
-                ? "Este link de convite já foi utilizado"
-                : "Convite não encontrado ou expirado",
-        });
-      }
-    } catch {
-      setLoading(false);
-      return toast.error("Não foi possível validar o convite agora. Tente novamente.");
-    }
-
+    
     const { error } = await signUp(values.name, values.email, values.password);
     if (error) {
       setLoading(false);
       return toast.error(error);
     }
-    try {
-      await attachReferral({ data: { code, token: inv } });
-    } catch {
-      // A conta já existe; o vínculo pode ser refeito depois pelo afiliado.
+
+    const code = normalizeReferralCode(values.invite);
+    if (code) {
+      try {
+        await attachReferral({ data: { code, token: inv } });
+      } catch {
+        // Opcional: ignorar falha no vínculo de convite se o cadastro funcionou
+      }
     }
+
     setLoading(false);
-    toast.success("Conta criada! Seu acesso pelo convite vale 15 minutos (somente leitura).");
-    navigate({ to: "/resumo", replace: true });
+    toast.success("Conta criada! Assine um plano para começar.");
+    navigate({ to: "/planos", replace: true });
   });
 
   return (

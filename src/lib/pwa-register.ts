@@ -88,7 +88,7 @@ export async function ensureFreshApp(): Promise<void> {
   if (verdict.stale || force) {
     console.info("[pwa]", force ? "Force clearing" : describeVerdict(verdict));
     await unregisterAppSW();
-    // Limpeza agressiva de caches para resolver "preview behind latest changes"
+    // Limpeza ultra-agressiva de caches e storage para resolver "preview behind latest changes"
     if (typeof caches !== "undefined") {
       try {
         const keys = await caches.keys();
@@ -96,6 +96,11 @@ export async function ensureFreshApp(): Promise<void> {
       } catch (e) {
         console.warn("[pwa] cache clear failed", e);
       }
+    }
+    // Opcional: limpar também localStorage em caso de força bruta extrema se o usuário pedir 'sw-clear=all'
+    if (url.searchParams.get("sw-clear") === "all") {
+      localStorage.clear();
+      sessionStorage.clear();
     }
     if ((verdict.shouldReload || force) && !sessionFlag(RELOAD_KEY)) {
       window.location.reload();

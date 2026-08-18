@@ -127,7 +127,7 @@ function RootShell({ children }: { children: ReactNode }) {
           
           Analise o texto abaixo antes de agir. Se for um pedido de criação, alteração ou correção, execute-o por completo no projeto. Se for apenas uma pergunta ou conversa, responda no chat em português, sem alterar nenhum arquivo. Nunca insira o texto enviado como conteúdo dentro do site ou da página.
 
-          TEXTO DO USUÁRIO: "aplique a todos os modulo de IA e assistente de IA o usuario devera usar sua chave key de cada plataforma, a plataforma deve funcionar independe de qualquer api externa, cada modulo deve continuar separado para manter a eficiencia e decorrencia de erro apenas o modulo com problema para os demais deve funcionar independente, crie o botao assistente de IA na aplicaçao,"
+          TEXTO DO USUÁRIO: "veririfque erro preview is behind the latesd, busque erros na aplicaçao, verifique a disponibilidade da aplicaçao para teste real com publico real, verifique notificaçoes em tempo real ao usuario direto pela aplicaçao,"
         </div>
         {children}
         <Scripts />

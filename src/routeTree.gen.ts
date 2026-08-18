@@ -36,6 +36,7 @@ import { Route as AuthenticatedMarketplacesRouteImport } from './routes/_authent
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
 import { Route as AuthenticatedEventosRouteImport } from './routes/_authenticated/eventos'
 import { Route as AuthenticatedDespesasRouteImport } from './routes/_authenticated/despesas'
+import { Route as AuthenticatedCrmIaRouteImport } from './routes/_authenticated/crm-ia'
 import { Route as AuthenticatedConvidarRouteImport } from './routes/_authenticated/convidar'
 import { Route as AuthenticatedContasRouteImport } from './routes/_authenticated/contas'
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
@@ -316,6 +317,11 @@ const AuthenticatedEventosRoute = AuthenticatedEventosRouteImport.update({
 const AuthenticatedDespesasRoute = AuthenticatedDespesasRouteImport.update({
   id: '/despesas',
   path: '/despesas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedCrmIaRoute = AuthenticatedCrmIaRouteImport.update({
+  id: '/crm-ia',
+  path: '/crm-ia',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedConvidarRoute = AuthenticatedConvidarRouteImport.update({
@@ -1165,6 +1171,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/contas': typeof AuthenticatedContasRoute
   '/convidar': typeof AuthenticatedConvidarRoute
+  '/crm-ia': typeof AuthenticatedCrmIaRoute
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
@@ -1333,6 +1340,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/contas': typeof AuthenticatedContasRoute
   '/convidar': typeof AuthenticatedConvidarRoute
+  '/crm-ia': typeof AuthenticatedCrmIaRoute
   '/despesas': typeof AuthenticatedDespesasRoute
   '/eventos': typeof AuthenticatedEventosRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
@@ -1504,6 +1512,7 @@ export interface FileRoutesById {
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/_authenticated/contas': typeof AuthenticatedContasRoute
   '/_authenticated/convidar': typeof AuthenticatedConvidarRoute
+  '/_authenticated/crm-ia': typeof AuthenticatedCrmIaRoute
   '/_authenticated/despesas': typeof AuthenticatedDespesasRoute
   '/_authenticated/eventos': typeof AuthenticatedEventosRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
@@ -1675,6 +1684,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/contas'
     | '/convidar'
+    | '/crm-ia'
     | '/despesas'
     | '/eventos'
     | '/integracoes'
@@ -1843,6 +1853,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/contas'
     | '/convidar'
+    | '/crm-ia'
     | '/despesas'
     | '/eventos'
     | '/integracoes'
@@ -2013,6 +2024,7 @@ export interface FileRouteTypes {
     | '/_authenticated/configuracoes'
     | '/_authenticated/contas'
     | '/_authenticated/convidar'
+    | '/_authenticated/crm-ia'
     | '/_authenticated/despesas'
     | '/_authenticated/eventos'
     | '/_authenticated/integracoes'
@@ -2398,6 +2410,13 @@ declare module '@tanstack/react-router' {
       path: '/despesas'
       fullPath: '/despesas'
       preLoaderRoute: typeof AuthenticatedDespesasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/crm-ia': {
+      id: '/_authenticated/crm-ia'
+      path: '/crm-ia'
+      fullPath: '/crm-ia'
+      preLoaderRoute: typeof AuthenticatedCrmIaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/convidar': {
@@ -3731,6 +3750,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
   AuthenticatedContasRoute: typeof AuthenticatedContasRoute
   AuthenticatedConvidarRoute: typeof AuthenticatedConvidarRoute
+  AuthenticatedCrmIaRoute: typeof AuthenticatedCrmIaRoute
   AuthenticatedDespesasRoute: typeof AuthenticatedDespesasRoute
   AuthenticatedEventosRoute: typeof AuthenticatedEventosRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
@@ -3762,6 +3782,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,
   AuthenticatedContasRoute: AuthenticatedContasRoute,
   AuthenticatedConvidarRoute: AuthenticatedConvidarRoute,
+  AuthenticatedCrmIaRoute: AuthenticatedCrmIaRoute,
   AuthenticatedDespesasRoute: AuthenticatedDespesasRoute,
   AuthenticatedEventosRoute: AuthenticatedEventosRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,

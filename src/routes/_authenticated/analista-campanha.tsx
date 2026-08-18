@@ -36,6 +36,9 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/analista-campanha")({
+  beforeLoad: ({ context }) => {
+    // Basic auth check already handled by pathless layout _authenticated
+  },
   head: () => ({ meta: [{ title: "Analista de Campanha — NerTracker" }] }),
   component: AnalistaCampanhaPage,
 });

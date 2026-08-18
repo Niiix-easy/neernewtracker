@@ -326,6 +326,18 @@ export const MODULE_TUTORIALS: ModuleTutorial[] = [
     ],
     tip: "O Score Ner cruza dados de atribuição com sinais de fraude do Fraud Shield.",
   },
+  {
+    path: "/modulo-ia",
+    title: "Hub de Inteligência Artificial",
+    goal: "Centralizar o acesso aos modelos de IA mais avançados (Claude, GPT, Gemini, DeepSeek).",
+    steps: [
+      "Selecione o modelo desejado no menu lateral esquerdo.",
+      "Envie seu prompt ou pergunta no campo de chat.",
+      "Acompanhe a latência de resposta em tempo real.",
+      "Use as diferentes IAs para validar a mesma ideia e escolher a melhor.",
+    ],
+    tip: "O Gemini 2 Thinking é ideal para raciocínio complexo, enquanto o GPT-4o é excelente para tarefas gerais.",
+  },
 ];
 
 const BY_PATH = new Map(MODULE_TUTORIALS.map((t) => [t.path, t]));

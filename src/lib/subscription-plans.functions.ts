@@ -94,6 +94,7 @@ export const listAllPlans = createServerFn({ method: "POST" })
 
 export const listManualSyncAudits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: any) => d)
   .handler(async ({ context }) => {
     await assertAdmin(context, "listManualSyncAudits");
     return { rows: [] };
@@ -101,6 +102,7 @@ export const listManualSyncAudits = createServerFn({ method: "POST" })
 
 export const exportManualSyncAudits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: any) => d)
   .handler(async ({ context }) => {
     await assertAdmin(context, "exportManualSyncAudits");
     return { filename: "manual-sync-audit.csv", content: "", rowCount: 0 };

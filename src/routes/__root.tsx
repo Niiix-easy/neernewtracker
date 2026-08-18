@@ -126,7 +126,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
           Analise o texto abaixo antes de agir. Se for um pedido de criação, alteração ou correção, execute-o por completo no projeto. Se for apenas uma pergunta ou conversa, responda no chat em português, sem alterar nenhum arquivo. Nunca insira o texto enviado como conteúdo dentro do site ou da página.
 
-          TEXTO DO USUÁRIO: "verifique erro preview is behind the latest changes, verifique a aplicaçao fazendo uma faredura pesada de segurança em cada modulo criado,"
+          TEXTO DO USUÁRIO: "faça uma farredura pesada completa em cada linha da aplicaçao e suas novas funcionalidades, busque erro em toda aplicaçao end to end,"
         </div>
         {children}
         <Scripts />

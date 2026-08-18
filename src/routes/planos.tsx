@@ -79,7 +79,7 @@ function PublicPlansPage() {
       ) : plans.length === 0 ? (
         <p className="text-center text-muted-foreground">Nenhum plano disponível no momento.</p>
       ) : (
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-2 max-w-4xl mx-auto">
           {plans.map((p) => {
             return (
               <Card

@@ -123,7 +123,7 @@ async function logAudit(
  * - Normal: $37.25 (3725 cents)
  * - Pro: $97.00 (9700 cents)
  */
-export const listPublicPlans = createServerFn({ method: "GET" }).handler(async () => {
+export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (): Promise<PublicPlan[]> => {
   return [
     {
       id: "plan-normal",
@@ -142,7 +142,8 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
       ],
       highlight: false,
       active: true,
-      sort_order: 1
+      sort_order: 1,
+      stripe_price_id: null
     },
     {
       id: "plan-pro",
@@ -161,10 +162,82 @@ export const listPublicPlans = createServerFn({ method: "GET" }).handler(async (
       ],
       highlight: true,
       active: true,
-      sort_order: 2
+      sort_order: 2,
+      stripe_price_id: null
     }
   ];
 });
+
+export const listManualSyncAudits = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "listManualSyncAudits");
+    return { rows: [] };
+  });
+
+export const exportManualSyncAudits = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "exportManualSyncAudits");
+    return { filename: "manual-sync-audit.csv", content: "", rowCount: 0 };
+  });
+
+export const syncSinglePlanWithStripe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ slug: z.string(), env: z.enum(["sandbox", "live"]) }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context, "syncSinglePlanWithStripe");
+    return { ok: true };
+  });
+
+export const upsertPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "upsertPlan");
+    throw new Error("Planos estáticos ativos. Edição via UI desativada.");
+  });
+
+export const togglePlanActive = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "togglePlanActive");
+    throw new Error("Planos estáticos ativos.");
+  });
+
+export const deletePlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "deletePlan");
+    throw new Error("Planos estáticos ativos.");
+  });
+
+export const listPlanHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "listPlanHistory");
+    return { rows: [], total: 0 };
+  });
+
+export const exportPlanHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "exportPlanHistory");
+    return { filename: "history.csv", content: "", rowCount: 0 };
+  });
+
+export const getPlanSyncState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "getPlanSyncState");
+    return null;
+  });
+
+export const getPlansSystemConfig = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context, "getPlansSystemConfig");
+    return { monitorSecretConfigured: true, stripeSandboxConfigured: true, stripeLiveConfigured: true };
+  });
 
 export const getPlanBySlug = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ slug: z.string() }).parse(d ?? {}))

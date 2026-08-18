@@ -338,6 +338,18 @@ export const MODULE_TUTORIALS: ModuleTutorial[] = [
     ],
     tip: "O Gemini 2 Thinking é ideal para raciocínio complexo, enquanto o GPT-4o é excelente para tarefas gerais.",
   },
+  {
+    path: "/crm-ia",
+    title: "CRM Inteligente",
+    goal: "Gerenciar sua base de clientes com o auxílio de pontuação de leads por IA.",
+    steps: [
+      "Busque um contato na lista central para ver seus detalhes no painel lateral.",
+      "Acompanhe o 'Lead Score IA', que indica a probabilidade de conversão baseada em dados reais.",
+      "Use as tags para segmentar sua base e ver as sugestões de ação da IA (ex: contatar via WhatsApp).",
+      "Adicione novas tags ou remova contatos inativos para manter sua base higienizada.",
+    ],
+    tip: "Contatos vindos do WhatsApp ganham um bônus no Score pela facilidade de comunicação direta.",
+  },
 ];
 
 const BY_PATH = new Map(MODULE_TUTORIALS.map((t) => [t.path, t]));

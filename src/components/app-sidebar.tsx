@@ -82,6 +82,7 @@ const NAV_KEYS: Record<string, string> = {
   "/privacidade": "nav.privacidade",
   "/analista-campanha": "nav.analistaCampanha",
   "/modulo-ia": "nav.moduloIa",
+  "/crm-ia": "nav.crmIa",
 };
 
 const mainItems = [
@@ -89,6 +90,7 @@ const mainItems = [
   { title: "Tutorial", url: "/onboarding", icon: ClipboardList },
   { title: "Analista de Campanha", url: "/analista-campanha", icon: Target },
   { title: "Módulo IA", url: "/modulo-ia", icon: Brain },
+  { title: "CRM IA", url: "/crm-ia", icon: Users },
   { title: "Minhas contas", url: "/contas", icon: Store },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },

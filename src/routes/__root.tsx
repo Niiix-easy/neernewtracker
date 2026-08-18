@@ -126,7 +126,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
           Analise o texto abaixo antes de agir. Se for um pedido de criação, alteração ou correção, execute-o por completo no projeto. Se for apenas uma pergunta ou conversa, responda no chat em português, sem alterar nenhum arquivo. Nunca insira o texto enviado como conteúdo dentro do site ou da página.
 
-          TEXTO DO USUÁRIO: "verifique todos os modulos se cada funçao e linha de chamada para açao esta funcionando corretamente sem erro de execuçao,"
+          TEXTO DO USUÁRIO: "verifique a aplicaçao estava privado ou por convite, quero que seja totalmente aberta ao publico so nao tera conta free na aplicaçao apenas cadastro sera gratuito para acessar e usar qualquer modulo da aplicaçao tera que ter o plano pago, crie apenas dois planos ana aplicaçao plano pro com valor de $97 comacesso total a aplicaçao menos a ia que o usuario pode configurar manualmente com sua chave api e o plano normal com acesso moderado a aplicaçao com valor de $ 37,25 com acesso moderado e nao tera acesso ao 'assistente de  IA',"
         </div>
         {children}
         <Scripts />

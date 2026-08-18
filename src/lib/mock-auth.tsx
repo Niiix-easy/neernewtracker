@@ -25,6 +25,7 @@ export type MockUser = {
   name: string;
   email: string;
   role: AppRole;
+  plan?: string;
   createdAt: string;
 };
 
@@ -117,11 +118,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (data.session?.user) {
           const authUser = data.session.user;
           const email = authUser.email ?? "";
-          const mockUser = {
+          const mockUser: MockUser = {
             id: authUser.id,
             name: metaName(authUser.user_metadata ?? null, email),
             email,
-            role: "user" as const, // Papel inicial enquanto resolve
+            role: "user" as const,
+            plan: (authUser.user_metadata?.plan as string) || "normal",
             createdAt: authUser.created_at ?? new Date().toISOString(),
           };
           setUser(mockUser);
@@ -184,11 +186,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const authUser = session.user;
       const email = authUser.email ?? "";
-      const newUser = {
+      const newUser: MockUser = {
         id: authUser.id,
         email,
         name: metaName(authUser.user_metadata ?? null, email),
         role: "user" as const,
+        plan: (authUser.user_metadata?.plan as string) || "normal",
         createdAt: authUser.created_at ?? new Date().toISOString(),
       };
 

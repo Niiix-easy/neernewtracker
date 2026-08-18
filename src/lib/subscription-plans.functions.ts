@@ -174,6 +174,7 @@ export const getPlanSyncState = createServerFn({ method: "POST" })
 
 export const getSyncState = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: any) => d)
   .handler(async ({ context }) => {
     await assertAdmin(context, "getSyncState");
     return getPlanSyncState({ context } as any);

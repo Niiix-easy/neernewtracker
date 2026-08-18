@@ -12,7 +12,16 @@ import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 export const Route = createFileRoute("/_authenticated/modulo-ia")({
-  head: () => ({ meta: [{ title: "Hub de IA — NerTracker" }] }),
+  head: () => ({
+    meta: [
+      { title: "Hub de IA — NerTracker" },
+      { name: "description", content: "Central de inteligência artificial conectada aos principais provedores do mercado." },
+      { property: "og:title", content: "Hub de IA — NerTracker" },
+      { property: "og:description", content: "Central de inteligência artificial conectada aos principais provedores do mercado." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: IAHubPage,
 });
 

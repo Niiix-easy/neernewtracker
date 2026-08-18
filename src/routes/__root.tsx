@@ -127,7 +127,7 @@ function RootShell({ children }: { children: ReactNode }) {
           
           Analise o texto abaixo antes de agir. Se for um pedido de criação, alteração ou correção, execute-o por completo no projeto. Se for apenas uma pergunta ou conversa, responda no chat em português, sem alterar nenhum arquivo. Nunca insira o texto enviado como conteúdo dentro do site ou da página.
 
-          TEXTO DO USUÁRIO: "veririfque erro preview is behind the latesd, busque erros na aplicaçao, verifique a disponibilidade da aplicaçao para teste real com publico real, verifique notificaçoes em tempo real ao usuario direto pela aplicaçao,"
+          TEXTO DO USUÁRIO: "faça uma faredura pesada em toda aplicaçao busque erros e falha em rotas da aplicaçao, verifique esse erro Preview is behind the latest changes,"
         </div>
         {children}
         <Scripts />

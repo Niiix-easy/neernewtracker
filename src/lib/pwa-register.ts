@@ -68,6 +68,9 @@ export async function ensureFreshApp(): Promise<void> {
   const build = currentBuildId();
   const url = new URL(window.location.href);
 
+  // Força limpeza se houver parâmetro de debug ou build mismatch severo
+  const force = url.searchParams.has("sw-clear") || url.searchParams.has("fresh");
+
   const verdict = evaluateStale({
     hostname: window.location.hostname,
     isProd: !!import.meta.env.PROD,
@@ -82,10 +85,19 @@ export async function ensureFreshApp(): Promise<void> {
 
   safeSet(BUILD_KEY, build);
 
-  if (verdict.stale) {
-    console.info("[pwa]", describeVerdict(verdict));
+  if (verdict.stale || force) {
+    console.info("[pwa]", force ? "Force clearing" : describeVerdict(verdict));
     await unregisterAppSW();
-    if (verdict.shouldReload && !sessionFlag(RELOAD_KEY)) {
+    // Limpeza agressiva de caches para resolver "preview behind latest changes"
+    if (typeof caches !== "undefined") {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      } catch (e) {
+        console.warn("[pwa] cache clear failed", e);
+      }
+    }
+    if ((verdict.shouldReload || force) && !sessionFlag(RELOAD_KEY)) {
       window.location.reload();
       return;
     }

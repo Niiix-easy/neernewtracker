@@ -40,8 +40,13 @@ export const recordSecurityFinding = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => upsertSchema.parse(data))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
+
+    // Proteção extra contra exposição de PII no rationale/evidence
+    const cleanRationale = data.rationale?.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[EMAIL_REDACTED]");
+
     const payload = {
       ...data,
+      rationale: cleanRationale,
       evidence_url: data.evidence_url || null,
       handled_by: context.userId,
       handled_at: new Date().toISOString(),

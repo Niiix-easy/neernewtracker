@@ -70,20 +70,3 @@ export const pingAi = createServerFn({ method: "POST" })
 
     return { ok: true, ms, content: String(content || "").trim(), model };
   });
-
-    const raw = await resp.text();
-    const ms = Date.now() - started;
-
-    if (resp.status === 429) throw new Error("Limite de uso da IA atingido. Tente em instantes.");
-    if (resp.status === 402) throw new Error("Créditos de IA insuficientes.");
-    if (!resp.ok) throw new Error(`IA indisponível (${resp.status}).`);
-
-    let content = "";
-    try {
-      content = JSON.parse(raw)?.choices?.[0]?.message?.content ?? "";
-    } catch {
-      content = raw.slice(0, 2000);
-    }
-
-    return { ok: true, ms, content: String(content).trim(), model };
-  });

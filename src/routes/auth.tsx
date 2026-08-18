@@ -273,20 +273,12 @@ function SignUpForm() {
             )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="invite-su">Código de convite</Label>
+            <Label htmlFor="invite-su">Código de convite (opcional)</Label>
             <Input
               id="invite-su"
               placeholder="NERXXXXXXXX"
-              readOnly={Boolean(ref)}
               {...form.register("invite")}
-              data-testid="signup-invite"
             />
-            <p className="text-xs text-muted-foreground">
-              O cadastro é apenas por convite — use o link de um afiliado.
-            </p>
-            {form.formState.errors.invite && (
-              <p className="text-xs text-destructive">{String(form.formState.errors.invite.message ?? "")}</p>
-            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="password-su">Senha</Label>

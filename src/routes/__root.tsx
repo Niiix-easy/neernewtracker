@@ -126,7 +126,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
           Analise o texto abaixo antes de agir. Se for um pedido de criação, alteração ou correção, execute-o por completo no projeto. Se for apenas uma pergunta ou conversa, responda no chat em português, sem alterar nenhum arquivo. Nunca insira o texto enviado como conteúdo dentro do site ou da página.
 
-          TEXTO DO USUÁRIO: "faça uma farredura pesada completa em cada linha da aplicaçao e suas novas funcionalidades, busque erro em toda aplicaçao end to end,"
+          TEXTO DO USUÁRIO: "verifique todos os modulos se cada funçao e linha de chamada para açao esta funcionando corretamente sem erro de execuçao,"
         </div>
         {children}
         <Scripts />

@@ -182,6 +182,7 @@ export const getSyncState = createServerFn({ method: "POST" })
 
 export const getPlansSystemConfig = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((d: any) => d)
   .handler(async ({ context }) => {
     await assertAdmin(context, "getPlansSystemConfig");
     return { monitorSecretConfigured: true, stripeSandboxConfigured: true, stripeLiveConfigured: true };

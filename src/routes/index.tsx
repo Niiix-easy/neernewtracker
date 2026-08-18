@@ -77,10 +77,10 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Descubra o ROAS real de cada campanha. UTM tracking, atribuição multi-modelo, webhooks de Hotmart, Kiwify, Stripe e Mercado Pago e IA no mesmo painel. Grátis pra começar.",
+          "Descubra o ROAS real de cada campanha. UTM tracking, atribuição multi-modelo, webhooks de Hotmart, Kiwify, Stripe e Mercado Pago e IA no mesmo painel.",
       },
       { property: "og:title", content: "NerTracker — ROAS real das suas campanhas" },
-      { property: "og:description", content: "UTM tracking + atribuição + IA. Sem planilha. Comece grátis." },
+      { property: "og:description", content: "UTM tracking + atribuição + IA. Sem planilha. Analise agora." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -234,7 +234,7 @@ function SiteHeader() {
           <ThemeToggle />
           <Button asChild size="sm" className="shadow-[0_0_20px_oklch(0.72_0.19_155/0.4)]">
             <Link to="/auth" search={{ tab: "signup" } as never}>
-              Criar conta grátis
+              Criar conta
             </Link>
           </Button>
         </div>
@@ -268,30 +268,16 @@ function Hero() {
             em minutos.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            {inviteRef ? (
-              <Button
-                asChild
-                size="lg"
-                className="h-12 px-6 text-base font-semibold shadow-[0_0_32px_oklch(0.72_0.19_155/0.5)]"
-              >
-                <Link to="/auth" search={{ tab: "signup", ref: inviteRef, inv: inviteToken } as never}>
-                  Começar grátis
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-            ) : (
-              <Button
-                asChild
-                size="lg"
-                variant="secondary"
-                className="h-12 px-6 text-base font-semibold"
-              >
-                <Link to="/afiliados">
-                  Entrar por convite
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-            )}
+            <Button
+              asChild
+              size="lg"
+              className="h-12 px-6 text-base font-semibold shadow-[0_0_32px_oklch(0.72_0.19_155/0.5)]"
+            >
+              <Link to="/auth" search={{ tab: "signup", ref: inviteRef, inv: inviteToken } as never}>
+                Experimentar NerTracker
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Link>
+            </Button>
             <Button asChild size="lg" variant="outline" className="h-12 px-6 border-primary/30">
               <Link to="/auth" search={{ tab: "signin" } as any}>Já tenho conta</Link>
             </Button>

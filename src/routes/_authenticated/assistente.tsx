@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "@/lib/mock-auth";
 import { toast } from "sonner";
 import { PageHeader, MockNotice } from "@/components/page-parts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,7 +55,7 @@ function AssistentePage() {
   const [prompt, setPrompt] = useState("");
   const [chatResult, setChatResult] = useState<{ content: string; model: string } | null>(null);
   const chatFn = useServerFn(pingAi);
-  const { data: user } = Route.useLoaderData();
+  const { user } = useAuth();
   const isPro = user?.plan === "pro";
 
   const chatMut = useMutation({

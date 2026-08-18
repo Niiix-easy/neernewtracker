@@ -84,6 +84,7 @@ const NAV_KEYS: Record<string, string> = {
 const mainItems = [
   { title: "Resumo", url: "/resumo", icon: LayoutDashboard },
   { title: "Tutorial", url: "/onboarding", icon: ClipboardList },
+  { title: "Analista de Campanha", url: "/analista-campanha", icon: Target },
   { title: "Minhas contas", url: "/contas", icon: Store },
   { title: "Vendas", url: "/vendas", icon: ShoppingCart },
   { title: "Vendas Multi-MP", url: "/vendas-mp", icon: TrendingUp },

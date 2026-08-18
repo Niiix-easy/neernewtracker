@@ -105,7 +105,7 @@ export function normalizeReferralCode(raw: string | null | undefined): string | 
 
 /** Validade do link de convite e do acesso concedido ao indicado. */
 export const INVITE_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas (link de afiliado)
-export const REFERRED_ACCESS_MS = 15 * 60 * 1000; // 15 minutos (somente leitura)
+export const REFERRED_ACCESS_MS = 0; // Removido trial de 15 minutos (acesso pago necessário)
 
 export function buildInviteUrl(origin: string, code: string, token?: string): string {
   const base = `${origin.replace(/\/$/, "")}/auth?tab=signup&ref=${encodeURIComponent(code)}`;

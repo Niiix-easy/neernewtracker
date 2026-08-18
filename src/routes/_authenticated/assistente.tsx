@@ -54,9 +54,16 @@ function AssistentePage() {
   const [prompt, setPrompt] = useState("");
   const [chatResult, setChatResult] = useState<{ content: string; model: string } | null>(null);
   const chatFn = useServerFn(pingAi);
+  const { data: user } = Route.useLoaderData();
+  const isPro = user?.plan === "pro";
 
   const chatMut = useMutation({
-    mutationFn: () => chatFn({ data: { prompt, model: "google/gemini-3-flash-preview" } }),
+    mutationFn: () => {
+      if (!isPro) {
+        throw new Error("Acesso exclusivo para assinantes do Plano Pro. Faça o upgrade para usar o assistente.");
+      }
+      return chatFn({ data: { prompt, model: "google/gemini-3-flash-preview" } });
+    },
     onSuccess: (r) => {
       setChatResult(r);
       toast.success("Resposta recebida");

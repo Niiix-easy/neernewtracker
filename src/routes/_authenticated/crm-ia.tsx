@@ -38,7 +38,16 @@ import { toast } from "sonner";
 import { useCurrency } from "@/lib/currency";
 
 export const Route = createFileRoute("/_authenticated/crm-ia")({
-  head: () => ({ meta: [{ title: "CRM IA — NerTracker" }] }),
+  head: () => ({
+    meta: [
+      { title: "CRM IA — NerTracker" },
+      { name: "description", content: "Gestão de contatos inteligente com pontuação de leads por IA e automação de vendas." },
+      { property: "og:title", content: "CRM IA — NerTracker" },
+      { property: "og:description", content: "Gestão de contatos inteligente com pontuação de leads por IA e automação de vendas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: CrmIaPage,
 });
 

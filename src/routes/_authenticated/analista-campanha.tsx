@@ -39,7 +39,16 @@ export const Route = createFileRoute("/_authenticated/analista-campanha")({
   beforeLoad: ({ context }) => {
     // Basic auth check already handled by pathless layout _authenticated
   },
-  head: () => ({ meta: [{ title: "Analista de Campanha — NerTracker" }] }),
+  head: () => ({
+    meta: [
+      { title: "Analista de Campanha — NerTracker" },
+      { name: "description", content: "Diagnóstico inteligente de performance, atribuição e qualidade de tráfego para campanhas digitais." },
+      { property: "og:title", content: "Analista de Campanha — NerTracker" },
+      { property: "og:description", content: "Diagnóstico inteligente de performance, atribuição e qualidade de tráfego para campanhas digitais." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: AnalistaCampanhaPage,
 });
 

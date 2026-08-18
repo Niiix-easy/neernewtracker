@@ -10,6 +10,7 @@ import {
   Bell,
   Webhook,
   Bot,
+  Brain,
   CreditCard,
   Settings,
   ShieldCheck,

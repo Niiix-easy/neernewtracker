@@ -52,7 +52,7 @@ export const listSecurityExceptions = createServerFn({ method: "POST" })
 
 export const upsertSecurityException = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         scanner_name: z.string().min(1).max(60),
@@ -91,7 +91,7 @@ export const upsertSecurityException = createServerFn({ method: "POST" })
 
 export const deleteSecurityException = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { error } = await (context.supabase as any)
@@ -120,7 +120,7 @@ export const listSecurityBaseline = createServerFn({ method: "POST" })
 /** Registra os internal_ids da allowlist como linha de base (já tratados). */
 export const recordSecurityBaseline = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         scanner_name: z.string().min(1).max(60).default("agent_security"),
@@ -156,7 +156,7 @@ export const recordSecurityBaseline = createServerFn({ method: "POST" })
  */
 export const buildAllowlistDiffReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ allowlist: z.string().min(1).max(4000) }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -194,7 +194,7 @@ export const buildAllowlistDiffReport = createServerFn({ method: "POST" })
  */
 export const notifyNewSecurityFindings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         minSeverity: z.enum(["info", "warn", "error", "critical"]).default("warn"),
@@ -289,7 +289,7 @@ export const listNewFindingAlerts = createServerFn({ method: "POST" })
 
 export const ackNewFindingAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
+  .validator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { error } = await (context.supabase as any)

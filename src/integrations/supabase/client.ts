@@ -33,10 +33,56 @@ function createSupabaseClient() {
   const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    console.warn("[Supabase] Environment variables missing. Re-authentication might be required.");
-  }
+  const isValidUrl = SUPABASE_URL && (SUPABASE_URL.startsWith('http://') || SUPABASE_URL.startsWith('https://'));
 
+  if (!isValidUrl || !SUPABASE_PUBLISHABLE_KEY) {
+    console.warn("[Supabase] Environment variables missing or invalid. Falling back to safe mock client.");
+    
+    const dummyClient = {
+      auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+        onAuthStateChange: (cb: any) => {
+          setTimeout(() => cb("SIGNED_OUT", null), 0);
+          return { data: { subscription: { unsubscribe: () => {} } } };
+        },
+        signInWithPassword: async () => ({ data: { user: null, session: null }, error: new Error("Supabase is not configured.") }),
+        signUp: async () => ({ data: { user: null, session: null }, error: new Error("Supabase is not configured.") }),
+        signOut: async () => ({ error: null }),
+        resetPasswordForEmail: async () => ({ data: null, error: new Error("Supabase is not configured.") }),
+        updateUser: async () => ({ data: null, error: new Error("Supabase is not configured.") }),
+      },
+      from: () => {
+        const queryBuilder = {
+          select: () => queryBuilder,
+          eq: () => queryBuilder,
+          neq: () => queryBuilder,
+          gt: () => queryBuilder,
+          lt: () => queryBuilder,
+          gte: () => queryBuilder,
+          lte: () => queryBuilder,
+          like: () => queryBuilder,
+          ilike: () => queryBuilder,
+          is: () => queryBuilder,
+          in: () => queryBuilder,
+          contains: () => queryBuilder,
+          containedBy: () => queryBuilder,
+          range: () => queryBuilder,
+          single: async () => ({ data: null, error: null }),
+          maybeSingle: async () => ({ data: null, error: null }),
+          order: () => queryBuilder,
+          limit: () => queryBuilder,
+          offset: () => queryBuilder,
+          insert: async () => ({ data: null, error: null }),
+          update: async () => ({ data: null, error: null }),
+          upsert: async () => ({ data: null, error: null }),
+          delete: async () => ({ data: null, error: null }),
+          then: (resolve: any) => resolve({ data: [], error: null }),
+        };
+        return queryBuilder;
+      }
+    };
+    return dummyClient as any;
+  }
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {

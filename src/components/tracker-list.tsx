@@ -20,6 +20,7 @@ import {
   Award,
   Activity,
   Download,
+  Upload,
   Tag,
   Calendar,
   ArrowUpDown,
@@ -201,6 +202,152 @@ export function TrackerList() {
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
+
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+
+  // Global Keyboard Shortcuts (Ctrl+N or Cmd+N)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        setShowAddForm((prev) => {
+          if (!prev) {
+            toast.success("Atalho Ctrl+N: Formulário de Novo Rastreio aberto!");
+            setActiveTab("trackers");
+          }
+          return !prev;
+        });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const handleDragStart = (e: React.DragEvent, id: string) => {
+    setDraggedItemId(id);
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!draggedItemId || draggedItemId === targetId) return;
+
+    const sourceIndex = trackers.findIndex((t) => t.id === draggedItemId);
+    const targetIndex = trackers.findIndex((t) => t.id === targetId);
+
+    if (sourceIndex !== -1 && targetIndex !== -1) {
+      const updatedTrackers = [...trackers];
+      const [movedItem] = updatedTrackers.splice(sourceIndex, 1);
+      updatedTrackers.splice(targetIndex, 0, movedItem);
+      setTrackers(updatedTrackers);
+      toast.success("Ordem dos canais atualizada com sucesso!");
+    }
+    setDraggedItemId(null);
+  };
+
+  const handleImportCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      if (!text) return;
+
+      try {
+        const lines = text.split(/\r?\n/);
+        if (lines.length < 2) {
+          toast.error("O arquivo CSV está vazio ou não possui cabeçalhos.");
+          return;
+        }
+
+        const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
+        const importedItems: TrackerItem[] = [];
+
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+
+          // Parse CSV line with robust quote-handling
+          const values: string[] = [];
+          let currentVal = "";
+          let insideQuotes = false;
+          for (let c = 0; c < line.length; c++) {
+            const char = line[c];
+            if (char === '"') {
+              insideQuotes = !insideQuotes;
+            } else if (char === "," && !insideQuotes) {
+              values.push(currentVal.trim().replace(/^"|"$/g, ""));
+              currentVal = "";
+            } else {
+              currentVal += char;
+            }
+          }
+          values.push(currentVal.trim().replace(/^"|"$/g, ""));
+
+          if (values.length < headers.length) continue;
+
+          const itemMap: Record<string, string> = {};
+          headers.forEach((header, idx) => {
+            itemMap[header] = values[idx] || "";
+          });
+
+          const name = itemMap["Nome da Campanha"] || itemMap["name"] || "";
+          if (!name) continue;
+
+          const platform = itemMap["Plataforma"] || itemMap["platform"] || "Meta Ads";
+          const category = itemMap["Categoria"] || itemMap["category"] || "Work";
+          const dueDate = itemMap["Data Limite"] || itemMap["dueDate"] || undefined;
+          const notes = itemMap["Observacoes"] || itemMap["notes"] || undefined;
+          const utmSource = itemMap["utm_source"] || itemMap["utmSource"] || "direct";
+          const utmMedium = itemMap["utm_medium"] || itemMap["utmMedium"] || "organic";
+          const utmCampaign = itemMap["utm_campaign"] || itemMap["utmCampaign"] || "imported";
+          const clicks = parseInt(itemMap["Cliques"] || itemMap["clicks"]) || 0;
+          const conversions = parseInt(itemMap["Conversoes"] || itemMap["conversions"]) || 0;
+          const spend = parseFloat(itemMap["Gasto"] || itemMap["spend"]) || 0;
+          const revenue = parseFloat(itemMap["Receita"] || itemMap["revenue"]) || 0;
+
+          importedItems.push({
+            id: `tr-${Date.now()}-${i}`,
+            name,
+            platform,
+            utmSource,
+            utmMedium,
+            utmCampaign,
+            clicks,
+            conversions,
+            spend,
+            revenue,
+            completed: false,
+            category,
+            priority: "Medium",
+            dueDate,
+            notes,
+            createdAt: new Date().toISOString()
+          });
+        }
+
+        if (importedItems.length > 0) {
+          setTrackers((prev) => [...importedItems, ...prev]);
+          toast.success(`Sucesso: ${importedItems.length} canais importados do CSV!`, {
+            description: "Os dados foram mesclados à sua visualização atual.",
+          });
+        } else {
+          toast.error("Nenhum registro válido foi encontrado no arquivo CSV.");
+        }
+      } catch (error) {
+        console.error(error);
+        toast.error("Erro ao analisar o arquivo CSV. Verifique a formatação do arquivo.");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
 
   // Productivity Trend over time based on task completion dates
   const productivityTrendData = useMemo(() => {
@@ -809,6 +956,17 @@ export function TrackerList() {
             <Download className="mr-2 h-4 w-4" /> Exportar CSV
           </Button>
 
+          <Button size="sm" variant="outline" onClick={() => document.getElementById("csv-import-file")?.click()} className="h-9 shrink-0" title="Importar Rastreamentos de um arquivo CSV">
+            <Upload className="mr-2 h-4 w-4" /> Importar CSV
+          </Button>
+          <input
+            id="csv-import-file"
+            type="file"
+            accept=".csv"
+            className="hidden"
+            onChange={handleImportCsv}
+          />
+
           <Button size="sm" onClick={() => setShowAddForm(!showAddForm)} className="h-9 shrink-0">
             <Plus className="mr-2 h-4 w-4" /> Novo Rastreio
           </Button>
@@ -967,8 +1125,13 @@ export function TrackerList() {
           return (
             <Card
               key={item.id}
+              draggable
+              onDragStart={(e) => handleDragStart(e, item.id)}
+              onDragOver={handleDragOver}
+              onDrop={(e) => handleDrop(e, item.id)}
               className={cn(
-                "relative transition-all duration-200 border bg-card/40 overflow-hidden",
+                "relative transition-all duration-200 border bg-card/40 overflow-hidden cursor-grab active:cursor-grabbing",
+                draggedItemId === item.id && "opacity-30 border-primary/50 bg-primary/5",
                 item.completed 
                   ? "opacity-60 border-border/30 bg-muted/10" 
                   : "hover:border-primary/30 hover:bg-card/60 shadow-sm"

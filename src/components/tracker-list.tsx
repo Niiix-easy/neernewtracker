@@ -62,6 +62,7 @@ interface TrackerItem {
   dueDate?: string; // Optional due date for tasks
   notes?: string;   // Optional context/notes
   completedAt?: string; // Optional completion date
+  recurring?: "none" | "daily" | "weekly" | "monthly"; // Optional recurrence type
   createdAt: string;
 }
 
@@ -201,6 +202,7 @@ export function TrackerList() {
   const [priority, setPriority] = useState<"Low" | "Medium" | "High">("Medium");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [recurring, setRecurring] = useState<"none" | "daily" | "weekly" | "monthly">("none");
   const [showAddForm, setShowAddForm] = useState(false);
 
   const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
@@ -429,17 +431,75 @@ export function TrackerList() {
   }, []);
 
   const toggleTrackerStatus = (id: string) => {
-    setTrackers((prev) =>
-      prev.map((item) =>
-        item.id === id 
-          ? { 
-              ...item, 
-              completed: !item.completed,
-              completedAt: !item.completed ? new Date().toISOString() : undefined 
-            } 
-          : item
-      )
-    );
+    setTrackers((prev) => {
+      const updated = prev.map((item) => {
+        if (item.id === id) {
+          const nextCompleted = !item.completed;
+          return {
+            ...item,
+            completed: nextCompleted,
+            completedAt: nextCompleted ? new Date().toISOString() : undefined 
+          };
+        }
+        return item;
+      });
+
+      // Now check if the completed tracker is recurring
+      const completedItem = prev.find((item) => item.id === id);
+      if (completedItem && !completedItem.completed && completedItem.recurring && completedItem.recurring !== "none") {
+        let newDueDate: string | undefined = undefined;
+        if (completedItem.dueDate) {
+          const originalDate = new Date(completedItem.dueDate + "T00:00:00");
+          if (completedItem.recurring === "daily") {
+            originalDate.setDate(originalDate.getDate() + 1);
+          } else if (completedItem.recurring === "weekly") {
+            originalDate.setDate(originalDate.getDate() + 7);
+          } else if (completedItem.recurring === "monthly") {
+            originalDate.setMonth(originalDate.getMonth() + 1);
+          }
+          newDueDate = originalDate.toISOString().split("T")[0];
+        } else {
+          const currentDate = new Date();
+          if (completedItem.recurring === "daily") {
+            currentDate.setDate(currentDate.getDate() + 1);
+          } else if (completedItem.recurring === "weekly") {
+            currentDate.setDate(currentDate.getDate() + 7);
+          } else if (completedItem.recurring === "monthly") {
+            currentDate.setMonth(currentDate.getMonth() + 1);
+          }
+          newDueDate = currentDate.toISOString().split("T")[0];
+        }
+
+        const recurringTitle = completedItem.recurring === "daily" ? "Diário" : completedItem.recurring === "weekly" ? "Semanal" : "Mensal";
+
+        const nextEntry: TrackerItem = {
+          ...completedItem,
+          id: `tr-${Date.now()}-rec`,
+          completed: false,
+          completedAt: undefined,
+          dueDate: newDueDate,
+          clicks: 0,
+          conversions: 0,
+          spend: 0,
+          revenue: 0,
+          createdAt: new Date().toISOString(),
+          notes: completedItem.notes 
+            ? `${completedItem.notes} (Ciclo ${recurringTitle})` 
+            : `Recorrência ${recurringTitle} automática do canal "${completedItem.name}".`
+        };
+
+        setTimeout(() => {
+          toast.success(`Canal Recorrente Criado!`, {
+            description: `Como "${completedItem.name}" é recorrente (${recurringTitle}), um novo canal ativo foi gerado com prazo em ${newDueDate ? new Date(newDueDate + "T00:00:00").toLocaleDateString("pt-BR") : "breve"}.`,
+            duration: 8000,
+          });
+        }, 100);
+
+        return [nextEntry, ...updated];
+      }
+
+      return updated;
+    });
   };
 
   const handleAddTracker = (e: React.FormEvent) => {
@@ -462,6 +522,7 @@ export function TrackerList() {
       priority,
       dueDate: dueDate || undefined,
       notes: notes.trim() || undefined,
+      recurring: recurring !== "none" ? recurring : undefined,
       createdAt: new Date().toISOString(),
     };
 
@@ -479,6 +540,7 @@ export function TrackerList() {
     setPriority("Medium");
     setDueDate("");
     setNotes("");
+    setRecurring("none");
     setShowAddForm(false);
   };
 
@@ -1078,7 +1140,7 @@ export function TrackerList() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2 sm:col-span-2 lg:col-span-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted-foreground">Gasto Inicial (R$)</label>
                   <Input
@@ -1100,6 +1162,21 @@ export function TrackerList() {
                     onChange={(e) => setRevenue(e.target.value)}
                     className="h-9"
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground font-semibold flex items-center gap-1 text-primary">
+                    <Activity className="h-3 w-3 animate-pulse" /> Canal Recorrente?
+                  </label>
+                  <select
+                    value={recurring}
+                    onChange={(e) => setRecurring(e.target.value as any)}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+                  >
+                    <option value="none">Não (Único)</option>
+                    <option value="daily">Sim, Diário</option>
+                    <option value="weekly">Sim, Semanal</option>
+                    <option value="monthly">Sim, Mensal</option>
+                  </select>
                 </div>
               </div>
 
@@ -1194,6 +1271,15 @@ export function TrackerList() {
                         <span className="text-[10px] text-foreground bg-secondary/60 px-1.5 py-0.5 rounded font-medium border border-border/20 uppercase tracking-wide">
                           {item.category}
                         </span>
+                        {item.recurring && item.recurring !== "none" && (
+                          <>
+                            <span aria-hidden="true" className="text-border">•</span>
+                            <span className="text-[11px] text-primary font-bold flex items-center gap-1 uppercase tracking-wide">
+                              <Activity className="h-3 w-3 animate-pulse text-primary" />
+                              {item.recurring === "daily" ? "Diário" : item.recurring === "weekly" ? "Semanal" : "Mensal"}
+                            </span>
+                          </>
+                        )}
                         {item.dueDate && (
                           <>
                             <span aria-hidden="true" className="text-border">•</span>

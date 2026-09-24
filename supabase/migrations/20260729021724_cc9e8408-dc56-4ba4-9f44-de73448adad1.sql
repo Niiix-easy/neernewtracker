@@ -1,9 +1,0 @@
-REVOKE ALL ON public.export_privileges FROM anon;
-REVOKE ALL ON public.export_checkpoints FROM anon;
-REVOKE ALL ON public.export_resume_audit FROM anon;
-REVOKE ALL ON public.export_alert_thresholds FROM anon;
-REVOKE ALL ON public.export_failure_alerts FROM anon;
-REVOKE ALL ON public.alert_dead_letters FROM anon;
-REVOKE ALL ON public.alert_delivery_attempts FROM anon;
-REVOKE ALL ON public.alert_destinations FROM anon;
-REVOKE ALL ON public.trail_export_downloads FROM anon;

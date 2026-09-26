@@ -11,11 +11,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { mockCampaigns } from "@/lib/mock-data";
 import { downloadCsvStream, toCsvStream, type CsvColumn } from "@/lib/csv";
-import { Download, Plus, LayoutGrid, List } from "lucide-react";
-import { TrackerList } from "@/components/tracker-list";
-import { useState } from "react";
+import { Download, LayoutGrid, List } from "lucide-react";
+import { TrackerList, type TrackerItem, INITIAL_TRACKERS } from "@/components/tracker-list";
+import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/campanhas")({
@@ -26,10 +25,50 @@ export const Route = createFileRoute("/_authenticated/campanhas")({
 function CampanhasPage() {
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
 
+  // Shared Trackers state with localStorage and IndexedDB persistence
+  const [trackers, setTrackers] = useState<TrackerItem[]>(() => {
+    try {
+      const stored = localStorage.getItem("nertracker.trackers");
+      return stored ? JSON.parse(stored) : INITIAL_TRACKERS;
+    } catch {
+      return INITIAL_TRACKERS;
+    }
+  });
+
+  // Synchronize with IndexedDB on mount (safely handles SSR)
+  useEffect(() => {
+    import("idb-keyval").then(({ get: idbGet, set: idbSet }) => {
+      idbGet<TrackerItem[]>("nertracker.trackers").then((storedIndexedDb) => {
+        if (storedIndexedDb && storedIndexedDb.length > 0) {
+          setTrackers(storedIndexedDb);
+          localStorage.setItem("nertracker.trackers", JSON.stringify(storedIndexedDb));
+        } else {
+          idbSet("nertracker.trackers", trackers);
+        }
+      }).catch((e) => console.error("Error loading from IndexedDB in campanhas.tsx:", e));
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("nertracker.trackers", JSON.stringify(trackers));
+    } catch (e) {
+      console.error(e);
+    }
+
+    import("idb-keyval").then(({ set: idbSet }) => {
+      idbSet("nertracker.trackers", trackers)
+        .catch((e) => console.error("Error writing to IndexedDB in campanhas.tsx:", e));
+    });
+  }, [trackers]);
+
   async function exportCsv() {
-    const cols: CsvColumn<(typeof mockCampaigns)[number]>[] = [
-      { key: "name", header: "Campanha", value: (c) => c.name },
+    const cols: CsvColumn<TrackerItem>[] = [
+      { key: "name", header: "Nome da Campanha", value: (c) => c.name },
       { key: "platform", header: "Plataforma", value: (c) => c.platform },
+      { key: "category", header: "Categoria", value: (c) => c.category },
+      { key: "dueDate", header: "Data Limite", value: (c) => c.dueDate || "" },
+      { key: "notes", header: "Observacoes", value: (c) => c.notes || "" },
       { key: "utmSource", header: "utm_source", value: (c) => c.utmSource },
       { key: "utmMedium", header: "utm_medium", value: (c) => c.utmMedium },
       { key: "utmCampaign", header: "utm_campaign", value: (c) => c.utmCampaign },
@@ -37,15 +76,12 @@ function CampanhasPage() {
       { key: "conversions", header: "Conversoes", value: (c) => c.conversions },
       { key: "spend", header: "Gasto", value: (c) => c.spend },
       { key: "revenue", header: "Receita", value: (c) => c.revenue },
-      {
-        key: "roas",
-        header: "ROAS",
-        value: (c) => (c.spend > 0 ? (c.revenue / c.spend).toFixed(2) : ""),
-      },
+      { key: "completed", header: "Status", value: (c) => c.completed ? "Concluido" : "Ativo" },
+      { key: "createdAt", header: "Criado Em", value: (c) => c.createdAt },
     ];
-    const stream = toCsvStream(mockCampaigns, cols, { chunkSize: 200 });
+    const stream = toCsvStream(trackers, cols, { chunkSize: 200 });
     await downloadCsvStream(
-      `campanhas_${new Date().toISOString().slice(0, 10)}.csv`,
+      `campanhas_export_${new Date().toISOString().slice(0, 10)}.csv`,
       stream,
     );
   }
@@ -96,7 +132,7 @@ function CampanhasPage() {
       <MockNotice />
 
       {viewMode === "cards" ? (
-        <TrackerList />
+        <TrackerList trackers={trackers} setTrackers={setTrackers} />
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -113,8 +149,8 @@ function CampanhasPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {mockCampaigns.map((c) => {
-                  const roas = c.spend > 0 ? (c.revenue / c.spend).toFixed(2) : "∞";
+                {trackers.filter((c) => !c.archived).map((c) => {
+                  const roas = c.spend > 0 ? (c.revenue / c.spend).toFixed(2) : "0.00";
                   return (
                     <TableRow key={c.id}>
                       <TableCell>
@@ -136,6 +172,13 @@ function CampanhasPage() {
                     </TableRow>
                   );
                 })}
+                {trackers.filter((c) => !c.archived).length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
+                      Nenhum canal de rastreamento cadastrado.
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </CardContent>

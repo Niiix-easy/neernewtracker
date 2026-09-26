@@ -350,6 +350,20 @@ export const MODULE_TUTORIALS: ModuleTutorial[] = [
     ],
     tip: "Contatos vindos do WhatsApp ganham um bônus no Score pela facilidade de comunicação direta.",
   },
+  {
+    path: "/meta-guardian",
+    title: "NER Meta Guardian",
+    goal: "Proteger o orçamento das campanhas no Facebook Ads por meio de limites rígidos, qualidade de tráfego, intenção de compra e salvaguardas regulatórias.",
+    steps: [
+      "Monitore o gasto intradiário, compras PAID e ROAS Líquido nos cartões de status superior.",
+      "Ative ou desative o Global Kill Switch de contingência caso surjam instabilidades graves na entrega da Meta.",
+      "Configure o modo de automação entre SHADOW (Simulação de decisão de orçamento) e SAFE (Sincronização de investimento real).",
+      "Analise as classificações de segurança de suas campanhas na tabela principal, observando indicadores de Pacing e Qualidade.",
+      "Clique em 'Simular Avaliação' para acionar o loop de decisão imediato, gerando registros de redução ou proteção temporária.",
+      "Navegue pelas abas 'Hierarquia de Breakdown' e 'Calibração em Shadow' para inspecionar parâmetros de atribuição e otimização por IA.",
+    ],
+    tip: "Campanhas com o status 🛡️ WINNER estão imunes a qualquer redução automatizada de orçamento, protegendo suas conversões de alta performance.",
+  },
 ];
 
 const BY_PATH = new Map(MODULE_TUTORIALS.map((t) => [t.path, t]));
